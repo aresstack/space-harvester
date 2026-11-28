@@ -573,7 +573,7 @@ public final class MainWindow implements AppContext.Navigator {
 
             @Override
             public void windowClosing(WindowEvent event) {
-                if (confirmUnsaved(frame) && confirmClose(frame)) {
+                if (confirmExit(frame)) {
                     WindowPlacement.remember(frame);
                     programShortcut.close();
                     programSearch.cancel();
@@ -667,7 +667,9 @@ public final class MainWindow implements AppContext.Navigator {
         east.add(toolsSlot);
         east.add(trailing);
         east.add(administration);
-        east.add(Dialogs.closeButton(new ComicWindowHoldCloseButton(Comic.PALETTE, minimize, close, 24)));
+        // Kurzer Druck minimiert, Gedrückthalten fragt „wirklich beenden?“; die Haltezeit ist einstellbar (HoldTimes).
+        east.add(Dialogs.closeButton(new ComicWindowHoldCloseButton(Comic.PALETTE, minimize, close, 24,
+                () -> HoldTimes.shared().get(HoldTimes.Value.CLOSE))));
         top.setOpaque(false);
         top.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Comic.LINE),
                 BorderFactory.createEmptyBorder(8, 16, 8, 10)));
@@ -2483,10 +2485,27 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     /** Fragt nach, wenn Dokumente im Editor des Command Deck ungespeicherte Änderungen haben. */
-    private boolean confirmUnsaved(JFrame frame) {
+    static final String EXIT_TITLE = "Space Harvester beenden?";
+    static final String EXIT_QUESTION = "Space Harvester wirklich beenden?";
+
+    /**
+     * Jedes Beenden fragt nach (✕ gedrückt halten, Alt+F4, Taskleiste; Angelo 28.11.2026): Wer das ✕ gedrückt hält,
+     * muss die Maustaste loslassen und neu klicken, statt dass das Loslassen ein Fenster dahinter (etwa Firefox) trifft.
+     * Ungespeicherte Dokumente und laufende Aufträge nennt ihre eigene Rückfrage; gibt es keine, kommt die schlichte.
+     */
+    private boolean confirmExit(JFrame frame) {
+        Boolean unsaved = confirmUnsaved(frame);
+        if (unsaved != null) {
+            return unsaved && confirmClose(frame, false);
+        }
+        return confirmClose(frame, true);
+    }
+
+    /** Rückfrage zu ungespeicherten Dokumenten; {@code null}, wenn es keine gibt. */
+    private Boolean confirmUnsaved(JFrame frame) {
         java.util.List<String> unsaved = commandDeck.unsavedDocuments();
         if (unsaved.isEmpty()) {
-            return true;
+            return null;
         }
         String names = String.join(", ", unsaved.subList(0, Math.min(unsaved.size(), 5)))
                 + (unsaved.size() > 5 ? " …" : "");
@@ -2495,18 +2514,24 @@ public final class MainWindow implements AppContext.Navigator {
                 + " ungespeicherte Änderungen. Space Harvester wirklich beenden und die Änderungen verwerfen?");
     }
 
-    private boolean confirmClose(JFrame frame) {
+    /**
+     * Rückfrage zu laufenden Aufträgen; ohne laufende Aufträge nur die schlichte Frage, wenn {@code always}, sonst
+     * {@code true} (es wurde schon gefragt).
+     */
+    private boolean confirmClose(JFrame frame, boolean always) {
         AppRuntime runtime = context.runtime();
-        if (runtime == null) {
-            return true;
+        long running = 0;
+        if (runtime != null) {
+            try {
+                running = runtime.workspace().jobs().stream().filter(j -> !j.state().terminal()).count();
+            } catch (RuntimeException e) {
+                running = 0;
+            }
         }
-        long running;
-        try {
-            running = runtime.workspace().jobs().stream().filter(j -> !j.state().terminal()).count();
-        } catch (RuntimeException e) {
-            running = 0;
+        if (running == 0) {
+            return !always || Dialogs.confirm(frame, EXIT_TITLE, EXIT_QUESTION);
         }
-        return running == 0 || Dialogs.confirm(frame, "Space Harvester beenden?", "Space Harvester wirklich beenden? "
+        return Dialogs.confirm(frame, EXIT_TITLE, EXIT_QUESTION + " "
                 + Texts.count(running, "Auftrag läuft", "Aufträge laufen")
                 + " noch. Beim Beenden werden sie unterbrochen: Hintergrundaufträge setzen beim nächsten Start "
                 + "fort, die übrigen werden abgebrochen und ihr Ergebnis bleibt unbestätigt.");

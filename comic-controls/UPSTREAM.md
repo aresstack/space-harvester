@@ -6,7 +6,7 @@ Unveränderte Kopie der Swing-/Java2D-Comic-Bibliothek `comic-controls` aus
 ohne dessen Oberfläche oder Fachlogik zu kopieren.
 
 Der genaue Upstream-Commit steht in der ersten Zeile von [`UPSTREAM.sha256`](UPSTREAM.sha256); derzeit
-`a14fd96800d546af1b06dab43e0f75981056e13f` (EAC-main mit #268 Theme-Mechanik: `AskAiTheme`, `ThemeColor`).
+`fb025f2f24949b0b38d1b64af0809dda408ecc63` (EAC #269: Haltezeit am ✕ einstellbar, Schließ-Anfrage nach gelöstem Knopf).
 
 ## Inhalt und Lizenz
 
