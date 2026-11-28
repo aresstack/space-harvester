@@ -70,15 +70,10 @@ class FlowLabelsTest {
 
         String flow = flow(true, true);
 
-        // Im Knoten nur der kurze Titel mit Nummer, die Erklärung steht unter derselben Nummer in der Erklärbox
+        // Im Knoten nur der kurze Titel mit Nummer; keine Notizen im Diagramm, die Erklärung kommt erst beim Klick
         assertThat(flow).contains("BLOCK[\"① Fake-KI Frage\"]");
         assertThat(flow).contains("EXT_SATZSW>\"SATZSW\\n(CALLNAT)\\n② Fake-KI Frage\\nruft: SCHREIB");
-        assertThat(flow).contains("subgraph erklaerungen [\"Erklärungen\"]")
-                .contains("erklaerung_1[\"① Fake-KI Ablauf\"]:::erklaerung")
-                .contains("erklaerung_2[\"② Fake-KI Ablauf\"]:::erklaerung");
-        // Freistehend: keine Linie von der Box zu einem Knoten, nur die unsichtbare Reihenfolge in der Box
-        assertThat(flow.lines().filter(line -> line.contains("erklaerung_") && line.contains("-->")))
-                .isEmpty();
+        assertThat(flow).doesNotContain("erklaerung").doesNotContain("Fake-KI Ablauf");
         // Der Block nach READ bekam alle Zeilen, auch MOVE und ADD, die die Gliederung nicht kennt
         assertThat(ai.codes).anySatisfy(code -> assertThat(code).contains("MOVE SUBSTR").contains("ADD 1 TO"));
         // Die Frage sah die ganze Verzweigung mit allen Werten
@@ -133,7 +128,7 @@ class FlowLabelsTest {
 
         assertThat(most.get()).isBetween(2, 3);
         assertThat(asked).doesNotHaveDuplicates();
-        assertThat(flow).contains("① Titel").contains("erklaerung_1[\"① Erklärung\"]");
+        assertThat(flow).contains("① Titel").doesNotContain("Erklärung");
     }
 
     @Test
@@ -223,8 +218,8 @@ class FlowLabelsTest {
         int[] askedBeforeOff = {-1};
         FakeAi ai = new FakeAi(true) {
             @Override
-            public String describe(String code, int maxLength, String purpose) {
-                String answer = super.describe(code, maxLength, purpose);
+            public String summarize(String code, int maxLength, String purpose) {
+                String answer = super.summarize(code, maxLength, purpose);
                 askedBeforeOff[0] = codes.size();
                 switchOff();
                 return answer;
