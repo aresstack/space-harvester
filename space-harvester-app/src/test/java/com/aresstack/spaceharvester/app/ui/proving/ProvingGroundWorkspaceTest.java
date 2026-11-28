@@ -351,6 +351,14 @@ class ProvingGroundWorkspaceTest {
         assertThat(code.text()).contains("page.navigate(v(\"{{start}}\"));");
         assertThat(code.java()).isFalse();
         assertThat(workspace.get().javaPlate().sentence()).isEmpty();
+        // Ein „?“: seine Hilfe erklärt den Java-Code und den gezeigten Reiter (UX 28.11.2026).
+        assertThat(workspace.get().shownHelp().popup().bodyText()).contains("Java-Code links")
+                .contains("{{secret.PIN}}");
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JTable table = workspace.get().stepsTable();
+            java.awt.Component cell = table.prepareRenderer(table.getCellRenderer(1, 3), 1, 3);
+            assertThat(((javax.swing.JComponent) cell).getToolTipText()).contains("#status");
+        });
         SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(3));
         await(() -> code.text().contains("public class AbmeldenTest"));
 
@@ -380,6 +388,8 @@ class ProvingGroundWorkspaceTest {
         assertThat(Files.readString(directory.resolve(java.javaFile()))).contains("// von Hand");
         assertThat(workspace.get().steps().isCellEditable(0, 3)).isFalse();
         assertThat(workspace.get().javaPlate().sentence()).isEqualTo(ProvingGroundWorkspace.JAVA_NOTE);
+        assertThat(SwingUtilities.isDescendingFrom(code, workspace.get().javaPlate().getParent()))
+                .as("die Meldung steht über Code und Schritten").isTrue();
         assertThat(workspace.get().stepsTable().getToolTipText()).isEqualTo(ProvingGroundWorkspace.JAVA_NOTE);
         assertThat(TestCaseFile.read(directory.resolve("anmeldung/login.jsonl")).size())
                 .as("die aufgenommenen Schritte bleiben zum Ansehen").isEqualTo(2);

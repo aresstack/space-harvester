@@ -231,6 +231,8 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final MessagePlate javaPlate = new MessagePlate();
     /** Code links, die Ansichten (Schritte, Hooks, Vorbedingungen) rechts; nur solange ein Testfall gewählt ist. */
     private final JSplitPane caseSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+    /** Meldung oben, darunter Code und Ansichten. */
+    private final JPanel caseArea = new JPanel(new BorderLayout(0, 4));
     private JSplitPane centerSplit;
     /** Der Export des gezeigten aufgenommenen Testfalls (Zeilen der Schritte), sonst null. */
     private ProjectRunner.CaseExport shownExport;
@@ -248,7 +250,9 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final FindBar findBar = new FindBar(this::shownView);
     /** Die „?“-Hilfe unten rechts, je Reiter eine; nur die des gezeigten ist sichtbar. */
     private final java.util.Map<String, HelpButton> helps = new java.util.LinkedHashMap<>();
-    private final HelpButton javaHelp = new HelpButton(HELP_SIZE, "Java", HELP_JAVA);
+    /** Der Hilfetext je Reiter; mit gezeigtem Code kommt der Abschnitt „Java“ davor. */
+    private static final Map<String, String> HELP_TEXTS = Map.of(STEPS, HELP_STEPS, HOOKS, HELP_HOOKS,
+            PRECONDITIONS, HELP_PRECONDITIONS, USERS, HELP_USERS);
     private String shownCard = STEPS;
     private final JPanel views = new JPanel(cards);
     /**
@@ -347,6 +351,22 @@ public final class ProvingGroundWorkspace extends JPanel {
         export.addActionListener(event -> exportMenu.show(export, 0, export.getHeight()));
         steps.onEdit(this::bindingEdited);
         table.getColumnModel().getColumn(0).setMaxWidth(48);
+        // Voller Schritt als Tooltip; Benutzer und Ergebnis nur so breit wie ihr Inhalt, der Schritt bekommt den Rest
+        // (UX 28.11.2026).
+        javax.swing.table.TableCellRenderer cells = table.getDefaultRenderer(Object.class);
+        table.setDefaultRenderer(Object.class, (shownTable, value, selected, focused, row, column) -> {
+            java.awt.Component cell = cells.getTableCellRendererComponent(shownTable, value, selected, focused, row,
+                    column);
+            if (cell instanceof JComponent component) {
+                component.setToolTipText(column == 3 && value != null && !value.toString().isBlank()
+                        ? value.toString() : null);
+            }
+            return cell;
+        });
+        steps.addTableModelListener(event -> SwingUtilities.invokeLater(() -> {
+            fitColumn(2);
+            fitColumn(4);
+        }));
         table.getColumnModel().getColumn(1).setMaxWidth(110);
         JComboBox<String> roles = Comic.combo();
         for (String role : List.of(AUTO, "Given", "When", "Then")) {
@@ -361,12 +381,8 @@ public final class ProvingGroundWorkspace extends JPanel {
         userRow.add(caseUser, BorderLayout.CENTER);
         JPanel stepsView = new JPanel(new BorderLayout(0, 6));
         stepsView.setOpaque(false);
-        JPanel stepsHead = new JPanel(new BorderLayout(0, 4));
-        stepsHead.setOpaque(false);
-        stepsHead.add(javaPlate, BorderLayout.NORTH);
-        stepsHead.add(userRow, BorderLayout.CENTER);
         javaPlate.dismiss();
-        stepsView.add(stepsHead, BorderLayout.NORTH);
+        stepsView.add(userRow, BorderLayout.NORTH);
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && shownExport != null && table.getSelectedRow() >= 0) {
                 code.goToLine(shownExport.line(table.getSelectedRow()));
@@ -395,6 +411,10 @@ public final class ProvingGroundWorkspace extends JPanel {
         caseSplit.setContinuousLayout(true);
         ComicDivider.install(caseSplit, Comic.PALETTE);
         caseSplit.setLeftComponent(code);
+        // Die Meldung eines Java-Testfalls steht über der ganzen Mitte, damit der Satz ganz lesbar ist (UX 28.11.2026).
+        caseArea.setOpaque(false);
+        caseArea.add(javaPlate, BorderLayout.NORTH);
+        caseArea.add(caseSplit, BorderLayout.CENTER);
         caseSplit.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, event -> rememberCodeShare());
         JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, views, reportArea);
         centerSplit = center;
@@ -458,8 +478,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             helps.put(each[0], button);
             help.add(button);
         }
-        javaHelp.setVisible(false);
-        help.add(javaHelp, 0);
+
         findBar.help(help);
         // Die Umschalter der Ansichten stehen unten in der Fußleiste, wie die Reiter der Analysen (Angelo
         // 28.11.2026); oben bleiben nur die Aktionen.
@@ -808,15 +827,17 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     /** Mit gewähltem Testfall: Code links, Ansichten rechts; sonst füllen die Ansichten die Mitte. */
     private void layoutCenter(boolean withCode) {
-        java.awt.Component top = withCode ? caseSplit : views;
-        javaHelp.setVisible(withCode);
+        java.awt.Component top = withCode ? caseArea : views;
+        helps.forEach((card, button) -> button.popup().text(card, withCode && CASE_VIEWS.contains(card)
+                ? "Java-Code links: " + HELP_JAVA + "\n\n" + card + " rechts: " + HELP_TEXTS.get(card)
+                : HELP_TEXTS.get(card)));
         if (centerSplit.getTopComponent() == top) {
             return;
         }
         int location = centerSplit.getDividerLocation();
         if (withCode) {
             caseSplit.setRightComponent(views);
-            centerSplit.setTopComponent(caseSplit);
+            centerSplit.setTopComponent(caseArea);
             restoreCodeShare();
         } else {
             caseSplit.remove(views);
@@ -1055,7 +1076,7 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     /** Der gezeigte Reiter, in dem die Lupe sucht. */
     private JComponent shownView() {
-        if (code.shown() && centerSplit != null && centerSplit.getTopComponent() == caseSplit) {
+        if (code.shown() && centerSplit != null && centerSplit.getTopComponent() == caseArea) {
             return code.editor();
         }
         for (java.awt.Component card : views.getComponents()) {
@@ -1325,6 +1346,23 @@ public final class ProvingGroundWorkspace extends JPanel {
         TestProject changed = project.withSuite(base.withCase(entry));
         saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte",
                 suite.id(), entry.id());
+    }
+
+    /** Die Spalte {@code column} so breit wie Kopf und längster Inhalt. */
+    private void fitColumn(int column) {
+        javax.swing.table.TableColumn shown = table.getColumnModel().getColumn(column);
+        javax.swing.table.TableCellRenderer head = shown.getHeaderRenderer() != null ? shown.getHeaderRenderer()
+                : table.getTableHeader().getDefaultRenderer();
+        int width = head.getTableCellRendererComponent(table, shown.getHeaderValue(), false, false, -1, column)
+                .getPreferredSize().width;
+        for (int row = 0; row < table.getRowCount(); row++) {
+            width = Math.max(width, table.prepareRenderer(table.getCellRenderer(row, column), row, column)
+                    .getPreferredSize().width);
+        }
+        width += table.getIntercellSpacing().width + 8;
+        shown.setMinWidth(width);
+        shown.setMaxWidth(width);
+        shown.setPreferredWidth(width);
     }
 
     /** Merkt die Schreibmarke: dort fügt die Aufnahme in einen Java-Testfall ihren Code ein. */
