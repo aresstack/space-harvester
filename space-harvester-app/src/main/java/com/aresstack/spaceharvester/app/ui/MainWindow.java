@@ -951,6 +951,18 @@ public final class MainWindow implements AppContext.Navigator {
         leftPearls.onChange(this::sideChanged);
         sidePearls.onSeats(this::rememberSeats);
         leftPearls.onSeats(this::rememberSeats);
+        // Eine mit der Knopfleiste gefügte Kugel öffnet ihren Bereich: Der Bereich der Leiste geht dafür zu, denn
+        // in einer Leiste ist höchstens einer offen (Angelo 28.11.2026).
+        sidePearls.onRailYield(() -> {
+            if (chatOpen && !sidePearls.pearl(switchOf(sideMode))) {
+                sideOpen(false, sideMode);
+            }
+        });
+        leftPearls.onRailYield(() -> {
+            if (!leftHost().isLeftCollapsed()) {
+                toggleDrawer();
+            }
+        });
         if (WindowSizes.recallInt(LEFT_OPEN_KEY, 1) == 0) {
             collapseDrawer();
         }

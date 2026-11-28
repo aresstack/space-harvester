@@ -1225,6 +1225,81 @@ class MainWindowTest {
         });
     }
 
+    /**
+     * Angelo 28.11.2026: Die Kugel des Chats, am linken Rand auf der Knopfleiste abgelegt, fügt sich mit ihr zu einer
+     * Leiste zum Umschalten. Von beiden Bereichen ist höchstens einer offen; waren beide offen, bleibt der obere.
+     */
+    @Test
+    void aBallDroppedOnTheLeftRailJoinsItAndTheirAreasSwitch() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                """.formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        SwingUtilities.invokeAndWait(() -> {
+            MainWindow window = new MainWindow(context);
+            JPanel surface = window.content(() -> { }, () -> { });
+            String harvester = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.HARVESTER;
+            try {
+                surface.setSize(1400, 820);
+                window.chatOpen(true);
+                layoutAll(surface);
+                com.aresstack.spaceharvester.app.ui.controls.PearlString right = window.sidePearls();
+                com.aresstack.spaceharvester.app.ui.controls.PearlString left = window.leftPearls();
+                String chat = com.aresstack.spaceharvester.app.ui.content.ChatSidebar.TITLE;
+                Component chatArea = find(surface,
+                        com.aresstack.spaceharvester.app.ui.content.ChatSidebar.class).get(0);
+                right.move(chat, left, 1);
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(window.leftStack().shown()).hasSize(2);
+
+                // Auf der Leiste abgelegt: eine Leiste, der Explorer (oben) bleibt offen, der Chat geht zu.
+                left.join(chat, com.aresstack.spaceharvester.app.ui.controls.PearlString.RAIL, true);
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(left.run(chat)).containsExactly(
+                        com.aresstack.spaceharvester.app.ui.controls.PearlString.RAIL, chat);
+                assertThat(window.chatOpen()).isFalse();
+                assertThat(window.split().isLeftCollapsed()).isFalse();
+                assertThat(window.leftStack().shown()).hasSize(1);
+                Component ballView = window.chatToggle().getParent();
+                Component rail = window.explorer().view;
+                assertThat(SwingUtilities.convertPoint(ballView.getParent(), ballView.getLocation(), surface).y)
+                        .as("ohne Abstand unter der Leiste")
+                        .isEqualTo(SwingUtilities.convertPoint(rail.getParent(), rail.getLocation(), surface).y
+                                + rail.getHeight());
+
+                // Umschalten: Der Chat geht auf, der Explorer zu; die Leiste bleibt mit dem Chat offen.
+                window.chatToggle().doClick();
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(window.chatOpen()).isTrue();
+                assertThat(window.explorer().view.selected()).isNull();
+                assertThat(window.leftStack().shown()).containsExactly(chatArea);
+                assertThat(chatArea.getHeight()).isPositive();
+
+                // Und zurück: Ein Symbol der Leiste gewählt, geht der Chat zu.
+                window.explorer().view.button(window.explorer().view.names().get(0)).doClick();
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(window.chatOpen()).isFalse();
+                assertThat(window.split().isLeftCollapsed()).isFalse();
+                assertThat(window.leftStack().shown()).hasSize(1).doesNotContain(chatArea);
+            } finally {
+                window.perspectives().select(harvester);
+                for (String tool : window.sidePearls().tools()) {
+                    window.sidePearls().home(tool);
+                }
+                window.split().openLeft();
+                window.chatOpen(true);
+                window.chatOpen(false);
+                AppState.shared().put(MainWindow.SEATS_KEY + "." + harvester, (String) null);
+            }
+        });
+    }
+
     @Test
     void aBallMovedToTheLeftEdgeShowsItsAreaInTheLeftSidebarAndEachPerspectiveKeepsItsOwnArrangement()
             throws Exception {
