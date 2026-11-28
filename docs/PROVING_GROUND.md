@@ -24,6 +24,16 @@ proving-ground ──► browser-runtime ──► Playwright Java 1.62 + playwr
 | Testmodell | `model.TestProject`, `TestSuite`, `TestCaseEntry`, `Scope`, `StepBinding`, `TestUser` | Fachliches aus WD4J (siehe 6) |
 | Projektdatei | `store.ProjectFile` | `projekt.json` neben den JSONL-Dateien |
 | Ablauf | `run.ProjectRunner` | Hooks in WD4J-Reihenfolge, Vorbedingungen, je Benutzer ein Browserkontext, Prüfungen |
+| Übersetzer | `compile.InMemoryCompiler`, `compile.LoaderClassPath` | Der eine Übersetzer für Java zur Laufzeit (ADR 0050, Abschnitt 5), auch im ausgelieferten App-Paket |
+| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und ihre `@Test`-Methoden ausführen |
+
+**Java-Code in der Mitte (ADR 0050, Schritt 1):** Ist ein Testfall gewählt, steht sein Java-Code links groß im Editor
+des Command Deck, die Schritte rechts. Bei einem aufgenommenen Testfall ist es sein JUnit-Export samt Vorbedingungen;
+ein Klick auf einen Schritt springt zu seiner Zeile. Mit der ersten Änderung wird er ein Java-Testfall: `javaFile` in
+`projekt.json` nennt seine Klasse (`<suite>/<Klasse>.java`), sie ist ab dann seine Quelle, die aufgenommenen Schritte
+bleiben zum Ansehen. Ein Java-Testfall läuft als ganze Klasse (seine Hooks gelten weiter, Vorbedingungen nicht) und
+kann selbst keine Vorbedingung sein. Aufnehmen fügt den Code neuer Schritte an der Schreibmarke ein;
+Übersetzungsfehler sind im Code unterstrichen.
 
 Der Testlauf startet seinen Browser mit `BrowserRuntime.ephemeral(headless, null, false)`: Wegwerfprofil und ohne die
 Firefox-Einstellung „POST erneut senden immer annehmen“, damit ein Test nie still ein Formular erneut abschickt. Den
@@ -126,7 +136,8 @@ Wiedergabe wartet über Playwrights Auto-Waiting und Web-First-Assertions, ohne 
   der Schritt angepasst werden.
 - Playwright zeichnet vor einem `fill` den Klick ins Feld als eigenen Schritt auf (wie Playwright Codegen).
 - Java/JUnit-Export: Playwright erzeugt Java-Code für dieselben Aktionen (`JavaLanguageGenerator`), aber nur für eine
-  Sprache je Recorder. Der Player bildet die Aufrufe dieses Generators nach. Ein Export als JUnit-Datei ist offen.
+  Sprache je Recorder. Der Player bildet die Aufrufe dieses Generators nach. Der Export als JUnit-Datei steht in
+  `player.JUnitExport`.
 - Bildschirmfoto-Vergleich als Prüfung und die Perspektive in der App folgen.
 - Ein im Recorder getippter Text mit `{{` wird bei der Wiedergabe als Ausdruck gelesen (wie in WD4J).
 

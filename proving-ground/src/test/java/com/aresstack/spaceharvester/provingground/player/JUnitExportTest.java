@@ -70,6 +70,32 @@ class JUnitExportTest {
     }
 
     @Test
+    void eachStepKnowsTheLineItsCodeStartsOn() {
+        TestCase joined = new TestCase("Zeilen", List.of(
+                step("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}\");"),
+                step("click", "page.locator(\"#eins\").click();"),
+                step("click", "page.locator(\"#zwei\").click();")));
+        JUnitExport.Result result = JUnitExport.export(joined, List.of("sb", "sb", "pr"),
+                new JUnitExport.Launch(false, "chrome", ""));
+        String[] lines = result.source().split("\n", -1);
+        assertEquals(3, result.stepLines().size());
+        assertTrue(lines[result.stepLines().get(0) - 1].contains("Page page = context.newPage();"), result.source());
+        assertTrue(lines[result.stepLines().get(1) - 1].contains("#eins"), result.source());
+        assertTrue(lines[result.stepLines().get(2) - 1].contains("#zwei"), result.source());
+        assertFalse(result.source().contains("\u0001"), "no marks are left");
+    }
+
+    @Test
+    void recordedStepsGoIntoJavaWithAFreshPageNameWhenThePageExists() {
+        String existing = "Page page = context.newPage();\npage.navigate(v(\"{{start}}\"));\n";
+        String snippet = JUnitExport.snippet(List.of(
+                step("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}neu\");"),
+                step("click", "page.locator(\"#ok\").click();")), existing);
+        assertEquals("Page page_2 = context.newPage();\npage_2.navigate(v(\"{{start}}neu\"));\n"
+                + "page_2.locator(\"#ok\").click();\n", snippet);
+    }
+
+    @Test
     void aCaseThatStartsWithoutOpeningAPageGetsOne() throws Exception {
         TestCase edited = new TestCase("2 Seiten", List.of(step("click", "page.locator(\"#a\").click();")));
         JUnitExport.Result result = JUnitExport.export(edited, new JUnitExport.Launch(false, "chrome", ""));

@@ -26,6 +26,16 @@ allprojects {
             }
         }
     }
+
+    // CI (build.yml, Job dependencies): lädt alle Abhängigkeiten einmal, bevor die übrigen Jobs starten. Die Jobs
+    // übernehmen den Stand aus dem Actions-Cache und laden selbst nichts mehr von Maven Central nach.
+    tasks.register('resolveDependencies') {
+        group = 'build setup'
+        description = 'Löst alle auflösbaren Konfigurationen auf und lädt damit alle Abhängigkeiten herunter.'
+        doLast {
+            project.configurations.findAll { it.canBeResolved }.each { it.resolve() }
+        }
+    }
 }
 
 // Bibliotheken aus eigenen Repositories (Knowledge4j, Playwright4j, Research4j, Writing4j) liegen als unveränderte Kopie unter libs/

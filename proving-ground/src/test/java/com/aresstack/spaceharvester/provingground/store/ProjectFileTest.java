@@ -62,6 +62,33 @@ class ProjectFileTest {
     }
 
     @Test
+    void aTestCaseWrittenInJavaKeepsItsFileAndOldProjectsWithoutOneStillLoad() throws IOException {
+        Files.writeString(directory.resolve(ProjectFile.FILE_NAME), """
+                {
+                  "provingGround": 1,
+                  "name": "Alt",
+                  "users": [],
+                  "suites": [
+                    {"id": "s", "name": "S", "cases": [{"id": "a", "name": "A", "file": "s/a.jsonl"}]}
+                  ]
+                }
+                """);
+        TestProject old = ProjectFile.read(directory);
+        TestCaseEntry recorded = old.testCase("s/a");
+        assertFalse(recorded.java(), "a project from before Java test cases has recorded ones");
+
+        TestCaseEntry java = recorded.withJavaFile(ProjectFile.defaultJavaFile("s", "ATest"));
+        ProjectFile.write(old.withSuite(old.suite("s").withCase(java)), directory);
+        ProjectFile.writeJava(directory, java, "public class ATest {}");
+        TestCaseEntry read = ProjectFile.read(directory).testCase("s/a");
+        assertTrue(read.java());
+        assertEquals("s/ATest.java", read.javaFile());
+        assertEquals("public class ATest {}", ProjectFile.readJava(directory, read));
+        assertEquals(0, ProjectFile.readCase(directory, read).size(), "created as Java: no recorded steps");
+        assertThrows(IOException.class, () -> ProjectFile.javaFile(directory, recorded.withJavaFile("../x.java")));
+    }
+
+    @Test
     void caseFilesStayInsideTheProject() throws IOException {
         TestCase recorded = new TestCase("Anmelden", List.of(TestStep.navigate("page@1", "{{start}}")));
         TestCaseEntry entry = sample().testCase("anmeldung/login");

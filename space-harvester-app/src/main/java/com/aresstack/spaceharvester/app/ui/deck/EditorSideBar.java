@@ -2,16 +2,15 @@ package com.aresstack.spaceharvester.app.ui.deck;
 
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Glyph;
-import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.SideFoot;
 import com.aresstack.spaceharvester.app.ui.controls.SideHead;
+import com.aresstack.spaceharvester.app.ui.controls.SideViews;
 import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
 import com.aresstack.spaceharvester.app.ui.deck.editor.EditorIcons;
 import com.aresstack.spaceharvester.app.ui.deck.visual.VisualIcons;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
-import java.awt.Component;
 import java.awt.Dimension;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,13 +24,17 @@ import javax.swing.event.DocumentListener;
 
 /**
  * Die Seitenleiste eines Bereichs mit Code-Viewer (NDV, FTP; Angelo 24.11.2026): oben die eine Suche des Reiters
- * ({@link SideHead}), darunter der Reiter, unten in der gemeinsamen Fußleiste ({@link SideFoot}) die Reiter als
- * Symbolknöpfe. Erster Reiter ist der des Bereichs (Bibliotheken, Datasets); dann Ressourcen, Callees/Caller und
- * Gliederung des gezeigten Editors ({@link DocumentEditor#detachSidePanels()}), dazwischen eigene Reiter des Bereichs.
- * In der Diagramm-Ansicht („Visuell“) kommt der Reiter „Diagramm“ mit deren Werkzeugen dazu; nichts steht rechts
- * neben dem Quelltext oder dem Diagramm.
+ * ({@link SideHead}), darunter der Reiter, unten die gemeinsame Fußleiste ({@link SideFoot}). Erster Reiter ist der
+ * des Bereichs (Bibliotheken, Datasets); dann Ressourcen, Callees/Caller und Gliederung des gezeigten Editors
+ * ({@link DocumentEditor#detachSidePanels()}), dazwischen eigene Reiter des Bereichs. In der Diagramm-Ansicht
+ * („Visuell“) kommt der Reiter „Diagramm“ mit deren Werkzeugen dazu; nichts steht rechts neben dem Quelltext oder
+ * dem Diagramm.
+ *
+ * <p>Die Reiter stehen als Symbole in der Knopfleiste auf dem Trenner der Leiste und lassen sich als Kugeln
+ * herausziehen ({@link SideViews}, Angelo 28.11.2026): Ein herausgezogener Reiter steht mit Kopf und Inhalt in
+ * seinem eigenen Bereich, die Leiste zeigt dann den Reiter des Bereichs.
  */
-final class EditorSideBar extends JPanel {
+final class EditorSideBar extends JPanel implements SideViews {
 
     static final String RESOURCES = "Ressourcen";
     static final String CALLS = "Callees/Caller";
@@ -54,7 +57,14 @@ final class EditorSideBar extends JPanel {
     private final JPanel stage = new JPanel(cards);
     private final CardLayout headCards = new CardLayout();
     private final JPanel heads = new JPanel(headCards);
-    private final Map<String, IconButton> tabs = new LinkedHashMap<>();
+    private final Map<String, View> tabs = new LinkedHashMap<>();
+    private final Map<String, JComponent> headOf = new LinkedHashMap<>();
+    private final Map<String, JComponent> contentOf = new LinkedHashMap<>();
+    /** Die eigenen Bereiche herausgezogener Reiter; es gibt einen erst, wenn sein Reiter zum ersten Mal Kugel wird. */
+    private final Map<String, JPanel> areas = new LinkedHashMap<>();
+    private final java.util.Set<String> out = new java.util.HashSet<>();
+    private boolean diagramShown;
+    private Runnable viewsChanged = () -> { };
     private final Map<String, PlaceholderField> filters = new LinkedHashMap<>();
     private final Map<String, Consumer<String>> filterActions = new LinkedHashMap<>();
     private final JPanel resourcesHolder = holder();
@@ -91,7 +101,8 @@ final class EditorSideBar extends JPanel {
 
         heads.add(home.head(), home.name());
         stage.add(home.content(), home.name());
-        tabs.put(home.name(), new IconButton(home.icon(), home.tooltip()));
+        // Der Reiter des Bereichs ist die Leiste selbst und bleibt in ihr.
+        tabs.put(home.name(), new View(home.name(), home.icon(), home.tooltip(), true));
 
         editorTab(RESOURCES, Glyph.TABLE, "Ressourcen: Daten, Data Areas, Datasets des geöffneten Quelltexts",
                 "Ressourcen filtern", resourcesHolder, text -> withShown(editor -> editor.filterResources(text)));
@@ -108,17 +119,13 @@ final class EditorSideBar extends JPanel {
                 outlineHolder, text -> withShown(editor -> editor.filterOutline(text)));
         heads.add(new SideHead(DIAGRAM, null), DIAGRAM);
         stage.add(diagramHolder, DIAGRAM);
-        tabs.put(DIAGRAM, new IconButton(VisualIcons.eye(),
-                "Diagramm: Bearbeiten, Übersicht, Diagrammart, Mindmap-Tiefe, gewähltes Element"));
-        tabs.get(DIAGRAM).setVisible(false);
-        tabs.forEach((name, button) -> {
-            button.getAccessibleContext().setAccessibleName(name);
-            button.addActionListener(e -> select(name));
-        });
+        // Den Reiter gibt es nur in der Diagramm-Ansicht; er bleibt deshalb in der Knopfleiste.
+        tabs.put(DIAGRAM, new View(DIAGRAM, VisualIcons.eye(),
+                "Diagramm: Bearbeiten, Übersicht, Diagrammart, Mindmap-Tiefe, gewähltes Element", true));
 
-        // Gemeinsame Fußleiste der Seitenleisten (feste Höhe, auf einer Linie mit der Lupenleiste), Reiter mittig.
-        JComponent footer = new SideFoot(footWest,
-                SideFoot.centered(tabs.values().toArray(Component[]::new)), null);
+        // Gemeinsame Fußleiste der Seitenleisten (feste Höhe, auf einer Linie mit der Lupenleiste). Die Reiter stehen
+        // in der Knopfleiste auf dem Trenner.
+        JComponent footer = new SideFoot(footWest, null, null);
         add(heads, BorderLayout.NORTH);
         add(stage, BorderLayout.CENTER);
         add(footer, BorderLayout.SOUTH);
@@ -150,27 +157,109 @@ final class EditorSideBar extends JPanel {
         });
         filters.put(name, field);
         filterActions.put(name, action);
-        heads.add(new SideHead(name, field), name);
+        JComponent head = new SideHead(name, field);
+        headOf.put(name, head);
+        contentOf.put(name, content);
+        heads.add(head, name);
         stage.add(content, name);
-        tabs.put(name, new IconButton(icon, tooltip));
+        tabs.put(name, new View(name, icon, tooltip, false));
     }
 
     /** Zeigt einen Reiter samt seiner Suche. */
     void select(String name) {
-        if (!tabs.containsKey(name)) {
+        if (!tabs.containsKey(name) || out.contains(name)) {
             return;
         }
+        boolean other = !name.equals(tab);
         tab = name;
         if (!DIAGRAM.equals(name)) {
             remember.accept(name);
         }
         cards.show(stage, name);
         headCards.show(heads, name);
-        tabs.forEach((key, button) -> button.marked(key.equals(name)));
         if (footWest != null) {
             // Die Knöpfe links in der Fußleiste gehören zum Reiter des Bereichs (etwa alles auf-/zuklappen).
             footWest.setVisible(home.equals(name));
         }
+        if (other) {
+            viewsChanged.run();
+        }
+    }
+
+    @Override
+    public String kind() {
+        return home;
+    }
+
+    @Override
+    public List<View> views() {
+        return List.copyOf(tabs.values());
+    }
+
+    @Override
+    public boolean offered(String name) {
+        return !DIAGRAM.equals(name) || diagramShown;
+    }
+
+    @Override
+    public String shown() {
+        return tab;
+    }
+
+    @Override
+    public void show(String name) {
+        select(name);
+    }
+
+    @Override
+    public JComponent area(String name) {
+        return areas.computeIfAbsent(name, key -> {
+            JPanel area = new JPanel(new BorderLayout(0, 6));
+            area.setOpaque(false);
+            area.setBorder(getBorder());
+            return area;
+        });
+    }
+
+    @Override
+    public void standalone(String name, boolean standalone) {
+        View view = tabs.get(name);
+        if (view == null || view.fixed() || out.contains(name) == standalone) {
+            return;
+        }
+        JComponent head = headOf.get(name);
+        JComponent content = contentOf.get(name);
+        JComponent area = area(name);
+        if (standalone) {
+            out.add(name);
+            heads.remove(head);
+            stage.remove(content);
+            head.setVisible(true);
+            content.setVisible(true);
+            area.add(head, BorderLayout.NORTH);
+            area.add(content, BorderLayout.CENTER);
+            if (name.equals(tab)) {
+                select(home);
+            }
+        } else {
+            out.remove(name);
+            area.remove(head);
+            area.remove(content);
+            heads.add(head, name);
+            stage.add(content, name);
+            // Die Karten zeigen weiter den gewählten Reiter, nicht den eben zurückgekehrten.
+            cards.show(stage, tab);
+            headCards.show(heads, tab);
+        }
+        for (JComponent changed : new JComponent[] {heads, stage, area}) {
+            changed.revalidate();
+            changed.repaint();
+        }
+    }
+
+    @Override
+    public void onViews(Runnable changed) {
+        viewsChanged = changed == null ? () -> { } : changed;
     }
 
     String tab() {
@@ -215,24 +304,29 @@ final class EditorSideBar extends JPanel {
     }
 
     private void showDiagram(JComponent side, boolean select) {
-        IconButton button = tabs.get(DIAGRAM);
+        boolean before = diagramShown;
+        diagramShown = side != null;
         if (side == null) {
             diagramHolder.removeAll();
-            button.setVisible(false);
             if (DIAGRAM.equals(tab)) {
                 select(beforeDiagram);
+                if (DIAGRAM.equals(tab)) {
+                    // Der Reiter von vorher steht inzwischen als Kugel für sich: Die Leiste zeigt den des Bereichs.
+                    select(home);
+                }
             }
         } else {
             place(diagramHolder, side);
-            button.setVisible(true);
             if (select && !DIAGRAM.equals(tab)) {
                 beforeDiagram = tab;
                 select(DIAGRAM);
             }
         }
-        button.getParent().revalidate();
         revalidate();
         repaint();
+        if (before != diagramShown) {
+            viewsChanged.run();
+        }
     }
 
     private void applyFilter(String name) {

@@ -133,4 +133,46 @@ class ProjectRunnerTest {
         assertFalse(checks.get(1).passed());
         assertFalse(result.render().contains("287082"), result.render());
     }
+
+    @Test
+    void aTestCaseWrittenInJavaRunsItsClassWithTheVaultsValuesAndCannotBeAPrecondition() {
+        TestUser sb = new TestUser("sb", "Fachverfahren/SB", "");
+        TestCaseEntry java = TestCaseEntry.of("j", "J", "s/j.jsonl").withJavaFile("s/JTest.java")
+                .withScope(Scope.EMPTY.withBeforeAll(List.of(var("gruss", "Hallo"))));
+        TestCaseEntry after = TestCaseEntry.of("n", "N", "s/n.jsonl").withPreconditions(List.of("s/j"));
+        TestProject project = new TestProject("P", Scope.EMPTY, List.of(), List.of(sb), "sb",
+                List.of(TestSuite.of("s", "S", List.of(java, after))));
+        ProjectRunner.CaseSource withJava = new ProjectRunner.CaseSource() {
+            @Override
+            public TestCase read(TestCaseEntry testCase) {
+                played.add(testCase.id());
+                return new TestCase(testCase.name());
+            }
+
+            @Override
+            public String java(TestCaseEntry testCase) {
+                return """
+                        import org.junit.jupiter.api.*;
+                        public class JTest {
+                          public static java.util.function.BiFunction<String, String, String> values;
+                          @Test
+                          void gruesst() {
+                            Assertions.assertEquals("Hallo login", values.apply("{{gruss}} {{user.login}}", "sb"));
+                          }
+                        }
+                        """;
+            }
+        };
+        Credentials vault = user -> new UserCredentials("login", () -> "pw", () -> "");
+
+        ProjectRunResult result = new ProjectRunner().run(project, withJava, noBrowser, vault, RunOptions.defaults());
+
+        CaseRunResult ran = result.cases().get(0);
+        assertTrue(ran.passed(), result.render());
+        assertTrue(ran.steps().steps().get(0).description().contains("gruesst"), result.render());
+        assertFalse(played.contains("j"), "the recorded steps of a Java test case are not played");
+        CaseRunResult blocked = result.cases().get(1);
+        assertFalse(blocked.passed());
+        assertTrue(blocked.error().contains("keine Vorbedingung"), result.render());
+    }
 }
