@@ -163,6 +163,26 @@ public final class TestStep {
         return new TestStep(copy);
     }
 
+    /** Field of the page state Playwright records with an action (its ARIA snapshot). */
+    public static final String ARIA_SNAPSHOT = "ariaSnapshot";
+
+    /** The page state at recording time (Playwright's ARIA snapshot of the action), or null. */
+    public String ariaSnapshot() {
+        return string(action(), ARIA_SNAPSHOT);
+    }
+
+    /** This step with another page state; unlike {@link #withActionField} Playwright's code stays. */
+    public TestStep withAriaSnapshot(String snapshot) {
+        JsonObject copy = json.deepCopy();
+        JsonObject action = copy.getAsJsonObject("action");
+        if (snapshot == null) {
+            action.remove(ARIA_SNAPSHOT);
+        } else {
+            action.addProperty(ARIA_SNAPSHOT, snapshot);
+        }
+        return new TestStep(copy);
+    }
+
     /** The stable id of the step (survives edits, inserting, deleting and moving). */
     public String id() {
         return string(json, STEP_ID);
