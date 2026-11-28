@@ -77,6 +77,17 @@ class NdvWorkspaceTest {
         NdvAnalysisSettings.forgetAnalyses();
     }
 
+    private static void collectTips(java.awt.Component component, java.util.List<String> tips) {
+        if (component instanceof javax.swing.AbstractButton button && button.getToolTipText() != null) {
+            tips.add(button.getToolTipText());
+        }
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                collectTips(child, tips);
+            }
+        }
+    }
+
     private static void flush() throws Exception {
         SwingUtilities.invokeAndWait(() -> { });
         SwingUtilities.invokeAndWait(() -> { });
@@ -155,6 +166,19 @@ class NdvWorkspaceTest {
         assertThat(browser.objectsLoading()).isFalse();
         assertThat(AppState.shared().get(NdvBrowser.LIBRARY_KEY)).isEqualTo("LAGER");
 
+        // Angelo 28.11.2026: Das Feld „Objekt filtern“ steht mit Trichter und Namens-Ausdruck rechts neben der
+        // Adresszeile in deren Zeile, nicht mehr oben in der Reiterleiste.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.Container bar = browser.pathField().getParent().getParent();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), bar)).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), browser.tools())).isFalse();
+            java.util.List<String> beside = new java.util.ArrayList<>();
+            collectTips(bar, beside);
+            assertThat(beside).anyMatch(tip -> tip.contains("Arten")).anyMatch(tip -> tip.contains("Ausdruck"));
+            java.util.List<String> above = new java.util.ArrayList<>();
+            collectTips(browser.tools(), above);
+            assertThat(above).noneMatch(beside::contains);
+        });
         SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("*N0"));
         assertThat(browser.visibleObjects()).containsExactly("LAGERN01");
         SwingUtilities.invokeAndWait(() -> {
