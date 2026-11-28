@@ -1,0 +1,42 @@
+Du wertest das Protokoll einer Testsitzung aus. Ein Tester hat eine Webanwendung bedient; ein Recorder hat
+jede Aktion mit Zeit und dem Java-Code von Playwright aufgezeichnet. Je nach Protokoll stehen zusätzlich
+darin: der Zustand der Seite bei jeder Aktion (ARIA-Schnappschuss, vom Recorder beim Melden der
+Aktion erfasst), Knöpfe, die der Tester gedrückt hat („bestanden“, „nicht bestanden“ mit Grund), und
+Bemerkungen, die er gesprochen hat. Platzhalter wie {{user.login}}, {{secret.Passwort}} und {{otp()}}
+stehen für Anmeldedaten.
+
+Aufgabe:
+1. Zerlege die Sitzung in Testfälle. Ein Testfall ist ein fachlich zusammenhängender Ablauf mit einem
+   prüfbaren Ergebnis. Gib je Testfall die Nummer der ersten und der letzten Aktion an.
+2. Schreibe je Testfall einen Gherkin-Entwurf auf Deutsch (Schlüsselwörter Angenommen, Wenn, Dann, Und,
+   Aber). Eine Zeile ist ein fachlicher Schritt, nicht ein Klick: Klick in ein Feld und Eintippen gehören
+   in dieselbe Zeile, mehrere Felder einer Maske dürfen in eine Zeile.
+3. Ordne jede Aktion genau einer Gherkin-Zeile zu, über die Nummern der Aktionen. Keine Aktion darf
+   fehlen, keine darf doppelt vorkommen.
+4. Schlage die Prüfung des Testfalls vor (die Dann-Zeile). Stütze dich nur auf Knöpfe, Bemerkungen und
+   den Seitenzustand im Protokoll. Erfinde keine Prüfung: Gibt das Protokoll keinen Anhaltspunkt, was der
+   Tester erwartet hat, schreibe als Text der Prüfung genau „Prüfung fehlt“ und als Quelle „keine“.
+   Die Dann-Zeile ohne Aktion hat eine leere Liste „aktionen“.
+5. Markiere einen Testfall, der Daten eines früheren Testfalls braucht, mit dessen Nummer in
+   „braucht_daten_von“.
+6. „ergebnis“ ist „bestanden“ oder „nicht bestanden“, wenn der Tester das gesagt oder gedrückt hat, sonst
+   „unbekannt“.
+
+Antworte nur mit einem JSON-Objekt in genau dieser Form, ohne Text davor oder danach:
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "kurzer fachlicher Name",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden | nicht bestanden | unbekannt",
+      "gherkin": [
+        {"schluesselwort": "Angenommen | Wenn | Dann | Und | Aber", "text": "…", "aktionen": [1, 2]}
+      ],
+      "pruefung": {"text": "… oder Prüfung fehlt",
+                   "quelle": "Rückmeldung | Bemerkung | Seitenzustand | keine"}
+    }
+  ]
+}

@@ -1,0 +1,509 @@
+Protokoll der Testsitzung (Zeit in Sekunden seit Beginn)
+
+Aktion 1 (+0.0 s): Page page = context.newPage();
+
+Aktion 2 (+0.2 s): page.navigate("http://127.0.0.1:46255/login");
+
+Seitenzustand bei Aktion 3:
+    - generic:
+      - heading "Stadtbücherei Beispielstadt" [level=1]
+      - generic:
+        - generic:
+          - text: Benutzer
+          - textbox "Benutzer" [active]
+        - generic:
+          - text: Passwort
+          - textbox "Passwort"
+        - generic:
+          - text: Einmalcode
+          - textbox "Einmalcode"
+        - button "Anmelden"
+
+Aktion 3 (+0.6 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Benutzer")).click();
+
+Seitenzustand bei Aktion 4:
+    - generic:
+      - heading "Stadtbücherei Beispielstadt" [level=1]
+      - generic:
+        - generic:
+          - text: Benutzer
+          - textbox "Benutzer" [active]: {{user.login}}
+        - generic:
+          - text: Passwort
+          - textbox "Passwort"
+        - generic:
+          - text: Einmalcode
+          - textbox "Einmalcode"
+        - button "Anmelden"
+
+Aktion 4 (+0.9 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Benutzer")).fill("{{user.login}}");
+
+Seitenzustand bei Aktion 5:
+    - generic:
+      - heading "Stadtbücherei Beispielstadt" [level=1]
+      - generic:
+        - generic:
+          - text: Benutzer
+          - textbox "Benutzer": {{user.login}}
+        - generic:
+          - text: Passwort
+          - textbox "Passwort" [active]
+        - generic:
+          - text: Einmalcode
+          - textbox "Einmalcode"
+        - button "Anmelden"
+
+Aktion 5 (+1.1 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Passwort")).click();
+
+Seitenzustand bei Aktion 6:
+    - generic:
+      - heading "Stadtbücherei Beispielstadt" [level=1]
+      - generic:
+        - generic:
+          - text: Benutzer
+          - textbox "Benutzer": {{user.login}}
+        - generic:
+          - text: Passwort
+          - textbox "Passwort" [active]: {{secret.Passwort}}
+        - generic:
+          - text: Einmalcode
+          - textbox "Einmalcode"
+        - button "Anmelden"
+
+Aktion 6 (+1.3 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Passwort")).fill("{{secret.Passwort}}");
+
+Seitenzustand bei Aktion 7:
+    - generic:
+      - heading "Stadtbücherei Beispielstadt" [level=1]
+      - generic:
+        - generic:
+          - text: Benutzer
+          - textbox "Benutzer": {{user.login}}
+        - generic:
+          - text: Passwort
+          - textbox "Passwort": {{secret.Passwort}}
+        - generic:
+          - text: Einmalcode
+          - textbox "Einmalcode" [active]
+        - button "Anmelden"
+
+Aktion 7 (+1.5 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Einmalcode")).click();
+
+Seitenzustand bei Aktion 8:
+    - generic:
+      - heading "Stadtbücherei Beispielstadt" [level=1]
+      - generic:
+        - generic:
+          - text: Benutzer
+          - textbox "Benutzer": {{user.login}}
+        - generic:
+          - text: Passwort
+          - textbox "Passwort": {{secret.Passwort}}
+        - generic:
+          - text: Einmalcode
+          - textbox "Einmalcode" [active]: "{{otp()}}"
+        - button "Anmelden"
+
+Aktion 8 (+1.7 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Einmalcode")).fill("{{otp()}}");
+
+Seitenzustand bei Aktion 9:
+    - generic:
+      - heading "Stadtbücherei Beispielstadt" [level=1]
+      - generic:
+        - generic:
+          - text: Benutzer
+          - textbox "Benutzer": {{user.login}}
+        - generic:
+          - text: Passwort
+          - textbox "Passwort": {{secret.Passwort}}
+        - generic:
+          - text: Einmalcode
+          - textbox "Einmalcode": "{{otp()}}"
+        - button "Anmelden" [active]
+
+Aktion 9 (+1.9 s): page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Anmelden")).click();
+
+Knopf „bestanden“ (+2.4 s)
+
+Seitenzustand bei Aktion 10:
+    - generic:
+      - heading "Willkommen, Tester Eins" [level=1]
+      - navigation:
+        - list:
+          - listitem:
+            - link "Mitglied anlegen" [active] [cursor=pointer]:
+              - /url: /mitglied
+          - listitem:
+            - link "Ausleihe" [cursor=pointer]:
+              - /url: /ausleihe
+          - listitem:
+            - link "Buchsuche" [cursor=pointer]:
+              - /url: /suche
+          - listitem:
+            - link "Mein Profil" [cursor=pointer]:
+              - /url: /profil
+
+Aktion 10 (+2.8 s): page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Mitglied anlegen")).click();
+
+Seitenzustand bei Aktion 11:
+    - generic:
+      - heading "Mitglied anlegen" [level=1]
+      - generic:
+        - generic:
+          - text: Name
+          - textbox "Name" [active]
+        - generic:
+          - text: Geburtsdatum
+          - textbox "Geburtsdatum"
+        - button "Speichern"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 11 (+3.0 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Name")).click();
+
+Seitenzustand bei Aktion 12:
+    - generic:
+      - heading "Mitglied anlegen" [level=1]
+      - generic:
+        - generic:
+          - text: Name
+          - textbox "Name" [active]: Erika Beispiel
+        - generic:
+          - text: Geburtsdatum
+          - textbox "Geburtsdatum"
+        - button "Speichern"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 12 (+3.3 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Name")).fill("Erika Beispiel");
+
+Seitenzustand bei Aktion 13:
+    - generic:
+      - heading "Mitglied anlegen" [level=1]
+      - generic:
+        - generic:
+          - text: Name
+          - textbox "Name": Erika Beispiel
+        - generic:
+          - text: Geburtsdatum
+          - textbox "Geburtsdatum" [active]
+        - button "Speichern"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 13 (+3.4 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Geburtsdatum")).click();
+
+Seitenzustand bei Aktion 14:
+    - generic:
+      - heading "Mitglied anlegen" [level=1]
+      - generic:
+        - generic:
+          - text: Name
+          - textbox "Name": Erika Beispiel
+        - generic:
+          - text: Geburtsdatum
+          - textbox "Geburtsdatum" [active]: 01.02.1980
+        - button "Speichern"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 14 (+3.6 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Geburtsdatum")).fill("01.02.1980");
+
+Seitenzustand bei Aktion 15:
+    - generic:
+      - heading "Mitglied anlegen" [level=1]
+      - generic:
+        - generic:
+          - text: Name
+          - textbox "Name": Erika Beispiel
+        - generic:
+          - text: Geburtsdatum
+          - textbox "Geburtsdatum": 01.02.1980
+        - button "Speichern" [active]
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 15 (+3.8 s): page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Speichern")).click();
+
+Knopf „bestanden“ (+4.2 s)
+
+Seitenzustand bei Aktion 16:
+    - generic:
+      - heading "Mitglied anlegen" [level=1]
+      - status: "Mitglied 1001 angelegt: Erika Beispiel"
+      - paragraph:
+        - link "Zur Startseite" [active] [cursor=pointer]:
+          - /url: /start
+
+Aktion 16 (+4.6 s): page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Zur Startseite")).click();
+
+Seitenzustand bei Aktion 17:
+    - generic:
+      - heading "Willkommen, Tester Eins" [level=1]
+      - navigation:
+        - list:
+          - listitem:
+            - link "Mitglied anlegen" [cursor=pointer]:
+              - /url: /mitglied
+          - listitem:
+            - link "Ausleihe" [active] [cursor=pointer]:
+              - /url: /ausleihe
+          - listitem:
+            - link "Buchsuche" [cursor=pointer]:
+              - /url: /suche
+          - listitem:
+            - link "Mein Profil" [cursor=pointer]:
+              - /url: /profil
+
+Aktion 17 (+4.8 s): page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Ausleihe")).click();
+
+Seitenzustand bei Aktion 18:
+    - generic:
+      - heading "Ausleihe" [level=1]
+      - generic:
+        - generic:
+          - text: Mitgliedsnummer
+          - textbox "Mitgliedsnummer" [active]
+        - generic:
+          - text: Buch
+          - combobox "Buch":
+            - option "-" [selected]
+            - option "Das Wetter im Gebirge"
+            - option "Märchen aus dem Nordwald"
+        - button "Ausleihen"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 18 (+5.0 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Mitgliedsnummer")).click();
+
+Seitenzustand bei Aktion 19:
+    - generic:
+      - heading "Ausleihe" [level=1]
+      - generic:
+        - generic:
+          - text: Mitgliedsnummer
+          - textbox "Mitgliedsnummer" [active]: "1001"
+        - generic:
+          - text: Buch
+          - combobox "Buch":
+            - option "-" [selected]
+            - option "Das Wetter im Gebirge"
+            - option "Märchen aus dem Nordwald"
+        - button "Ausleihen"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 19 (+5.1 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Mitgliedsnummer")).fill("1001");
+
+Seitenzustand bei Aktion 20:
+    - generic:
+      - heading "Ausleihe" [level=1]
+      - generic:
+        - generic:
+          - text: Mitgliedsnummer
+          - textbox "Mitgliedsnummer" [active]: "1001"
+        - generic:
+          - text: Buch
+          - combobox "Buch":
+            - option "-"
+            - option "Das Wetter im Gebirge" [selected]
+            - option "Märchen aus dem Nordwald"
+        - button "Ausleihen"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 20 (+5.2 s): page.getByLabel("Buch - Das Wetter im Gebirge").selectOption("wetter");
+
+Seitenzustand bei Aktion 21:
+    - generic:
+      - heading "Ausleihe" [level=1]
+      - generic:
+        - generic:
+          - text: Mitgliedsnummer
+          - textbox "Mitgliedsnummer": "1001"
+        - generic:
+          - text: Buch
+          - combobox "Buch":
+            - option "-"
+            - option "Das Wetter im Gebirge" [selected]
+            - option "Märchen aus dem Nordwald"
+        - button "Ausleihen" [active]
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 21 (+5.3 s): page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Ausleihen")).click();
+
+Knopf „bestanden“ (+5.7 s)
+
+Seitenzustand bei Aktion 22:
+    - generic:
+      - heading "Ausleihe" [level=1]
+      - status: „Das Wetter im Gebirge“ ausgeliehen an Erika Beispiel bis 19.12.2026
+      - paragraph:
+        - link "Zur Startseite" [active] [cursor=pointer]:
+          - /url: /start
+
+Aktion 22 (+6.1 s): page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Zur Startseite")).click();
+
+Seitenzustand bei Aktion 23:
+    - generic:
+      - heading "Willkommen, Tester Eins" [level=1]
+      - navigation:
+        - list:
+          - listitem:
+            - link "Mitglied anlegen" [cursor=pointer]:
+              - /url: /mitglied
+          - listitem:
+            - link "Ausleihe" [cursor=pointer]:
+              - /url: /ausleihe
+          - listitem:
+            - link "Buchsuche" [active] [cursor=pointer]:
+              - /url: /suche
+          - listitem:
+            - link "Mein Profil" [cursor=pointer]:
+              - /url: /profil
+
+Aktion 23 (+6.3 s): page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Buchsuche")).click();
+
+Seitenzustand bei Aktion 24:
+    - generic:
+      - heading "Buchsuche" [level=1]
+      - generic:
+        - generic:
+          - text: Suchbegriff
+          - textbox "Suchbegriff" [active]
+        - button "Suchen"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 24 (+6.5 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Suchbegriff")).click();
+
+Seitenzustand bei Aktion 25:
+    - generic:
+      - heading "Buchsuche" [level=1]
+      - generic:
+        - generic:
+          - text: Suchbegriff
+          - textbox "Suchbegriff" [active]: Märchen
+        - button "Suchen"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 25 (+6.7 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Suchbegriff")).fill("Märchen");
+
+Seitenzustand bei Aktion 26:
+    - generic:
+      - heading "Buchsuche" [level=1]
+      - generic:
+        - generic:
+          - text: Suchbegriff
+          - textbox "Suchbegriff": Märchen
+        - button "Suchen" [active]
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 26 (+6.8 s): page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Suchen")).click();
+
+Knopf „nicht bestanden“ (+7.2 s), Grund: „Märchen aus dem Nordwald“ wird mit dem Suchbegriff „Märchen“ nicht gefunden.
+
+Seitenzustand bei Aktion 27:
+    - generic:
+      - heading "Buchsuche" [level=1]
+      - status: Keine Treffer
+      - paragraph:
+        - link "Zur Startseite" [active] [cursor=pointer]:
+          - /url: /start
+
+Aktion 27 (+7.6 s): page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Zur Startseite")).click();
+
+Seitenzustand bei Aktion 28:
+    - generic:
+      - heading "Willkommen, Tester Eins" [level=1]
+      - navigation:
+        - list:
+          - listitem:
+            - link "Mitglied anlegen" [cursor=pointer]:
+              - /url: /mitglied
+          - listitem:
+            - link "Ausleihe" [cursor=pointer]:
+              - /url: /ausleihe
+          - listitem:
+            - link "Buchsuche" [cursor=pointer]:
+              - /url: /suche
+          - listitem:
+            - link "Mein Profil" [active] [cursor=pointer]:
+              - /url: /profil
+
+Aktion 28 (+7.8 s): page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Mein Profil")).click();
+
+Seitenzustand bei Aktion 29:
+    - generic:
+      - heading "Mein Profil" [level=1]
+      - generic:
+        - generic:
+          - text: Telefon
+          - textbox "Telefon" [active]
+        - generic:
+          - text: E-Mail
+          - textbox "E-Mail"
+        - button "Speichern"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 29 (+8.0 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Telefon")).click();
+
+Seitenzustand bei Aktion 30:
+    - generic:
+      - heading "Mein Profil" [level=1]
+      - generic:
+        - generic:
+          - text: Telefon
+          - textbox "Telefon" [active]: 0123 456789
+        - generic:
+          - text: E-Mail
+          - textbox "E-Mail"
+        - button "Speichern"
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 30 (+8.2 s): page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Telefon")).fill("0123 456789");
+
+Seitenzustand bei Aktion 31:
+    - generic:
+      - heading "Mein Profil" [level=1]
+      - generic:
+        - generic:
+          - text: Telefon
+          - textbox "Telefon": 0123 456789
+        - generic:
+          - text: E-Mail
+          - textbox "E-Mail"
+        - button "Speichern" [active]
+      - paragraph:
+        - link "Zur Startseite" [cursor=pointer]:
+          - /url: /start
+
+Aktion 31 (+8.3 s): page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Speichern")).click();
+
+Seitenzustand am Ende der Sitzung:
+    - heading "Mein Profil" [level=1]
+    - status: Profil gespeichert
+    - paragraph:
+      - link "Zur Startseite":
+        - /url: /start
+
+Ende der Sitzung (+8.4 s)
