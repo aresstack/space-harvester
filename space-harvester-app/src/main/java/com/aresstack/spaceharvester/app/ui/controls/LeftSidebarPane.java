@@ -60,6 +60,11 @@ public final class LeftSidebarPane extends ComicSplitPane {
         return primary;
     }
 
+    /** Die Reiter der Leiste, falls ihr Inhalt welche für die Knopfleiste des Trenners hat; sonst {@code null}. */
+    public SideViews views() {
+        return primary instanceof SideViews views ? views : null;
+    }
+
     /**
      * Klappt die Leiste über ihren Knopf zu. Der Trenner verschwindet dabei ganz (Angelo 28.11.2026): Ein sichtbarer
      * Trenner ließ sich weiter aufziehen, und die Leiste stand danach falsch. Wieder auf geht sie nur über den Knopf.

@@ -925,6 +925,13 @@ public final class MainWindow implements AppContext.Navigator {
         stage.putClientProperty(com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.HOST,
                 (Runnable) this::refreshDrawerToggle);
         leftPearls.onLayout(() -> leftRail.rests());
+        // Zurück in der Leiste zeigt sie den Reiter, dessen Bereich eben noch offen war.
+        leftPearls.onAttach((tool, wasOpen) -> {
+            if (wasOpen && viewNames.containsKey(tool) && seatedViews != null) {
+                seatedViews.show(viewNames.get(tool));
+                placeExplorerSwitch();
+            }
+        });
         split.onPrimary(this::placeLeft);
         arrange(perspectives.current() == null ? null : perspectives.current().id());
         // Die wiederhergestellte Anordnung gilt auch für die Bereiche: Jeder steht in der Leiste seines Rands.
@@ -985,7 +992,11 @@ public final class MainWindow implements AppContext.Navigator {
         // den linken Fensterrand, und ein Klick dort klappt sie wieder auf (Angelo 27.11.2026).
         explorer.view.onAgain(name -> toggleDrawer());
         explorer.view.onSelect(name -> {
-            if (leftHost().isLeftCollapsed() && (explorerDrawer() || PANE_TOOL.equals(name))) {
+            if (viewNames.containsKey(name) && seatedViews != null) {
+                seatedViews.show(viewNames.get(name));
+            }
+            if (leftHost().isLeftCollapsed()
+                    && (explorerDrawer() || PANE_TOOL.equals(name) || viewNames.containsKey(name))) {
                 toggleDrawer();
             }
         });
@@ -1168,9 +1179,107 @@ public final class MainWindow implements AppContext.Navigator {
                 : SIDE_ANALYSES.equals(mode) ? analysesSidebar : chatSidebar;
     }
 
-    /** Der Bereich, den eine Kugel öffnet, gleich von welcher Leiste ihr Werkzeug stammt. */
+    /** Der Bereich, den eine Kugel öffnet, gleich von welcher Leiste ihr Werkzeug stammt; ohne Bereich {@code null}. */
     private JComponent pearlArea(String tool) {
-        return sideTool(tool) ? sideArea(sideModeOf(tool)) : explorer.area(tool);
+        if (sideTool(tool)) {
+            return sideArea(sideModeOf(tool));
+        }
+        String view = viewNames.get(tool);
+        if (view == null) {
+            return explorer.area(tool);
+        }
+        // Während die Kugeln einer verlassenen Leiste heimkehren, hat ihr Reiter keinen Bereich mehr.
+        return seatedViews == null ? null : seatedViews.area(view);
+    }
+
+    /** Trennt die Art einer Leiste vom Namen ihres Reiters im Namen des Werkzeugs, etwa „Datasets · Gliederung“. */
+    private static final String VIEW_SEPARATOR = " · ";
+
+    /** Je Werkzeug eines Reiters ({@link SideViews}) dessen Name in seiner Leiste. */
+    private final java.util.Map<String, String> viewNames = new java.util.HashMap<>();
+    /** Je Werkzeug eines Reiters die Art seiner Leiste. */
+    private final java.util.Map<String, String> viewKinds = new java.util.HashMap<>();
+    /** Die Reiter, deren herausgezogene Bereiche gerade an den Rändern stehen; ohne solche Leiste {@code null}. */
+    private com.aresstack.spaceharvester.app.ui.controls.SideViews seatedViews;
+
+    /** Die Reiter der linken Leiste, die gerade gilt; {@code null}, wenn sie keine für die Knopfleiste hat. */
+    private com.aresstack.spaceharvester.app.ui.controls.SideViews leftViews() {
+        if (split == null || perspectives == null || explorerDrawer()) {
+            return null;
+        }
+        var host = leftHost();
+        return host == split ? null : host.views();
+    }
+
+    private static String viewTool(com.aresstack.spaceharvester.app.ui.controls.SideViews views, String name) {
+        return views.kind() + VIEW_SEPARATOR + name;
+    }
+
+    /** Meldet die Reiter einer Art von Leiste einmal als Werkzeuge der linken Kette an. */
+    private void knowViews(com.aresstack.spaceharvester.app.ui.controls.SideViews views) {
+        if (views == null || viewKinds.containsValue(views.kind())) {
+            return;
+        }
+        for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : views.views()) {
+            String tool = viewTool(views, view.name());
+            viewNames.put(tool, view.name());
+            viewKinds.put(tool, views.kind());
+            leftPearls.tool(tool, view.icon(), view.tip());
+            if (view.fixed()) {
+                leftPearls.keep(tool);
+            }
+        }
+    }
+
+    /**
+     * Die Reiter der Leiste, die gerade gilt, stehen dort, wo ihr Werkzeug steht: als Kugel in ihrem eigenen Bereich
+     * am Rand der Kugel, sonst in der Leiste. Gilt eine andere Leiste (anderer Bereich, andere Sitzung), kehren die
+     * Reiter der alten in sie zurück.
+     */
+    private void seatViews() {
+        com.aresstack.spaceharvester.app.ui.controls.SideViews views = leftViews();
+        if (seatedViews != null && seatedViews != views) {
+            com.aresstack.spaceharvester.app.ui.controls.SideViews old = seatedViews;
+            old.onViews(null);
+            for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : old.views()) {
+                if (!view.fixed()) {
+                    JComponent area = old.area(view.name());
+                    if (area.getParent() != null) {
+                        area.getParent().remove(area);
+                    }
+                    old.standalone(view.name(), false);
+                }
+            }
+        }
+        seatedViews = views;
+        if (views == null) {
+            return;
+        }
+        views.onViews(() -> {
+            if (!seating) {
+                refreshDrawerToggle();
+            }
+        });
+        seating = true;
+        try {
+            seatActive(views);
+        } finally {
+            seating = false;
+        }
+    }
+
+    /** Solange die Reiter gestellt werden, melden sie ihren Wechsel nicht zurück. */
+    private boolean seating;
+
+    private void seatActive(com.aresstack.spaceharvester.app.ui.controls.SideViews views) {
+        for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : views.views()) {
+            String tool = viewTool(views, view.name());
+            boolean out = leftPearls.pearl(tool);
+            views.standalone(view.name(), out);
+            if (out) {
+                seat(views.area(view.name()), leftPearls.host(tool) == leftPearls ? leftHostStack() : sideStack);
+            }
+        }
     }
 
     /** Stellt einen Bereich in den Stapel seines Rands. */
@@ -1222,6 +1331,7 @@ public final class MainWindow implements AppContext.Navigator {
         }
         // Die herausgezogenen Hälften des Explorers stehen ebenso am Rand ihrer Kugel, sonst in seinem Stapel.
         if (leftPearls != null) {
+            seatViews();
             for (String tab : explorer.standaloneTabs()) {
                 if (leftPearls.pearl(tab)) {
                     seat(explorer.area(tab), leftPearls.host(tab) == leftPearls ? leftHostStack() : sideStack);
@@ -1243,7 +1353,7 @@ public final class MainWindow implements AppContext.Navigator {
                 if (chatOpen || sidePearls.openPearls().isEmpty()) {
                     areas.add(sideDeck);
                 }
-            } else if (sidePearls.open(unit)) {
+            } else if (sidePearls.open(unit) && pearlArea(unit) != null) {
                 areas.add(pearlArea(unit));
             }
         }
@@ -1276,7 +1386,7 @@ public final class MainWindow implements AppContext.Navigator {
                 if (own != null && (!any || !host.isLeftCollapsed())) {
                     areas.add(own);
                 }
-            } else if (leftPearls.open(unit)) {
+            } else if (leftPearls.open(unit) && pearlArea(unit) != null) {
                 areas.add(pearlArea(unit));
             }
         }
@@ -1560,7 +1670,26 @@ public final class MainWindow implements AppContext.Navigator {
     private void offerLeft() {
         boolean drawer = explorerDrawer();
         boolean own = !drawer && leftHost() != split;
-        leftPearls.offer(tool -> PANE_TOOL.equals(tool) ? own : drawer);
+        com.aresstack.spaceharvester.app.ui.controls.SideViews views = leftViews();
+        knowViews(views);
+        leftPearls.offer(tool -> {
+            String kind = viewKinds.get(tool);
+            if (kind != null) {
+                return views != null && kind.equals(views.kind()) && views.offered(viewNames.get(tool));
+            }
+            // Eine Leiste mit eigenen Reitern braucht das eine Symbol „Seitenleiste“ nicht.
+            return PANE_TOOL.equals(tool) ? own && views == null : drawer;
+        });
+    }
+
+    /**
+     * Wofür die Anordnung der Kugeln gemerkt wird: je Perspektive und, wo die linke Leiste eigene Reiter hat, je Art
+     * dieser Leiste (ihre Reiter gibt es nur dort).
+     */
+    private String arrangeKey() {
+        com.aresstack.spaceharvester.app.ui.controls.SideViews views = leftViews();
+        String perspective = perspectives.current().id();
+        return views == null ? perspective : perspective + "." + views.kind();
     }
 
     /**
@@ -1573,12 +1702,14 @@ public final class MainWindow implements AppContext.Navigator {
         boolean own = !drawer && host != split;
         offerLeft();
         if (own) {
-            // Die Leiste einer anderen Perspektive: ihr eines Symbol zeigt, ob sie offen ist.
+            // Die Leiste einer anderen Perspektive: Ihr Symbol zeigt, ob sie offen ist, und mit eigenen Reitern,
+            // welchen sie zeigt.
+            com.aresstack.spaceharvester.app.ui.controls.SideViews views = host.views();
             explorer.view.vertical(true);
             if (host.isLeftCollapsed()) {
                 explorer.view.clear();
             } else {
-                explorer.view.show(PANE_TOOL);
+                explorer.view.show(views == null ? PANE_TOOL : viewTool(views, views.shown()));
             }
         } else if (drawer && split.isLeftCollapsed()) {
             explorer.switchAway();
@@ -1770,6 +1901,12 @@ public final class MainWindow implements AppContext.Navigator {
     private void refreshDrawerToggle() {
         if (switcher == null || split == null || perspectives == null) {
             return;
+        }
+        if (leftPearls != null && perspectives.current() != null && !arranging
+                && !arrangeKey().equals(arrangedFor)) {
+            // Eine Leiste anderer Art gilt (anderer Bereich des Command Deck): Ihre Reiter haben ihre eigene Anordnung.
+            arrange(arrangeKey());
+            sideChanged();
         }
         placeExplorerSwitch();
         if (explorerDrawer()) {

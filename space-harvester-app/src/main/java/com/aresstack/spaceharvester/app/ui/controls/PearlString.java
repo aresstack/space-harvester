@@ -121,7 +121,7 @@ public final class PearlString {
         if (RAIL.equals(unit)) {
             return RAIL;
         }
-        int number = guests.getOrDefault(unit, this).tools().indexOf(unit);
+        int number = guests.getOrDefault(unit, this).numbered().indexOf(unit);
         return number < 0 ? null : (guests.containsKey(unit) ? GUEST : "") + number;
     }
 
@@ -133,8 +133,8 @@ public final class PearlString {
         PearlString origin = guest ? other : this;
         try {
             int number = Integer.parseInt(guest ? code.substring(GUEST.length()) : code);
-            return origin == null || number < 0 || number >= origin.tools().size() ? null
-                    : origin.tools().get(number);
+            return origin == null || number < 0 || number >= origin.numbered().size() ? null
+                    : origin.numbered().get(number);
         } catch (NumberFormatException unreadable) {
             return null;
         }
@@ -230,6 +230,17 @@ public final class PearlString {
 
     private final Set<String> unoffered = new java.util.HashSet<>();
 
+    /**
+     * Die Werkzeuge, nach denen {@link #placement} und {@link #seats} zählen: die gerade angebotenen in der
+     * Reihenfolge ihrer Anmeldung. So bleibt die Nummer eines Werkzeugs dieselbe, gleich wie viele Werkzeuge anderer
+     * Leisten vor ihm angemeldet wurden.
+     */
+    private List<String> numbered() {
+        List<String> names = new ArrayList<>(tools.keySet());
+        names.removeAll(unoffered);
+        return names;
+    }
+
     /** Ob dieses Symbol der Leiste sie nicht verlassen kann: das letzte oder ein festes ({@link #keep}). */
     private boolean stays(String name) {
         return rail.names().size() == 1 || kept.contains(name);
@@ -320,7 +331,8 @@ public final class PearlString {
 
     /** Eine Kugel kam zurück in die Leiste; {@code wasOpen} sagt, ob ihr Bereich dabei offen war. */
     public void onAttach(BiConsumer<String, Boolean> listener) {
-        this.attached = listener;
+        BiConsumer<String, Boolean> before = attached;
+        this.attached = before.andThen(listener);
     }
 
     private void changed() {
@@ -611,7 +623,7 @@ public final class PearlString {
                 // Gezählt wird in der Kette, der das Werkzeug gehört; ein Gast vom anderen Rand trägt das Zeichen
                 // davor, damit er nicht mit einem eigenen Werkzeug derselben Nummer verwechselt wird.
                 text.append(guests.containsKey(unit) ? GUEST : "")
-                        .append(guests.getOrDefault(unit, this).tools().indexOf(unit)).append(':')
+                        .append(guests.getOrDefault(unit, this).numbered().indexOf(unit)).append(':')
                         .append(open.contains(unit) ? 1 : 0);
             }
         }
@@ -646,7 +658,7 @@ public final class PearlString {
             if (origin == null) {
                 continue;
             }
-            List<String> names = origin.tools();
+            List<String> names = origin.numbered();
             try {
                 int number = Integer.parseInt(guest ? fields[0].substring(GUEST.length()) : fields[0]);
                 // Das letzte Symbol bleibt in der Leiste.
