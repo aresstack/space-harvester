@@ -15,8 +15,46 @@ concurrency:
   group: build-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Neue Bibliotheken kommen per Gradle aus Maven Central. In PR-Läufen ist der Gradle-Cache von setup-gradle nur lesbar;
+# früher lud deshalb jeder der sechs Jobs neue Abhängigkeiten selbst, und ein einzelnes 429 von Maven Central machte
+# den ganzen Lauf rot (#1784, 28.11.). Jetzt lädt der Job dependencies sie einmal und legt sie im Actions-Cache ab
+# (auch in PRs beschreibbar); die übrigen Jobs stellen genau diesen Stand wieder her.
+env:
+  DEPENDENCY_CACHE_PATHS: |
+    ~/.gradle/caches/modules-2
+    ~/.gradle/wrapper/dists
+
 jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Schlüssel aus den Build-Dateien
+        id: key
+        run: echo "key=gradle-deps-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', '**/gradle-wrapper.properties', 'gradle/*.toml', '**/gradle.properties') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DEPENDENCY_CACHE_PATHS }}
+          key: ${{ steps.key.outputs.key }}
+      - name: Alle Abhängigkeiten laden
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./gradlew resolveDependencies --console=plain
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DEPENDENCY_CACHE_PATHS }}
+          key: ${{ steps.key.outputs.key }}
   build:
+    needs: dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Bewusst ohne Secrets: Tests laufen gegen Fake-Confluence und temporäre Verzeichnisse (#15).
@@ -27,6 +65,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      # Abhängigkeiten aus dem Job dependencies, nicht noch einmal je Job von Maven Central
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DEPENDENCY_CACHE_PATHS }}
+          key: ${{ needs.dependencies.outputs.key }}
+          fail-on-cache-miss: true
       - run: ./gradlew build --console=plain
       # Kopien in enterprise-ai-sources, comic-controls und enterprise-ai-keepass gegen den festgehaltenen Upstream-Commit prüfen (siehe UPSTREAM.md)
       - run: enterprise-ai-sources/sync-from-upstream.sh verify
@@ -63,6 +107,7 @@ jobs:
   # Browser-Installation und ohne gewählte Programmdatei (Erkennung an den üblichen Orten): echter Start, dauerhaftes
   # Profil, Zurück/Vor ohne BFCache (playwright4j#79), gemeldetes Add-on. Ein fehlender Firefox schlägt fehl.
   browser-runtime-firefox:
+    needs: dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -78,6 +123,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      # Abhängigkeiten aus dem Job dependencies, nicht noch einmal je Job von Maven Central
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DEPENDENCY_CACHE_PATHS }}
+          key: ${{ needs.dependencies.outputs.key }}
+          fail-on-cache-miss: true
       - name: Firefox des Runners
         id: firefox
         run: |
@@ -116,6 +167,7 @@ jobs:
   # Der erste Browser-Schritt eines Chats im Profil Intern wie in der App (Seite öffnen und interne Suche in einer
   # Runde), mit dem Firefox des Runners, auch unter Unternehmensrichtlinien wie auf dem Dienstrechner.
   chat-browser-firefox:
+    needs: dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -129,6 +181,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      # Abhängigkeiten aus dem Job dependencies, nicht noch einmal je Job von Maven Central
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DEPENDENCY_CACHE_PATHS }}
+          key: ${{ needs.dependencies.outputs.key }}
+          fail-on-cache-miss: true
       - name: Firefox des Runners
         id: firefox
         run: |
@@ -158,6 +216,7 @@ jobs:
   # WebDriver BiDi, Testfall speichern/laden/bearbeiten, Wiedergabe mit Assertions und Trace. Ein fehlender Firefox
   # schlägt fehl (kein übersprungener Test).
   proving-ground-firefox:
+    needs: dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -167,6 +226,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      # Abhängigkeiten aus dem Job dependencies, nicht noch einmal je Job von Maven Central
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DEPENDENCY_CACHE_PATHS }}
+          key: ${{ needs.dependencies.outputs.key }}
+          fail-on-cache-miss: true
       - name: Firefox des Runners
         run: firefox --version
       - name: Aufnehmen und Abspielen mit Firefox
