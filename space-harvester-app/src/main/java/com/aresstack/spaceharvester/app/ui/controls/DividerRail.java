@@ -26,7 +26,7 @@ import javax.swing.plaf.basic.BasicSplitPaneUI;
  */
 public final class DividerRail {
 
-    private final JSplitPane pane;
+    private JSplitPane pane;
     private final JComponent rail;
     private final EdgeOverlay overlay;
     private final JComponent slot;
@@ -57,34 +57,69 @@ public final class DividerRail {
                 follow();
             }
         });
+        attach();
+    }
+
+    private final ComponentAdapter moved = new ComponentAdapter() {
+        @Override
+        public void componentMoved(ComponentEvent event) {
+            follow();
+        }
+
+        @Override
+        public void componentResized(ComponentEvent event) {
+            follow();
+        }
+    };
+    private final HierarchyBoundsAdapter around = new HierarchyBoundsAdapter() {
+        @Override
+        public void ancestorMoved(HierarchyEvent event) {
+            follow();
+        }
+
+        @Override
+        public void ancestorResized(HierarchyEvent event) {
+            follow();
+        }
+    };
+    private final java.beans.PropertyChangeListener sized = event -> follow();
+
+    private void attach() {
         Component divider = divider();
         if (divider != null) {
-            divider.addComponentListener(new ComponentAdapter() {
-                @Override
-                public void componentMoved(ComponentEvent event) {
-                    follow();
-                }
-
-                @Override
-                public void componentResized(ComponentEvent event) {
-                    follow();
-                }
-            });
-            divider.addHierarchyBoundsListener(new HierarchyBoundsAdapter() {
-                @Override
-                public void ancestorMoved(HierarchyEvent event) {
-                    follow();
-                }
-
-                @Override
-                public void ancestorResized(HierarchyEvent event) {
-                    follow();
-                }
-            });
+            divider.addComponentListener(moved);
+            divider.addHierarchyBoundsListener(around);
         }
-        pane.addPropertyChangeListener(JSplitPane.DIVIDER_SIZE_PROPERTY, event -> follow());
-        ComicDivider.grip(pane, false);
+        pane.addPropertyChangeListener(JSplitPane.DIVIDER_SIZE_PROPERTY, sized);
+        ComicDivider.grip(pane, !active);
         gap();
+    }
+
+    /**
+     * Setzt die Knopfleiste auf den Trenner einer anderen Leiste (Angelo 28.11.2026: jede Perspektive hat ihre
+     * eigene linke Leiste, die Kette am Rand ist dieselbe). Der bisherige Trenner zeigt wieder seinen gelben Griff.
+     */
+    public void target(JSplitPane next) {
+        if (next == pane) {
+            return;
+        }
+        Component divider = divider();
+        if (divider != null) {
+            divider.removeComponentListener(moved);
+            divider.removeHierarchyBoundsListener(around);
+        }
+        pane.removePropertyChangeListener(JSplitPane.DIVIDER_SIZE_PROPERTY, sized);
+        ComicDivider.grip(pane, true);
+        ComicDivider.gap(pane, 0, 0);
+        ComicDivider.gaps(pane, java.util.List.of());
+        pane = next;
+        attach();
+        follow();
+    }
+
+    /** Der Trenner, auf dem die Knopfleiste gerade sitzt. */
+    public JSplitPane target() {
+        return pane;
     }
 
     /** Die Linie des Trenners ist hinter der Knopfleiste unterbrochen, damit sie nicht durchscheint. */

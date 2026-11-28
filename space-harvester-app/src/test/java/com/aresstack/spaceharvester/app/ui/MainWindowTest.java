@@ -722,6 +722,138 @@ class MainWindowTest {
      * Angelo 28.11.2026: Ein Symbol der rechten Knopfleiste lässt sich als Kugel herauslösen. Die Kugel öffnet ihren
      * eigenen Bereich neben dem der Leiste; beide teilen sich die Höhe. Zurück in der Leiste schaltet sie wieder um.
      */
+    /**
+     * Angelo 28.11.2026: Im Proving Ground hatte die linke Leiste nur einen Trenner mit gelbem Griff, keine Knöpfe.
+     * Die Kette des linken Rands sitzt in jeder Perspektive auf dem Trenner der Leiste, die dort gilt, mit einem
+     * Symbol für diese Leiste; die Bereiche der Kugeln stehen in ihr.
+     */
+    @Test
+    void inEveryPerspectiveTheLeftSidebarCarriesTheStringOfPearlsOnItsOwnDivider() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                """.formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        MainWindow[] made = new MainWindow[1];
+        JPanel[] shown = new JPanel[1];
+        String chat = com.aresstack.spaceharvester.app.ui.content.ChatSidebar.TITLE;
+        String proving = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.PROVING_GROUND;
+        String deck = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.COMMAND_DECK;
+        String harvester = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.HARVESTER;
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                made[0] = new MainWindow(context);
+                shown[0] = made[0].content(() -> { }, () -> { });
+                shown[0].setSize(1400, 820);
+                layoutAll(shown[0]);
+                // Im Space Harvester: die drei Symbole des Explorers auf dem Trenner des Fensters.
+                assertThat(made[0].explorer().view.names()).containsExactly(Explorer.SOURCES_TAB,
+                        Explorer.FAVORITES_TAB, Explorer.ARTIFACTS_TAB);
+                assertThat(made[0].leftRail().target()).isSameAs(made[0].split());
+                made[0].perspectives().select(proving);
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                JPanel surface = shown[0];
+                layoutAll(surface);
+                layoutAll(surface);
+                com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane pane =
+                        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.activeIn(window.stage());
+                assertThat(pane).isNotNull().isNotSameAs(window.split());
+                // Die Knopfleiste zeigt das Symbol dieser Leiste, gewählt, und ersetzt den gelben Griff.
+                assertThat(window.explorer().view.names()).containsExactly(MainWindow.PANE_TOOL);
+                assertThat(window.explorer().view.selected()).isEqualTo(MainWindow.PANE_TOOL);
+                assertThat(window.leftRail().target()).isSameAs(pane);
+                assertThat(window.leftRail().active()).isTrue();
+                assertThat(window.leftRail().onDivider()).isTrue();
+                assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.grip(pane)).isFalse();
+                assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.grip(window.split()))
+                        .as("der Trenner des Fensters hat wieder seinen Griff").isTrue();
+                Component rail = window.explorer().view;
+                Component line = ((javax.swing.plaf.basic.BasicSplitPaneUI) pane.getUI()).getDivider();
+                java.awt.Rectangle railAt = SwingUtilities.convertRectangle(rail.getParent(), rail.getBounds(),
+                        surface);
+                java.awt.Rectangle lineAt = SwingUtilities.convertRectangle(line.getParent(), line.getBounds(),
+                        surface);
+                assertThat(railAt.x + railAt.width / 2).isEqualTo(lineAt.x + lineAt.width / 2);
+                assertThat(rail.isShowing() || rail.getWidth() > 0).isTrue();
+
+                // Eine Kugel von rechts steht mit ihrem Bereich in dieser Leiste, unter deren eigenem Inhalt.
+                window.chatOpen(true);
+                window.sidePearls().move(chat, window.leftPearls(), 1);
+                layoutAll(surface);
+                layoutAll(surface);
+                Component chatArea = find(surface,
+                        com.aresstack.spaceharvester.app.ui.content.ChatSidebar.class).get(0);
+                assertThat(chatArea.getParent()).isSameAs(pane.stack());
+                assertThat(pane.stack().shown()).containsExactly(pane.primary(), chatArea);
+                assertThat(window.split().isLeftCollapsed()).as("die Leiste des Fensters bleibt zu").isTrue();
+                assertThat(window.leftStack().shown()).doesNotContain(chatArea);
+
+                // Ein zweiter Klick auf das Symbol klappt den eigenen Inhalt zu; die Kugel hält die Leiste offen.
+                window.explorer().view.button(MainWindow.PANE_TOOL).doClick();
+                layoutAll(surface);
+                assertThat(pane.isLeftCollapsed()).isTrue();
+                assertThat(window.explorer().view.selected()).isNull();
+                assertThat(pane.stack().shown()).containsExactly(chatArea);
+                window.explorer().view.button(MainWindow.PANE_TOOL).doClick();
+                layoutAll(surface);
+                assertThat(pane.isLeftCollapsed()).isFalse();
+                assertThat(pane.stack().shown()).containsExactly(pane.primary(), chatArea);
+
+                // Zurück im Space Harvester: die Leiste des Proving Ground zeigt wieder nur ihren Inhalt.
+                window.perspectives().select(harvester);
+                layoutAll(surface);
+                assertThat(window.leftRail().target()).isSameAs(window.split());
+                assertThat(window.explorer().view.names()).containsExactly(Explorer.SOURCES_TAB,
+                        Explorer.FAVORITES_TAB, Explorer.ARTIFACTS_TAB);
+                assertThat(window.explorer().view.selected()).isEqualTo(Explorer.SOURCES_TAB);
+                assertThat(pane.stack().shown()).containsExactly(pane.primary());
+                assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.grip(pane)).isTrue();
+                window.perspectives().select(deck);
+            });
+            // Jeder Bereich des Command Deck: mit eigener Leiste trägt sie die Kette, ohne steht die Kette am Rand.
+            for (com.aresstack.spaceharvester.app.ui.deck.DeckArea area
+                    : com.aresstack.spaceharvester.app.ui.deck.DeckArea.values()) {
+                SwingUtilities.invokeAndWait(() -> made[0].commandDeck().show(area));
+                SwingUtilities.invokeAndWait(() -> { });
+                SwingUtilities.invokeAndWait(() -> {
+                    MainWindow window = made[0];
+                    layoutAll(shown[0]);
+                    com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane pane =
+                            com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.activeIn(window.stage());
+                    if (pane == null) {
+                        assertThat(window.leftRail().target()).as(area.name()).isSameAs(window.split());
+                        assertThat(window.explorer().view.names()).as(area.name()).isEmpty();
+                    } else {
+                        assertThat(window.leftRail().target()).as(area.name()).isSameAs(pane);
+                        assertThat(window.explorer().view.names()).as(area.name())
+                                .containsExactly(MainWindow.PANE_TOOL);
+                        assertThat(window.explorer().view.selected()).as(area.name())
+                                .isEqualTo(pane.isLeftCollapsed() ? null : MainWindow.PANE_TOOL);
+                        assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.grip(pane))
+                                .as(area.name()).isFalse();
+                        assertThat(pane.stack().shown()).as(area.name()).contains(pane.primary());
+                    }
+                });
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                for (String perspective : List.of(deck, proving, harvester)) {
+                    window.perspectives().select(perspective);
+                    for (String tool : window.sidePearls().tools()) {
+                        window.sidePearls().home(tool);
+                    }
+                    AppState.shared().put(MainWindow.PEARLS_KEY + "." + perspective, (String) null);
+                }
+                window.chatOpen(true);
+                window.chatOpen(false);
+            });
+        }
+    }
+
     @Test
     void favoritesAndArtifactsLeaveTheSwitchOfTheExplorerAsBallsWithTheirOwnAreaAndFootBar() throws Exception {
         Path config = home.resolve("app.yml");
@@ -744,7 +876,9 @@ class MainWindowTest {
                 Component newFolder = explorer.favoriteView().newFolderButton();
                 Component artifacts = explorer.artifactList().component();
                 assertThat(left.tools()).containsExactly(Explorer.SOURCES_TAB, Explorer.FAVORITES_TAB,
-                        Explorer.ARTIFACTS_TAB);
+                        Explorer.ARTIFACTS_TAB, MainWindow.PANE_TOOL);
+                assertThat(explorer.view.names()).as("das Symbol fremder Leisten steht hier nicht")
+                        .containsExactly(Explorer.SOURCES_TAB, Explorer.FAVORITES_TAB, Explorer.ARTIFACTS_TAB);
                 assertThat(SwingUtilities.isDescendingFrom(favorites, side)).isTrue();
                 assertThat(newFolder.isVisible()).as("in der Leiste nur unter „Favoriten“").isFalse();
 
