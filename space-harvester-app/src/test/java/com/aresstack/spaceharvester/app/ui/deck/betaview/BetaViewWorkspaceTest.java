@@ -125,6 +125,15 @@ class BetaViewWorkspaceTest {
             await(() -> Files.exists(target), "heruntergeladene Datei");
             assertThat(Files.size(target)).isPositive();
             assertThat(onEdt(panel::statusText)).contains("Gespeichert");
+
+            // Eine gespeicherte Suche aus dem Reiter „Gespeichert“ gestartet: Die Leiste zeigt danach die Treffer.
+            SwingUtilities.invokeAndWait(panel::saveSearch);
+            await(() -> panel.search.saved.getSize() == 1, "eine gespeicherte Suche");
+            SwingUtilities.invokeAndWait(() -> {
+                panel.side.show(SearchPane.SAVED);
+                panel.runSaved(panel.search.saved.get(0));
+            });
+            await(() -> SessionPanel.SEARCH.equals(panel.side.shown()), "die Leiste zeigt die Treffer");
         }
     }
 
@@ -517,7 +526,8 @@ class BetaViewWorkspaceTest {
         @Override
         public Optional<NameAndDescription> nameAndDescription(Component parent, String title,
                 NameAndDescription proposal, String action) {
-            return Optional.of(proposal);
+            // Eine neue Suche kommt ohne Vorschlag: Der Test nennt sie selbst.
+            return Optional.of(proposal.name().isEmpty() ? new NameAndDescription("Nachtlauf", "") : proposal);
         }
 
         @Override

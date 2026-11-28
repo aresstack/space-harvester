@@ -152,6 +152,8 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
         after(session.run(saved), result -> {
             search.busy(false, null);
             search.show(result, saved.name(), saved);
+            // Die Treffer stehen im Reiter „Suche“: Aus der Liste „Gespeichert“ gestartet, zeigt die Leiste ihn.
+            side.show(SEARCH);
             serverOrigin = saved;
             info("Gespeicherte Suche „" + saved.name() + "“: " + result.rows().size() + " Treffer");
             // Wie MainframeMate: die Liste neu lesen, denn jede Ausführung verbraucht ihr Formular-Token.
