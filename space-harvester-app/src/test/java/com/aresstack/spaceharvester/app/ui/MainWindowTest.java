@@ -854,6 +854,220 @@ class MainWindowTest {
         }
     }
 
+    /** Eine Seitenleiste mit drei Reitern, wie NDV oder FTP sie haben: der erste ist die Leiste selbst. */
+    private static final class TabbedSide extends JPanel
+            implements com.aresstack.spaceharvester.app.ui.controls.SideViews {
+        private final java.util.Map<String, JPanel> areas = new java.util.LinkedHashMap<>();
+        private final java.util.Set<String> out = new java.util.HashSet<>();
+        private String shown = "Bestand";
+        private Runnable changed = () -> { };
+
+        @Override
+        public String kind() {
+            return "Lager";
+        }
+
+        @Override
+        public List<View> views() {
+            return List.of(new View("Bestand", Glyph.TABLE, "Bestand", true),
+                    new View("Teile", Glyph.STAR, "Teile", false), new View("Plan", Glyph.SIDEBAR, "Plan", false));
+        }
+
+        @Override
+        public String shown() {
+            return shown;
+        }
+
+        @Override
+        public void show(String name) {
+            if (!out.contains(name)) {
+                shown = name;
+            }
+        }
+
+        @Override
+        public JComponent area(String name) {
+            return areas.computeIfAbsent(name, key -> new JPanel());
+        }
+
+        @Override
+        public void standalone(String name, boolean standalone) {
+            if (standalone) {
+                out.add(name);
+                if (name.equals(shown)) {
+                    shown = "Bestand";
+                }
+            } else {
+                out.remove(name);
+            }
+        }
+
+        @Override
+        public void onViews(Runnable listener) {
+            changed = listener == null ? () -> { } : listener;
+        }
+    }
+
+    /**
+     * Angelo 28.11.2026: Die Umschalter der Seitenleisten (Bibliotheken, Ressourcen, Aufrufe, Gliederung …) werden
+     * Perlen. Hat die linke Leiste einer Perspektive eigene Reiter, stehen sie statt des einen Symbols in der
+     * Knopfleiste auf ihrem Trenner; ein Klick zeigt den Reiter, herausgezogen steht er als Kugel mit eigenem Bereich
+     * in der Leiste oder am rechten Rand, und die Anordnung ist je Art der Leiste gemerkt.
+     */
+    @Test
+    void theTabsOfASidebarStandInTheRailOnItsDividerAndLeaveItAsBallsWithTheirOwnArea() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                """.formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        MainWindow[] made = new MainWindow[1];
+        JPanel[] shown = new JPanel[1];
+        TabbedSide[] sides = new TabbedSide[2];
+        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane[] panes =
+                new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane[2];
+        String mission = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.MISSION_CONTROL;
+        String harvester = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.HARVESTER;
+        String key = MainWindow.PEARLS_KEY + "." + mission + ".Lager";
+        String stock = "Lager · Bestand";
+        String parts = "Lager · Teile";
+        String plan = "Lager · Plan";
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                made[0] = new MainWindow(context);
+                shown[0] = made[0].content(() -> { }, () -> { });
+                shown[0].setSize(1400, 820);
+                made[0].perspectives().select(mission);
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                layoutAll(shown[0]);
+                assertThat(window.explorer().view.names()).as("ohne Leiste keine Knopfleiste").isEmpty();
+                // Die Perspektive bekommt eine linke Leiste mit Reitern.
+                Container card = visibleCard(window.stage());
+                for (int index = 0; index < 2; index++) {
+                    sides[index] = new TabbedSide();
+                    panes[index] = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(sides[index],
+                            new JPanel(), 280);
+                    panes[index].setVisible(index == 0);
+                    card.add(panes[index], 0);
+                }
+                ((Runnable) window.stage().getClientProperty(
+                        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.HOST)).run();
+                layoutAll(shown[0]);
+
+                com.aresstack.spaceharvester.app.ui.controls.PearlString left = window.leftPearls();
+                assertThat(window.explorer().view.names()).containsExactly(stock, parts, plan);
+                assertThat(window.explorer().view.selected()).isEqualTo(stock);
+                assertThat(window.leftRail().target()).isSameAs(panes[0]);
+
+                // Ein Klick zeigt den Reiter in der Leiste.
+                window.explorer().view.button(plan).doClick();
+                assertThat(sides[0].shown()).isEqualTo("Plan");
+
+                // Der Reiter der Leiste selbst bleibt in ihr; die anderen werden Kugeln mit eigenem Bereich.
+                left.detach(plan, 1);
+                layoutAll(shown[0]);
+                assertThat(left.pearls()).containsExactly(plan);
+                assertThat(sides[0].out).containsExactly("Plan");
+                assertThat(sides[0].shown()).as("die Leiste zeigt wieder ihren ersten Reiter").isEqualTo("Bestand");
+                assertThat(window.explorer().view.names()).containsExactly(stock, parts);
+                assertThat(window.explorer().view.selected()).isEqualTo(stock);
+                left.open(plan, true);
+                layoutAll(shown[0]);
+                assertThat(panes[0].stack().shown()).containsExactly(sides[0], sides[0].area("Plan"));
+                assertThat(AppState.shared().get(key)).as("gemerkt je Art der Leiste").startsWith("L=R,2:1");
+                // Der Höhenanteil des Bereichs ist je Reiter gemerkt.
+                panes[0].stack().setSize(280, 600);
+                panes[0].stack().doLayout();
+                panes[0].stack().pull(1, 60);
+                double share = panes[0].stack().share(sides[0].area("Plan"));
+                assertThat(share).isLessThan(1.0);
+                assertThat(AppState.shared().get(MainWindow.VIEW_SHARES_KEY)).contains(plan + "=");
+
+                // Am rechten Rand steht der Bereich in der rechten Leiste.
+                left.move(parts, window.sidePearls(), 0);
+                window.sidePearls().open(parts, true);
+                layoutAll(shown[0]);
+                assertThat(sides[0].area("Teile").getParent()).isSameAs(window.sideStack());
+                assertThat(window.sideStack().shown()).contains(sides[0].area("Teile"));
+
+                // Eine zweite Leiste derselben Art (andere Sitzung) übernimmt die Anordnung; die erste hat ihre
+                // Reiter wieder bei sich.
+                panes[0].setVisible(false);
+                panes[1].setVisible(true);
+                ((Runnable) window.stage().getClientProperty(
+                        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.HOST)).run();
+                layoutAll(shown[0]);
+                assertThat(sides[0].out).isEmpty();
+                assertThat(sides[0].area("Plan").getParent()).isNull();
+                assertThat(sides[0].area("Teile").getParent()).isNull();
+                assertThat(sides[1].out).containsExactlyInAnyOrder("Plan", "Teile");
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1], sides[1].area("Plan"));
+                assertThat(panes[1].stack().share(sides[1].area("Plan"))).as("mit dem gemerkten Höhenanteil")
+                        .isCloseTo(panes[0].stack().share(sides[0].area("Plan")),
+                                org.assertj.core.data.Offset.offset(0.01));
+                assertThat(window.sideStack().shown()).contains(sides[1].area("Teile"));
+
+                // Zurück in der Leiste zeigt sie den Reiter, dessen Bereich eben noch offen war, auch wenn nur die
+                // Kugel die Leiste offen hielt.
+                window.explorer().view.button(stock).doClick();
+                layoutAll(shown[0]);
+                assertThat(panes[1].isLeftCollapsed()).isTrue();
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1].area("Plan"));
+                left.attach(plan, 2);
+                layoutAll(shown[0]);
+                assertThat(panes[1].isLeftCollapsed()).isFalse();
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1]);
+                assertThat(sides[1].out).containsExactly("Teile");
+                assertThat(sides[1].shown()).isEqualTo("Plan");
+                assertThat(window.explorer().view.selected()).isEqualTo(plan);
+
+                // Im Space Harvester gibt es diese Reiter nicht, auch nicht als Kugel am rechten Rand.
+                window.perspectives().select(harvester);
+                layoutAll(shown[0]);
+                assertThat(window.explorer().view.names()).containsExactly(Explorer.SOURCES_TAB,
+                        Explorer.FAVORITES_TAB, Explorer.ARTIFACTS_TAB);
+                assertThat(window.sidePearls().pearls()).doesNotContain(parts);
+                assertThat(sides[1].out).isEmpty();
+                assertThat(sides[1].area("Teile").getParent()).isNull();
+
+                // Wieder dort steht alles wie verlassen.
+                window.perspectives().select(mission);
+            });
+            SwingUtilities.invokeAndWait(() -> { });
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                layoutAll(shown[0]);
+                assertThat(window.explorer().view.names()).containsExactly(stock, plan);
+                assertThat(window.sidePearls().pearls()).contains(parts);
+                assertThat(sides[1].out).containsExactly("Teile");
+                assertThat(sides[1].area("Teile").getParent()).isSameAs(window.sideStack());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                for (String tool : window.leftPearls().tools()) {
+                    window.leftPearls().home(tool);
+                }
+                AppState.shared().put(key, (String) null);
+                AppState.shared().put(MainWindow.SEATS_KEY + "." + mission + ".Lager", (String) null);
+                AppState.shared().put(MainWindow.VIEW_SHARES_KEY, (String) null);
+                window.perspectives().select(harvester);
+            });
+        }
+    }
+
+    private static Container visibleCard(Container stage) {
+        for (Component child : stage.getComponents()) {
+            if (child.isVisible() && child instanceof Container card) {
+                return card;
+            }
+        }
+        throw new AssertionError("keine sichtbare Karte");
+    }
+
     @Test
     void favoritesAndArtifactsLeaveTheSwitchOfTheExplorerAsBallsWithTheirOwnAreaAndFootBar() throws Exception {
         Path config = home.resolve("app.yml");
