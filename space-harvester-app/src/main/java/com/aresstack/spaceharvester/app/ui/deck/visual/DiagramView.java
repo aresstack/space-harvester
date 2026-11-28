@@ -7,6 +7,7 @@ import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.controls.MessagePlate;
 import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
 import com.aresstack.spaceharvester.deck.editor.EditorSessions;
+import com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter;
 import com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter.DiagramType;
 import com.aresstack.spaceharvester.mainframe.diagram.SourceDiagrams;
 import com.aresstack.spaceharvester.mainframe.model.JclElement;
@@ -447,9 +448,11 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 mindmapDepth, collapsed, false, targets, outline, ai);
         SourceDiagrams.Result mindmap = SourceDiagrams.generate(text, name, language, DiagramType.MINDMAP,
                 mindmapDepth, collapsed, false, targets, outline, false);
-        var relations = editor.relations(text);
+        var relations = editor.shownRelations();
+        String map = OutlineToMermaidConverter.withCallers(mindmap.mermaid().orElse(""),
+                relations.callers().root().orElse(null), mindmapDepth);
         return ProgramMaterial.program(programId(), name, language.map(Enum::name).orElse(null), flow.details(),
-                mindmap.mermaid().orElse(""), relations, views());
+                map, relations, views());
     }
 
     // ---- Werkzeuge (DiagramTools) ----------------------------------------------------------------------------------
@@ -550,6 +553,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         var preparedOutline = editor.cobolDiagramOutline(text);
         DiagramType wanted = type;
         int depth = mindmapDepth;
+        var callers = editor.shownRelations().callers().root().orElse(null);
         boolean compact = collapsed;
         boolean auto = autoCollapse;
         // Große Quelltexte nur beim Öffnen automatisch kompakt (wie MainframeMate), danach entscheidet der Schalter
@@ -569,8 +573,14 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                             wanted, false);
                 }
                 VisualAction.takeLabelProblem();
-                return SourceDiagrams.generate(text, name, language, wanted, depth, compact, auto, targets,
-                        preparedOutline.get(), ai);
+                SourceDiagrams.Result made = SourceDiagrams.generate(text, name, language, wanted, depth, compact,
+                        auto, targets, preparedOutline.get(), ai);
+                if (made.type() != DiagramType.MINDMAP || made.mermaid().isEmpty()) {
+                    return made;
+                }
+                // Zweig „Aufgerufen von“ aus den Querverweisen, die schon vorliegen (UX-Manager 28.11.2026)
+                return new SourceDiagrams.Result(Optional.of(OutlineToMermaidConverter.withCallers(
+                        made.mermaid().get(), callers, depth)), made.type(), made.collapsed(), made.details());
             }
 
             @Override
