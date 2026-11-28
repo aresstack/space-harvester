@@ -137,6 +137,10 @@ final class NdvBrowser extends JPanel {
     /** Das eine Zurück wie im Space Harvester; gedrückt halten zeigt den Verlauf, Vor per Pfeil rechts/Maustaste. */
     private final com.aresstack.spaceharvester.app.ui.controls.BackButton backButton = new com.aresstack.spaceharvester.app.ui.controls.BackButton("Zurück (Pfeil links in der Liste)");
     private final PlaceholderField pathField = new PlaceholderField(20, "host:port/BIBLIOTHEK");
+    static final String SIDE_FAVORITES = "Favoriten";
+    private final com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites =
+            new com.aresstack.spaceharvester.app.ui.controls.FavoritesList(
+                    "Noch keine Favoriten: mit dem Stern an der Adresszeile merken");
     private final IconButton bookmarkStar = new IconButton(Glyph.STAR, "Lesezeichen für diese Bibliothek");
     private final IconButton bookmarkMenu = new IconButton(Glyph.MORE, "Lesezeichen");
     private final NdvNameFilter nameFilter = new NdvNameFilter();
@@ -782,6 +786,10 @@ final class NdvBrowser extends JPanel {
         backButton.refresh();
         boolean marked = library != null && state.bookmarks(session.profile().host())
                 .contains(new NdvBookmark(library, ""));
+        favorites.show(state.bookmarks(session.profile().host()).stream()
+                .map(bookmark -> new com.aresstack.spaceharvester.app.ui.controls.FavoritesList.Entry(
+                        bookmark.label(), bookmark.label(), () -> openBookmark(bookmark)))
+                .toList());
         bookmarkStar.setIcon(marked ? Glyph.STAR_FILLED : Glyph.STAR);
         bookmarkStar.setEnabled(library != null);
         bookmarkStar.setToolTipText(marked ? "Lesezeichen für " + library + " entfernen"
@@ -916,6 +924,10 @@ final class NdvBrowser extends JPanel {
                 List.of(new EditorSideBar.Extra(SIDE_RELATIONS, EditorIcons.relations(), "Aufrufe/Aufrufer/Daten aus "
                         + "dem Index der Bibliothek (Tiefe bis " + NdvAnalysis.HIERARCHY_DEPTH + ")",
                         "Aufrufe/Daten filtern", relationsPanel, relationsPanel::query)),
+                // Angelo 28.11.2026: überall eine Favoriten-Perle; hier sind es die Lesezeichen des Sterns.
+                List.of(new EditorSideBar.Extra(SIDE_FAVORITES, Glyph.STAR,
+                        "Favoriten: gemerkte Bibliotheken und Objekte (Stern an der Adresszeile)",
+                        "Favoriten filtern", favorites, favorites::filter)),
                 remembered, state::sideTab);
         sideBar.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 6));
         return sideBar;
@@ -928,6 +940,11 @@ final class NdvBrowser extends JPanel {
 
     String sideTab() {
         return sideBar.tab();
+    }
+
+    /** Die Favoriten der Seitenleiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites() {
+        return favorites;
     }
 
     PlaceholderField sideFilter(String name) {

@@ -80,6 +80,12 @@ final class EditorSideBar extends JPanel implements SideViews {
      *                 eigenen Reiter aus dem Graphen der Bibliothek und braucht ihn nicht doppelt (Angelo 28.11.2026)
      */
     EditorSideBar(Home home, boolean callsTab, List<Extra> extras, String remembered, Consumer<String> remember) {
+        this(home, callsTab, extras, List.of(), remembered, remember);
+    }
+
+    /** @param trailing weitere Reiter des Bereichs hinter der Gliederung (etwa seine Favoriten) */
+    EditorSideBar(Home home, boolean callsTab, List<Extra> extras, List<Extra> trailing, String remembered,
+                  Consumer<String> remember) {
         super(new BorderLayout());
         this.home = home.name();
         this.footWest = home.footWest();
@@ -103,6 +109,10 @@ final class EditorSideBar extends JPanel implements SideViews {
         }
         editorTab(OUTLINE, EditorIcons.outline(), "Gliederung des geöffneten Quelltexts", "Gliederung filtern",
                 outlineHolder, text -> withShown(editor -> editor.filterOutline(text)));
+        for (Extra extra : trailing) {
+            editorTab(extra.name(), extra.icon(), extra.tooltip(), extra.placeholder(), extra.content(),
+                    extra.filter());
+        }
         // Den Reiter gibt es nur in der Diagramm-Ansicht; er bleibt deshalb in der Knopfleiste.
         cards.card(new View(DIAGRAM, VisualIcons.eye(),
                 "Diagramm: Bearbeiten, Übersicht, Diagrammart, Mindmap-Tiefe, gewähltes Element", true),
