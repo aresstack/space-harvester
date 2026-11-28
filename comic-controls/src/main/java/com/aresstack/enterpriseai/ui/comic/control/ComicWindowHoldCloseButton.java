@@ -16,18 +16,23 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
+import java.util.function.IntSupplier;
 
 /**
- * The main window's ✕ that guards against accidental closing: at rest the comic ✕, on hover it turns into a
- * minimize chip (blue, white bar) with the tooltip "Gedrückt halten zum Schließen". A short click minimizes;
- * holding the button for {@link #HOLD_MILLIS} turns the chip red, fills a ring around it and then closes.
- * Releasing after a noticeable hold but before the ring is full, or leaving the chip, cancels without
- * minimizing.
+ * The main window's ✕: at rest the comic ✕, on hover it turns into a minimize chip (blue, white bar) with the
+ * tooltip "Gedrückt halten zum Schließen". Releasing before the hold time (a setting of the host, read on every
+ * press) minimizes; holding the button turns the chip red, fills a ring around it and, once the ring is full,
+ * requests closing. Leaving the chip cancels.
+ *
+ * <p>The hold only tells minimizing from closing apart; guarding against accidental closing is the host's
+ * confirmation. The close request therefore runs after the current event, with the button already released
+ * internally: the mouse button is usually still down, and the confirmation must not be answered by that same
+ * release (a release without a press on its own button never fires it).</p>
  */
 public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
 
-    public static final int HOLD_MILLIS = 800;
-    static final int CLICK_MAX_MILLIS = 300;
+    /** Hold time of {@link #ComicWindowHoldCloseButton(ComicPalette, Runnable, Runnable, int)}, for hosts without a setting. */
+    public static final int DEFAULT_HOLD_MILLIS = 800;
     static final String HOLD_TOOLTIP = "Gedrückt halten zum Schließen";
     private static final int TICK_MILLIS = 16;
     private static final Runnable NOTHING = new Runnable() {
@@ -38,19 +43,35 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
 
     private final Runnable minimizeAction;
     private final Runnable closeAction;
+    private final IntSupplier holdMillis;
     private final Timer holdTimer;
+    private int holdTarget;
     private long pressedAt;
     private float progress;
     private boolean closedByHold;
 
+    /** With the fixed {@link #DEFAULT_HOLD_MILLIS}. */
+    public ComicWindowHoldCloseButton(ComicPalette palette, Runnable minimizeAction, Runnable closeAction, int size) {
+        this(palette, minimizeAction, closeAction, size, new IntSupplier() {
+            @Override
+            public int getAsInt() {
+                return DEFAULT_HOLD_MILLIS;
+            }
+        });
+    }
+
+    /**
+     * @param holdMillis how long to hold until closing is requested, read on every press (at least 1 ms)
+     */
     public ComicWindowHoldCloseButton(ComicPalette palette, Runnable minimizeAction, Runnable closeAction,
-                                      int size) {
+                                      int size, IntSupplier holdMillis) {
         super(palette, NOTHING, HOLD_TOOLTIP, size);
-        if (minimizeAction == null || closeAction == null) {
-            throw new IllegalArgumentException("minimizeAction and closeAction must not be null");
+        if (minimizeAction == null || closeAction == null || holdMillis == null) {
+            throw new IllegalArgumentException("minimizeAction, closeAction and holdMillis must not be null");
         }
         this.minimizeAction = minimizeAction;
         this.closeAction = closeAction;
+        this.holdMillis = holdMillis;
         getAccessibleContext().setAccessibleName("Minimieren – " + HOLD_TOOLTIP);
         holdTimer = new Timer(TICK_MILLIS, new ActionListener() {
             @Override
@@ -100,6 +121,7 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
 
     void startHold() {
         pressedAt = System.currentTimeMillis();
+        holdTarget = Math.max(1, holdMillis.getAsInt());
         closedByHold = false;
         progress = 0f;
         holdTimer.restart();
@@ -107,7 +129,7 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
 
     /** Ends the hold as if the full time had elapsed (tests). */
     void completeHold() {
-        pressedAt = System.currentTimeMillis() - HOLD_MILLIS;
+        pressedAt = System.currentTimeMillis() - holdTarget;
         tick();
     }
 
@@ -117,12 +139,16 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
             return;
         }
         long held = System.currentTimeMillis() - pressedAt;
-        progress = Math.min(1f, held / (float) HOLD_MILLIS);
+        progress = Math.min(1f, held / (float) holdTarget);
         repaint();
-        if (held >= HOLD_MILLIS && !closedByHold) {
+        if (held >= holdTarget && !closedByHold) {
             closedByHold = true;
-            holdTimer.stop();
-            closeAction.run();
+            // Release the button now, so the coming release neither clicks it nor leaves it painted pressed while
+            // the host's confirmation is open; a pressed model without "armed" fires no action.
+            getModel().setArmed(false);
+            getModel().setPressed(false);
+            resetHold();
+            SwingUtilities.invokeLater(closeAction);
         }
     }
 
@@ -136,10 +162,6 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
     private void onClick() {
         if (closedByHold) {
             closedByHold = false;
-            return;
-        }
-        long held = pressedAt == 0L ? 0L : System.currentTimeMillis() - pressedAt;
-        if (held > CLICK_MAX_MILLIS) {
             return;
         }
         minimizeAction.run();
