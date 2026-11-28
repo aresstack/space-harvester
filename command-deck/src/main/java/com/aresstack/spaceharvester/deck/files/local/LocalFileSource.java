@@ -28,13 +28,22 @@ public final class LocalFileSource implements FileSource {
     private final FileSystem fileSystem;
     private final Path home;
     private final Supplier<List<Path>> shared;
+    private final DriveReconnect reconnect;
 
     /**
      * Lokales Dateisystem ab dem Benutzerordner; {@code shared} liefert die freigegebenen Ordner als Orte, jedes Mal
      * neu, damit Änderungen der Einstellungen ohne Neustart gelten.
      */
     public LocalFileSource(Supplier<List<Path>> shared) {
-        this(FileSystems.getDefault(), Path.of(System.getProperty("user.home")), shared);
+        this(shared, DriveReconnect.NONE);
+    }
+
+    /**
+     * Wie {@link #LocalFileSource(Supplier)}; {@code reconnect} stellt ein getrenntes Laufwerk wieder her, bevor
+     * „Ordner nicht gefunden“ gemeldet wird.
+     */
+    public LocalFileSource(Supplier<List<Path>> shared, DriveReconnect reconnect) {
+        this(FileSystems.getDefault(), Path.of(System.getProperty("user.home")), shared, reconnect);
     }
 
     /** Für Tests: beliebiges Dateisystem und Startordner. */
@@ -43,9 +52,14 @@ public final class LocalFileSource implements FileSource {
     }
 
     public LocalFileSource(FileSystem fileSystem, Path home, Supplier<List<Path>> shared) {
+        this(fileSystem, home, shared, DriveReconnect.NONE);
+    }
+
+    public LocalFileSource(FileSystem fileSystem, Path home, Supplier<List<Path>> shared, DriveReconnect reconnect) {
         this.fileSystem = fileSystem;
         this.home = home.toAbsolutePath().normalize();
         this.shared = shared;
+        this.reconnect = reconnect == null ? DriveReconnect.NONE : reconnect;
     }
 
     @Override
@@ -102,6 +116,13 @@ public final class LocalFileSource implements FileSource {
     @Override
     public List<FileEntry> list(String folder) throws FileAccessException {
         Path directory = fileSystem.getPath(folder);
+        if (!Files.exists(directory)) {
+            // Getrenntes Netzlaufwerk: Windows verbindet es nur im Explorer von selbst neu, nicht bei Dateizugriffen.
+            DriveReconnect.Outcome outcome = reconnect.reconnect(folder);
+            if (outcome.isFailed()) {
+                throw new FileAccessException(outcome.problem());
+            }
+        }
         if (!Files.isDirectory(directory)) {
             throw new FileAccessException(Files.exists(directory) ? "Das ist kein Ordner." : "Ordner nicht gefunden.");
         }

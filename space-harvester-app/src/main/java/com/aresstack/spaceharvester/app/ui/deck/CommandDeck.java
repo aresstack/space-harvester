@@ -159,7 +159,9 @@ public final class CommandDeck {
                 () -> DeckTimeouts.shared().get(DeckTimeouts.Value.BETAVIEW)),
                 connecting), accounts);
         files = new FilesWorkspace(new com.aresstack.spaceharvester.deck.files.FileBrowser(
-                new com.aresstack.spaceharvester.deck.files.local.LocalFileSource(() -> sharedFolders.get()),
+                new com.aresstack.spaceharvester.deck.files.local.LocalFileSource(() -> sharedFolders.get(),
+                        new com.aresstack.spaceharvester.deck.files.windows.MappedDriveReconnect(
+                                () -> DeckTimeouts.shared().get(DeckTimeouts.Value.NETWORK_DRIVE))),
                 connecting), editors, new com.aresstack.spaceharvester.deck.files.local.LocalDocumentStore(),
                 new com.aresstack.spaceharvester.app.deck.DocumentPreviewStore(),
                 new com.aresstack.spaceharvester.deck.files.sharepoint.SharePointAccess(
