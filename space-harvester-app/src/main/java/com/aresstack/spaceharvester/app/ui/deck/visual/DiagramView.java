@@ -258,6 +258,9 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         status.setFont(Comic.regular(12f));
         status.setForeground(Comic.MUTED);
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // Abgeschnittener Text der Statuszeile ganz im Tooltip
+        status.addPropertyChangeListener("text", e -> status.setToolTipText(status.getText() == null
+                || status.getText().isBlank() ? null : status.getText()));
         foot.add(status);
 
         JPanel tools = new JPanel(new BorderLayout());
