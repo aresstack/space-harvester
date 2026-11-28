@@ -159,8 +159,12 @@ class LoginAdapterLiveTest {
 
     /** The vault: addresses on the test server's host, so the login page is recognised there. */
     private Credentials vault() {
+        return vault(base);
+    }
+
+    private Credentials vault(String sbAddress) {
         return user -> switch (user.name()) {
-            case "sb" -> new UserCredentials("sb.login", () -> "pw-sb", () -> SB_SECRET, null, () -> base);
+            case "sb" -> new UserCredentials("sb.login", () -> "pw-sb", () -> SB_SECRET, null, () -> sbAddress);
             case "pruefer" -> new UserCredentials("pruefer.login", () -> "pw-pruefer", () -> null, null, () -> base);
             case "falsch" -> new UserCredentials("sb.login", () -> "pw-falsch", () -> SB_SECRET, null, () -> base);
             default -> null;
@@ -218,6 +222,32 @@ class LoginAdapterLiveTest {
         ProjectRunResult result = run(project("sb", null), null);
         assertFalse(result.passed(), result.render());
         assertEquals(0, logins.get());
+    }
+
+    /**
+     * „Anmeldung testen“: the address from KeePass is redirected to the login page, or is the login page itself;
+     * either way the probe logs in once and names the role and the page reached, never a secret.
+     */
+    @Test
+    void theLoginProbeOpensTheKeePassAddressLogsInAndNamesThePage() throws Exception {
+        com.aresstack.spaceharvester.provingground.site.Website site = com.aresstack.spaceharvester.provingground
+                .site.Website.named("live", "Live");
+        TestUser sb = new TestUser("sb", "Test/SB", "");
+        for (String address : List.of(base + "konto", base + "login")) {
+            logins.set(0);
+            Path directory = data.resolve("probe-" + logins.hashCode() + address.length());
+            TestProject probe = com.aresstack.spaceharvester.provingground.site.LoginProbe.write(site, sb, directory);
+            ProjectRunResult result;
+            try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+                result = new ProjectRunner().run(probe, directory, user -> browser.browser().newContext(),
+                        vault(address), RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5))
+                                .withLogin(new SiteLogin(LoginDetection.DEFAULTS, new FieldLogin(LoginFields.DEFAULTS),
+                                        null, true)));
+            }
+            String report = com.aresstack.spaceharvester.provingground.site.LoginProbe.report(result, sb);
+            assertEquals("Angemeldet als Rolle sb, Seite /konto", report, address + ": " + result.render());
+            assertEquals(1, logins.get(), address);
+        }
     }
 
     private ProjectRunResult run(TestProject project, SiteLogin login) throws Exception {

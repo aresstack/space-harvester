@@ -1,5 +1,6 @@
 package com.aresstack.spaceharvester.app.ui.proving;
 
+import com.aresstack.spaceharvester.app.ui.sites.RolesEditor;
 import com.aresstack.spaceharvester.provingground.model.Check;
 import com.aresstack.spaceharvester.provingground.model.Scope;
 import com.aresstack.spaceharvester.provingground.model.ScopeEntry;
@@ -81,10 +82,10 @@ class ProvingGroundEditorsTest {
                 com.aresstack.spaceharvester.provingground.model.TestProject.of("P", List.of(
                         com.aresstack.spaceharvester.provingground.model.TestSuite.of("a", "A", List.of(entry))))
                         .withUsers(List.of(new TestUser("sb", "Test/SB", "")), "sb"));
-        UsersEditor.Rows rows = new UsersEditor.Rows();
+        RolesEditor.Rows rows = new RolesEditor.Rows();
         rows.show(project.get().users(), "sb",
                 (list, name, renamed) -> project.set(project.get().withUsers(list, name, renamed)));
-        rows.setValueAt("sachbearbeitung", 0, UsersEditor.Rows.NAME);
+        rows.setValueAt("sachbearbeitung", 0, RolesEditor.Rows.NAME);
         com.aresstack.spaceharvester.provingground.model.TestCaseEntry now = project.get().testCase("a/login");
         assertThat(now.user()).isEqualTo("sachbearbeitung");
         assertThat(now.binding("s1").user()).isEqualTo("sachbearbeitung");
@@ -96,7 +97,7 @@ class ProvingGroundEditorsTest {
 
     @Test
     void onlyOneUserIsStandardAndUsersWithoutNameAreNotSaved() {
-        UsersEditor.Rows rows = new UsersEditor.Rows();
+        RolesEditor.Rows rows = new RolesEditor.Rows();
         AtomicReference<List<TestUser>> users = new AtomicReference<>();
         AtomicReference<String> standard = new AtomicReference<>();
         rows.show(List.of(new TestUser("sb", "Test/SB", "")), "sb", (list, name, renamed) -> {
@@ -104,15 +105,15 @@ class ProvingGroundEditorsTest {
             standard.set(name);
         });
         rows.add();
-        rows.setValueAt(Boolean.TRUE, 1, UsersEditor.Rows.DEFAULT);
+        rows.setValueAt(Boolean.TRUE, 1, RolesEditor.Rows.DEFAULT);
         assertThat(users.get()).extracting(TestUser::name).containsExactly("sb");
         assertThat(standard.get()).as("ohne Namen noch nicht Standard").isNull();
-        rows.setValueAt("leitung", 1, UsersEditor.Rows.NAME);
-        rows.setValueAt("Test/Leitung", 1, UsersEditor.Rows.ENTRY);
+        rows.setValueAt("leitung", 1, RolesEditor.Rows.NAME);
+        rows.setValueAt("Test/Leitung", 1, RolesEditor.Rows.ENTRY);
         assertThat(users.get()).extracting(TestUser::name).containsExactly("sb", "leitung");
         assertThat(users.get().get(1).vaultEntry()).isEqualTo("Test/Leitung");
         assertThat(standard.get()).isEqualTo("leitung");
-        assertThat(rows.getValueAt(0, UsersEditor.Rows.DEFAULT)).isEqualTo(false);
+        assertThat(rows.getValueAt(0, RolesEditor.Rows.DEFAULT)).isEqualTo(false);
     }
 
     @Test
@@ -132,11 +133,11 @@ class ProvingGroundEditorsTest {
         // Projekt: Benutzer und Hooks
         SwingUtilities.invokeAndWait(() -> {
             tree.setSelectionRow(0);
-            UsersEditor.Rows users = workspace.get().users().rows();
+            RolesEditor.Rows users = workspace.get().site().roles().rows();
             users.add();
-            users.setValueAt("sb", 0, UsersEditor.Rows.NAME);
-            users.setValueAt("Test/SB", 0, UsersEditor.Rows.ENTRY);
-            users.setValueAt(Boolean.TRUE, 0, UsersEditor.Rows.DEFAULT);
+            users.setValueAt("sb", 0, RolesEditor.Rows.NAME);
+            users.setValueAt("Test/SB", 0, RolesEditor.Rows.ENTRY);
+            users.setValueAt(Boolean.TRUE, 0, RolesEditor.Rows.DEFAULT);
             ScopeEditor.Rows hooks = workspace.get().hooks().rows();
             hooks.add();
             hooks.setValueAt("start", 0, ScopeEditor.Rows.NAME);

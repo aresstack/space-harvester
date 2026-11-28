@@ -1,9 +1,10 @@
-package com.aresstack.spaceharvester.app.ui.proving;
+package com.aresstack.spaceharvester.app.ui.sites;
 
 import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
+import com.aresstack.spaceharvester.app.ui.controls.Tables;
 import com.aresstack.spaceharvester.provingground.model.TestUser;
 
 import java.awt.BorderLayout;
@@ -18,14 +19,15 @@ import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 
 /**
- * Die Testbenutzer des Projekts: Name (auf den sich Testfälle und Schritte beziehen), KeePass-Eintrag mit
- * Benutzername, Passwort und gegebenenfalls OTP-Geheimnis, Beschreibung, und wer Standard ist. Im Projekt steht nur
- * der Name des Eintrags; gelesen wird er erst im Lauf.
+ * Die Rollen einer Webseite (ADR 0050 Abschnitt 6; bis dahin die Testbenutzer des Projekts): Name (auf den sich
+ * Testfälle und Schritte beziehen), KeePass-Eintrag mit Benutzername, Passwort, gegebenenfalls OTP-Geheimnis und der
+ * Adresse im URL-Feld, Beschreibung, und welche die Standardrolle ist. Gespeichert wird nur der Name des Eintrags;
+ * gelesen wird er erst im Lauf.
  */
-final class UsersEditor extends JPanel {
+public final class RolesEditor extends JPanel {
 
-    static final String ADD_TIP = "Neuer Testbenutzer";
-    static final String DELETE_TIP = "Testbenutzer löschen";
+    public static final String ADD_TIP = "Neue Rolle";
+    public static final String DELETE_TIP = "Rolle löschen";
 
     private final Rows rows = new Rows();
     private final JTable table = Tables.commitOnFocusLost(Comic.table(new JTable(rows)));
@@ -35,7 +37,7 @@ final class UsersEditor extends JPanel {
     /** KeePass-Einträge, die während einer Eingabe in der Spalte ankamen. */
     private List<String> pendingEntries;
 
-    UsersEditor() {
+    public RolesEditor() {
         super(new BorderLayout(0, 4));
         setOpaque(false);
         entries.setEditable(true);
@@ -74,18 +76,18 @@ final class UsersEditor extends JPanel {
     }
 
     /**
-     * @param users       die Benutzer des Projekts
-     * @param defaultUser der Standardbenutzer, oder null
-     * @param changed     bekommt nach jeder Änderung Benutzer und Standardbenutzer
+     * @param users       die Rollen
+     * @param defaultUser die Standardrolle, oder null
+     * @param changed     bekommt nach jeder Änderung Rollen und Standardrolle; null = nur lesen
      */
-    void show(List<TestUser> users, String defaultUser, Changed changed) {
+    public void show(List<TestUser> users, String defaultUser, Changed changed) {
         // Typed but not confirmed: saved into the shown level before another one is shown (Codex #1770)
         Tables.commit(table);
         rows.show(users, defaultUser, changed);
     }
 
     /** Die Einträge aus KeePass als Auswahl in der Spalte „KeePass-Eintrag“ (eintippen geht immer). */
-    void entries(List<String> titles) {
+    public void entries(List<String> titles) {
         if (table.isEditing() && table.getEditingColumn() == Rows.ENTRY) {
             // Refilling the combo now would end the edit and save an empty entry (Codex #1770): after the edit.
             pendingEntries = List.copyOf(titles);
@@ -103,13 +105,23 @@ final class UsersEditor extends JPanel {
         }
     }
 
-    Rows rows() {
+    /** Der Name der gewählten Rolle, oder null. */
+    public String selectedName() {
+        int row = table.getSelectedRow();
+        if (row < 0 || row >= rows.getRowCount()) {
+            return null;
+        }
+        String name = rows.getValueAt(row, Rows.NAME).toString();
+        return name.isBlank() ? null : name;
+    }
+
+    public Rows rows() {
         return rows;
     }
 
-    /** Bekommt nach jeder Änderung Benutzer, Standardbenutzer und umbenannte Benutzer (alter Name → neuer). */
+    /** Bekommt nach jeder Änderung Rollen, Standardrolle und umbenannte Rollen (alter Name → neuer). */
     @FunctionalInterface
-    interface Changed {
+    public interface Changed {
         void accept(List<TestUser> users, String defaultUser, java.util.Map<String, String> renamed);
     }
 
@@ -117,12 +129,12 @@ final class UsersEditor extends JPanel {
     record Row(String name, String vaultEntry, String description, boolean standard) {
     }
 
-    static final class Rows extends AbstractTableModel {
+    public static final class Rows extends AbstractTableModel {
 
-        static final int NAME = 0;
-        static final int ENTRY = 1;
-        static final int DESCRIPTION = 2;
-        static final int DEFAULT = 3;
+        public static final int NAME = 0;
+        public static final int ENTRY = 1;
+        public static final int DESCRIPTION = 2;
+        public static final int DEFAULT = 3;
         private static final String[] COLUMNS = {"Name", "KeePass-Eintrag", "Beschreibung", "Standard"};
 
         private final List<Row> rows = new ArrayList<>();
@@ -130,7 +142,7 @@ final class UsersEditor extends JPanel {
         private final List<String> saved = new ArrayList<>();
         private Changed changed;
 
-        void show(List<TestUser> users, String defaultUser, Changed listener) {
+        public void show(List<TestUser> users, String defaultUser, Changed listener) {
             rows.clear();
             saved.clear();
             changed = listener;
@@ -141,14 +153,14 @@ final class UsersEditor extends JPanel {
             fireTableDataChanged();
         }
 
-        void add() {
+        public void add() {
             rows.add(new Row("", "", "", false));
             saved.add("");
             int index = rows.size() - 1;
             fireTableRowsInserted(index, index);
         }
 
-        void remove(int row) {
+        public void remove(int row) {
             if (row < 0 || row >= rows.size()) {
                 return;
             }

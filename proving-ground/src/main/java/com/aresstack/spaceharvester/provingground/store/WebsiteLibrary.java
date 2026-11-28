@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -44,6 +45,8 @@ import static com.aresstack.spaceharvester.provingground.store.ProjectFile.strin
 public final class WebsiteLibrary {
 
     public static final String FILE_NAME = "webseiten.json";
+    /** Which project directories pointed to which website when last opened (to say how many use one). */
+    public static final String USES_FILE = "verweise.json";
     public static final int FORMAT = 1;
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
@@ -143,6 +146,53 @@ public final class WebsiteLibrary {
         Website website = Website.named(TestProject.newId(project.name(), taken), project.name())
                 .withRoles(project.users(), project.defaultUser());
         return new Adoption(website, true, project.withWebsite(website.id()));
+    }
+
+    /** Notes that the project in {@code project} points to {@code websiteId} (null = to none). */
+    public static void noteUse(Path directory, Path project, String websiteId) throws IOException {
+        JsonObject uses = uses(directory);
+        String key = project.toAbsolutePath().normalize().toString();
+        if (websiteId == null) {
+            uses.remove(key);
+        } else {
+            uses.addProperty(key, websiteId);
+        }
+        ProjectFile.writeAtomically(directory, USES_FILE, GSON.toJson(uses) + "\n");
+    }
+
+    /**
+     * The project directories that point to {@code websiteId}: those noted whose {@code projekt.json} still names it
+     * (a moved or deleted project does not count).
+     */
+    public static List<Path> projectsUsing(Path directory, String websiteId) throws IOException {
+        List<Path> projects = new ArrayList<>();
+        for (Map.Entry<String, JsonElement> use : uses(directory).entrySet()) {
+            if (!websiteId.equals(use.getValue().getAsString())) {
+                continue;
+            }
+            Path project = Path.of(use.getKey());
+            try {
+                if (Files.exists(project.resolve(ProjectFile.FILE_NAME))
+                        && websiteId.equals(ProjectFile.read(project).website())) {
+                    projects.add(project);
+                }
+            } catch (IOException unreadable) {
+                // not counted: it cannot point anywhere
+            }
+        }
+        return projects;
+    }
+
+    private static JsonObject uses(Path directory) throws IOException {
+        Path file = directory.resolve(USES_FILE);
+        if (!Files.exists(file)) {
+            return new JsonObject();
+        }
+        try {
+            return JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (JsonParseException | IllegalStateException broken) {
+            return new JsonObject(); // only a note: rebuilt as projects are opened
+        }
     }
 
     /** The website {@code id} among {@code websites}, or null. */

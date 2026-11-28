@@ -31,6 +31,7 @@ public final class LoginSentry {
 
     private final LoginDetection detection;
     private final LoginStrategy strategy;
+    private final boolean alsoWhenOpened;
     private final Map<BrowserContext, Watched> contexts = new IdentityHashMap<>();
     private boolean loggingIn;
 
@@ -58,8 +59,14 @@ public final class LoginSentry {
     }
 
     public LoginSentry(LoginDetection detection, LoginStrategy strategy) {
+        this(detection, strategy, false);
+    }
+
+    /** {@code alsoWhenOpened}: a page that opens the login page directly (no redirect) is logged in too. */
+    public LoginSentry(LoginDetection detection, LoginStrategy strategy, boolean alsoWhenOpened) {
         this.detection = detection == null ? LoginDetection.DEFAULTS : detection;
         this.strategy = strategy;
+        this.alsoWhenOpened = alsoWhenOpened;
     }
 
     /**
@@ -104,14 +111,16 @@ public final class LoginSentry {
         }
         try {
             Request request = response.request();
-            if (!request.isNavigationRequest() || !detection.statusCodes().contains(response.status())) {
+            boolean redirect = detection.statusCodes().contains(response.status());
+            boolean opened = alsoWhenOpened && request.redirectedFrom() == null && response.status() < 300;
+            if (!request.isNavigationRequest() || !redirect && !opened) {
                 return;
             }
             Frame frame = response.frame();
             if (frame == null || frame.parentFrame() != null) {
                 return;
             }
-            String target = target(response.url(), response.headerValue("location"));
+            String target = redirect ? target(response.url(), response.headerValue("location")) : response.url();
             if (!detection.isLoginPage(target, watched.host())) {
                 return;
             }

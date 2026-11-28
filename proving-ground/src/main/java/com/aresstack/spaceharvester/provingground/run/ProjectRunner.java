@@ -214,7 +214,7 @@ public final class ProjectRunner {
             variables.page(() -> pages.current());
             SiteLogin login = options.login();
             sentry = login == null ? null : new LoginSentry(login.detection(),
-                    login.strategy() != null ? login.strategy() : this::playRecordedLogin);
+                    login.strategy() != null ? login.strategy() : this::playRecordedLogin, login.alsoWhenOpened());
         }
 
         /** A new context of {@code user}: watched for the website's login page when the run logs in. */
