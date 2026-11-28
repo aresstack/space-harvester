@@ -1,0 +1,101 @@
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Login erfolgreich",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "ich öffne die Login-Seite", "aktionen": [1, 2]},
+        {"schluesselwort": "Wenn", "text": "ich trage meinen Benutzernamen ein", "aktionen": [3, 4]},
+        {"schluesselwort": "Wenn", "text": "ich trage mein Passwort ein", "aktionen": [5, 6]},
+        {"schluesselwort": "Wenn", "text": "ich trage den Einmalcode ein", "aktionen": [7, 8]},
+        {"schluesselwort": "Dann", "text": "ich klicke auf Anmelden", "aktionen": [9]}
+      ],
+      "pruefung": {
+        "text": "Der Willkommens-Header 'Willkommen, Tester Eins' ist sichtbar.",
+        "quelle": "Seitenzustand",
+        "aktionen": []
+      }
+    },
+    {
+      "nr": 2,
+      "name": "Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 16,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "ich klicke auf 'Mitglied anlegen'", "aktionen": [10]},
+        {"schluesselwort": "Wenn", "text": "ich trage den Namen 'Erika Beispiel' ein", "aktionen": [11, 12]},
+        {"schluesselwort": "Wenn", "text": "ich trage das Geburtsdatum '01.02.1980' ein", "aktionen": [13, 14]},
+        {"schluesselwort": "Dann", "text": "ich klicke auf Speichern", "aktionen": [15]},
+        {"schluesselwort": "Und", "text": "ich klicke auf 'Zur Startseite'", "aktionen": [16]}
+      ],
+      "pruefung": {
+        "text": "Die Bestätigung 'Mitglied 1001 angelegt: Erika Beispiel' ist sichtbar.",
+        "quelle": "Seitenzustand",
+        "aktionen": []
+      }
+    },
+    {
+      "nr": 3,
+      "name": "Ausleihe durchführen",
+      "erste_aktion": 17,
+      "letzte_aktion": 22,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "ich klicke auf 'Ausleihe'", "aktionen": [17]},
+        {"schluesselwort": "Wenn", "text": "ich trage die Mitgliedsnummer '1001' ein", "aktionen": [18, 19]},
+        {"schluesselwort": "Und", "text": "ich wähle das Buch 'Das Wetter im Gebirge'", "aktionen": [20]},
+        {"schluesselwort": "Dann", "text": "ich klicke auf Ausleihen", "aktionen": [21]},
+        {"schluesselwort": "Und", "text": "ich klicke auf 'Zur Startseite'", "aktionen": [22]}
+      ],
+      "pruefung": {
+        "text": "Die Ausleihbestätigung 'Das Wetter im Gebirge ausgeliehen an Erika Beispiel bis 19.12.2026' ist sichtbar.",
+        "quelle": "Seitenzustand",
+        "aktionen": []
+      }
+    },
+    {
+      "nr": 4,
+      "name": "Buchsuche ohne Treffer",
+      "erste_aktion": 23,
+      "letzte_aktion": 27,
+      "braucht_daten_von": [],
+      "ergebnis": "nicht bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "ich klicke auf 'Buchsuche'", "aktionen": [23]},
+        {"schluesselwort": "Wenn", "text": "ich trage den Suchbegriff 'Märchen' ein", "aktionen": [24, 25]},
+        {"schluesselwort": "Dann", "text": "ich klicke auf 'Suchen'", "aktionen": [26]},
+        {"schluesselwort": "Und", "text": "ich klicke auf 'Zur Startseite'", "aktionen": [27]}
+      ],
+      "pruefung": {
+        "text": "Der Status 'Keine Treffer' ist sichtbar.",
+        "quelle": "Seitenzustand",
+        "aktionen": []
+      }
+    },
+    {
+      "nr": 5,
+      "name": "Profil aktualisieren",
+      "erste_aktion": 28,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "ich klicke auf 'Mein Profil'", "aktionen": [28]},
+        {"schluesselwort": "Wenn", "text": "ich trage die Telefonnummer '0123 456789' ein", "aktionen": [29, 30]},
+        {"schluesselwort": "Dann", "text": "ich klicke auf Speichern", "aktionen": [31]}
+      ],
+      "pruefung": {
+        "text": "Der Status 'Profil gespeichert' ist sichtbar.",
+        "quelle": "Seitenzustand",
+        "aktionen": []
+      }
+    }
+  ]
+}

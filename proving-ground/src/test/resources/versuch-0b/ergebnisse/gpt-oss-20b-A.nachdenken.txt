@@ -1,0 +1,146 @@
+We need to produce JSON with testfaelle array. Identify test cases (fachlich zusammenhängender Ablauf). Based on actions:
+
+1-9: Login
+
+10-15: Mitglied anlegen (create member) after login.
+
+16-22: Ausleihe (borrow a book). 16 back to start page, 17 Ausleihe, 18-19 enter Mitgliedsnummer, 20 select book, 21 Ausleihen, 22 back.
+
+23-26: Buchsuche. 23 Buchsuche, 24-25 suchbegriff, 26 suchen.
+
+27-31: Mein Profil bearbeiten. 27 Zur Startseite, 28 Mein Profil, 29-30 Telefon, 31 speichern.
+
+Thus test cases:
+
+Test 1: Login
+
+Test 2: Mitglied anlegen (needs data from test 1 maybe? just login state). But we can mark braucht_daten_von: 1.
+
+Test 3: Ausleihe (needs member created earlier). So braucht_daten_von: 2.
+
+Test 4: Buchsuche (doesn't need prior data).
+
+Test 5: Profil bearbeiten (requires login). braucht_daten_von: 1.
+
+We should include all actions and assign them to Gherkin steps.
+
+Each test case: number first and last action.
+
+We must map each action to a Gherkin line: group actions by functional step.
+
+E.g., test 1: actions 1-9.
+
+We need Gherkin lines: e.g., "Angenommen ich öffne die Login-Seite", "Wenn ich meine Anmeldedaten eingebe und mich anmelde", "Dann sollte ich die Startseite sehen". But only rely on actions. For test 1, we have clicks and fill for login. Then click Anmelden. There is no explicit assertion; we don't know if login succeeded. So Prüfung fehlt. Source "keine".
+
+Test 2: actions 10-15. Steps: click Mitglied anlegen, fill Name and Geburtsdatum, click Speichern. Then check success maybe? No explicit. So Prüfung fehlt.
+
+Test 3: actions 16-22. Steps: click Zur Startseite, click Ausleihe, fill Mitgliedsnummer, select book, click Ausleihen, click Zur Startseite. Prüfen: likely check that book is borrowed? No evidence. Prüfung fehlt.
+
+Test 4: actions 23-26: click Buchsuche, fill Suchbegriff, click Suchen. Prüfen: check results? No. Prüfung fehlt.
+
+Test 5: actions 27-31: click Zur Startseite, click Mein Profil, fill Telefon, click Speichern. Prüfen: Check updated profile? None. Prüfung fehlt.
+
+Thus all Prüfung fehlt.
+
+We must also note "ergebnis" field: "bestanden", "nicht bestanden" if tester said or pressed. There are none in protocol. So unknown.
+
+Thus each test case: ergebnis: "unbekannt".
+
+Now Gherkin: Each test case has array of steps. Each step has "schluesselwort" field which must be a string containing one of the keywords "Angenommen | Wenn | Dann | Und | Aber". Should we choose a single keyword per line? The instruction: "schluesselwort": "Angenommen | Wenn | Dann | Und | Aber" meaning pick one. We choose "Angenommen", "Wenn", "Dann" accordingly.
+
+We need to assign actions to lines: Each line can contain multiple actions. For test1, we can do:
+
+Line1: Angenommen (open login page): actions 2? Actually action 2 navigate. Also action1 opening page. So 1-2.
+
+Line2: Wenn (enter credentials and login): actions 3-9? Actually 3-8 are fill fields, 9 click Anmelden. So actions 3-9.
+
+Line3: Dann (check login). No actions. So "aktionen": [].
+
+Thus test 1 gherkin array:
+
+[{"schluesselwort":"Angenommen","text":"ich öffne die Login-Seite","aktionen":[1,2]}, {"schluesselwort":"Wenn","text":"ich gebe meine Benutzerdaten ein und melde mich an","aktionen":[3,4,5,6,7,8,9]}, {"schluesselwort":"Dann","text":"Prüfung fehlt","aktionen":[]}]
+
+But "text" can be description. For Prüfung fehlt we handle separately.
+
+Similarly test2: actions 10-15.
+
+We might split: Angenommen click Mitglied anlegen (action10). If we want group: but we can do:
+
+Line1 Angenommen: "ich klicke auf Mitglied anlegen" actions [10].
+
+Line2 Wenn: "ich fülle Name und Geburtsdatum aus und speichere" actions [11,12,13,14,15].
+
+Line3 Dann: "Prüfung fehlt" actions [].
+
+Test3: actions 16-22. Break into:
+
+Angenommen: click Zur Startseite (16).
+
+Wenn: click Ausleihe (17), fill Mitgliedsnummer (18,19), select book (20), click Ausleihen (21).
+
+Dann: click Zur Startseite (22)? Actually that is another action but maybe part of action? Could be part of If. But better treat 22 as part of "Dann" as step to go back? But we can combine in "Dann" no actions. But we have action22, which is not test assertion. We could group as part of Angenommen maybe. But we want each action assigned exactly once. Let's make step "Angenommen: ich klicke Zur Startseite" [16], "Wenn: ich klicke Ausleihe, gebe Mitgliedsnummer ein, wähle Buch und leih aus" [17,18,19,20,21], "Dann: ich klicke Zur Startseite" [22].
+
+Thus test3 gherkin lines accordingly.
+
+Test4: actions 23-26.
+
+Angenommen: ich klicke Buchsuche [23].
+
+Wenn: ich gebe Suchbegriff ein und klicke Suchen [24,25,26].
+
+Dann: Prüfung fehlt [ ].
+
+Test5: actions 27-31.
+
+Angenommen: ich klicke Zur Startseite [27].
+
+Wenn: ich klicke Mein Profil, fülle Telefon ein, und speichere [28,29,30,31] but note action28 is click Mein Profil, 29-30 fill, 31 click Speichern. That's okay.
+
+Dann: Prüfung fehlt.
+
+But we still have action28 which is click Mein Profil; should be included in Wenn or separate? We can include in Wenn. Good.
+
+Now ensure each action number is in exactly one line.
+
+Let's list mapping:
+
+Test1:
+- Angenommen: actions 1,2
+- Wenn: 3,4,5,6,7,8,9
+- Dann: []
+
+Test2:
+- Angenommen: 10
+- Wenn: 11,12,13,14,15
+- Dann: []
+
+Test3:
+- Angenommen: 16
+- Wenn: 17,18,19,20,21
+- Dann: 22
+
+Test4:
+- Angenommen: 23
+- Wenn: 24,25,26
+- Dann: []
+
+Test5:
+- Angenommen: 27
+- Wenn: 28,29,30,31
+- Dann: []
+
+Check that all actions are assigned: 1-31 all covered.
+
+Now "braucht_daten_von" for each test case. Test1: none. Test2: needs test1? It depends on being logged in. So mark [1]. Test3: needs test2 (member exists). So [2]. Test4: no data. Test5: needs test1 (logged in). So [1].
+
+We must include "ergebnis": "unbekannt" for all.
+
+"pruefung" object: text "Prüfung fehlt" (since no evidence). Quelle: "keine". So for all.
+
+Now produce JSON accordingly.
+
+We need to be careful with string formatting, quoting. Let's craft JSON.
+
+Also ensure the "schluesselwort" field value must be "Angenommen | Wenn | Dann | Und | Aber" but maybe we just put one keyword? The instruction: "schluesselwort": "Angenommen | Wenn | Dann | Und | Aber", which might mean we can use any of those. We'll just use e.g., "Angenommen", "Wenn", "Dann". No pipe. Ok.
+
+Let's craft final JSON.

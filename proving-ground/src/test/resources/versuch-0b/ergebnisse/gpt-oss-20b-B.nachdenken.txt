@@ -1,0 +1,128 @@
+We need to create test cases from the session. Let's identify logical flows: 1) Login; 2) Mitglied anlegen; 3) Ausleihe; 4) Buchsuche; 5) Mein Profil update. Also maybe each is a test case.
+
+Actions mapping:
+
+Test case 1: Login. Actions 1-9. (1 new page, navigate, fill fields, click Anmelden). Ends with page after login: action 10 shows homepage. So first test case actions 1-9 inclusive.
+
+Test case 2: Mitglied anlegen. Actions 10-16. Starting from homepage, click Mitglied anlegen, fill name, birthdate, click Speichern, go back to start. Ends at action 16, then we are on start page again.
+
+Test case 3: Ausleihe. Actions 17-22? Wait: After return to start, then click Ausleihe action 17, then fill Mitgliedsnummer, select book, click Ausleihen. After action 22, we go back to start. So test case 3 actions 17-22.
+
+Test case 4: Buchsuche. Actions 23-27. Click Buchsuche action 23, search term, click Suchen, see Keine Treffer, click Zur Startseite action 27. So 23-27.
+
+Test case 5: Mein Profil. Actions 28-31. Click Mein Profil action 28, fill Telefon, click Speichern action 31, go back to start? Actually after action 31 page remains Mein Profil with status "Profil gespeichert". There is no explicit click to start page. But we can end test case at 31. Maybe action 31 is the end. Or maybe we could consider action 31 as the last step. So actions 28-31.
+
+But we also need to include the final status at end of session but that is covered in test 5.
+
+Now we need to map each action to Gherkin step lines. Each Gherkin line must be a single fachlicher Schritt: e.g., "Benutzer, Passwort, Einmalcode eingeben" maybe.
+
+We need to produce for each test case a Gherkin array of lines, each with "schluesselwort": "Angenommen", "Wenn", "Dann", "Und", "Aber" etc. But we must put only one keyword? The format says "schluesselwort": "Angenommen | Wenn | Dann | Und | Aber", but in each entry it's a single keyword? We need to supply the keyword for each step. So each line is e.g., {"schluesselwort":"Angenommen","text":"...","aktionen":[...]}.
+
+Also we must include the list of actions numbers for that line.
+
+We must ensure that all actions are accounted exactly once.
+
+We also need to decide ergebnis: The tester said nothing about "bestanden" or "nicht bestanden" in this protocol. We only have actions, no explicit mention of "bestanden". There is no such mention. So ergebnis = "unbekannt".
+
+But we might infer from "status: Mitglied 1001 angelegt: Erika Beispiel" that test passed. But the protocol doesn't contain explicit "bestanden" or "nicht bestanden". So result unknown.
+
+Now we need to provide pruefung: "Prüfung fehlt" because no explicit expectation. The source "keine" maybe. We will set pruefung.text = "Prüfung fehlt", source="keine". And an empty actions list.
+
+We also need to include "braucht_daten_von" field: if a test case requires data from previous case, e.g., Ausleihe uses Mitglied 1001 created in test case 2. So test case 3 needs data from test case 2. So we set braucht_daten_von: [2]. For other test cases no dependency.
+
+Now produce JSON with testfaelle list.
+
+We need to give names: "Login", "Mitglied anlegen", "Ausleihe", "Buchsuche", "Mein Profil aktualisieren". Short German names.
+
+Now map actions to steps:
+
+Test 1 actions 1-9:
+- Step 1: Angenommen: "Eine neue Seite öffnen und die Login-URL aufrufen" actions [1,2] (two actions). Actually action 1 page = context.newPage(); action 2 navigate. We can combine into one step: "Als neue Seite öffnen und auf die Login-URL navigieren". That's one step with actions 1,2.
+
+- Step 2: Angenommen: "Das Login-Formular ist sichtbar" but not necessary? We can treat the next steps as "Wenn" actions: entering username, password, OTP, clicking login.
+
+But we have multiple actions for each field. So maybe step 3: "Wenn Benutzername '{{user.login}}' eingegeben wird" actions 3,4. (click, fill). Actually action 3 click, 4 fill. Step 4: "Wenn Passwort '{{secret.Passwort}}' eingegeben wird" actions 5,6. Step 5: "Wenn Einmalcode '{{otp()}}' eingegeben wird" actions 7,8. Step 6: "Wenn auf 'Anmelden' geklickt wird" action 9.
+
+Now test case 1 Gherkin lines:
+1. Angenommen: "Eine neue Seite öffnen und auf die Login-URL navigieren" actions [1,2].
+2. Wenn: "Benutzername '{{user.login}}' eingeben" actions [3,4].
+3. Wenn: "Passwort '{{secret.Passwort}}' eingeben" actions [5,6].
+4. Wenn: "Einmalcode '{{otp()}}' eingeben" actions [7,8].
+5. Dann: "Auf 'Anmelden' klicken" actions [9].
+
+But maybe the last step should be "Dann: Mit Erfolg eingeloggt sein". But we don't have explicit expectation. So we use "Dann" but no Prüfung. But we still need a "Dann" step. So we will do as above.
+
+Test 2 actions 10-16:
+- Step 1: Angenommen: "Auf der Startseite befindlich" actions [10]? Actually action 10 is clicking Mitglied anlegen. So step might be "Wenn ich auf 'Mitglied anlegen' klicke" action 10. But maybe preceding context: After login, we are at start page. So step: "Wenn ich auf 'Mitglied anlegen' klicke" [10].
+- Step 2: Wenn: "Name 'Erika Beispiel' eingeben" actions 11,12. (click, fill).
+- Step 3: Und: "Geburtsdatum '01.02.1980' eingeben" actions 13,14.
+- Step 4: Dann: "Auf 'Speichern' klicken" actions 15.
+- Step 5: Und: "Zur Startseite zurückkehren" action 16.
+
+We also might have step 4 as "Wenn 'Speichern' klicken". But okay.
+
+Test 3 actions 17-22:
+- Step 1: Wenn: "Auf 'Ausleihe' klicken" action 17.
+- Step 2: Wenn: "Mitgliedsnummer '1001' eingeben" actions 18,19.
+- Step 3: Und: "Buch 'Das Wetter im Gebirge' auswählen" actions 20,21 (selectOption).
+- Step 4: Dann: "Auf 'Ausleihen' klicken" action 22.
+- Step 5: Und: "Zur Startseite zurückkehren" action 23? Wait action 23 is clicking Buchsuche. So maybe after action 22 we click Zur Startseite? Actually action 22 page shows "Ausleihe" status and link Zur Startseite active. The next action 22's click? Wait action 22 is the click on Zur Startseite link. Actually action 22 is click on link Zur Startseite. So we include that as step 5. So step 5 actions [22].
+
+But action 23 is Buchsuche click, belonging to test 4. So test 3 ends at 22.
+
+Test 4 actions 23-27:
+- Step 1: Wenn: "Auf 'Buchsuche' klicken" action 23.
+- Step 2: Wenn: "Suchbegriff 'Märchen' eingeben" actions 24,25.
+- Step 3: Dann: "Auf 'Suchen' klicken" action 26.
+- Step 4: Und: "Zur Startseite zurückkehren" action 27.
+
+Test 5 actions 28-31:
+- Step 1: Wenn: "Auf 'Mein Profil' klicken" action 28.
+- Step 2: Wenn: "Telefon '0123 456789' eingeben" actions 29,30.
+- Step 3: Dann: "Auf 'Speichern' klicken" action 31.
+- Step 4: (maybe: "Zur Startseite zurückkehren" not performed). So we stop.
+
+Now mapping actions:
+
+Test 1 actions mapping: 1-9. Yes.
+
+Test 2 actions mapping: 10-16. Yes.
+
+Test 3: 17-22. Yes.
+
+Test 4: 23-27. Yes.
+
+Test 5: 28-31. Yes.
+
+We must also ensure that all actions included: actions 1-31 are covered. Yes.
+
+Now need to create JSON accordingly.
+
+Now we must fill "pruefung" with text "Prüfung fehlt", source "keine". And actions list empty.
+
+Also "braucht_daten_von" for test 3: [2], others [].
+
+Now produce JSON. The format is: {"testfaelle": [ ... ]}. Each test case object:
+
+{
+  "nr": 1,
+  "name": "Login",
+  "erste_aktion": 1,
+  "letzte_aktion": 9,
+  "braucht_daten_von": [],
+  "ergebnis": "unbekannt",
+  "gherkin": [
+    {"schluesselwort":"Angenommen","text":"Eine neue Seite öffnen und auf die Login-URL navigieren","aktionen":[1,2]},
+    {"schluesselwort":"Wenn","text":"Benutzername '{{user.login}}' eingeben","aktionen":[3,4]},
+    {"schluesselwort":"Wenn","text":"Passwort '{{secret.Passwort}}' eingeben","aktionen":[5,6]},
+    {"schluesselwort":"Wenn","text":"Einmalcode '{{otp()}}' eingeben","aktionen":[7,8]},
+    {"schluesselwort":"Dann","text":"Auf 'Anmelden' klicken","aktionen":[9]}
+  ],
+  "pruefung": {"text":"Prüfung fehlt","quelle":"keine"}
+}
+
+Test 2 similar.
+
+Be careful: the "schluesselwort" must be one of the keywords. Provide as string without spaces. Eg "Angenommen". Good.
+
+Now produce final JSON.

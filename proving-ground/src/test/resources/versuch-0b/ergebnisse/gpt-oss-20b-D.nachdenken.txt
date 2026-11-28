@@ -1,0 +1,349 @@
+We need to split into test cases: logical flows. Identify flows: 1) Login. 2) Create member. 3) Borrow book. 4) Search book. 5) Update profile.
+
+Check sequence of actions.
+
+Action numbers: 1-9 for login. 10-16 for create member. 17-22 for borrowing. 23-27 for search. 28-31 for profile update.
+
+Need to check if any overlaps like same data used? The member created in test case 2 used in borrowing test case 3. So test case 3 requires data from 2. So braucht_daten_von: [2].
+
+We need to produce Gherkin for each test case, with one line per step (one fachlicher Schritt per line). Each step should include combined interactions: click and fill.
+
+List actions mapping to steps.
+
+Testcase1: login.
+
+Actions 1: create new page. 2: navigate to login page. 3: click username field. 4: fill username. 5: click password field. 6: fill password. 7: click OTP field. 8: fill OTP. 9: click Anmelden. That's 9 actions. So first test case: 1-9.
+
+Gherkin steps: 
+Angenommen: "Ich befinde mich auf der Login-Seite" maybe include navigating. But per instruction each line is a fachlicher Schritt, not just clicks. So step could be: "Ich öffne die Login-Seite" which includes navigation and maybe page creation. But actions 1-2: page create and navigate. We can merge them: "Ich öffne die Login-Seite" mapping to actions 1-2. Step 2: "Ich gebe meinen Benutzernamen ein" includes action 3-4. Step 3: "Ich gebe mein Passwort ein" actions 5-6. Step 4: "Ich gebe meinen Einmalcode ein" actions 7-8. Step 5: "Ich melde mich an" action 9.
+
+Mapping:
+
+Step1: actions 1,2
+Step2: actions 3,4
+Step3: actions 5,6
+Step4: actions 7,8
+Step5: action 9
+
+Check actions: yes.
+
+Now the "DANN" step: the test expects "Die Startseite ist da und begrüßt mich mit meinem Namen." And the tester pressed "bestanden" at +2.4 s. So Prüfung: that the heading says "Willkommen, Tester Eins" maybe. But the page after login shows heading "Willkommen, Tester Eins" as per page 10. That is after pressing login. The page state after action 9 shows button active, but not heading. But later after some time it loads new page. But we have remark that start page displayed with greeting. So the "Dann" step: "Die Startseite zeigt meinen Namen." So we can set prüfung text accordingly. Source: Bemerkung. So "bestanden" means test passed. So "ergebnis": "bestanden". Prüfung text: maybe "Die Startseite begrüßt mich mit meinem Namen." Source: "Bemerkung". Also there is no button etc. But we can provide.
+
+We must produce "pruefung" object: text: the expectation, and source: "Bemerkung".
+
+Testcase 1: ergebnis = "bestanden". Need to set prüfen text accordingly.
+
+Now Testcase2: Create member.
+
+Actions 10-16. Steps mapping:
+
+Step1: (action 10) click "Mitglied anlegen". Also action 10 includes click link. But action 10 is the click. So step1 could be "Ich öffne die Seite Mitglied anlegen". Might include action 10.
+
+Then step2: "Ich gebe den Namen des Mitglieds ein" actions 11-12.
+
+Step3: "Ich gebe das Geburtsdatum des Mitglieds ein" actions 13-14.
+
+Step4: "Ich speichere das neue Mitglied" action 15.
+
+Step5: "Ich kehre zur Startseite zurück" action 16.
+
+Now "Dann" step: after saving, the page shows member number 1001 etc. The tester commented "Die Mitgliedsnummer wird angezeigt, das ist wichtig für die Ausleihe." And pressed "bestanden". So Prüfung: "Die Mitgliedsnummer 1001 wird angezeigt." Source: Bemerkung.
+
+Now Testcase3: Borrow book.
+
+Actions 17-22.
+
+Steps:
+
+Step1: action 17: click Ausleihe. Step1 "Ich öffne die Ausleihe-Seite".
+
+Step2: actions 18-19: click and fill Mitgliedsnummer. So step2 "Ich gebe die Mitgliedsnummer ein".
+
+Step3: actions 20-21: select Buch and click Ausleihen. But we need to split? We could do step3: "Ich wähle ein Buch aus und leihe es aus". That includes selecting and clicking button. So step3 actions 20-21.
+
+Step4: action 22: click Zur Startseite. Step4 "Ich kehre zur Startseite zurück".
+
+Now "Dann" step: After borrowing, status shows book borrowed until date. The remark: "Rückgabedatum steht da, drei Wochen, passt." And "bestanden". So Prüfung: "Das Rückgabedatum wird korrekt angezeigt (z.B. bis 19.12.2026)." Source: Bemerkung. ergebnis: "bestanden".
+
+Also braucht_daten_von: test case 2 number 2.
+
+Testcase4: Search.
+
+Actions 23-27.
+
+Steps:
+
+Step1: action 23: click Buchsuche. Step1 "Ich öffne die Buchsuche-Seite".
+
+Step2: actions 24-25: click and fill search term. Step2 "Ich gebe 'Märchen' in Suchbegriff ein".
+
+Step3: action 26: click Suchen. Step3 "Ich suche nach 'Märchen'".
+
+Step4: action 27: click Zur Startseite. Step4 "Ich kehre zur Startseite zurück".
+
+"Then" step: the system should find the book "Märchen aus dem Nordwald". But the remark says "Keine Treffer. Ohne Umlaut findet er es, mit Umlaut nicht." and "nicht bestanden". So the test failed. So Prüfung: "Das Buch 'Märchen aus dem Nordwald' wird im Suchergebnis angezeigt." Source: Bemerkung. Since it's not found, ergebnis: "nicht bestanden". Note that "bestanden" button had reason: not found. So we set ergebnis: "nicht bestanden". Prüfung: expectation. The source: Bemerkung.
+
+Now Testcase5: Profile update.
+
+Actions 28-31.
+
+Steps:
+
+Step1: action 28: click Mein Profil. Step1 "Ich öffne die Profilseite".
+
+Step2: action 29-30: click and fill Telefon. So step2 "Ich gebe die Telefonnummer ein".
+
+Step3: action 31: click Speichern. Step3 "Ich speichere die Änderungen".
+
+"Then" step: status shows "Profil gespeichert". The final page state indicates status: "Profil gespeichert". There's no remark about success but final state shows. Should we infer that test passes? There is no button "bestanden" or "nicht bestanden" after this. But no comment. But at the end of session there's heading "Mein Profil" status "Profil gespeichert". No remark. We might assume ergebnis "unbekannt" because no explicit success or failure indicated. According to instruction: if tester said or pressed, then result. Else "unbekannt". So ergebnis: "unbekannt". Prüfung: "Status 'Profil gespeichert' wird angezeigt." Source: Seitenzustand. So we produce that.
+
+Now we need to construct JSON with testfaelle array with each object: nr, name, erste_aktion, letzte_aktion, braucht_daten_von, ergebnis, gherkin array, pruefung.
+
+We need to set "name" as short fachlicher Name. Let's create names: "Login", "Mitglied anlegen", "Ausleihe durchführen", "Buchsuche testen", "Profil aktualisieren".
+
+Now gherkin: each step includes schluesselwort (Angenommen | Wenn | Dann | Und | Aber). For each step we need to set keyword. For first step of each test, it's "Angenommen". Next steps maybe "Wenn" or "Und". The last step is "Dann". But we need to follow Gherkin standard: usually first is "Angenommen" or "Gegeben", then "Wenn", then "Dann". But for multiple steps, we might use "Wenn" for action, "Und" for additional actions, and final "Dann" for assertion. However the last step of test is the "Dann" step for assertion. The steps before that should be "Wenn" or "Und". But we need to mark each step with keyword. The first step might be "Angenommen". Let's do:
+
+Test 1:
+Step1: Angenommen: "Ich öffne die Login-Seite" (actions 1-2)
+Step2: Und: "Ich gebe meinen Benutzernamen ein" (3-4)
+Step3: Und: "Ich gebe mein Passwort ein" (5-6)
+Step4: Und: "Ich gebe meinen Einmalcode ein" (7-8)
+Step5: Dann: "Ich melde mich an" (9)
+
+But the assertion is after login. Actually step 5 is action, but the assertion is after. We need a separate "Dann" step for assertion. But we might combine: last step action and assertion? The instruction: "Schlage die Prüfung des Testfalls vor (die Dann-Zeile).". So we need a separate "Dann" step for assertion. But we also need step for last action "I click Anmelden". That's step 5. Then step 6 will be "Dann" assertion. But test steps should be mapping of actions. The "Dann" step may not have actions. So we add step after last action. In mapping: The "Dann" step has empty actions list.
+
+Thus for test1 we have 6 gherkin lines: 5 action steps + 1 assertion.
+
+Let's produce similar for each test.
+
+We need to map each action to the step's actions array. Steps 1-5 for action steps; step 6 no actions.
+
+Let's map.
+
+Test1:
+
+Step1 (Angenommen): actions [1,2]
+Step2 (Und): actions [3,4]
+Step3 (Und): actions [5,6]
+Step4 (Und): actions [7,8]
+Step5 (Wenn): actions [9] maybe "Wenn" or "Und"? For action, we can use "Wenn". So Step5 (Wenn): actions [9]
+Step6 (Dann): actions []
+
+Now test2:
+
+Actions 10-16.
+
+We need 6 steps as well: 5 actions + 1 assertion.
+
+Step1 Angenommen: action 10
+Step2 Wenn: actions 11-12 (enter name)
+Step3 Und: actions 13-14 (enter birthdate)
+Step4 Und: action 15 (save)
+Step5 Wenn: action 16 (back to home)
+Step6 Dann: assertion.
+
+But step5 could be "Wenn" or "Und". It's a navigation action. We'll use "Wenn".
+
+Test3: 6 steps.
+
+Step1 Angenommen: action 17
+Step2 Wenn: actions 18-19 (enter member number)
+Step3 Und: actions 20-21 (select book and click borrow)
+Step4 Und: action 22 (back)
+Step5 Dann: assertion? Wait we need one more action step? Actually actions 17-22 are 6 actions? Wait actions: 17,18,19,20,21,22. That's 6 actions. So we need 7 steps: 6 action steps + 1 assertion. Let's map:
+
+Step1 Angenommen: 17
+Step2 Und: 18-19
+Step3 Und: 20-21
+Step4 Und: 22
+Step5 Dann: assertion? Actually we have 4 action steps, but we have 6 actions. We must split them into 4 steps? Wait we need to assign each action to step. For clarity, we can group actions logically. Let's group:
+
+- Action 17: click Ausleihe link.
+- Action 18-19: click and fill member number.
+- Action 20-21: select book and click Ausleihen.
+- Action 22: click Zur Startseite.
+
+So that's 4 groups, corresponding to 4 action steps. Then final assertion step.
+
+Thus 5 steps.
+
+Ok.
+
+Test4: 4 action steps + 1 assertion.
+
+Steps:
+
+- Step1 Angenommen: action 23 (click Buchsuche)
+- Step2 Wenn: actions 24-25 (enter search term)
+- Step3 Und: action 26 (click search)
+- Step4 Und: action 27 (back)
+- Step5 Dann: assertion
+
+Test5: 3 action steps + 1 assertion.
+
+- Step1 Angenommen: action 28 (click Mein Profil)
+- Step2 Wenn: actions 29-30 (enter telephone)
+- Step3 Und: action 31 (click Speichern)
+- Step4 Dann: assertion
+
+Now for each step we set "schluesselwort" accordingly.
+
+Now we need to set "pruefung" object. For each test: we need to provide text and source.
+
+Test1: Prüfung: "Die Startseite begrüßt mich mit meinem Namen." Source: "Bemerkung". Since test passed. ergebnis "bestanden".
+
+Test2: Prüfung: "Die Mitgliedsnummer 1001 wird angezeigt." Source: "Bemerkung". ergebnis "bestanden".
+
+Test3: Prüfung: "Das Rückgabedatum wird korrekt angezeigt (z. B. bis 19.12.2026)." Source: "Bemerkung". ergebnis "bestanden".
+
+Test4: Prüfung: "Das Buch 'Märchen aus dem Nordwald' wird im Suchergebnis angezeigt." Source: "Bemerkung". ergebnis "nicht bestanden".
+
+Test5: Prüfung: "Status 'Profil gespeichert' wird angezeigt." Source: "Seitenzustand". ergebnis "unbekannt".
+
+Now we need to provide "erste_aktion" and "letzte_aktion" numbers. Let's list:
+
+Test1: 1-9
+Test2: 10-16
+Test3: 17-22
+Test4: 23-27
+Test5: 28-31
+
+Now "braucht_daten_von": only test3 uses test2: [2].
+
+Now we need to produce JSON object accordingly.
+
+Ensure format exactly: each test case object contains keys as specified. The Gherkin array items: objects with "schluesselwort" and "text" and "aktionen" array.
+
+We need to ensure the "schluesselwort" string exactly one of the words "Angenommen | Wenn | Dann | Und | Aber"? Actually they said "schluesselwort": "Angenommen | Wenn | Dann | Und | Aber" meaning that each entry's "schluesselwort" should be one of those words. So we should set it to just the keyword, not combined. So for step1: "Angenommen". Step2: "Wenn" or "Und". We can use "Wenn" for the first action after initial, but we can also use "Und". Let's decide: Step1 Angenommen. Step2 Wenn. Step3 Und. Step4 Und. Step5 Wenn or Und? For action 9 we can use "Wenn" as it's final action before assertion. So Step5 "Wenn". Step6 "Dann".
+
+Similarly for other tests.
+
+Let's produce step mapping accordingly.
+
+Now build JSON.
+
+Check number of steps per test:
+
+Test1: 6 steps: 5 actions, 1 assertion.
+
+Test2: 6 steps.
+
+Test3: 5 steps.
+
+Test4: 5 steps.
+
+Test5: 4 steps.
+
+Now build "gherkin" array.
+
+Also each step has "aktionen" array of action numbers.
+
+For test1:
+
+Step1: Angenommen, text: "Ich öffne die Login-Seite" actions [1,2]
+Step2: Wenn, text: "Ich gebe meinen Benutzernamen ein" actions [3,4]
+Step3: Und, text: "Ich gebe mein Passwort ein" actions [5,6]
+Step4: Und, text: "Ich gebe meinen Einmalcode ein" actions [7,8]
+Step5: Wenn, text: "Ich melde mich an" actions [9]
+Step6: Dann, text: "Die Startseite begrüßt mich mit meinem Namen" actions []
+
+But step6's text might be the assertion, but we may include "Dann: Die Startseite begrüßt mich mit meinem Namen." Actually the text for assertion step may be same as Prüfung text. We'll set text accordingly. For step6, we might set text: "Die Startseite begrüßt mich mit meinem Namen." That will be identical to Prüfung. So we can set that.
+
+Similarly for others.
+
+Test2 steps:
+
+Step1 Angenommen: "Ich öffne die Seite 'Mitglied anlegen'" actions [10]
+Step2 Wenn: "Ich gebe den Namen des Mitglieds ein" actions [11,12]
+Step3 Und: "Ich gebe das Geburtsdatum des Mitglieds ein" actions [13,14]
+Step4 Und: "Ich speichere das neue Mitglied" actions [15]
+Step5 Wenn: "Ich kehre zur Startseite zurück" actions [16]
+Step6 Dann: "Die Mitgliedsnummer 1001 wird angezeigt" actions []
+
+Test3 steps:
+
+Step1 Angenommen: "Ich öffne die Ausleihe-Seite" actions [17]
+Step2 Und: "Ich gebe die Mitgliedsnummer ein" actions [18,19]
+Step3 Und: "Ich wähle ein Buch aus und leihe es aus" actions [20,21]
+Step4 Und: "Ich kehre zur Startseite zurück" actions [22]
+Step5 Dann: "Das Rückgabedatum wird korrekt angezeigt (bis 19.12.2026)" actions []
+
+Test4 steps:
+
+Step1 Angenommen: "Ich öffne die Buchsuche-Seite" actions [23]
+Step2 Wenn: "Ich gebe 'Märchen' in Suchbegriff ein" actions [24,25]
+Step3 Und: "Ich suche nach 'Märchen'" actions [26]
+Step4 Und: "Ich kehre zur Startseite zurück" actions [27]
+Step5 Dann: "Das Buch 'Märchen aus dem Nordwald' wird im Suchergebnis angezeigt" actions []
+
+Test5 steps:
+
+Step1 Angenommen: "Ich öffne die Profilseite" actions [28]
+Step2 Wenn: "Ich gebe die Telefonnummer ein" actions [29,30]
+Step3 Und: "Ich speichere die Änderungen" actions [31]
+Step4 Dann: "Status 'Profil gespeichert' wird angezeigt" actions []
+
+Now check mapping: all actions used exactly once.
+
+Now produce JSON.
+
+Check "ergebnis" values: beständig, etc.
+
+For test3, result "bestanden". For test4 "nicht bestanden". For test5 "unbekannt".
+
+Now we need to set "pruefung" objects.
+
+For each:
+
+Test1: text: "Die Startseite begrüßt mich mit meinem Namen." source: "Bemerkung".
+
+Test2: same.
+
+Test3: same.
+
+Test4: same.
+
+Test5: text: "Status 'Profil gespeichert' wird angezeigt." source: "Seitenzustand".
+
+Now produce final JSON.
+
+Let's double-check action numbers: Action list:
+
+1 page
+2 navigate
+3 click username
+4 fill username
+5 click password
+6 fill password
+7 click OTP
+8 fill OTP
+9 click login
+10 click Mitglied anlegen
+11 click Name field
+12 fill Name
+13 click Geburtsdatum
+14 fill Geburtsdatum
+15 click Speichern
+16 click Zur Startseite
+17 click Ausleihe link
+18 click Mitgliedsnummer field
+19 fill Mitgliedsnummer
+20 select Buch and click Ausleihen (select and button)
+21 click Ausleihen (but that's part of 20? Actually 20 was select option, 21 click Ausleihen. So two actions separate: 20 select, 21 click button. But we grouped both in step3. However step3 actions list should include both 20 and 21. Yes.
+
+22 click Zur Startseite.
+
+23 click Buchsuche link
+24 click Suchbegriff
+25 fill Suchbegriff
+26 click Suchen
+27 click Zur Startseite
+
+28 click Mein Profil
+29 click Telefon field
+30 fill Telefon
+31 click Speichern
+
+All accounted.
+
+Now produce JSON. Ensure no extraneous spaces. Use correct JSON.

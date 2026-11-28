@@ -1,0 +1,86 @@
+```json
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Login durchführen",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "Ich öffne die Anwendung", "aktionen": [1]},
+        {"schluesselwort": "Wenn", "text": "Ich navigiere zur Login-Seite", "aktionen": [2]},
+        {"schluesselwort": "Und", "text": "Ich gebe Benutzer, Passwort und Einmalcode ein", "aktionen": [3, 4, 5, 6, 7, 8]},
+        {"schluesselwort": "Und", "text": "Ich klicke auf Anmelden", "aktionen": [9]},
+        {"schluesselwort": "Dann", "text": "Die Startseite wird angezeigt", "aktionen": []}
+      ],
+      "pruefung": {"text": "Die Startseite ist da und begrüßt mich mit meinem Namen.", "quelle": "Bemerkung"}
+    },
+    {
+      "nr": 2,
+      "name": "Neues Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 15,
+      "braucht_daten_von": [1],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "Ich bin eingeloggt", "aktionen": []},
+        {"schluesselwort": "Wenn", "text": "Ich navigiere zu Mitglied anlegen", "aktionen": [10]},
+        {"schluesselwort": "Und", "text": "Ich gebe Name und Geburtsdatum ein", "aktionen": [11, 12, 13, 14]},
+        {"schluesselwort": "Und", "text": "Ich klicke auf Speichern", "aktionen": [15]},
+        {"schluesselwort": "Dann", "text": "Die Mitgliedsnummer wird angezeigt", "aktionen": []}
+      ],
+      "pruefung": {"text": "Die Mitgliedsnummer wird angezeigt, das ist wichtig für die Ausleihe.", "quelle": "Bemerkung"}
+    },
+    {
+      "nr": 3,
+      "name": "Buch ausleihen",
+      "erste_aktion": 16,
+      "letzte_aktion": 21,
+      "braucht_daten_von": [2],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "Ich habe die Mitgliedsnummer", "aktionen": []},
+        {"schluesselwort": "Wenn", "text": "Ich gehe zur Ausleihe", "aktionen": [16, 17]},
+        {"schluesselwort": "Und", "text": "Ich gebe die Mitgliedsnummer und wähle das Buch aus", "aktionen": [18, 19, 20]},
+        {"schluesselwort": "Und", "text": "Ich klicke auf Ausleihen", "aktionen": [21]},
+        {"schluesselwort": "Dann", "text": "Das Rückgabedatum wird angezeigt", "aktionen": []}
+      ],
+      "pruefung": {"text": "Rückgabedatum steht da, drei Wochen, passt.", "quelle": "Bemerkung"}
+    },
+    {
+      "nr": 4,
+      "name": "Buch suchen",
+      "erste_aktion": 22,
+      "letzte_aktion": 26,
+      "braucht_daten_von": [],
+      "ergebnis": "nicht bestanden",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "Ich bin auf der Startseite", "aktionen": []},
+        {"schluesselwort": "Wenn", "text": "Ich gehe zur Buchsuche", "aktionen": [22, 23]},
+        {"schluesselwort": "Und", "text": "Ich gebe den Suchbegriff ein", "aktionen": [24, 25]},
+        {"schluesselwort": "Und", "text": "Ich klicke auf Suchen", "aktionen": [26]},
+        {"schluesselwort": "Dann", "text": "Das Suchergebnis wird geprüft", "aktionen": []}
+      ],
+      "pruefung": {"text": "Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden.", "quelle": "Rückmeldung"}
+    },
+    {
+      "nr": 5,
+      "name": "Profil aktualisieren",
+      "erste_aktion": 27,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [1],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {"schluesselwort": "Angenommen", "text": "Ich bin eingeloggt", "aktionen": []},
+        {"schluesselwort": "Wenn", "text": "Ich gehe zu Mein Profil", "aktionen": [27, 28]},
+        {"schluesselwort": "Und", "text": "Ich gebe die Telefonnummer ein", "aktionen": [29, 30]},
+        {"schluesselwort": "Und", "text": "Ich klicke auf Speichern", "aktionen": [31]},
+        {"schluesselwort": "Dann", "text": "Das Profil wird gespeichert", "aktionen": []}
+      ],
+      "pruefung": {"text": "Profil gespeichert", "quelle": "Seitenzustand"}
+    }
+  ]
+}
+```

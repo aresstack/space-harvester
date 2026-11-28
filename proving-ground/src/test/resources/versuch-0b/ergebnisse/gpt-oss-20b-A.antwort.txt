@@ -1,0 +1,149 @@
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Login",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "ich öffne die Login-Seite",
+          "aktionen": [1, 2]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "ich gebe meine Benutzerdaten ein und melde mich an",
+          "aktionen": [3, 4, 5, 6, 7, 8, 9]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 2,
+      "name": "Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 15,
+      "braucht_daten_von": [1],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "ich klicke auf Mitglied anlegen",
+          "aktionen": [10]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "ich fülle Name und Geburtsdatum aus und speichere",
+          "aktionen": [11, 12, 13, 14, 15]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 3,
+      "name": "Ausleihe",
+      "erste_aktion": 16,
+      "letzte_aktion": 22,
+      "braucht_daten_von": [2],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "ich klicke Zur Startseite",
+          "aktionen": [16]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "ich klicke Ausleihe, gebe Mitgliedsnummer ein, wähle Buch und leih aus",
+          "aktionen": [17, 18, 19, 20, 21]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "",
+          "aktionen": [22]
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 4,
+      "name": "Buchsuche",
+      "erste_aktion": 23,
+      "letzte_aktion": 26,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "ich klicke Buchsuche",
+          "aktionen": [23]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "ich gebe Suchbegriff ein und klicke Suchen",
+          "aktionen": [24, 25, 26]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 5,
+      "name": "Profil bearbeiten",
+      "erste_aktion": 27,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [1],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "ich klicke Zur Startseite",
+          "aktionen": [27]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "ich klicke Mein Profil, fülle Telefon ein und speichere",
+          "aktionen": [28, 29, 30, 31]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    }
+  ]
+}

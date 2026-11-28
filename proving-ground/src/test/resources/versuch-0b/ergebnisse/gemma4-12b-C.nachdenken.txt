@@ -1,0 +1,258 @@
+The objective is to parse a test session log into a JSON structure containing test cases. Each test case needs:
+    *   A logical name.
+    *   Action range (start/end).
+    *   Data dependencies.
+    *   Result (passed/failed/unknown).
+    *   Gherkin steps (German) mapped to action numbers.
+    *   A "Prüfung" (Verification) part based on buttons, remarks, or page state.
+
+    *   Actions 1-2: Page creation and navigation to login.
+    *   Actions 3-9: Filling login form (User, Password, OTP) and clicking "Anmelden".
+    *   *Status after 9:* "bestanden".
+    *   Actions 10-15: Navigating to "Mitglied anlegen", filling "Name" and "Geburtsdatum", clicking "Speichern".
+    *   *Status after 15:* "bestanden".
+    *   Action 16: Clicking "Zur Startseite".
+    *   Actions 17-21: Navigating to "Ausleihe", filling "Mitgliedsnummer", selecting "Buch", clicking "Ausleihen".
+    *   *Status after 21:* "bestanden".
+    *   Action 22: Clicking "Zur Startseite".
+    *   Actions 23-26: Navigating to "Buchsuche", filling "Suchbegriff", clicking "Suchen".
+    *   *Status after 26:* "nicht bestanden" (Reason: "Märchen aus dem Nordwald" not found with "Märchen").
+    *   Action 27: Clicking "Zur Startseite".
+    *   Actions 28-31: Navigating to "Mein Profil", filling "Telefon", clicking "Speichern".
+    *   *Status after 31:* "bestanden" (implied by status message at the end).
+
+    *   *Test Case 1: Login*
+        *   Actions: 1 to 9.
+        *   Name: "Login in die Webanwendung"
+        *   Gherkin:
+            *   Angenommen: (None - just start)
+            *   Wenn: Seite wird geladen (2)
+            *   Und: Benutzername, Passwort und Einmalcode werden eingegeben (3, 4, 5, 6, 7, 8)
+            *   Und: Auf "Anmelden" geklickt wird (9)
+            *   Dann: Login ist erfolgreich (empty actions)
+        *   Prüfung: "Login erfolgreich" (Quelle: Rückmeldung)
+        *   Result: "bestanden"
+
+    *   *Test Case 2: Mitglied anlegen*
+        *   Actions: 10 to 15.
+        *   Data from: 1 (Login)
+        *   Name: "Neues Mitglied anlegen"
+        *   Gherkin:
+            *   Angenommen: User ist eingeloggt
+            *   Wenn: "Mitglied anlegen" aufgerufen wird (10)
+            *   Und: Name und Geburtsdatum werden eingegeben (11, 12, 13, 14)
+            *   Und: Auf "Speichern" geklickt wird (15)
+            *   Dann: Mitglied wird gespeichert (empty actions)
+        *   Prüfung: "Mitglied wird gespeichert" (Quelle: Rückmeldung)
+        *   Result: "bestanden"
+
+    *   *Test Case 3: Ausleihe durchführen*
+        *   Actions: 16 to 21.
+        *   Data from: 1 (Login)
+        *   Name: "Ausleihe eines Buches"
+        *   Gherkin:
+            *   Angenommen: User ist eingeloggt
+            *   Wenn: "Ausleihe" aufgerufen wird (17)
+            *   Und: Mitgliedsnummer wird eingegeben (18, 19)
+            *   Und: Buch wird ausgewählt (20)
+            *   Und: Auf "Ausleihen" geklickt wird (21)
+            *   Dann: Ausleihe ist erfolgreich (empty actions)
+        *   Prüfung: "Ausleihe ist erfolgreich" (Quelle: Rückmeldung)
+        *   Result: "bestanden"
+
+    *   *Test Case 4: Buchsuche*
+        *   Actions: 22 to 26.
+        *   Data from: 1 (Login)
+        *   Name: "Suche nach einem Buch"
+        *   Gherkin:
+            *   Angenommen: User ist eingeloggt
+            *   Wenn: "Buchsuche" aufgerufen wird (23)
+            *   Und: Suchbegriff wird eingegeben (24, 25)
+            *   Und: Auf "Suchen" geklickt wird (26)
+            *   Dann: Suchergebnis wird angezeigt (empty actions)
+        *   Prüfung: "Märchen aus dem Nordwald wird mit dem Suchbegriff 'Märchen' nicht gefunden" (Quelle: Rückmeldung)
+        *   Result: "nicht bestanden"
+
+    *   *Test Case 5: Profil aktualisieren*
+        *   Actions: 27 to 31.
+        *   Data from: 1 (Login)
+        *   Name: "Profil aktualisieren"
+        *   Gherkin:
+            *   Angenommen: User ist eingeloggt
+            *   Wenn: "Mein Profil" aufgerufen wird (28)
+            *   Und: Telefonnummer wird eingegeben (29, 30)
+            *   Und: Auf "Speichern" geklickt wird (31)
+            *   Dann: Profil wird gespeichert (empty actions)
+        *   Prüfung: "Profil gespeichert" (Quelle: Seitenzustand)
+        *   Result: "bestanden"
+
+    *   *Check Constraints:*
+        *   Action numbers: Must be unique and inclusive.
+        *   Gherkin steps: Fact-based, one line per step.
+        *   Prüfung: Based on logs/buttons/state.
+
+    *   *Refining Test Case 1 (Login):*
+        - Actions: 1, 2, 3, 4, 5, 6, 7, 8, 9.
+        - Gherkin:
+            - Wenn: Die Login-Seite wird aufgerufen (2)
+            - Und: Die Anmeldedaten werden eingegeben (3, 4, 5, 6, 7, 8)
+            - Und: Auf "Anmelden" geklickt wird (9)
+            - Dann: Login ist erfolgreich (empty)
+        - Prüfung: "Login erfolgreich" (Quelle: Rückmeldung)
+
+    *   *Refining Test Case 2 (Mitglied):*
+        - Actions: 10, 11, 12, 13, 14, 15.
+        - Gherkin:
+            - Wenn: Die Seite "Mitglied anlegen" wird aufgerufen (10)
+            - Und: Name und Geburtsdatum werden eingegeben (11, 12, 13, 14)
+            - Und: Auf "Speichern" geklickt wird (15)
+            - Dann: Mitglied wird erfolgreich angelegt (empty)
+        - Prüfung: "Mitglied angelegt" (Quelle: Rückmeldung)
+
+    *   *Refining Test Case 3 (Ausleihe):*
+        - Actions: 16, 17, 18, 19, 20, 21.
+        - Gherkin:
+            - Wenn: Die Seite "Ausleihe" wird aufgerufen (16, 17)
+            - Und: Mitgliedsnummer wird eingegeben (18, 19)
+            - Und: Das Buch wird ausgewählt (20)
+            - Und: Auf "Ausleihen" geklickt wird (21)
+            - Dann: Ausleihe wird bestätigt (empty)
+        - Prüfung: "Ausleihe bestätigt" (Quelle: Rückmeldung)
+
+    *   *Refining Test Case 4 (Buchsuche):*
+        - Actions: 22, 23, 24, 25, 26.
+        - Gherkin:
+            - Wenn: Die Seite "Buchsuche" wird aufgerufen (22, 23)
+            - Und: Der Suchbegriff wird eingegeben (24, 25)
+            - Und: Auf "Suchen" geklickt wird (26)
+            - Dann: Das Buch wird gefunden (empty)
+        - Prüfung: "Märchen aus dem Nordwald wird mit dem Suchbegriff 'Märchen' nicht gefunden" (Quelle: Rückmeldung)
+
+    *   *Refining Test Case 5 (Profil):*
+        - Actions: 27, 28, 29, 30, 31.
+        - Gherkin:
+            - Wenn: Die Seite "Mein Profil" wird aufgerufen (27, 28)
+            - Und: Die Telefonnummer wird eingegeben (29, 30)
+            - Und: Auf "Speichern" geklickt wird (31)
+            - Dann: Profil wird gespeichert (empty)
+        - Prüfung: "Profil gespeichert" (Quelle: Seitenzustand)
+
+    *Wait, I need to check the actions again.*
+    Aktion 16 is "Zur Startseite" click.
+    Aktion 17 is "Ausleihe" link click.
+    Aktion 22 is "Zur Startseite" click.
+    Aktion 23 is "Buchsuche" link click.
+    Aktion 27 is "Zur Startseite" click.
+    Aktion 28 is "Mein Profil" link click.
+
+    Let's regroup:
+    TC1: Login (1-9)
+    TC2: Mitglied anlegen (10-15)
+    TC3: Ausleihe (16-21)
+    TC4: Buchsuche (22-26)
+    TC5: Profil (27-31)
+
+    *Prüfung Details:*
+    TC1: "bestanden" (Rückmeldung)
+    TC2: "bestanden" (Rückmeldung)
+    TC3: "bestanden" (Rückmeldung)
+    TC4: "nicht bestanden" (Rückmeldung: "Märchen aus dem Nordwald" wird mit dem Suchbegriff "Märchen" nicht gefunden.)
+    TC5: "bestanden" (Seitenzustand: "Profil gespeichert")
+
+    *Check actions for each step:*
+    TC1:
+    - Wenn: Die Login-Seite wird aufgerufen (2)
+    - Und: Die Anmeldedaten werden eingegeben (3, 4, 5, 6, 7, 8)
+    - Und: Auf "Anmelden" geklickt wird (9)
+    - Dann: Login ist erfolgreich (empty)
+
+    TC2:
+    - Wenn: Die Seite "Mitglied anlegen" wird aufgerufen (10)
+    - Und: Name und Geburtsdatum werden eingegeben (11, 12, 13, 14)
+    - Und: Auf "Speichern" geklickt wird (15)
+    - Dann: Mitglied wird gespeichert (empty)
+
+    TC3:
+    - Wenn: Die Seite "Ausleihe" wird aufgerufen (16, 17)
+    - Und: Die Mitgliedsnummer wird eingegeben (18, 19)
+    - Und: Das Buch wird ausgewählt (20)
+    - Und: Auf "Ausleihen" geklickt wird (21)
+    - Dann: Ausleihe wird bestätigt (empty)
+
+    TC4:
+    - Wenn: Die Seite "Buchsuche" wird aufgerufen (22, 23)
+    - Und: Der Suchbegriff wird eingegeben (24, 25)
+    - Und: Auf "Suchen" geklickt wird (26)
+    - Dann: Das Buch wird gefunden (empty)
+
+    TC5:
+    - Wenn: Die Seite "Mein Profil" wird aufgerufen (27, 28)
+    - Und: Die Telefonnummer wird eingegeben (29, 30)
+    - Und: Auf "Speichern" geklickt wird (31)
+    - Dann: Profil wird gespeichert (empty)
+
+    *Verification of Requirements:*
+    - JSON format? Yes.
+    - No extra text? Yes.
+    - German? Yes.
+    - Action range? Yes.
+    - Data dependency? Yes.
+    - Result? Yes.
+    - Source? Yes.
+
+    *One small check:*
+    TC1 starts at 1 (page creation). Correct.
+    TC2 starts at 10 (link click). Correct.
+    TC3 starts at 16 (zur startseite click + ausleihe link click).
+    Wait, Aktion 16 is "Zur Startseite" and Aktion 17 is "Ausleihe". They are both navigations.
+    Aktion 22 is "Zur Startseite" and Aktion 23 is "Buchsuche".
+    Aktion 27 is "Zur Startseite" and Aktion 28 is "Mein Profil".
+
+    Let's ensure all actions 1-31 are covered exactly once.
+    1-9 (9)
+    10-15 (6)
+    16-21 (6)
+    22-26 (5)
+    27-31 (5)
+    9+6+6+5+5 = 31. Perfect.
+
+    *Gherkin content:*
+    "Wenn: Die Login-Seite wird aufgerufen" (2)
+    "Und: Die Anmeldedaten werden eingegeben" (3, 4, 5, 6, 7, 8)
+    "Und: Auf 'Anmelden' geklickt wird" (9)
+
+    "Wenn: Die Seite 'Mitglied anlegen' wird aufgerufen" (10)
+    "Und: Name und Geburtsdatum werden eingegeben" (11, 12, 13, 14)
+    "Und: Auf 'Speichern' geklickt wird" (15)
+
+    "Wenn: Die Seite 'Ausleihe' wird aufgerufen" (16, 17)
+    "Und: Die Mitgliedsnummer wird eingegeben" (18, 19)
+    "Und: Das Buch wird ausgewählt" (20)
+    "Und: Auf 'Ausleihen' geklickt wird" (21)
+
+    "Wenn: Die Seite 'Buchsuche' wird aufgerufen" (22, 23)
+    "Und: Der Suchbegriff wird eingegeben" (24, 25)
+    "Und: Auf 'Suchen' geklickt wird" (26)
+
+    "Wenn: Die Seite 'Mein Profil' wird aufgerufen" (27, 28)
+    "Und: Die Telefonnummer wird eingegeben" (29, 30)
+    "Und: Auf 'Speichern' geklickt wird" (31)
+
+    Wait, Aktion 1 is "Page page = context.newPage();" which is technical. I should include it in the first step or the "Wenn" of the first test case.
+
+    *Refined TC1 Gherkin:*
+    - Wenn: Eine neue Seite wird erstellt und die Login-Seite aufgerufen (1, 2)
+    - Und: Die Anmeldedaten werden eingegeben (3, 4, 5, 6, 7, 8)
+    - Und: Auf "Anmelden" geklickt wird (9)
+    - Dann: Login ist erfolgreich (empty)
+
+    Check result sources:
+    TC1: "bestanden" (Rückmeldung)
+    TC2: "bestanden" (Rückmeldung)
+    TC3: "bestanden" (Rückmeldung)
+    TC4: "nicht bestanden" (Rückmeldung)
+    TC5: "bestanden" (Seitenzustand)
+
+    Wait, the "Prüfung" for TC1 is "Login erfolgreich". The protocol says "Knopf 'bestanden' (+2.4 s)". This is a "Rückmeldung" from the tester's interaction.
+
+    Let's finalize JSON structure.

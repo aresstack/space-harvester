@@ -1,0 +1,204 @@
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Login",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich öffne die Login-Seite",
+          "aktionen": [1, 2]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich gebe meinen Benutzernamen ein",
+          "aktionen": [3, 4]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe mein Passwort ein",
+          "aktionen": [5, 6]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe meinen Einmalcode ein",
+          "aktionen": [7, 8]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich melde mich an",
+          "aktionen": [9]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Die Startseite begrüßt mich mit meinem Namen",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Die Startseite begrüßt mich mit meinem Namen",
+        "quelle": "Bemerkung"
+      }
+    },
+    {
+      "nr": 2,
+      "name": "Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 16,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich öffne die Seite 'Mitglied anlegen'",
+          "aktionen": [10]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich gebe den Namen des Mitglieds ein",
+          "aktionen": [11, 12]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe das Geburtsdatum des Mitglieds ein",
+          "aktionen": [13, 14]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich speichere das neue Mitglied",
+          "aktionen": [15]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich kehre zur Startseite zurück",
+          "aktionen": [16]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Die Mitgliedsnummer 1001 wird angezeigt",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Die Mitgliedsnummer 1001 wird angezeigt",
+        "quelle": "Bemerkung"
+      }
+    },
+    {
+      "nr": 3,
+      "name": "Ausleihe durchführen",
+      "erste_aktion": 17,
+      "letzte_aktion": 22,
+      "braucht_daten_von": [2],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich öffne die Ausleihe-Seite",
+          "aktionen": [17]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe die Mitgliedsnummer ein",
+          "aktionen": [18, 19]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich wähle ein Buch aus und leihe es aus",
+          "aktionen": [20, 21]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich kehre zur Startseite zurück",
+          "aktionen": [22]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Das Rückgabedatum wird korrekt angezeigt (bis 19.12.2026)",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Das Rückgabedatum wird korrekt angezeigt (bis 19.12.2026)",
+        "quelle": "Bemerkung"
+      }
+    },
+    {
+      "nr": 4,
+      "name": "Buchsuche testen",
+      "erste_aktion": 23,
+      "letzte_aktion": 27,
+      "braucht_daten_von": [],
+      "ergebnis": "nicht bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich öffne die Buchsuche-Seite",
+          "aktionen": [23]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich gebe 'Märchen' in Suchbegriff ein",
+          "aktionen": [24, 25]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich suche nach 'Märchen'",
+          "aktionen": [26]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich kehre zur Startseite zurück",
+          "aktionen": [27]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Das Buch 'Märchen aus dem Nordwald' wird im Suchergebnis angezeigt",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Das Buch 'Märchen aus dem Nordwald' wird im Suchergebnis angezeigt",
+        "quelle": "Bemerkung"
+      }
+    },
+    {
+      "nr": 5,
+      "name": "Profil aktualisieren",
+      "erste_aktion": 28,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich öffne die Profilseite",
+          "aktionen": [28]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich gebe die Telefonnummer ein",
+          "aktionen": [29, 30]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich speichere die Änderungen",
+          "aktionen": [31]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Status 'Profil gespeichert' wird angezeigt",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Status 'Profil gespeichert' wird angezeigt",
+        "quelle": "Seitenzustand"
+      }
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+We need to create test cases: each is a logically cohesive sequence. Likely multiple test cases: 1) Login success. 2) Mitglied anlegen. 3) Ausleihe. 4) Buchsuche (negative test). 5) Mein Profil update. So 5 test cases.
+
+Need to map each action to a Gherkin step. Each step is a business action: clicking field and typing can be same step.
+
+We have actions 1-9 for login. Actions 10-15 for Mitglied anlegen. 16 is navigate back to home. 17-21 for Ausleihe. 22 navigate home. 23-27 for Buchsuche (negative). 28-31 for Mein Profil. No further actions after 31.
+
+Now mapping actions to steps: For each step, list action numbers.
+
+Testcase 1: Login.
+
+Step 1: Angenommen, ich öffne die Login-Seite. Actions 1-2 (opening page, navigating). But click? They don't click page but navigate. So "open login page" includes actions 1-2. Step 2: Wenn ich "Benutzer" eingebe. Actions 3-4. Step 3: Und ich "Passwort" eingebe. Actions 5-6. Step 4: Und ich "Einmalcode" eingebe. Actions 7-8. Step 5: Dann klicke ich "Anmelden". Action 9. Then prüfung: expecting "Willkommen, Tester Eins". In the page state at action 10, we see heading "Willkommen, Tester Eins" and navigation. So Prüfung: "Der Benutzer wird auf die Startseite weitergeleitet." But we only have to phrase the Dann line. We can use "Daher erscheint der Willkommens-Header 'Willkommen, Tester Eins'." But the rule says: "Schlage die Prüfung des Testfalls vor (die Dann-Zeile). Stütze dich nur auf Knöpfe, Bemerkungen und Seitenzustand im Protokoll." The test result is "bestanden" because Knopf "bestanden" after action 9. So we need a Prüfung line. We have to produce the text. We can propose: "Prüfung: Der Willkommens-Header 'Willkommen, Tester Eins' ist sichtbar." And Quelle: Seitenzustand. Good.
+
+Testcase 2: Mitglied anlegen.
+
+Actions 10-15. Step 1: Angenommen, ich klicke "Mitglied anlegen". Action 10. Step 2: Wenn ich "Name" eingebe. Actions 11-12. Step 3: Und ich "Geburtsdatum" eingebe. Actions 13-14. Step 4: Dann klicke ich "Speichern". Action 15. Prüfung: Expect status "Mitglied 1001 angelegt: Erika Beispiel" visible at action 16. So Prüfung: "Die Bestätigung 'Mitglied 1001 angelegt: Erika Beispiel' ist sichtbar." Quelle: Seitenzustand. Ergebnis: "bestanden" because after action 15, Knopf "bestanden". Good.
+
+Testcase 3: Ausleihe.
+
+Actions 17-21. Step 1: Angenommen, ich klicke "Ausleihe". Action 17. Step 2: Wenn ich "Mitgliedsnummer" eingebe. Actions 18-19. Step 3: Und ich wähle Buch "Das Wetter im Gebirge". Action 20. Step 4: Dann klicke ich "Ausleihen". Action 21. Prüfung: status "Das Wetter im Gebirge ausgeliehen an Erika Beispiel bis 19.12.2026" at action 22. So Prüfung: "Die Ausleihbestätigung ist sichtbar." Quelle: Seitenzustand. Ergebnis: "bestanden".
+
+Testcase 4: Buchsuche negative.
+
+Actions 23-27. Step 1: Angenommen, ich klicke "Buchsuche". Action 23. Step 2: Wenn ich Suchbegriff "Märchen" eingebe. Actions 24-25. Step 3: Dann klicke ich "Suchen". Action 26. Prüfen: "Keine Treffer" in status at action 27. Also note test result "nicht bestanden" with Grund: "Märchen aus dem Nordwald" wird nicht gefunden. So ergebnis: "nicht bestanden". Prüfung: "Der Status 'Keine Treffer' ist sichtbar." Quelle: Seitenzustand. Good.
+
+Testcase 5: Mein Profil update.
+
+Actions 28-31. Step 1: Angenommen, ich klicke "Mein Profil". Action 28. Step 2: Wenn ich Telefonnummer eingebe. Actions 29-30. Step 3: Dann klicke ich "Speichern". Action 31. Prüfung: status "Profil gespeichert" at final state after 31? At end, status "Profil gespeichert" shown. So Prüfung: "Der Status 'Profil gespeichert' ist sichtbar." Quelle: Seitenzustand (Ende). Ergebnis: unbekannt? No button "bestanden" or "nicht bestanden" after 31. So ergebnis: "unbekannt". Because not indicated. Good.
+
+Now ensure each action assigned exactly to one step. Let's map.
+
+Testcase1 actions: 1,2,3,4,5,6,7,8,9. Good.
+
+Testcase2: actions 10,11,12,13,14,15. Good.
+
+Testcase3: actions 17,18,19,20,21. Wait action 16 was home navigation after 15. Not part. Also we might include action 16? No step. The test case ends before navigating back. But 16 is action after 15 before 17. Should we assign to testcase2 or 3? Probably 16 belongs to testcase2: navigating to home after success. But not part of the action steps for the test case. But per rule: "Eine Zeile ist ein fachlicher Schritt, nicht ein Klick: Klick in ein Feld und Eintippen gehören in dieselbe Zeile, mehrere Felder einer Maske dürfen in eine Zeile." So we can include navigation as separate step if needed. But we might skip it. However, all actions must be assigned to exactly one step. So we must include action 16 into a step, maybe as a step "Then I go to Home". But not needed for test logic. But rule says all actions must be assigned. So include action 16 in a step maybe "Und ich klicke 'Zur Startseite'". But it's not described in scenario? Actually we can include as part of test case 2? But test case 2 ended at step 4 (Speichern). After that, he clicked Zur Startseite. But it's still part of test case 2? Could be part of test case 2. So we can create a step 5: "Und ich klicke 'Zur Startseite'". Use actions 16. But we didn't have a "Dann" after that. But we can still include. But not required. We need each action in exactly one step. So we can add step 5 for test case 2.
+
+Similarly, for test case 3, after action 22 (status displayed), he clicks Zur Startseite action 22? Wait action 22 is at 6.1 s, after status. Actually action 22 is click Zur Startseite. We assigned 22 to step maybe? But test case 3 ended at 21? Wait action 22 is part of test case 3? Actually after Ausleihe success, action 22 is click Zur Startseite. Should be part of test case 3. So we include step 5: "Und ich klicke 'Zur Startseite'". Use action 22.
+
+Test case 4: After action 27, click Zur Startseite at action 27? Wait action 27 is clicking Zur Startseite. So step 4 might include that. So assign action 27 to a step. Then we have no further actions. Good.
+
+Test case 5: After action 31, final status is at end of session; but action 31 already included. There's no further action.
+
+Now we need to ensure mapping.
+
+Let's list mapping:
+
+Testcase 1:
+Step 1: actions 1,2 (open login page)
+Step 2: actions 3,4 (enter Benutzer)
+Step 3: actions 5,6 (enter Passwort)
+Step 4: actions 7,8 (enter Einmalcode)
+Step 5: action 9 (click Anmelden)
+
+Testcase 2:
+Step 1: action 10 (click Mitglied anlegen)
+Step 2: actions 11,12 (enter Name)
+Step 3: actions 13,14 (enter Geburtsdatum)
+Step 4: action 15 (click Speichern)
+Step 5: action 16 (click Zur Startseite) - optional but must include.
+
+Testcase 3:
+Step 1: action 17 (click Ausleihe)
+Step 2: actions 18,19 (enter Mitgliedsnummer)
+Step 3: action 20 (select Buch)
+Step 4: action 21 (click Ausleihen)
+Step 5: action 22 (click Zur Startseite)
+
+Testcase 4:
+Step 1: action 23 (click Buchsuche)
+Step 2: actions 24,25 (enter Suchbegriff)
+Step 3: action 26 (click Suchen)
+Step 4: action 27 (click Zur Startseite)
+
+Testcase 5:
+Step 1: action 28 (click Mein Profil)
+Step 2: actions 29,30 (enter Telefon)
+Step 3: action 31 (click Speichern)
+
+Check all actions accounted: 1-9,10-16,17-22,23-27,28-31. Yes.
+
+Now produce JSON. For each test case we need fields: nr, name, erste_aktion, letzte_aktion, braucht_daten_von, ergebnis, gherkin array, pruefung.
+
+We need test case numbers starting 1.
+
+Name: short German names.
+
+Testcase1: "Login erfolgreich". Erste_aktion 1, letzte 9.
+
+Ergebnis: "bestanden" because Knopf "bestanden" after action 9. Source: "Knopf".
+
+Now "braucht_daten_von" empty.
+
+Now gherkin: array of objects with keys "schluesselwort" and "text" and "aktionen". Each step: we need schluesselwort. For step1: "Angenommen". Step2: "Wenn". Step3: "Wenn". Step4: "Wenn". Step5: "Dann". Actually we could use "Dann" for click, but we might use "Und" or "Dann". We'll use "Dann" for last action. So:
+
+Step1: "Angenommen" text: "ich öffne die Login-Seite". Aktionen: [1,2]
+
+Step2: "Wenn" text: "ich trage meinen Benutzernamen ein". Aktionen: [3,4]
+
+Step3: "Wenn" text: "ich trage mein Passwort ein". Aktionen: [5,6]
+
+Step4: "Wenn" text: "ich trage den Einmalcode ein". Aktionen: [7,8]
+
+Step5: "Dann" text: "ich klicke auf Anmelden". Aktionen: [9]
+
+Now Prüfung: text: "Der Willkommens-Header 'Willkommen, Tester Eins' ist sichtbar." Quelle: "Seitenzustand". No actions list empty.
+
+Now testcase2: name "Mitglied anlegen". Erste 10 letzte 16. Ergebnis "bestanden". Prüfung: text: "Die Bestätigung 'Mitglied 1001 angelegt: Erika Beispiel' ist sichtbar." Quelle: "Seitenzustand". Steps:
+
+Step1: Angenommen: "ich klicke auf 'Mitglied anlegen'". Aktionen [10]
+
+Step2: Wenn: "ich trage den Namen 'Erika Beispiel' ein". Aktionen [11,12]
+
+Step3: Wenn: "ich trage das Geburtsdatum '01.02.1980' ein". Aktionen [13,14]
+
+Step4: Dann: "ich klicke auf Speichern". Aktionen [15]
+
+Step5: Und: "ich klicke auf 'Zur Startseite'". Aktionen [16]
+
+Now testcase3: name "Ausleihe durchführen". Erste 17 letzte 22. Ergebnis "bestanden". Prüfung: text: "Die Ausleihbestätigung 'Das Wetter im Gebirge ausgeliehen an Erika Beispiel bis 19.12.2026' ist sichtbar." Quelle: "Seitenzustand". Steps:
+
+Step1: Angenommen: "ich klicke auf 'Ausleihe'". Aktionen [17]
+
+Step2: Wenn: "ich trage die Mitgliedsnummer '1001' ein". Aktionen [18,19]
+
+Step3: Und: "ich wähle das Buch 'Das Wetter im Gebirge'". Aktion [20]
+
+Step4: Dann: "ich klicke auf Ausleihen". Aktionen [21]
+
+Step5: Und: "ich klicke auf 'Zur Startseite'". Aktionen [22]
+
+Testcase4: name "Buchsuche ohne Treffer". Erste 23 letzte 27. Ergebnis "nicht bestanden". Prüfung: text: "Der Status 'Keine Treffer' ist sichtbar." Quelle: "Seitenzustand". Steps:
+
+Step1: Angenommen: "ich klicke auf 'Buchsuche'". Aktion [23]
+
+Step2: Wenn: "ich trage den Suchbegriff 'Märchen' ein". Aktionen [24,25]
+
+Step3: Dann: "ich klicke auf 'Suchen'". Aktion [26]
+
+Step4: Und: "ich klicke auf 'Zur Startseite'". Aktion [27]
+
+Testcase5: name "Profil aktualisieren". Erste 28 letzte 31. Ergebnis "unbekannt". Prüfung: text: "Der Status 'Profil gespeichert' ist sichtbar." Quelle: "Seitenzustand". Steps:
+
+Step1: Angenommen: "ich klicke auf 'Mein Profil'". Aktion [28]
+
+Step2: Wenn: "ich trage die Telefonnummer '0123 456789' ein". Aktionen [29,30]
+
+Step3: Dann: "ich klicke auf Speichern". Aktion [31]
+
+All good.
+
+Now produce JSON.
+
+Also "braucht_daten_von" empty for all.
+
+Check "ergebnis" values: "bestanden", "bestanden", "bestanden", "nicht bestanden", "unbekannt".
+
+Now "pruefung": we need fields "text" and "quelle". "quelle" we set to "Seitenzustand" for all. For test case 4, still Seitenzustand. Good.
+
+Now produce JSON. Ensure no extra whitespace. Use array testfaelle.
+

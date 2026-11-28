@@ -1,0 +1,81 @@
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Login",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {"schluesselwort":"Angenommen","text":"Eine neue Seite öffnen und auf die Login-URL navigieren","aktionen":[1,2]},
+        {"schluesselwort":"Wenn","text":"Benutzername '{{user.login}}' eingeben","aktionen":[3,4]},
+        {"schluesselwort":"Wenn","text":"Passwort '{{secret.Passwort}}' eingeben","aktionen":[5,6]},
+        {"schluesselwort":"Wenn","text":"Einmalcode '{{otp()}}' eingeben","aktionen":[7,8]},
+        {"schluesselwort":"Dann","text":"Auf 'Anmelden' klicken","aktionen":[9]}
+      ],
+      "pruefung": {"text":"Prüfung fehlt","quelle":"keine"}
+    },
+    {
+      "nr": 2,
+      "name": "Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 16,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {"schluesselwort":"Wenn","text":"Auf 'Mitglied anlegen' klicken","aktionen":[10]},
+        {"schluesselwort":"Wenn","text":"Name 'Erika Beispiel' eingeben","aktionen":[11,12]},
+        {"schluesselwort":"Und","text":"Geburtsdatum '01.02.1980' eingeben","aktionen":[13,14]},
+        {"schluesselwort":"Dann","text":"Auf 'Speichern' klicken","aktionen":[15]},
+        {"schluesselwort":"Und","text":"Zur Startseite zurückkehren","aktionen":[16]}
+      ],
+      "pruefung": {"text":"Prüfung fehlt","quelle":"keine"}
+    },
+    {
+      "nr": 3,
+      "name": "Ausleihe",
+      "erste_aktion": 17,
+      "letzte_aktion": 22,
+      "braucht_daten_von": [2],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {"schluesselwort":"Wenn","text":"Auf 'Ausleihe' klicken","aktionen":[17]},
+        {"schluesselwort":"Wenn","text":"Mitgliedsnummer '1001' eingeben","aktionen":[18,19]},
+        {"schluesselwort":"Und","text":"Buch 'Das Wetter im Gebirge' auswählen","aktionen":[20,21]},
+        {"schluesselwort":"Dann","text":"Auf 'Ausleihen' klicken","aktionen":[22]},
+        {"schluesselwort":"Und","text":"Zur Startseite zurückkehren","aktionen":[23]}
+      ],
+      "pruefung": {"text":"Prüfung fehlt","quelle":"keine"}
+    },
+    {
+      "nr": 4,
+      "name": "Buchsuche",
+      "erste_aktion": 23,
+      "letzte_aktion": 27,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {"schluesselwort":"Wenn","text":"Auf 'Buchsuche' klicken","aktionen":[23]},
+        {"schluesselwort":"Wenn","text":"Suchbegriff 'Märchen' eingeben","aktionen":[24,25]},
+        {"schluesselwort":"Dann","text":"Auf 'Suchen' klicken","aktionen":[26]},
+        {"schluesselwort":"Und","text":"Zur Startseite zurückkehren","aktionen":[27]}
+      ],
+      "pruefung": {"text":"Prüfung fehlt","quelle":"keine"}
+    },
+    {
+      "nr": 5,
+      "name": "Mein Profil aktualisieren",
+      "erste_aktion": 28,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {"schluesselwort":"Wenn","text":"Auf 'Mein Profil' klicken","aktionen":[28]},
+        {"schluesselwort":"Wenn","text":"Telefon '0123 456789' eingeben","aktionen":[29,30]},
+        {"schluesselwort":"Dann","text":"Auf 'Speichern' klicken","aktionen":[31]}
+      ],
+      "pruefung": {"text":"Prüfung fehlt","quelle":"keine"}
+    }
+  ]
+}

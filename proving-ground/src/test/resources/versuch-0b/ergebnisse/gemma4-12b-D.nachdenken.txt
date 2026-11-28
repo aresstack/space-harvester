@@ -1,0 +1,532 @@
+*   Analyze a test session log.
+    *   Log includes: Actions (time, Playwright code), Page State (ARIA snapshots), Buttons pressed (pass/fail + reason), Remarks.
+    *   Tasks:
+        1.  Segment the session into test cases (logically coherent flows with testable results).
+        2.  Write a Gherkin draft for each test case in German.
+        3.  Map every action to a Gherkin line (no overlaps, no omissions).
+        4.  Propose a verification (the "Dann" line) based *only* on buttons, remarks, or page state. If none, "Prüfung fehlt" and source "keine".
+        5.  Link test cases that need data from previous ones (using "braucht_daten_von").
+        6.  State "ergebnis" (bestanden, nicht bestanden, unbekannt).
+    *   Output: JSON only.
+
+    *   Action 1: New page.
+    *   Remark 1: Log in.
+    *   Action 2: Navigate to login.
+    *   Actions 3-9: Login flow (Username, Password, OTP, Submit).
+    *   Remark 2: Start page is there, greeting with name.
+    *   Button: Passed.
+    *   *Test Case 1: Login.* Actions 2-9.
+
+    *   Remark 3: Create a new member.
+    *   Action 10: Click "Mitglied anlegen".
+    *   Actions 11-15: Fill Name, DOB, Click Save.
+    *   Remark 4: Member number displayed (1001).
+    *   Button: Passed.
+    *   *Test Case 2: Create Member.* Actions 10-15. (Needs login from TC1).
+
+    *   Remark 5: Borrow book for member just created.
+    *   Action 16: Click "Zur Startseite".
+    *   Action 17: Click "Ausleihe".
+    *   Actions 18-21: Fill ID (1001), select book, click Borrow.
+    *   Remark 6: Return date displayed.
+    *   Button: Passed.
+    *   *Test Case 3: Borrow Book.* Actions 16-21. (Needs member ID from TC2).
+
+    *   Remark 7: Search.
+    *   Action 22: Click "Zur Startseite".
+    *   Action 23: Click "Buchsuche".
+    *   Actions 24-26: Type "Märchen", click Search.
+    *   Remark 8: No results (fail).
+    *   Button: Failed ("Märchen aus dem Nordwald" not found with "Märchen").
+    *   *Test Case 4: Book Search.* Actions 22-26.
+
+    *   Action 27: Click "Zur Startseite".
+    *   Action 28: Click "Mein Profil".
+    *   Actions 29-31: Fill Phone, click Save.
+    *   End State: "Profil gespeichert".
+    *   Button: None recorded after 31? Let's check. The log ends after Action 31. Oh, wait, looking at the log: Action 31 is Click "Speichern". There's no button press at the very end for "Profil speichern" explicitly, but the status shows "Profil gespeichert". Wait, the instruction says "Knopf „bestanden“... sonst „unbekannt“". There is no button at the end.
+    *   *Test Case 5: Update Profile.* Actions 27-31. (Needs login from TC1).
+
+    *   *TC1: Login*
+        *   Actions: 2, 3, 4, 5, 6, 7, 8, 9.
+        *   Gherkin:
+            *   Angenommen: Ich bin auf der Login-Seite (Action 2).
+            *   Wenn: Ich gebe Benutzer, Passwort und Einmalcode ein (Actions 3-8).
+            *   Und: Ich klicke auf Anmelden (Action 9).
+            *   Dann: Die Startseite wird angezeigt und ich werde begrüßt (Remark + Button).
+        *   Verification: "Die Startseite ist da und begrüßt mich mit meinem Namen." (Remark).
+
+    *   *TC2: Mitglied anlegen*
+        *   Actions: 10, 11, 12, 13, 14, 15.
+        *   Gherkin:
+            *   Angenommen: Ich bin eingeloggt.
+            *   Wenn: Ich navigiere zu Mitglied anlegen (Action 10).
+            *   Und: Ich gebe Name und Geburtsdatum ein (Actions 11-14).
+            *   Und: Ich klicke auf Speichern (Action 15).
+            *   Dann: Die Mitgliedsnummer wird angezeigt (Remark).
+        *   Verification: "Die Mitgliedsnummer wird angezeigt, das ist wichtig für die Ausleihe." (Remark).
+        *   Data: Needs TC1.
+
+    *   *TC3: Ausleihe*
+        *   Actions: 16, 17, 18, 19, 20, 21.
+        *   Gherkin:
+            *   Angenommen: Ich habe die Mitgliedsnummer.
+            *   Wenn: Ich gehe zur Seite Ausleihe (Actions 16, 17).
+            *   Und: Ich gebe die Mitgliedsnummer und wähle das Buch aus (Actions 18-20).
+            *   Und: Ich klicke auf Ausleihen (Action 21).
+            *   Dann: Das Rückgabedatum wird angezeigt (Remark).
+        *   Verification: "Rückgabedatum steht da, drei Wochen, passt." (Remark).
+        *   Data: Needs TC2.
+
+    *   *TC4: Buchsuche*
+        *   Actions: 22, 23, 24, 25, 26.
+        *   Gherkin:
+            *   Angenommen: Ich bin auf der Startseite.
+            *   Wenn: Ich gehe zur Buchsuche (Actions 22, 23).
+            *   Und: Ich gebe den Suchbegriff "Märchen" ein (Actions 24, 25).
+            *   Und: Ich klicke auf Suchen (Action 26).
+            *   Dann: Die Ergebnisse werden angezeigt (Remark + Button - Fail).
+        *   Verification: "Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden." (Grund).
+
+    *   *TC5: Profil Update*
+        *   Actions: 27, 28, 29, 30, 31.
+        *   Gherkin:
+            *   Angenommen: Ich bin eingeloggt.
+            *   Wenn: Ich gehe zu Mein Profil (Actions 27, 28).
+            *   Und: Ich gebe meine Telefonnummer ein (Actions 29, 30).
+            *   Und: Ich klicke auf Speichern (Action 31).
+            *   Dann: Das Profil wird gespeichert (Seitenzustand).
+        *   Verification: "Profil gespeichert" (Seitenzustand).
+        *   Data: Needs TC1.
+
+    *   *Refining Action Mapping:*
+        *   TC1: 2, 3, 4, 5, 6, 7, 8, 9
+        *   TC2: 10, 11, 12, 13, 14, 15
+        *   TC3: 16, 17, 18, 19, 20, 21
+        *   TC4: 22, 23, 24, 25, 26
+        *   TC5: 27, 28, 29, 30, 31
+
+    *   *Verification checking rules:*
+        *   TC1: Remark ("Die Startseite ist da...")
+        *   TC2: Remark ("Die Mitgliedsnummer wird angezeigt...")
+        *   TC3: Remark ("Rückgabedatum steht da...")
+        *   TC4: Grund ("Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden.")
+        *   TC5: Seitenzustand ("Profil gespeichert")
+
+    *   Wait, for TC4, the button was "nicht bestanden". The requirement is: "Schlage die Prüfung... vor... Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand".
+    *   TC4 button: "nicht bestanden" (Grund: "Märchen aus dem Nordwald" wird mit dem Suchbegriff "Märchen" nicht gefunden).
+
+    *   *Check Actions Coverage:*
+        1. Context new page (Exclude? Or include in TC1? Usually, setup is separate, but task says "every action"). Action 1 is "Page page = context.newPage()".
+        *   Let's include Action 1 in TC1.
+        *   TC1: 1, 2, 3, 4, 5, 6, 7, 8, 9.
+
+    *   *Check Data Dependencies:*
+        *   TC2 needs Login (TC1).
+        *   TC3 needs Member (TC2).
+        *   TC5 needs Login (TC1).
+
+    *   *Verification Check:*
+        TC1: Remark "Die Startseite ist da und begrüßt mich mit meinem Namen."
+        TC2: Remark "Die Mitgliedsnummer wird angezeigt, das ist wichtig für die Ausleihe."
+        TC3: Remark "Rückgabedatum steht da, drei Wochen, passt."
+        TC4: Grund "Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden."
+        TC5: Seitenzustand "Profil gespeichert"
+
+    *   *Gherkin Lines check:*
+        TC1:
+        1. Angenommen: Ich starte die Anwendung (1)
+        2. Wenn: Ich navigiere zur Login-Seite (2)
+        3. Und: Ich gebe Benutzer, Passwort und Einmalcode ein (3, 4, 5, 6, 7, 8)
+        4. Und: Ich klicke auf Anmelden (9)
+        5. Dann: Die Startseite wird angezeigt (No action)
+
+        TC2:
+        1. Angenommen: Ich bin eingeloggt
+        2. Wenn: Ich gehe zu Mitglied anlegen (10)
+        3. Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+        4. Und: Ich klicke auf Speichern (15)
+        5. Dann: Die Mitgliedsnummer wird angezeigt (No action)
+
+        TC3:
+        1. Angenommen: Ich habe die Mitgliedsnummer
+        2. Wenn: Ich gehe zur Ausleihe (16, 17)
+        3. Und: Ich gebe die Mitgliedsnummer und wähle das Buch aus (18, 19, 20)
+        4. Und: Ich klicke auf Ausleihen (21)
+        5. Dann: Das Rückgabedatum wird angezeigt (No action)
+
+        TC4:
+        1. Angenommen: Ich bin auf der Startseite
+        2. Wenn: Ich gehe zur Buchsuche (22, 23)
+        3. Und: Ich gebe den Suchbegriff ein (24, 25)
+        4. Und: Ich klicke auf Suchen (26)
+        5. Dann: Das Ergebnis wird geprüft (No action)
+
+        TC5:
+        1. Angenommen: Ich bin eingeloggt
+        2. Wenn: Ich gehe zu Mein Profil (27, 28)
+        3. Und: Ich gebe die Telefonnummer ein (29, 30)
+        4. Und: Ich klicke auf Speichern (31)
+        5. Dann: Das Profil wird gespeichert (No action)
+
+    *   *Refining Gherkin mapping:*
+        Need to make sure every action is mapped exactly once.
+
+    *   TC1:
+        - Angenommen: Ich öffne die Anwendung (1)
+        - Wenn: Ich navigiere zur Login-Seite (2)
+        - Und: Ich gebe Benutzer, Passwort und Einmalcode ein (3, 4, 5, 6, 7, 8)
+        - Und: Ich klicke auf Anmelden (9)
+        - Dann: Die Startseite ist da (no action)
+
+    *   TC2:
+        - Angenommen: Ich bin eingeloggt
+        - Wenn: Ich gehe zu Mitglied anlegen (10)
+        - Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+        - Und: Ich klicke auf Speichern (15)
+        - Dann: Die Mitgliedsnummer wird angezeigt (no action)
+
+    *   TC3:
+        - Angenommen: Ich habe die Daten des neuen Mitglieds
+        - Wenn: Ich gehe zur Ausleihe (16, 17)
+        - Und: Ich gebe die Mitgliedsnummer und das Buch ein (18, 19, 20)
+        - Und: Ich klicke auf Ausleihen (21)
+        - Dann: Das Rückgabedatum wird angezeigt (no action)
+
+    *   TC4:
+        - Angenommen: Ich bin auf der Startseite
+        - Wenn: Ich gehe zur Buchsuche (22, 23)
+        - Und: Ich gebe den Suchbegriff ein (24, 25)
+        - Und: Ich klicke auf Suchen (26)
+        - Dann: Das Suchergebnis wird geprüft (no action)
+
+    *   TC5:
+        - Angenommen: Ich bin eingeloggt
+        - Wenn: Ich gehe zu Mein Profil (27, 28)
+        - Und: Ich gebe die Telefonnummer ein (29, 30)
+        - Und: Ich klicke auf Speichern (31)
+        - Dann: Der Status "Profil gespeichert" erscheint (no action)
+
+    *   *JSON structure check:*
+        - `nr`, `name`, `erste_aktion`, `letzte_aktion`, `braucht_daten_von`, `ergebnis`, `gherkin` (list of dicts), `pruefung` (dict).
+
+    *   *Detailed Action Check:*
+        1: Login start
+        2: Nav Login
+        3: Click user
+        4: Fill user
+        5: Click pass
+        6: Fill pass
+        7: Click otp
+        8: Fill otp
+        9: Click login
+        10: Click create member
+        11: Click name
+        12: Fill name
+        13: Click dob
+        14: Fill dob
+        15: Click save
+        16: Click home
+        17: Click borrow
+        18: Click id
+        19: Fill id
+        20: Select book
+        21: Click borrow
+        22: Click home
+        23: Click search
+        24: Click search term
+        25: Fill search term
+        26: Click search
+        27: Click home
+        28: Click profile
+        29: Click phone
+        30: Fill phone
+        31: Click save
+
+        All 31 actions used.
+
+    *   *Verification source check:*
+        TC1: Remark
+        TC2: Remark
+        TC3: Remark
+        TC4: Rückmeldung (Grund)
+        TC5: Seitenzustand
+
+    *   *Gherkin check:* "Eine Zeile ist ein fachlicher Schritt, nicht ein Klick: Klick in ein Feld und Eintippen gehören in dieselbe Zeile, mehrere Felder einer Maske dürfen in eine Zeile."
+        - TC1: 3-8 (User, Pass, OTP) are one line? "Benutzer, Passwort und Einmalcode eingeben". Yes.
+
+    *   *JSON check:*
+        `testfaelle` list.
+        `braucht_daten_von` list.
+        `ergebnis` check.
+
+    *   *Result assessment:*
+        TC1: bestanden
+        TC2: bestanden
+        TC3: bestanden
+        TC4: nicht bestanden
+        TC5: unbekannt (no button/remark/state explicitly saying "success" other than the final state, but I'll check the log again).
+        Log end:
+        Aktion 31: Speichern click.
+        Seitenzustand: heading "Mein Profil", status "Profil gespeichert".
+        Actually, "Profil gespeichert" is a "status" in the page state.
+        Wait, the instruction says "Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand".
+        Since the "Seitenzustand" shows "Profil gespeichert" *after* action 31, and the task asks for "ergebnis" as "bestanden/nicht bestanden/unbekannt" based on the *button* or *remark*. There is no button or remark at the very end. So "unbekannt" is safer for the final status of TC5, although the state indicates success. However, TC1-3 have explicit "bestanden" buttons. TC4 has "nicht bestanden". TC5 has nothing.
+
+    *   Let's re-verify:
+        TC1: Knopf „bestanden“ (+2.4 s)
+        TC2: Knopf „bestanden“ (+4.2 s)
+        TC3: Knopf „bestanden“ (+5.7 s)
+        TC4: Knopf „nicht bestanden“ (+7.2 s)
+        TC5: No button after 31.
+
+    *   Wait, for TC5, the final page state is "Profil gespeichert".
+    *   The instruction says: "„ergebnis“ ist „bestanden“ oder „nicht bestanden“, wenn der Tester das gesagt oder gedrückt hat, sonst „unbekannt“."
+    *   Tester did not press a button or speak for TC5. So "unbekannt".
+
+    *   Wait, Action 1 is `page.navigate(...)`? No, Action 2 is navigate. Action 1 is `context.newPage()`.
+    *   Wait, `Action 1 (+0.0 s): Page page = context.newPage();`
+    *   So TC1 should include Action 1.
+
+    *   *Refining "braucht_daten_von":*
+        TC2 needs TC1 (Login).
+        TC3 needs TC2 (Member ID).
+        TC5 needs TC1 (Login).
+
+    *   *Refining Gherkin Mapping:*
+        TC1:
+        - Angenommen: Ich öffne die Anwendung (1)
+        - Wenn: Ich navigiere zur Login-Seite (2)
+        - Und: Ich gebe Benutzer, Passwort und Einmalcode ein (3, 4, 5, 6, 7, 8)
+        - Und: Ich klicke auf Anmelden (9)
+        - Dann: Die Startseite wird angezeigt (no action)
+
+        TC2:
+        - Angenommen: Ich bin eingeloggt
+        - Wenn: Ich navigiere zu Mitglied anlegen (10)
+        - Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+        - Und: Ich klicke auf Speichern (15)
+        - Dann: Die Mitgliedsnummer wird angezeigt (no action)
+
+        TC3:
+        - Angenommen: Ich habe die Daten des neuen Mitglieds
+        - Wenn: Ich gehe zur Ausleihe (16, 17)
+        - Und: Ich gebe die Mitgliedsnummer und das Buch ein (18, 19, 20)
+        - Und: Ich klicke auf Ausleihen (21)
+        - Dann: Das Rückgabedatum wird angezeigt (no action)
+
+        TC4:
+        - Angenommen: Ich bin auf der Startseite
+        - Wenn: Ich gehe zur Buchsuche (22, 23)
+        - Und: Ich gebe den Suchbegriff ein (24, 25)
+        - Und: Ich klicke auf Suchen (26)
+        - Dann: Das Suchergebnis wird geprüft (no action)
+
+        TC5:
+        - Angenommen: Ich bin eingeloggt
+        - Wenn: Ich gehe zu Mein Profil (27, 28)
+        - Und: Ich gebe die Telefonnummer ein (29, 30)
+        - Und: Ich klicke auf Speichern (31)
+        - Dann: Das Profil wird gespeichert (no action)
+
+    *   *Double check action 16, 22, 27:* These are "Zur Startseite" or "Zur Startseite" clicks. They are part of the transitions.
+
+    *   *Checking requirements again:*
+        "Schlage die Prüfung... vor... Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand... Erfinde keine Prüfung... Prüfung fehlt... Quelle..."
+
+    *   *Verification source map:*
+        TC1: Remark (Die Startseite ist da und begrüßt mich mit meinem Namen.)
+        TC2: Remark (Die Mitgliedsnummer wird angezeigt, das ist wichtig für die Ausleihe.)
+        TC3: Remark (Rückgabedatum steht da, drei Wochen, passt.)
+        TC4: Rückmeldung (Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden.)
+        TC5: Seitenzustand (Profil gespeichert)
+
+    *   *Final JSON Construction:*
+        - TC1: 1-9
+        - TC2: 10-15
+        - TC3: 16-21
+        - TC4: 22-26
+        - TC5: 27-31
+
+        Wait, let's check the action numbers.
+        TC1: 1-9 (8 actions)
+        TC2: 10-15 (6 actions)
+        TC3: 16-21 (6 actions)
+        TC4: 22-26 (5 actions)
+        TC5: 27-31 (5 actions)
+        Total: 31 actions. No overlaps. Perfect.
+
+    *   Wait, the Gherkin "Dann" lines must have `aktionen: []`.
+    *   Wait, `braucht_daten_von` for TC3 should be `[2]`. (TC2).
+    *   Wait, for TC5, `braucht_daten_von` is `[1]`.
+
+    *   *Translation into German:*
+        - Angenommen: Ich bin auf der Login-Seite
+        - Wenn: Ich gebe die Anmeldedaten ein
+        - Und: Ich klicke auf Anmelden
+        - Dann: Die Startseite wird angezeigt
+
+    *   *Wait, let's stick to the logic derived:*
+        TC1:
+        1. Angenommen: Ich öffne die Anwendung (1)
+        2. Wenn: Ich navigiere zur Login-Seite (2)
+        3. Und: Ich gebe die Benutzerdaten ein (3, 4, 5, 6, 7, 8)
+        4. Und: Ich klicke auf Anmelden (9)
+        5. Dann: Die Startseite wird angezeigt (no action)
+
+        TC2:
+        1. Angenommen: Ich bin eingeloggt
+        2. Wenn: Ich navigiere zu Mitglied anlegen (10)
+        3. Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+        4. Und: Ich klicke auf Speichern (15)
+        5. Dann: Die Mitgliedsnummer wird angezeigt (no action)
+
+        TC3:
+        1. Angenommen: Ich habe die Mitgliedsnummer
+        2. Wenn: Ich gehe zur Ausleihe (16, 17)
+        3. Und: Ich gebe die Mitgliedsnummer und das Buch ein (18, 19, 20)
+        4. Und: Ich klicke auf Ausleihen (21)
+        5. Dann: Das Rückgabedatum wird angezeigt (no action)
+
+        TC4:
+        1. Angenommen: Ich bin auf der Startseite
+        2. Wenn: Ich gehe zur Buchsuche (22, 23)
+        3. Und: Ich gebe den Suchbegriff ein (24, 25)
+        4. Und: Ich klicke auf Suchen (26)
+        5. Dann: Das Suchergebnis wird geprüft (no action)
+
+        TC5:
+        1. Angenommen: Ich bin eingeloggt
+        2. Wenn: Ich gehe zu Mein Profil (27, 28)
+        3. Und: Ich gebe die Telefonnummer ein (29, 30)
+        4. Und: Ich klicke auf Speichern (31)
+        5. Dann: Das Profil wird gespeichert (no action)
+
+    *   *One more check on "Quelle":*
+        TC1: Remark "Die Startseite ist da und begrüßt mich mit meinem Namen."
+        TC2: Remark "Die Mitgliedsnummer wird angezeigt, das ist wichtig für die Ausleihe."
+        TC3: Remark "Rückgabedatum steht da, drei Wochen, passt."
+        TC4: Rückmeldung "Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden."
+        TC5: Seitenzustand "Profil gespeichert"
+
+    *   *Wait, for TC4, is "Rückmeldung" the correct source?*
+        The instruction says "Knöpfe, Bemerkungen und den Seitenzustand".
+        In the log, the "nicht bestanden" button has a "Grund". "Grund" is usually associated with the button.
+        Wait, "Grund" is "Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden."
+        The source should be "Rückmeldung" (meaning the button's feedback/result).
+
+    *   *Refining Test Case Numbers for "braucht_daten_von":*
+        TC2 needs TC1.
+        TC3 needs TC2.
+        TC5 needs TC1.
+
+    *   *Self-Correction on TC1 Gherkin:*
+        Action 1: Page page = context.newPage();
+        Is this "fachlich"? Yes, starting the application.
+        Action 2: Navigate to login.
+        Action 3-8: Input.
+        Action 9: Click login.
+        Test Case 1 name: "Login"
+
+    *   *Double Check Gherkin requirements:*
+        "Eine Zeile ist ein fachlicher Schritt, nicht ein Klick: Klick in ein Feld und Eintippen gehören in dieselbe Zeile, mehrere Felder einer Maske dürfen in eine Zeile."
+        TC1:
+        - Angenommen: Ich öffne die Anwendung (1)
+        - Wenn: Ich navigiere zur Login-Seite (2)
+        - Und: Ich gebe Benutzer, Passwort und Einmalcode ein (3, 4, 5, 6, 7, 8)
+        - Und: Ich klicke auf Anmelden (9)
+        - Dann: Die Startseite wird angezeigt ([])
+
+    *   Actually, let's ensure I don't miss any actions.
+        TC1: 1,2,3,4,5,6,7,8,9
+        TC2: 10,11,12,13,14,15
+        TC3: 16,17,18,19,20,21
+        TC4: 22,23,24,25,26
+        TC5: 27,28,29,30,31
+
+    *   *Wait, check Action 16, 22, 27 again.*
+        16: Zur Startseite
+        22: Zur Startseite
+        27: Zur Startseite
+        These are technically "navigation" but they are part of the flow.
+
+    *   *One final check:*
+        "Prüfung": "Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand".
+        TC1: Remark "Die Startseite ist da und begrüßt mich mit meinem Namen."
+        TC2: Remark "Die Mitgliedsnummer wird angezeigt, das ist wichtig für die Ausleihe."
+        TC3: Remark "Rückgabedatum steht da, drei Wochen, passt."
+        TC4: Rückmeldung "Märchen aus dem Nordwald wird mit dem Suchbegriff Märchen nicht gefunden."
+        TC5: Seitenzustand "Profil gespeichert"
+
+    *   Wait, "Rückmeldung" or "Bemerkung"?
+        The instructions say: "Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand".
+        The "Grund" for a button is a form of "Rückmeldung" (button result).
+        Actually, the list of sources allowed in the prompt's example is: "Rückmeldung | Bemerkung | Seitenzustand | keine".
+        So "Rückmeldung" refers to the result/button info.
+
+    *   *Action check for TC1:*
+        - 1: New Page
+        - 2: Navigate Login
+        - 3-8: Input
+        - 9: Click Login
+        Correct.
+
+    *   *Action check for TC2:*
+        - 10: Click Create Member
+        - 11-14: Input Name, DOB
+        - 15: Click Save
+        Correct.
+
+    *   *Action check for TC3:*
+        - 16: Click Startseite
+        - 17: Click Ausleihe
+        - 18-20: Input ID, Select Book
+        - 21: Click Ausleihen
+        Correct.
+
+    *   *Action check for TC4:*
+        - 22: Click Startseite
+        - 23: Click Buchsuche
+        - 24-25: Input Search Term
+        - 26: Click Suchen
+        Correct.
+
+    *   *Action check for TC5:*
+        - 27: Click Startseite
+        - 28: Click Mein Profil
+        - 29-30: Input Phone
+        - 31: Click Speichern
+        Correct.
+
+    *   *Final Verification of the JSON structure:*
+        `testfaelle` (array)
+        `nr`, `name`, `erste_aktion`, `letzte_aktion`, `braucht_daten_von`, `ergebnis`, `gherkin` (array), `pruefung` (object)
+
+    *   *Wait, are there any other buttons?*
+        TC1: "bestanden" (+2.4 s)
+        TC2: "bestanden" (+4.2 s)
+        TC3: "bestanden" (+5.7 s)
+        TC4: "nicht bestanden" (+7.2 s)
+        TC5: No button or remark. Result: "unbekannt".
+
+    *   *Let's refine the names:*
+        1. Login durchführen
+        2. Neues Mitglied anlegen
+        3. Buch ausleihen
+        4. Buch suchen
+        5. Profil aktualisieren
+
+    *   *Gherkin Text for TC4:*
+        - Angenommen: Ich bin auf der Startseite
+        - Wenn: Ich navigiere zur Buchsuche (22, 23)
+        - Und: Ich gebe den Suchbegriff ein (24, 25)
+        - Und: Ich klicke auf Suchen (26)
+        - Dann: Das Suchergebnis wird geprüft ([])
+
+    *   *Wait, I need to make sure I use the exact Gherkin keywords.*
+        Angenommen, Wenn, Dann, Und, Aber.
+
+    *   *Re-check data dependencies:*
+        TC2 needs TC1.
+        TC3 needs TC2.
+        TC5 needs TC1.

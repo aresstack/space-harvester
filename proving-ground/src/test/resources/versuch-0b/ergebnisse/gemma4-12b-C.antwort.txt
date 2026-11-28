@@ -1,0 +1,181 @@
+```json
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Login in die Webanwendung",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Die Login-Seite wird aufgerufen",
+          "aktionen": [1, 2]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Die Anmeldedaten Benutzer, Passwort und Einmalcode werden eingegeben",
+          "aktionen": [3, 4, 5, 6, 7, 8]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Auf 'Anmelden' geklickt wird",
+          "aktionen": [9]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Der Login ist erfolgreich",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Login erfolgreich",
+        "quelle": "Rückmeldung"
+      }
+    },
+    {
+      "nr": 2,
+      "name": "Neues Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 15,
+      "braucht_daten_von": [1],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Die Seite 'Mitglied anlegen' wird aufgerufen",
+          "aktionen": [10]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Name und Geburtsdatum werden eingegeben",
+          "aktionen": [11, 12, 13, 14]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Auf 'Speichern' geklickt wird",
+          "aktionen": [15]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Das Mitglied wird gespeichert",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Mitglied angelegt",
+        "quelle": "Rückmeldung"
+      }
+    },
+    {
+      "nr": 3,
+      "name": "Ausleihe eines Buches durchführen",
+      "erste_aktion": 16,
+      "letzte_aktion": 21,
+      "braucht_daten_von": [1],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Die Seite 'Ausleihe' wird aufgerufen",
+          "aktionen": [16, 17]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Die Mitgliedsnummer wird eingegeben",
+          "aktionen": [18, 19]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Das Buch 'Das Wetter im Gebirge' wird ausgewählt",
+          "aktionen": [20]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Auf 'Ausleihen' geklickt wird",
+          "aktionen": [21]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Die Ausleihe wird erfolgreich bestätigt",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Ausleihe bestätigt",
+        "quelle": "Rückmeldung"
+      }
+    },
+    {
+      "nr": 4,
+      "name": "Buchsuche durchführen",
+      "erste_aktion": 22,
+      "letzte_aktion": 26,
+      "braucht_daten_von": [1],
+      "ergebnis": "nicht bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Die Seite 'Buchsuche' wird aufgerufen",
+          "aktionen": [22, 23]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Der Suchbegriff 'Märchen' wird eingegeben",
+          "aktionen": [24, 25]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Auf 'Suchen' geklickt wird",
+          "aktionen": [26]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Das Buch wird in den Suchergebnissen angezeigt",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Märchen aus dem Nordwald wird mit dem Suchbegriff 'Märchen' nicht gefunden",
+        "quelle": "Rückmeldung"
+      }
+    },
+    {
+      "nr": 5,
+      "name": "Profil aktualisieren",
+      "erste_aktion": 27,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [1],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Die Seite 'Mein Profil' wird aufgerufen",
+          "aktionen": [27, 28]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Die Telefonnummer wird eingegeben",
+          "aktionen": [29, 30]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Auf 'Speichern' geklickt wird",
+          "aktionen": [31]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Das Profil wird gespeichert",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Profil gespeichert",
+        "quelle": "Seitenzustand"
+      }
+    }
+  ]
+}
+```

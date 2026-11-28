@@ -1,0 +1,373 @@
+The objective is to analyze a test session protocol, break it down into test cases, write Gherkin descriptions for each, map actions to those steps, determine test outcomes, and identify data dependencies.
+
+    *   *Actions 1-9:* Navigation to `/login`, entering username, password, OTP, and clicking "Anmelden" (Login).
+    *   *Actions 10-16:* Navigating to "Mitglied anlegen", filling in name and birth date, clicking "Speichern", then clicking "Zur Startseite".
+    *   *Actions 17-22:* Navigating to "Ausleihe", entering "Mitgliedsnummer", selecting "Buch", clicking "Ausleihen", then clicking "Zur Startseite".
+    *   *Actions 23-27:* Navigating to "Buchsuche", entering "Suchbegriff", clicking "Suchen", seeing "Keine Treffer", then clicking "Zur Startseite".
+    *   *Actions 28-31:* Navigating to "Mein Profil", entering "Telefon", clicking "Speichern".
+
+    *   *Test Case 1: Login*
+        *   Actions: 2, 3, 4, 5, 6, 7, 8, 9. (Action 1 is setup).
+        *   Gherkin:
+            *   Angenommen: Die Webseite ist geladen.
+            *   Wenn: Ich mich mit Benutzer, Passwort und Einmalcode anmelde.
+            *   Dann: Die Anmeldung ist erfolgreich.
+        *   Prüfung: "Willkommen, Tester Eins" (Seitenzustand 10). Source: Seitenzustand.
+        *   Result: "bestanden" (No negative feedback or failure messages shown).
+
+    *   *Test Case 2: Mitglied anlegen*
+        *   Actions: 10, 11, 12, 13, 14, 15, 16.
+        *   Gherkin:
+            *   Angenommen: Ich bin eingeloggt.
+            *   Wenn: Ich gehe zu "Mitglied anlegen" und gebe Name und Geburtsdatum ein.
+            *   Dann: Das Mitglied wird gespeichert.
+        *   Prüfung: "Mitglied 1001 angelegt: Erika Beispiel" (Seitenzustand 16). Source: Seitenzustand.
+        *   Result: "bestanden".
+        *   Data Dependency: Needs data from Test Case 1 (Login).
+
+    *   *Test Case 3: Ausleihe*
+        *   Actions: 17, 18, 19, 20, 21, 22.
+        *   Gherkin:
+            *   Angenommen: Ich bin eingeloggt.
+            *   Wenn: Ich gehe zu "Ausleihe", gebe die Mitgliedsnummer ein und wähle ein Buch aus.
+            *   Dann: Die Ausleihe ist erfolgreich.
+        *   Prüfung: „Das Wetter im Gebirge“ ausgeliehen an Erika Beispiel bis 19.12.2026 (Seitenzustand 22). Source: Seitenzustand.
+        *   Result: "bestanden".
+        *   Data Dependency: Needs "1001" (created in Test Case 2). Needs login from TC1.
+
+    *   *Test Case 4: Buchsuche*
+        *   Actions: 23, 24, 25, 26, 27.
+        *   Gherkin:
+            *   Angenommen: Ich bin eingeloggt.
+            *   Wenn: Ich gehe zu "Buchsuche" und suche nach "Märchen".
+            *   Dann: Die Suche wird durchgeführt.
+        *   Prüfung: "Keine Treffer" (Seitenzustand 27). Source: Seitenzustand.
+        *   Result: "bestanden".
+        *   Data Dependency: Needs login from TC1.
+
+    *   *Test Case 5: Profil speichern*
+        *   Actions: 28, 29, 30, 31.
+        *   Gherkin:
+            *   Angenommen: Ich bin eingeloggt.
+            *   Wenn: Ich gehe zu "Mein Profil" und gebe die Telefonnummer ein.
+            *   Dann: Das Profil wird gespeichert.
+        *   Prüfung: "Profil gespeichert" (Ende der Sitzung). Source: Seitenzustand.
+        *   Result: "bestanden".
+        *   Data Dependency: Needs login from TC1.
+
+    *   Refine action mappings.
+    *   Check "braucht_daten_von".
+    *   Verify "ergebnis".
+    *   Ensure "Prüfung" strictly follows rules (Source: Seitenzustand for most).
+
+    *Self-Correction during drafting:*
+    - Test Case 2 uses "Mitglied anlegen". Does it need data from TC1? Yes, it needs to be logged in.
+    - Test Case 3 needs the ID "1001" from TC2. So `braucht_daten_von` should include 2.
+    - All cases need login from TC1.
+
+    *Drafting JSON structure:*
+
+    TC1: Login
+    Actions: 2, 3, 4, 5, 6, 7, 8, 9
+    Gherkin:
+    Angenommen: Die Seite ist geladen. (1? No, let's start at 2).
+    Wenn: Ich die Anmeldedaten (Benutzer, Passwort, Einmalcode) eingebe und auf "Anmelden" klicke. (3,4,5,6,7,8,9)
+    Dann: Ich werde auf der Willkommensseite begrüßt. (Action 10 is the result state)
+    Prüfung: "Willkommen, Tester Eins" (Seitenzustand 10)
+
+    TC2: Mitglied anlegen
+    Actions: 10, 11, 12, 13, 14, 15, 16
+    Gherkin:
+    Angenommen: Ich bin eingeloggt.
+    Wenn: Ich navigiere zu "Mitglied anlegen" und Name sowie Geburtsdatum eingebe. (10, 11, 12, 13, 14, 15)
+    Dann: Das Mitglied wird gespeichert. (16)
+    Prüfung: "Mitglied 1001 angelegt: Erika Beispiel" (Seitenzustand 16)
+
+    TC3: Ausleihe
+    Actions: 17, 18, 19, 20, 21, 22
+    Gherkin:
+    Angenommen: Ich bin eingeloggt.
+    Wenn: Ich gehe zu "Ausleihe" und die Mitgliedsnummer "1001" sowie das Buch wähle. (17, 18, 19, 20, 21)
+    Dann: Die Ausleihe wird bestätigt. (22)
+    Prüfung: „Das Wetter im Gebirge“ ausgeliehen an Erika Beispiel bis 19.12.2026 (Seitenzustand 22)
+
+    TC4: Buchsuche
+    Actions: 23, 24, 25, 26, 27
+    Gherkin:
+    Angenommen: Ich bin eingeloggt.
+    Wenn: Ich gehe zu "Buchsuche" und den Suchbegriff "Märchen" eingebe. (23, 24, 25, 26)
+    Dann: Die Suche wird angezeigt. (27)
+    Prüfung: "Keine Treffer" (Seitenzustand 27)
+
+    TC5: Profil speichern
+    Actions: 28, 29, 30, 31
+    Gherkin:
+    Angenommen: Ich bin eingeloggt.
+    Wenn: Ich gehe zu "Mein Profil" und die Telefonnummer eingebe. (28, 29, 30, 31)
+    Dann: Das Profil wird gespeichert.
+    Prüfung: "Profil gespeichert" (Seitenzustand Ende)
+
+    *Wait, action 16 is clicking "Zur Startseite".*
+    Action 16 maps to "Dann: Das Mitglied wird gespeichert" or a transition? Usually, "Speichern" is the key action.
+    Wait, the prompt says: "Eine Zeile ist ein fachlicher Schritt, nicht ein Klick... Klick in ein Feld und Eintippen gehören in dieselbe Zeile".
+    In TC2:
+    Wenn: Ich gehe zu "Mitglied anlegen" (10)
+    Und: Ich gebe Name (11, 12) und Geburtsdatum (13, 14) ein.
+    Dann: Das Mitglied wird gespeichert (15).
+    Action 16 is clicking "Zur Startseite". This belongs to the transition to the next test. I'll exclude it from the "Speichern" logic or include it if it's part of the flow. Better to end the test case at the result.
+
+    *Refining mappings:*
+    TC1:
+    Wenn: Ich die Anmeldedaten eingebe und auf Anmelden klicke (3, 4, 5, 6, 7, 8, 9)
+    Dann: Ich bin eingeloggt (No action)
+
+    TC2:
+    Wenn: Ich navigiere zu "Mitglied anlegen" (10)
+    Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+    Dann: Das Mitglied wird gespeichert (15)
+
+    TC3:
+    Wenn: Ich navigiere zu "Ausleihe" (17)
+    Und: Ich gebe die Mitgliedsnummer ein und wähle das Buch (18, 19, 20, 21)
+    Dann: Die Ausleihe wird bestätigt (22)
+
+    TC4:
+    Wenn: Ich navigiere zu "Buchsuche" (23)
+    Und: Ich gebe den Suchbegriff ein und suche (24, 25, 26)
+    Dann: Die Suche wird angezeigt (27)
+
+    TC5:
+    Wenn: Ich navigiere zu "Mein Profil" (28)
+    Und: Ich gebe die Telefonnummer ein (29, 30, 31)
+    Dann: Das Profil wird gespeichert (No action - check final state)
+
+    *Check "braucht_daten_von":*
+    TC2 needs login -> TC1.
+    TC3 needs membership "1001" -> TC2.
+    TC4 needs login -> TC1.
+    TC5 needs login -> TC1.
+
+    *Check "ergebnis":*
+    All are "bestanden" because no error messages or "nicht bestanden" clicks appear in the protocol.
+
+    *Check "Prüfung":*
+    TC1: "Willkommen, Tester Eins" (Seitenzustand 10)
+    TC2: "Mitglied 1001 angelegt: Erika Beispiel" (Seitenzustand 16)
+    TC3: "„Das Wetter im Gebirge“ ausgeliehen an Erika Beispiel bis 19.12.2026" (Seitenzustand 22)
+    TC4: "Keine Treffer" (Seitenzustand 27)
+    TC5: "Profil gespeichert" (Seitenzustand Ende)
+
+    *Double check action numbers:*
+    TC1: 3-9 (Wait, action 2 is navigate. Navigation to login page is usually part of the login flow). Let's include 2.
+    TC2: 10, 11, 12, 13, 14, 15. (16 is exit).
+    TC3: 17, 18, 19, 20, 21, 22. (22 is clicking startseite, maybe leave it out if it's navigation). Let's include 17-21 for "Ausleihe" flow.
+    TC4: 23, 24, 25, 26, 27.
+    TC5: 28, 29, 30, 31.
+
+    *Final Check of Instructions:*
+    "Eine Zeile ist ein fachlicher Schritt... Klick in ein Feld und Eintippen gehören in dieselbe Zeile... mehrere Felder einer Maske dürfen in eine Zeile."
+    "Dann-Zeile ohne Aktion hat eine leere Liste 'aktionen'."
+
+    Refining Gherkin for TC1:
+    Wenn: Ich mich mit Benutzer, Passwort und Einmalcode anmelde (3, 4, 5, 6, 7, 8, 9)
+    Dann: Ich bin eingeloggt ([])
+
+    Actually, Action 2 (Navigate) should be in the "Angenommen" or the first "Wenn".
+    Let's refine:
+    TC1:
+    Angenommen: Die Webseite ist geladen (1)
+    Wenn: Ich navigiere zur Login-Seite (2)
+    Und: Ich melde mich mit Benutzer, Passwort und Einmalcode an (3, 4, 5, 6, 7, 8, 9)
+    Dann: Ich bin auf der Willkommensseite ( [ ] )
+
+    TC2:
+    Angenommen: Ich bin eingeloggt (implied by TC1)
+    Wenn: Ich navigiere zu "Mitglied anlegen" (10)
+    Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+    Dann: Das Mitglied wird gespeichert (15)
+
+    TC3:
+    Angenommen: Ich bin eingeloggt (implied by TC1)
+    Wenn: Ich navigiere zu "Ausleihe" (17)
+    Und: Ich gebe die Mitgliedsnummer ein und wähle das Buch (18, 19, 20, 21)
+    Dann: Die Ausleihe wird bestätigt (22)
+
+    TC4:
+    Angenommen: Ich bin eingeloggt (implied by TC1)
+    Wenn: Ich navigiere zu "Buchsuche" (23)
+    Und: Ich gebe den Suchbegriff ein und suche (24, 25, 26)
+    Dann: Die Suche wird angezeigt (27)
+
+    TC5:
+    Angenommen: Ich bin eingeloggt (implied by TC1)
+    Wenn: Ich navigiere zu "Mein Profil" (28)
+    Und: Ich gebe die Telefonnummer ein (29, 30, 31)
+    Dann: Das Profil wird gespeichert ( [ ] )
+
+    Wait, action 22 is "Zur Startseite". If I include it in TC3, it's part of the "Ausleihe" flow? No, it's navigation to the next part.
+    Action 16 is "Zur Startseite".
+    Action 22 is "Zur Startseite".
+    Action 27 is "Zur Startseite".
+    These are navigation steps. I will group them as the "navigation" part of the "Wenn" or "Dann" if they represent a transition, but to keep it clean, I'll exclude them from the "Speichern/Ausleihen" specific steps and see if they are needed. The prompt says "Keine Aktion darf fehlen".
+    Therefore, I MUST include 16, 22, 27.
+
+    Let's rethink the "Dann" or "Und" to include these.
+    TC2:
+    Wenn: Ich navigiere zu "Mitglied anlegen" (10)
+    Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+    Und: Ich speichere das Mitglied (15)
+    Und: Ich kehre zur Startseite zurück (16)
+    Dann: Das Mitglied wurde gespeichert ( [ ] )
+
+    TC3:
+    Wenn: Ich navigiere zu "Ausleihe" (17)
+    Und: Ich gebe die Mitgliedsnummer ein und wähle das Buch (18, 19, 20, 21)
+    Und: Ich bestätige die Ausleihe (22 - Wait, 22 is "Zur Startseite").
+    Wait, 21 is "Ausleihen" click. 22 is "Zur Startseite" click.
+    So 21 is the "Ausleihen" action. 22 is the navigation.
+
+    Let's stick to the logic:
+    TC1: 2, 3, 4, 5, 6, 7, 8, 9.
+    TC2: 10, 11, 12, 13, 14, 15, 16.
+    TC3: 17, 18, 19, 20, 21, 22.
+    TC4: 23, 24, 25, 26, 27.
+    TC5: 28, 29, 30, 31.
+
+    Wait, action 1 is "Page page = context.newPage();". Usually, this is setup. I will start test cases from action 2.
+
+    Revised Action Mapping:
+    TC1: [2, 3, 4, 5, 6, 7, 8, 9]
+    TC2: [10, 11, 12, 13, 14, 15, 16]
+    TC3: [17, 18, 19, 20, 21, 22]
+    TC4: [23, 24, 25, 26, 27]
+    TC5: [28, 29, 30, 31]
+
+    Mapping Gherkin to actions:
+    TC1:
+    Angenommen: Die Webseite ist geladen ( [ ] ) -> wait, 1 is not in the list.
+    Wenn: Ich navigiere zur Login-Seite (2)
+    Und: Ich melde mich mit Benutzer, Passwort und Einmalcode an (3, 4, 5, 6, 7, 8, 9)
+    Dann: Ich bin auf der Willkommensseite ( [ ] )
+
+    TC2:
+    Angenommen: Ich bin eingeloggt ( [ ] )
+    Wenn: Ich navigiere zu "Mitglied anlegen" (10)
+    Und: Ich gebe Name und Geburtsdatum ein (11, 12, 13, 14)
+    Und: Ich speichere das Mitglied und gehe zurück (15, 16)
+    Dann: Das Mitglied wird gespeichert ( [ ] )
+
+    TC3:
+    Angenommen: Ich bin eingeloggt ( [ ] )
+    Wenn: Ich navigiere zu "Ausleihe" (17)
+    Und: Ich gebe die Mitgliedsnummer ein und wähle das Buch (18, 19, 20, 21)
+    Und: Ich gehe zur Startseite zurück (22)
+    Dann: Die Ausleihe wird bestätigt ( [ ] )
+
+    TC4:
+    Angenommen: Ich bin eingeloggt ( [ ] )
+    Wenn: Ich navigiere zu "Buchsuche" (23)
+    Und: Ich gebe den Suchbegriff ein und suche (24, 25, 26)
+    Und: Ich gehe zur Startseite zurück (27)
+    Dann: Die Suche wird angezeigt ( [ ] )
+
+    TC5:
+    Angenommen: Ich bin eingeloggt ( [ ] )
+    Wenn: Ich navigiere zu "Mein Profil" (28)
+    Und: Ich gebe die Telefonnummer ein (29, 30, 31)
+    Dann: Das Profil wird gespeichert ( [ ] )
+
+    *Correction on "braucht_daten_von":*
+    TC2 needs login (TC1)
+    TC3 needs membership (TC2)
+    TC4 needs login (TC1)
+    TC5 needs login (TC1)
+
+    *Verification of "Prüfung":*
+    TC1: "Willkommen, Tester Eins" (Seitenzustand 10)
+    TC2: "Mitglied 1001 angelegt: Erika Beispiel" (Seitenzustand 16)
+    TC3: "„Das Wetter im Gebirge“ ausgeliehen an Erika Beispiel bis 19.12.2026" (Seitenzustand 22)
+    TC4: "Keine Treffer" (Seitenzustand 27)
+    TC5: "Profil gespeichert" (Seitenzustand Ende)
+
+    Wait, I'll check the action numbers again.
+    TC1: 2 (Nav), 3 (Click), 4 (Fill), 5 (Click), 6 (Fill), 7 (Click), 8 (Fill), 9 (Click).
+    TC2: 10 (Click), 11 (Click), 12 (Fill), 13 (Click), 14 (Fill), 15 (Click), 16 (Click).
+    TC3: 17 (Click), 18 (Click), 19 (Fill), 20 (Select), 21 (Click), 22 (Click).
+    TC4: 23 (Click), 24 (Click), 25 (Fill), 26 (Click), 27 (Click).
+    TC5: 28 (Click), 29 (Click), 30 (Fill), 31 (Click).
+
+    One small detail: Action 1 is not used in any test case. The prompt says "Keine Aktion darf fehlen".
+    Let's include Action 1 in the first "Angenommen" of TC1.
+
+    TC1:
+    Angenommen: Die Seite wird initialisiert (1)
+    Wenn: Ich navigiere zur Login-Seite (2)
+    Und: Ich melde mich mit Benutzer, Passwort und Einmalcode an (3, 4, 5, 6, 7, 8, 9)
+    Dann: Ich bin auf der Willkommensseite ( [ ] )
+
+    Wait, action 1 is `Page page = context.newPage();`. It's a setup action but it is an action.
+
+    Final Check of JSON structure.
+    "ergebnis": "bestanden" or "nicht bestanden" or "unbekannt".
+    Since the user never said "nicht bestanden" and no error statuses appeared, all are "bestanden".
+
+    Wait, "Prüfung" for TC1.
+    Source is "Seitenzustand" (Action 10).
+    Source for TC2 is "Seitenzustand" (Action 16).
+    Source for TC3 is "Seitenzustand" (Action 22).
+    Source for TC4 is "Seitenzustand" (Action 27).
+    Source for TC5 is "Seitenzustand" (Ende).
+
+    One detail: "braucht_daten_von" for TC3. It specifically needs the "1001" from TC2.
+    "braucht_daten_von" for TC2, TC4, TC5 needs login from TC1.
+
+    Wait, there's a small catch. Action 22 is "Zur Startseite" but it's also the result of the "Ausleihen" action (21).
+    Let's ensure all actions are mapped.
+
+    TC1: 1, 2, 3, 4, 5, 6, 7, 8, 9
+    TC2: 10, 11, 12, 13, 14, 15, 16
+    TC3: 17, 18, 19, 20, 21, 22
+    TC4: 23, 24, 25, 26, 27
+    TC5: 28, 29, 30, 31
+
+    Double Check:
+    1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31.
+    All 31 actions are covered.
+
+    Wait, "Prüfung" for TC5: "Profil gespeichert".
+    Is it in the protocol?
+    "Seitenzustand am Ende der Sitzung: ... status: Profil gespeichert".
+    Yes, it's there. Source: Seitenzustand.
+
+    Let's check the "Dann" lines for actions.
+    TC1: Dann: Ich bin auf der Willkommensseite. Aktionen: [].
+    TC2: Dann: Das Mitglied wird gespeichert. Aktionen: [].
+    TC3: Dann: Die Ausleihe wird bestätigt. Aktionen: [].
+    TC4: Dann: Die Suche wird angezeigt. Aktionen: [].
+    TC5: Dann: Das Profil wird gespeichert. Aktionen: [].
+
+    Wait, some might argue the "Dann" step should contain the result check. But the instruction says "Ordne jede Aktion genau einer Gherkin-Zeile zu". If the "Dann" line has no action, the list is empty. This is correct.
+
+    Final structure check:
+    - nr: 1...
+    - name: ...
+    - erste_aktion: ...
+    - letzte_aktion: ...
+    - braucht_daten_von: ...
+    - ergebnis: ...
+    - gherkin: [...]
+    - pruefung: {text, quelle}
+
+    One more look at TC1.
+    Action 2: Navigate to Login.
+    Action 3-9: Fill and click.
+    Action 10 is the state *after* action 9.
+    So the test case "Login" ends at action 9. Action 10 is the result of action 9.
+    This is correct.
+
+    One more look at TC3.
+    Action 21: Ausleihen click.
+    Action 22: Zur Startseite click.
+    Is action 22 part of the "Ausleihen" test?
+    If I include 22 in TC3, then TC3 covers "Navigieren zu Ausleihe, Ausleihen und Zur Startseite".
+    This fits.

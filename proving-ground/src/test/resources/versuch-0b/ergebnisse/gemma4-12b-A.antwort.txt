@@ -1,0 +1,151 @@
+```json
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Login",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich die Seite aufrufe",
+          "aktionen": [1, 2]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich die Anmeldedaten (Benutzer, Passwort, Einmalcode) eingebe",
+          "aktionen": [3, 4, 5, 6, 7, 8]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich auf Anmelden klicke",
+          "aktionen": [9]
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 2,
+      "name": "Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 15,
+      "braucht_daten_von": [1],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich auf Mitglied anlegen klicke",
+          "aktionen": [10]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich Name und Geburtsdatum eingebe",
+          "aktionen": [11, 12, 13, 14]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich auf Speichern klicke",
+          "aktionen": [15]
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 3,
+      "name": "Buch ausleihen",
+      "erste_aktion": 16,
+      "letzte_aktion": 21,
+      "braucht_daten_von": [1, 2],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich zur Ausleihe navigiere",
+          "aktionen": [16, 17]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich die Mitgliedsnummer und das Buch wähle",
+          "aktionen": [18, 19, 20]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich auf Ausleihen klicke",
+          "aktionen": [21]
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 4,
+      "name": "Buchsuche",
+      "erste_aktion": 22,
+      "letzte_aktion": 26,
+      "braucht_daten_von": [1],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich zur Buchsuche navigiere",
+          "aktionen": [22, 23]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich den Suchbegriff eingebe",
+          "aktionen": [24, 25]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich auf Suchen klicke",
+          "aktionen": [26]
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    },
+    {
+      "nr": 5,
+      "name": "Profil aktualisieren",
+      "erste_aktion": 27,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [1],
+      "ergebnis": "unbekannt",
+      "gherkin": [
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich zu Mein Profil navigiere",
+          "aktionen": [27, 28]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich die Telefonnummer eingebe",
+          "aktionen": [29, 30]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich auf Speichern klicke",
+          "aktionen": [31]
+        }
+      ],
+      "pruefung": {
+        "text": "Prüfung fehlt",
+        "quelle": "keine"
+      }
+    }
+  ]
+}
+```

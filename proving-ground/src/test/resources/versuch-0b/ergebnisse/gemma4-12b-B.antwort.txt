@@ -1,0 +1,191 @@
+```json
+{
+  "testfaelle": [
+    {
+      "nr": 1,
+      "name": "Anmeldung am System",
+      "erste_aktion": 1,
+      "letzte_aktion": 9,
+      "braucht_daten_von": [],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Die Webseite ist geladen",
+          "aktionen": [1]
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich navigiere zur Login-Seite",
+          "aktionen": [2]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich melde mich mit Benutzer, Passwort und Einmalcode an",
+          "aktionen": [3, 4, 5, 6, 7, 8, 9]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Ich bin auf der Willkommensseite",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Willkommen, Tester Eins",
+        "quelle": "Seitenzustand"
+      }
+    },
+    {
+      "nr": 2,
+      "name": "Neues Mitglied anlegen",
+      "erste_aktion": 10,
+      "letzte_aktion": 16,
+      "braucht_daten_von": [1],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich bin eingeloggt",
+          "aktionen": []
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich navigiere zu \"Mitglied anlegen\"",
+          "aktionen": [10]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe Name und Geburtsdatum ein",
+          "aktionen": [11, 12, 13, 14]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich speichere das Mitglied und gehe zurück",
+          "aktionen": [15, 16]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Das Mitglied wird gespeichert",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Mitglied 1001 angelegt: Erika Beispiel",
+        "quelle": "Seitenzustand"
+      }
+    },
+    {
+      "nr": 3,
+      "name": "Buch ausleihen",
+      "erste_aktion": 17,
+      "letzte_aktion": 22,
+      "braucht_daten_von": [1, 2],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich bin eingeloggt",
+          "aktionen": []
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich navigiere zu \"Ausleihe\"",
+          "aktionen": [17]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe die Mitgliedsnummer ein und wähle das Buch aus",
+          "aktionen": [18, 19, 20, 21]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gehe zur Startseite zurück",
+          "aktionen": [22]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Die Ausleihe wird bestätigt",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "„Das Wetter im Gebirge“ ausgeliehen an Erika Beispiel bis 19.12.2026",
+        "quelle": "Seitenzustand"
+      }
+    },
+    {
+      "nr": 4,
+      "name": "Buchsuche durchführen",
+      "erste_aktion": 23,
+      "letzte_aktion": 27,
+      "braucht_daten_von": [1],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich bin eingeloggt",
+          "aktionen": []
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich navigiere zu \"Buchsuche\"",
+          "aktionen": [23]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe den Suchbegriff ein und suche",
+          "aktionen": [24, 25, 26]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gehe zur Startseite zurück",
+          "aktionen": [27]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Die Suche wird angezeigt",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Keine Treffer",
+        "quelle": "Seitenzustand"
+      }
+    },
+    {
+      "nr": 5,
+      "name": "Profil aktualisieren",
+      "erste_aktion": 28,
+      "letzte_aktion": 31,
+      "braucht_daten_von": [1],
+      "ergebnis": "bestanden",
+      "gherkin": [
+        {
+          "schluesselwort": "Angenommen",
+          "text": "Ich bin eingeloggt",
+          "aktionen": []
+        },
+        {
+          "schluesselwort": "Wenn",
+          "text": "Ich navigiere zu \"Mein Profil\"",
+          "aktionen": [28]
+        },
+        {
+          "schluesselwort": "Und",
+          "text": "Ich gebe die Telefonnummer ein",
+          "aktionen": [29, 30, 31]
+        },
+        {
+          "schluesselwort": "Dann",
+          "text": "Das Profil wird gespeichert",
+          "aktionen": []
+        }
+      ],
+      "pruefung": {
+        "text": "Profil gespeichert",
+        "quelle": "Seitenzustand"
+      }
+    }
+  ]
+}
+```

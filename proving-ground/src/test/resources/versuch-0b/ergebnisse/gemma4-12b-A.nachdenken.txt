@@ -1,0 +1,307 @@
+Evaluate a session log of a web application test.
+A list of actions with timestamps and Playwright Java code.
+
+        1.  Decompose into test cases (functional units).
+        2.  Write Gherkin steps for each (no clicks/typing split, group logical fields).
+        3.  Map actions to Gherkin steps (bijective mapping: each action exactly once).
+        4.  Suggest validation (Then) based on buttons, remarks, or state. If missing, use "Prüfung fehlt" / "keine".
+        5.  Identify dependencies (`braucht_daten_von`).
+        6.  Determine result (`bestanden`, `nicht bestanden`, `unbekannt`).
+JSON only.
+
+    *   Actions 1-9: Navigation to login page, filling credentials (user, password, OTP), clicking "Anmelden". -> *Test Case: Login*
+    *   Actions 10-15: Clicking "Mitglied anlegen", filling name/birthdate, clicking "Speichern". -> *Test Case: Create Member*
+    *   Actions 16-21: Navigation to "Ausleihe", filling member number and book selection, clicking "Ausleihen". -> *Test Case: Borrow Book*
+    *   Actions 22-26: Navigation to "Buchsuche", entering search term, clicking "Suchen". -> *Test Case: Book Search*
+    *   Actions 27-31: Navigation to "Mein Profil", filling phone number, clicking "Speichern". -> *Test Case: Update Profile*
+
+    *   **Test Case 1: Login**
+        *   Actions: 1-9
+        *   Gherkin:
+            *   Wenn ich mich auf der Login-Seite befinde (1, 2)
+            *   Und ich die Zugangsdaten (Benutzer, Passwort, Einmalcode) eingebe (3, 4, 5, 6, 7, 8)
+            *   Und auf "Anmelden" klicke (9)
+        *   Prüfung: No buttons/remarks/state provided in the log specifically for "success" other than the navigation to the next step. Let's check if the action list ends with a specific state. The next action is "Mitglied anlegen", implying login was successful. However, strictly following "no notes/buttons for 'passed'", I'll look at the log. There are no buttons labeled "bestanden" or "nicht bestanden".
+        *   Wait, the prompt says: "Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand... Wenn das Protokoll keinen Anhaltspunkt gibt... Prüfung fehlt".
+        *   Action 9 is clicking "Anmelden". Result: "unbekannt" (since no success button was pressed or remark made).
+
+    *   **Test Case 2: Mitglied anlegen**
+        *   Actions: 10-15
+        *   Gherkin:
+            *   Wenn ich auf "Mitglied anlegen" klicke (10)
+            *   Und ich die Daten (Name, Geburtsdatum) eingebe (11, 12, 13, 14)
+            *   Und auf "Speichern" klicke (15)
+        *   Prüfung: No button or remark "bestanden" provided.
+        *   *Dependency*: Needs a logged-in session from TC 1.
+
+    *   **Test Case 3: Buch ausleihen**
+        *   Actions: 16-21
+        *   Gherkin:
+            *   Wenn ich zur "Ausleihe" navigiere (16, 17)
+            *   Und ich die Mitgliedsnummer und das Buch wähle (18, 19, 20)
+            *   Und auf "Ausleihen" klicke (21)
+        *   Prüfung: No remark/button "bestanden".
+        *   *Dependency*: Needs a logged-in session (TC 1) and likely the member created in TC 2 (member 1001).
+
+    *   **Test Case 4: Buchsuche**
+        *   Actions: 22-26
+        *   Gherkin:
+            *   Wenn ich zur "Buchsuche" navigiere (22, 23)
+            *   Und den Suchbegriff "Märchen" eingebe (24, 25)
+            *   Und auf "Suchen" klicke (26)
+        *   Prüfung: No remark/button "bestanden".
+
+    *   **Test Case 5: Profil aktualisieren**
+        *   Actions: 27-31
+        *   Gherkin:
+            *   Wenn ich zu "Mein Profil" navigiere (27, 28)
+            *   Und die Telefonnummer eingebe (29, 30)
+            *   Und auf "Speichern" klicke (31)
+        *   Prüfung: No remark/button "bestanden".
+        *   *Dependency*: Needs login (TC 1).
+
+    *   *Self-Correction on "Prüfung":* The prompt says "Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand...". In this specific log, there are NO "bestanden/nicht bestanden" buttons or remarks. So most "Prüfung" will be "Prüfung fehlt" / "keine".
+
+    *   *Self-Correction on "braucht_daten_von":*
+        *   TC 2 (Mitglied anlegen) needs TC 1 (Login).
+        *   TC 3 (Ausleihe) needs TC 1 (Login) and TC 2 (Mitglied anlegen).
+        *   TC 5 (Profil) needs TC 1 (Login).
+        *   TC 4 (Buchsuche) needs TC 1 (Login).
+
+    *   *Refining Gherkin steps and mapping:*
+        1. Login: (1,2), (3,4,5,6,7,8), (9)
+        2. Mitglied anlegen: (10), (11,12,13,14), (15)
+        3. Ausleihen: (16,17), (18,19,20), (21)
+        4. Buchsuche: (22,23), (24,25), (26)
+        5. Profil: (27,28), (29,30), (31)
+
+    *   *Test Case Numbers:*
+        1. Login (1-9)
+        2. Mitglied anlegen (10-15)
+        3. Buch ausleihen (16-21)
+        4. Buchsuche (22-26)
+        5. Profil bearbeiten (27-31)
+
+    *   *Result:* Since the tester didn't press a "bestanden" button or leave a remark, all are "unbekannt".
+
+    *   Wait, let's re-read the prompt: "Stütze dich nur auf Knöpfe, Bemerkungen und den Seitenzustand...".
+    *   Action 9: "Anmelden" clicked.
+    *   Action 15: "Speichern" clicked.
+    *   Action 21: "Ausleihen" clicked.
+    *   Action 26: "Suchen" clicked.
+    *   Action 31: "Speichern" clicked.
+    *   None of these buttons are "bestanden". They are functional actions.
+    *   The recorder captured the action but didn't include "bestanden/nicht bestanden" status for any of them.
+
+    *JSON Structure Construction:*
+
+    TC 1: Login
+    - 1,2 (Navigate/NewPage)
+    - 3,4,5,6,7,8 (Fill credentials)
+    - 9 (Click Login)
+    - Prüfung: Prüfung fehlt, Quelle: keine
+
+    TC 2: Mitglied anlegen
+    - 10 (Click Link)
+    - 11,12,13,14 (Fill Name/Birthdate)
+    - 15 (Click Save)
+    - Prüfung: Prüfung fehlt, Quelle: keine
+    - braucht_daten_von: [1]
+
+    TC 3: Buch ausleihen
+    - 16,17 (Navigate)
+    - 18,19,20 (Fill Member/Book)
+    - 21 (Click Borrow)
+    - Prüfung: Prüfung fehlt, Quelle: keine
+    - braucht_daten_von: [1, 2]
+
+    TC 4: Buchsuche
+    - 22,23 (Navigate)
+    - 24,25 (Fill Search)
+    - 26 (Click Search)
+    - Prüfung: Prüfung fehlt, Quelle: keine
+    - braucht_daten_von: [1]
+
+    TC 5: Profil bearbeiten
+    - 27,28 (Navigate)
+    - 29,30 (Fill Phone)
+    - 31 (Click Save)
+    - Prüfung: Prüfung fehlt, Quelle: keine
+    - braucht_daten_von: [1]
+
+    *Wait, checking action indices again:*
+    TC1: 1-9
+    TC2: 10-15
+    TC3: 16-21
+    TC4: 22-26
+    TC5: 27-31
+
+    *Refining Gherkin phrasing:*
+    TC1:
+    Angenommen: Ich befinde mich auf der Login-Seite (1,2)
+    Wenn: Ich die Benutzerdaten und den Einmalcode eingebe (3,4,5,6,7,8)
+    Und: Ich auf Anmelden klicke (9)
+
+    TC2:
+    Wenn: Ich auf Mitglied anlegen klicke (10)
+    Und: Ich Name und Geburtsdatum eingebe (11,12,13,14)
+    Und: Ich auf Speichern klicke (15)
+
+    TC3:
+    Wenn: Ich zur Ausleihe navigiere (16,17)
+    Und: Ich die Mitgliedsnummer und das Buch auswähle (18,19,20)
+    Und: Ich auf Ausleihen klicke (21)
+
+    TC4:
+    Wenn: Ich zur Buchsuche navigiere (22,23)
+    Und: Ich den Suchbegriff eingebe (24,25)
+    Und: Ich auf Suchen klicke (26)
+
+    TC5:
+    Wenn: Ich zu Mein Profil navigiere (27,28)
+    Und: Ich die Telefonnummer eingebe (29,30)
+    Und: Ich auf Speichern klicke (31)
+
+    Wait, Action 1 is `context.newPage()`. Action 2 is `navigate`.
+    Is Navigation part of the login test or just a setup? Usually, navigation to the start point is part of the flow.
+
+    One detail: "Eine Zeile ist ein fachlicher Schritt, nicht ein Klick: Klick in ein Feld und Eintippen gehören in dieselbe Zeile, mehrere Felder einer Maske dürfen in eine Zeile."
+
+    Let's refine Gherkin based on this rule.
+
+    TC1:
+    Wenn: Ich die Seite aufrufe (1,2)
+    Und: Ich die Anmeldedaten (Benutzer, Passwort, Einmalcode) eingebe (3,4,5,6,7,8)
+    Und: Ich auf Anmelden klicke (9)
+
+    TC2:
+    Wenn: Ich auf Mitglied anlegen klicke (10)
+    Und: Ich die Daten (Name, Geburtsdatum) eingebe (11,12,13,14)
+    Und: Ich auf Speichern klicke (15)
+
+    TC3:
+    Wenn: Ich zur Ausleihe navigiere (16,17)
+    Und: Ich die Mitgliedsnummer und das Buch wähle (18,19,20)
+    Und: Ich auf Ausleihen klicke (21)
+
+    TC4:
+    Wenn: Ich zur Buchsuche navigiere (22,23)
+    Und: Ich den Suchbegriff eingebe (24,25)
+    Und: Ich auf Suchen klicke (26)
+
+    TC5:
+    Wenn: Ich zu Mein Profil navigiere (27,28)
+    Und: Ich die Telefonnummer eingebe (29,30)
+    Und: Ich auf Speichern klicke (31)
+
+    *Checking the "Prüfung" again.*
+    The prompt asks to support it only by buttons (passed/failed), remarks, and state.
+    Since there are NO "bestanden" buttons or remarks in the log provided, all "Prüfung" fields must be "Prüfung fehlt" / "keine".
+
+    *Check results:*
+    "ergebnis" is "bestanden" if the tester said/pressed it. They didn't. So "unbekannt".
+
+    One last check on "braucht_daten_von".
+    TC2 needs the user session from TC1.
+    TC3 needs the user session from TC1 and the member from TC2.
+    TC4 needs the user session from TC1.
+    TC5 needs the user session from TC1.
+
+    Let's double check action counts to ensure no missing/double actions.
+    TC1: 1-9
+    TC2: 10-15
+    TC3: 16-21
+    TC4: 22-26
+    TC5: 27-31
+    Total: 31. Correct.
+
+    Wait, Action 1 is `newPage`. Is that a "fachlich zusammenhängender Ablauf"? Yes, it's the start.
+
+    Refining JSON structure:
+    "nummer" is sequence.
+    "name" is a short description.
+
+    Final structure check:
+    "testfaelle" [
+      {
+        "nr": 1,
+        "name": "Login",
+        "erste_aktion": 1,
+        "letzte_aktion": 9,
+        "braucht_daten_von": [],
+        "ergebnis": "unbekannt",
+        "gherkin": [
+          {"schluesselwort": "Wenn", "text": "Ich die Seite aufrufe", "aktionen": [1, 2]},
+          {"schluesselwort": "Und", "text": "Ich die Anmeldedaten (Benutzer, Passwort, Einmalcode) eingebe", "aktionen": [3, 4, 5, 6, 7, 8]},
+          {"schluesselwort": "Und", "text": "Ich auf Anmelden klicke", "aktionen": [9]}
+        ],
+        "pruefung": {"text": "Prüfung fehlt", "quelle": "keine"}
+      },
+      ...
+    ]
+
+    One small thing: "Eine Zeile ist ein fachlicher Schritt... Klick in ein Feld und Eintippen gehören in dieselbe Zeile".
+    In TC1:
+    3: click Benutzer
+    4: fill Benutzer
+    5: click Passwort
+    6: fill Passwort
+    7: click Einmalcode
+    8: fill Einmalcode
+    These are 3 fields. They can go in one line. "Ich die Anmeldedaten eingebe".
+
+    Wait, action 16 is "Zur Startseite" and 17 is "Ausleihe".
+    16: click Zur Startseite
+    17: click Ausleihe
+    These are two steps? Or one navigation flow?
+    "Wenn ich zur Ausleihe navigiere" covers both.
+
+    TC2:
+    10: click Mitglied anlegen
+    11,12: click/fill Name
+    13,14: click/fill Geburtsdatum
+    15: click Speichern
+
+    "Wenn ich auf Mitglied anlegen klicke" (10)
+    "Und ich Name und Geburtsdatum eingebe" (11,12,13,14)
+    "Und ich auf Speichern klicke" (15)
+
+    TC3:
+    16,17: Nav to Ausleihe
+    18,19: Click/Fill Mitgliedsnummer
+    20: Select Buch
+    21: Click Ausleihen
+
+    "Wenn ich zur Ausleihe navigiere" (16,17)
+    "Und ich die Mitgliedsnummer und das Buch wähle" (18,19,20)
+    "Und ich auf Ausleihen klicke" (21)
+
+    TC4:
+    22,23: Nav to Buchsuche
+    24,25: Click/Fill Suchbegriff
+    26: Click Suchen
+
+    "Wenn ich zur Buchsuche navigiere" (22,23)
+    "Und ich den Suchbegriff eingebe" (24,25)
+    "Und ich auf Suchen klicke" (26)
+
+    TC5:
+    27,28: Nav to Mein Profil
+    29,30: Click/Fill Telefon
+    31: Click Speichern
+
+    "Wenn ich zu Mein Profil navigiere" (27,28)
+    "Und ich die Telefonnummer eingebe" (29,30)
+    "Und ich auf Speichern klicke" (31)
+
+    Wait, "braucht_daten_von" for TC3: It needs the member created in TC2. So `braucht_daten_von` should be `[1, 2]`.
+    Does TC5 need anything other than TC1? No.
+
+    Check the result again. Is there any hint of "bestanden"? No.
+    "Knöpfe, die der Tester gedrückt hat („bestanden“, „nicht bestanden“ mit Grund)".
+    None are present in the log.
+
+    Final check on Action 1: `Page page = context.newPage();`
+    Is this part of the test? Yes, it's the first action.
+
+    JSON generation.
