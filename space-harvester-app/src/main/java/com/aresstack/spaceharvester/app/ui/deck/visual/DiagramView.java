@@ -406,6 +406,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             registeredOutline = null;
         }
         ticket++;
+        cancelPending();
     }
 
     // ---- Erzeugen --------------------------------------------------------------------------------------------------
@@ -507,10 +508,11 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
      * Zwischenspeicher der KI-Beschriftung.
      */
     private boolean explain(String nodeId) {
-        var detail = details.get(nodeId);
+        var detail = nodeId == null ? null : details.get(nodeId);
         selected = detail;
         ownDetail = detail != null;
         if (detail == null) {
+            cancelPending();
             return false;
         }
         var summarizer = com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter
@@ -522,35 +524,53 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         }
         int length = com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter.labelLayout()
                 .detailLength();
-        new SwingWorker<String, Void>() {
-            @Override
-            protected String doInBackground() {
-                VisualAction.takeLabelProblem();
-                return summarizer.describe(detail.code(), length, detail.purpose());
-            }
-
-            @Override
-            protected void done() {
-                if (selected != detail) {
-                    return; // inzwischen ein anderer Block gewählt
-                }
-                String text;
-                try {
-                    text = get();
-                } catch (Exception e) {
-                    text = null;
-                }
-                String problem = VisualAction.takeLabelProblem();
-                boolean explained = text != null && !text.isBlank();
-                showDetail(detail, explained ? text.strip()
-                        : "Keine Erklärung" + (problem == null ? "" : " (" + problem + ")") + ".");
-                if (explained && explainedListener != null) {
-                    explainedListener.accept(text.strip());
-                }
-            }
-        }.execute();
+        if (pending != null && pendingFor == detail && !pending.isDone()) {
+            return true; // dieselbe Frage läuft schon, ihre Antwort kommt hierher
+        }
+        cancelPending();
+        pendingFor = detail;
+        // Eigener Faden statt SwingWorker: eine langsame Antwort hält das Zeichnen von Diagrammen nicht auf, und eine
+        // überholte Frage wird abgebrochen statt nur ihre Antwort verworfen.
+        pending = EXPLAINING.submit(() -> {
+            VisualAction.takeLabelProblem();
+            String text = summarizer.describe(detail.code(), length, detail.purpose());
+            String problem = VisualAction.takeLabelProblem();
+            SwingUtilities.invokeLater(() -> explained(detail, text, problem));
+        });
         return true;
     }
+
+    /** Die Erklärung von {@code detail} ist da (auf dem EDT); gilt nur, solange der Block gewählt ist. */
+    private void explained(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail, String text,
+            String problem) {
+        if (selected != detail) {
+            return; // inzwischen ein anderer Block gewählt
+        }
+        boolean explained = text != null && !text.isBlank();
+        showDetail(detail, explained ? text.strip()
+                : "Keine Erklärung" + (problem == null ? "" : " (" + problem + ")") + ".");
+        if (explained && explainedListener != null) {
+            explainedListener.accept(text.strip());
+        }
+    }
+
+    private void cancelPending() {
+        if (pending != null) {
+            pending.cancel(true);
+        }
+        pending = null;
+        pendingFor = null;
+    }
+
+    /** Fragen nach Erklärungen, je Ansicht höchstens eine laufende (eine überholte wird abgebrochen). */
+    private static final java.util.concurrent.ExecutorService EXPLAINING =
+            java.util.concurrent.Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "diagramm-erklaerung");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private java.util.concurrent.Future<?> pending;
+    private com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail pendingFor;
 
     private java.util.function.Consumer<String> explainedListener;
 

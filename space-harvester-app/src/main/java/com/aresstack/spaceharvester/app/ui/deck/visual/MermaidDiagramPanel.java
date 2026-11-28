@@ -1467,8 +1467,8 @@ public class MermaidDiagramPanel extends JPanel {
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * Füllt den Detailbereich für einen angeklickten Knoten selbst (ID des Knotens); {@code true}, wenn er es getan
-     * hat, sonst zeigt das Panel die technischen Angaben des Knotens.
+     * Füllt den Detailbereich für einen angeklickten Knoten selbst (ID des Knotens, {@code null} bei einer Kante oder
+     * ohne Auswahl); {@code true}, wenn er es getan hat, sonst zeigt das Panel die technischen Angaben.
      */
     public void setNodeDetailHandler(java.util.function.Predicate<String> handler) {
         this.nodeDetailHandler = handler;
@@ -1477,7 +1477,9 @@ public class MermaidDiagramPanel extends JPanel {
     private java.util.function.Predicate<String> nodeDetailHandler;
 
     private void updateDetailArea() {
-        if (selectedNode != null && nodeDetailHandler != null && nodeDetailHandler.test(selectedNode.getId())) {
+        // Auch ohne gewählten Knoten (Kante, leere Auswahl) fragen: der Handler gibt dann seine Anzeige auf
+        if (nodeDetailHandler != null && nodeDetailHandler.test(selectedNode == null ? null : selectedNode.getId())
+                && selectedNode != null) {
             if (detailChangeListener != null) detailChangeListener.onDetailChanged();
             return;
         }
