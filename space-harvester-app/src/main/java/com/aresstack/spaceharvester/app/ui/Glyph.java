@@ -13,6 +13,7 @@ import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
+import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 
 /**
  * Kleine Vektorsymbole für Icon-Knöpfe (16 × 16, skaliert mit der Bildschirmauflösung): Aktualisieren, Stift,
@@ -79,12 +80,14 @@ public enum Glyph implements Icon {
     /** Zeichenfläche: Füllfarbe (gefülltes Quadrat). */
     FILL,
     /** Zeichenfläche: Linienfarbe (Quadrat mit dickem Rand). */
-    STROKE;
+    STROKE,
+    /** Eine linke Seitenleiste: ein Rahmen mit abgeteilter linker Spalte; das Symbol der Leiste in der Perlenkette. */
+    SIDEBAR;
 
     private static final int SIZE = 16;
     /** Das Favoriten-Gelb des EAC ({@code ResearchUiPalette.FAVORITE_YELLOW}). */
-    static final Color FAVORITE = new Color(0xFFC800);
-    static final Color FAVORITE_EDGE = new Color(0xC99A00);
+    static final Color FAVORITE = AppColors.of("app.Glyph.favorite");
+    static final Color FAVORITE_EDGE = AppColors.of("app.Glyph.favoriteEdge");
 
     @Override
     public void paintIcon(Component c, Graphics graphics, int x, int y) {
@@ -315,6 +318,12 @@ public enum Glyph implements Icon {
                         g.draw(new Line2D.Double(k[0], k[1], k[0] + 4 * k[2], k[1]));
                         g.draw(new Line2D.Double(k[0], k[1], k[0], k[1] + 4 * k[3]));
                     }
+                }
+                case SIDEBAR -> {
+                    g.draw(new RoundRectangle2D.Double(2, 2.5, 12, 11, 2, 2));
+                    g.draw(new Line2D.Double(6.2, 2.5, 6.2, 13.5));
+                    g.draw(new Line2D.Double(3.6, 5.5, 4.6, 5.5));
+                    g.draw(new Line2D.Double(3.6, 8, 4.6, 8));
                 }
                 case TABLE -> {
                     g.draw(new RoundRectangle2D.Double(2, 2.5, 12, 11, 2, 2));

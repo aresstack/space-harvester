@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 
 /**
  * Ein Umschalter wie eine Wippe (Angelo 22.11.2026): mehrere Hälften in einem gemeinsamen Rahmen, genau eine ist
@@ -39,6 +40,7 @@ public final class SegmentedToggle extends JPanel {
     public SegmentedToggle() {
         super(new GridLayout(1, 0, 0, 0));
         setOpaque(false);
+        RailLook.follow(this);
     }
 
     /** Fügt eine Hälfte an; die erste ist gewählt. */
@@ -52,15 +54,46 @@ public final class SegmentedToggle extends JPanel {
      * gefüllten Hälfte gezeichnet, gleich welche Farbe es selbst mitbringt.
      */
     public SegmentedToggle segment(String name, javax.swing.Icon icon) {
+        put(name, icon, segments.size());
+        if (selected == null) {
+            selected = name;
+            segments.get(name).setSelected(true);
+        }
+        return this;
+    }
+
+    /**
+     * Fügt eine Hälfte mit Symbol an Platz {@code index} ein (Angelo 28.11.2026: Symbole lassen sich aus einer
+     * Knopfleiste herausziehen und wieder hineinschieben, {@link PearlString}). Anders als beim Anfügen wird sie nicht
+     * von selbst gewählt.
+     */
+    public SegmentedToggle segment(String name, javax.swing.Icon icon, int index) {
+        put(name, icon, index);
+        return this;
+    }
+
+    private void put(String name, javax.swing.Icon icon, int index) {
         Segment segment = new Segment(name);
         segment.icon = icon;
         if (icon != null) {
             segment.setIcon(icon);
             segment.setToolTipText(name);
         }
-        segments.put(name, segment);
+        int at = Math.max(0, Math.min(segments.size(), index));
+        // Die Reihenfolge der Hälften bestimmt, welche Enden des gemeinsamen Rahmens rund sind.
+        Map<String, Segment> ordered = new LinkedHashMap<>();
+        int position = 0;
+        for (Map.Entry<String, Segment> entry : segments.entrySet()) {
+            if (position++ == at) {
+                ordered.put(name, segment);
+            }
+            ordered.put(entry.getKey(), entry.getValue());
+        }
+        ordered.putIfAbsent(name, segment);
+        segments.clear();
+        segments.putAll(ordered);
         group.add(segment);
-        add(segment);
+        add(segment, at);
         segment.addActionListener(event -> clicked(name));
         segment.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
@@ -73,11 +106,30 @@ public final class SegmentedToggle extends JPanel {
                 hovered(false);
             }
         });
-        if (selected == null) {
-            selected = name;
-            segment.setSelected(true);
+        revalidate();
+        repaint();
+    }
+
+    /** Nimmt eine Hälfte heraus; war sie gewählt, ist danach keine gewählt. Meldet nichts. */
+    public void remove(String name) {
+        Segment segment = segments.remove(name);
+        if (segment == null) {
+            return;
         }
-        return this;
+        group.remove(segment);
+        remove(segment);
+        if (name.equals(selected)) {
+            selected = null;
+            group.clearSelection();
+        }
+        hovered = false;
+        revalidate();
+        repaint();
+    }
+
+    /** Die Namen der Hälften in ihrer Reihenfolge. */
+    public List<String> names() {
+        return List.copyOf(segments.keySet());
     }
 
     /**
@@ -101,8 +153,9 @@ public final class SegmentedToggle extends JPanel {
 
     /**
      * Stellt die Hälften untereinander statt nebeneinander (Angelo 27.11.2026): So schmal steht der Umschalter einer
-     * zugeklappten Seitenleiste am Fensterrand, umgekehrt gefärbt (schwarzer Grund, weiße Symbole, die Hälfte unter
-     * der Maus hell). Nur für Hälften mit Symbol gedacht; eine Zahl zeigt sich dann als Punkt an der Ecke des Symbols.
+     * Seitenleiste als Knopfleiste auf ihrem Trenner oder, zugeklappt, am Fensterrand. Farben nach {@link RailLook};
+     * die gewählte Hälfte und die unter der Maus sind hervorgehoben. Nur für Hälften mit Symbol gedacht; eine Zahl
+     * zeigt sich dann als Punkt an der Ecke des Symbols.
      */
     public void vertical(boolean vertical) {
         if (this.vertical == vertical) {
@@ -155,6 +208,8 @@ public final class SegmentedToggle extends JPanel {
     }
     /** Rand um das Symbol einer senkrechten Hälfte: Sie ist so breit, wie eine waagerechte hoch ist. */
     private static final int VERTICAL_PAD = 3;
+    /** Um so viel ist eine senkrechte Hälfte höher als breit, solange sie nicht allein steht. */
+    private static final int SEGMENT_STRETCH = 4;
     private static final int DOT = 6;
 
     /** Hebt die Wahl auf, ohne etwas zu melden: Keine Hälfte ist gefüllt (etwa solange die Leiste zugeklappt ist). */
@@ -303,7 +358,9 @@ public final class SegmentedToggle extends JPanel {
         public Dimension getPreferredSize() {
             if (vertical) {
                 int label = labelWidth(getFontMetrics(getFont()));
-                return new Dimension(label + 2 * VERTICAL_PAD, label + 2 * VERTICAL_PAD + 4);
+                // Eine einzelne Hälfte ist eine Kugel: so hoch wie breit.
+                return new Dimension(label + 2 * VERTICAL_PAD,
+                        label + 2 * VERTICAL_PAD + (segments.size() == 1 ? 0 : SEGMENT_STRETCH));
             }
             int chip = chipWidth();
             return new Dimension(2 * PAD + labelWidth(getFontMetrics(getFont()))
@@ -336,17 +393,21 @@ public final class SegmentedToggle extends JPanel {
                 int h = vertical ? height - 1 + before + after : height - 1;
                 boolean on = isSelected();
                 if (vertical) {
-                    // Am Fensterrand ist der Umschalter umgekehrt gefärbt (Angelo 27.11.2026): schwarzer Grund,
-                    // weiße Symbole, denn keine Hälfte ist gewählt; die Hälfte unter der Maus wird hell.
-                    boolean light = getModel().isRollover() && isEnabled();
-                    g.setColor(light ? Comic.SURFACE : Comic.INK);
+                    // Die Knopfleiste in der gewählten Fassung (Angelo 28.11.2026); hervorgehoben sind die gewählte
+                    // Hälfte und die unter der Maus.
+                    RailLook look = RailLook.current();
+                    boolean chosen = on || getModel().isRollover() && isEnabled();
+                    g.setColor(chosen ? look.chosenGround() : look.ground());
                     g.fillRoundRect(x, y, w, h, arc, arc);
-                    g.setColor(Comic.INK);
-                    g.drawRoundRect(x, y, w, h, arc, arc);
+                    int inset = look.edgeWidth() - 1;
+                    g.setColor(look.edge());
+                    g.setStroke(new java.awt.BasicStroke(look.edgeWidth()));
+                    g.drawRoundRect(x + inset, y + inset, w - inset, h - inset, arc, arc);
+                    g.setStroke(new java.awt.BasicStroke(1f));
                     FontMetrics metrics = g.getFontMetrics(getFont());
                     g.setFont(getFont());
-                    paintLabel(g, (width - labelWidth(metrics)) / 2, height, light ? Comic.INK : Color.WHITE, !light,
-                            metrics);
+                    paintLabel(g, (width - labelWidth(metrics)) / 2, height,
+                            chosen ? look.chosenMark() : look.mark(), true, metrics);
                     if (count > 0) {
                         g.setColor(tone);
                         g.fillOval(width - DOT - 3, 3, DOT, DOT);
@@ -363,7 +424,7 @@ public final class SegmentedToggle extends JPanel {
                 g.setColor(Comic.INK);
                 g.drawRoundRect(x, y, w, h, arc, arc);
                 if (isFocusOwner()) {
-                    g.setColor(on ? Color.WHITE : Comic.INK);
+                    g.setColor(on ? AppColors.of("bubble.userForeground") : Comic.INK);
                     g.setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
                             java.awt.BasicStroke.JOIN_MITER, 1f, new float[] {2f, 2f}, 0f));
                     g.drawRoundRect(4, 3, width - 9, height - 7, height - 7, height - 7);
@@ -374,21 +435,21 @@ public final class SegmentedToggle extends JPanel {
                 int content = labelWidth(metrics) + (chip > 0 ? CHIP_GAP + chip : 0);
                 int tx = (width - content) / 2;
                 g.setFont(getFont());
-                paintLabel(g, tx, height, on ? Color.WHITE : Comic.INK, on, metrics);
+                paintLabel(g, tx, height, on ? AppColors.of("bubble.userForeground") : Comic.INK, on, metrics);
                 if (chip > 0) {
                     int cx = tx + labelWidth(metrics) + CHIP_GAP;
                     int cy = (height - CHIP_HEIGHT) / 2;
                     g.setColor(tone);
                     g.fillRoundRect(cx, cy, chip, CHIP_HEIGHT, CHIP_HEIGHT, CHIP_HEIGHT);
                     if (on) {
-                        g.setColor(Color.WHITE);
+                        g.setColor(AppColors.of("bubble.userForeground"));
                         g.drawRoundRect(cx, cy, chip - 1, CHIP_HEIGHT - 1, CHIP_HEIGHT, CHIP_HEIGHT);
                     }
                     Font small = chipFont();
                     g.setFont(small);
                     FontMetrics chipMetrics = g.getFontMetrics(small);
                     String text = String.valueOf(count);
-                    g.setColor(Color.WHITE);
+                    g.setColor(AppColors.of("bubble.userForeground"));
                     g.drawString(text, cx + (chip - chipMetrics.stringWidth(text)) / 2,
                             cy + (CHIP_HEIGHT - chipMetrics.getHeight()) / 2 + chipMetrics.getAscent());
                 }

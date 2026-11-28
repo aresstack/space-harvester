@@ -68,6 +68,7 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.function.Consumer;
 import java.util.Arrays;
+import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 
 /**
  * Wissensquellen, die Verwaltungszentrale: links je Quelle eine Karte mit Verbindungszeichen und Symbolknöpfen
@@ -1409,6 +1410,9 @@ public final class SourcesView implements View {
         // Die ganze Quelle steht in der Auftragsliste als eine aufklappbare Zeile über ihren Spaces (Angelo 22.11.2026).
         String group = whole && keys.size() > 1 ? java.util.UUID.randomUUID().toString() : null;
         Background.run(() -> {
+            if (!LargeFolders.confirm(context, id, null)) {
+                return null;
+            }
             List<String> jobs = new ArrayList<>();
             Map<String, Exception> failed = new LinkedHashMap<>();
             for (String key : keys) {
@@ -1420,6 +1424,16 @@ public final class SourcesView implements View {
             }
             return new CatchUpStarted(jobs, failed);
         }, started -> {
+            if (started == null) {
+                report.failed("Nachholen abgebrochen");
+                if (whole) {
+                    watches.remove(id);
+                    catchingUp.remove(id);
+                    cards.values().forEach(SourceCard::update);
+                }
+                feedback.info("Nachholen abgebrochen", "Nichts gestartet.");
+                return;
+            }
             if (!started.jobs().isEmpty()) {
                 report.accepted(List.copyOf(started.jobs()));
             }
@@ -1614,6 +1628,9 @@ public final class SourcesView implements View {
         // Jeder Space für sich: Scheitert ein späterer Start (Auftragsgrenze, läuft schon), laufen die früheren weiter
         // und die Meldung nennt beides.
         Background.run(() -> {
+            if (!LargeFolders.confirm(context, id, null)) {
+                return null;
+            }
             List<JobStatus> started = new ArrayList<>();
             Map<String, Exception> failed = new LinkedHashMap<>();
             for (String key : keys) {
@@ -1628,6 +1645,10 @@ public final class SourcesView implements View {
             }
             return new java.util.AbstractMap.SimpleEntry<>(started, failed);
         }, result -> {
+            if (result == null) {
+                feedback.info(one + " abgebrochen", "Nichts gestartet.");
+                return;
+            }
             List<JobStatus> started = result.getKey();
             Map<String, Exception> failed = result.getValue();
             String done = started.size() == 1 && failed.isEmpty() ? one + " von " + keys.get(0) + " gestartet"
@@ -1999,7 +2020,7 @@ public final class SourcesView implements View {
             setBackground(chosen ? Comic.YELLOW : Comic.SURFACE);
             setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(chosen ? Comic.INK : entry.config().includeInGlobalSearch()
-                            ? Comic.LINE : new Color(181, 137, 45), chosen ? 2 : 1, true),
+                            ? Comic.LINE : AppColors.of("app.SourcesView.chosenBorder"), chosen ? 2 : 1, true),
                     BorderFactory.createEmptyBorder(chosen ? 7 : 8, chosen ? 7 : 8, chosen ? 5 : 6, chosen ? 7 : 8)));
             AppContext.Connection connection = context.connection(entry.id());
             boolean waiting = context.runtime() != null && context.runtime().waitingForSecret().contains(entry.id());
