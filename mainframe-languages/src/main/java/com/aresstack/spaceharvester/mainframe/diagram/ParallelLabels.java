@@ -29,8 +29,16 @@ final class ParallelLabels implements BlockLabelSummarizer {
     private final Map<Question, String> answers = new ConcurrentHashMap<>();
     private volatile boolean collecting = true;
 
+    private final SourceDiagrams.Progress progress;
+
     ParallelLabels(BlockLabelSummarizer target) {
+        this(target, null);
+    }
+
+    /** @param progress hört nach jeder Antwort, wie viele von allen Fragen beantwortet sind; darf {@code null} sein */
+    ParallelLabels(BlockLabelSummarizer target, SourceDiagrams.Progress progress) {
         this.target = target;
+        this.progress = progress;
     }
 
     @Override
@@ -90,6 +98,8 @@ final class ParallelLabels implements BlockLabelSummarizer {
         });
         try {
             List<Callable<Void>> jobs = new ArrayList<>();
+            java.util.concurrent.atomic.AtomicInteger answered = new java.util.concurrent.atomic.AtomicInteger();
+            tell(0, questions.size());
             for (Question question : questions) {
                 jobs.add(() -> {
                     // Ausgeschaltet während der Arbeit: keine weiteren Fragen
@@ -97,6 +107,7 @@ final class ParallelLabels implements BlockLabelSummarizer {
                         String answer = ask(question);
                         answers.put(question, answer == null ? "" : answer);
                     }
+                    tell(answered.incrementAndGet(), questions.size());
                     return null;
                 });
             }
@@ -111,6 +122,16 @@ final class ParallelLabels implements BlockLabelSummarizer {
             Thread.currentThread().interrupt();
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    private void tell(int done, int total) {
+        if (progress != null) {
+            try {
+                progress.answered(done, total);
+            } catch (RuntimeException ignored) {
+                // die Anzeige des Fortschritts darf die Fragen nicht aufhalten
+            }
         }
     }
 

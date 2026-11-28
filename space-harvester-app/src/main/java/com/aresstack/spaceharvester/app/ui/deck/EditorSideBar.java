@@ -61,6 +61,8 @@ final class EditorSideBar extends JPanel implements SideViews {
     private final JPanel callsHolder = holder();
     private final JPanel outlineHolder = holder();
     private final JPanel diagramHolder = holder();
+    /** Mitte der Fußleiste: die Knöpfe der Diagramm-Ansicht, nur solange deren Reiter gezeigt ist. */
+    private final JPanel footCenter = footCenter();
     private final Map<DocumentEditor, JComponent> diagramOf = new java.util.WeakHashMap<>();
     private final Consumer<String> remember;
     private DocumentEditor shown;
@@ -122,7 +124,7 @@ final class EditorSideBar extends JPanel implements SideViews {
 
         // Gemeinsame Fußleiste der Seitenleisten (feste Höhe, auf einer Linie mit der Lupenleiste). Die Reiter stehen
         // in der Knopfleiste auf dem Trenner.
-        cards.foot(new SideFoot(footWest, null, null));
+        cards.foot(new SideFoot(footWest, footCenter, null));
         add(cards, BorderLayout.CENTER);
         setMinimumSize(new Dimension(150, 0));
         boolean known = cards.views().stream().anyMatch(view -> view.name().equals(remembered));
@@ -172,6 +174,7 @@ final class EditorSideBar extends JPanel implements SideViews {
             // Die Knöpfe links in der Fußleiste gehören zum Reiter des Bereichs (etwa alles auf-/zuklappen).
             footWest.setVisible(home.equals(tab));
         }
+        footCenter.setVisible(DIAGRAM.equals(tab) && footCenter.getComponentCount() > 0);
     }
 
     @Override
@@ -260,6 +263,13 @@ final class EditorSideBar extends JPanel implements SideViews {
     private void showDiagram(JComponent side, boolean select) {
         boolean before = diagramShown;
         diagramShown = side != null;
+        // Die Knöpfe der Diagramm-Ansicht (Diagrammarten) in die Fußleiste, statt oben im Reiter
+        footCenter.removeAll();
+        JComponent foot = side == null || shown == null ? null : shown.centerFoot();
+        if (foot != null) {
+            footCenter.add(foot, BorderLayout.CENTER);
+        }
+        footCenter.setVisible(DIAGRAM.equals(tab) && foot != null);
         if (side == null) {
             diagramHolder.removeAll();
             if (DIAGRAM.equals(tab)) {
@@ -294,6 +304,13 @@ final class EditorSideBar extends JPanel implements SideViews {
         if (shown != null) {
             action.accept(shown);
         }
+    }
+
+    private static JPanel footCenter() {
+        JPanel center = new JPanel(new BorderLayout());
+        center.setOpaque(false);
+        center.setVisible(false);
+        return center;
     }
 
     private static JPanel holder() {
