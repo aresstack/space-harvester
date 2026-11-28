@@ -107,6 +107,16 @@ class EditorSideBarTest {
             side.standalone("Datasets", true);
             assertThat(SwingUtilities.isDescendingFrom(datasetsLabel.get(), side)).as("der Reiter des Bereichs bleibt").isTrue();
 
+            // Wird der Reiter von vor dem Diagramm herausgezogen, solange das Diagramm steht, zeigt die Leiste
+            // danach den Reiter des Bereichs und bleibt nicht leer auf „Diagramm“ stehen.
+            side.standalone(EditorSideBar.OUTLINE, false);
+            side.show(EditorSideBar.OUTLINE);
+            shown.showInCenter(new Diagram(new JPanel()));
+            assertThat(side.shown()).isEqualTo(EditorSideBar.DIAGRAM);
+            side.standalone(EditorSideBar.OUTLINE, true);
+            shown.showText();
+            assertThat(side.shown()).isEqualTo("Datasets");
+
             // Zurück in der Leiste ist sie wieder ein Reiter; gezeigt wird weiter der gewählte.
             side.standalone(EditorSideBar.OUTLINE, false);
             assertThat(SwingUtilities.isDescendingFrom(panels.outline(), side)).isTrue();

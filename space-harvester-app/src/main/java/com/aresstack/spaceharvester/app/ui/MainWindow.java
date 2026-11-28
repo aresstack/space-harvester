@@ -928,7 +928,12 @@ public final class MainWindow implements AppContext.Navigator {
         // Zurück in der Leiste zeigt sie den Reiter, dessen Bereich eben noch offen war.
         leftPearls.onAttach((tool, wasOpen) -> {
             if (wasOpen && viewNames.containsKey(tool) && seatedViews != null) {
+                // Hielt nur diese Kugel die Leiste offen, klappt sie für den zurückgekehrten Reiter wieder auf.
+                if (leftHost().isLeftCollapsed()) {
+                    leftHost().openLeft();
+                }
                 seatedViews.show(viewNames.get(tool));
+                placeLeft();
                 placeExplorerSwitch();
             }
         });
@@ -1277,7 +1282,17 @@ public final class MainWindow implements AppContext.Navigator {
             boolean out = leftPearls.pearl(tool);
             views.standalone(view.name(), out);
             if (out) {
-                seat(views.area(view.name()), leftPearls.host(tool) == leftPearls ? leftHostStack() : sideStack);
+                JComponent area = views.area(view.name());
+                com.aresstack.spaceharvester.app.ui.controls.AreaStack home =
+                        leftPearls.host(tool) == leftPearls ? leftHostStack() : sideStack;
+                if (area.getParent() != home) {
+                    seat(area, home);
+                    // Neu an diesem Rand: mit dem Höhenanteil, den der Reiter zuletzt hatte.
+                    Integer share = viewShares().get(tool);
+                    if (share != null) {
+                        home.share(area, share / (double) SHARE_SCALE);
+                    }
+                }
             }
         }
     }
@@ -1577,6 +1592,52 @@ public final class MainWindow implements AppContext.Navigator {
             text.append(text.length() > 0 ? "," : "").append(Math.round(stack.share(area) * SHARE_SCALE));
         }
         AppState.shared().put(key, text.toString());
+        rememberViewShares(stack);
+    }
+
+    /** Je Werkzeug eines Reiters ({@link #viewNames}) sein Höhenanteil als Kugel, etwa {@code "Datasets · Gliederung=1250"}. */
+    static final String VIEW_SHARES_KEY = "sidebar.views.shares";
+    private static final String VIEW_SHARES_SEPARATOR = ";";
+    private java.util.Map<String, Integer> viewShares;
+
+    /** Die gemerkten Höhenanteile der Reiter, die als Kugel stehen; Unlesbares entfällt. */
+    private java.util.Map<String, Integer> viewShares() {
+        if (viewShares == null) {
+            viewShares = new java.util.LinkedHashMap<>();
+            String text = AppState.shared().get(VIEW_SHARES_KEY);
+            for (String part : text == null ? new String[0] : text.split(VIEW_SHARES_SEPARATOR)) {
+                int at = part.lastIndexOf('=');
+                try {
+                    if (at > 0) {
+                        viewShares.put(part.substring(0, at), Integer.parseInt(part.substring(at + 1).trim()));
+                    }
+                } catch (NumberFormatException unreadable) {
+                    // Ein unlesbarer Anteil bleibt gleich groß wie die anderen.
+                }
+            }
+        }
+        return viewShares;
+    }
+
+    /** Merkt die Höhenanteile der Reiter, die als Kugel in {@code stack} stehen. */
+    private void rememberViewShares(com.aresstack.spaceharvester.app.ui.controls.AreaStack stack) {
+        if (seatedViews == null) {
+            return;
+        }
+        boolean any = false;
+        for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : seatedViews.views()) {
+            String tool = viewTool(seatedViews, view.name());
+            if (!view.fixed() && leftPearls.pearl(tool) && seatedViews.area(view.name()).getParent() == stack) {
+                viewShares().put(tool, (int) Math.round(stack.share(seatedViews.area(view.name())) * SHARE_SCALE));
+                any = true;
+            }
+        }
+        if (any) {
+            StringBuilder text = new StringBuilder();
+            viewShares().forEach((tool, share) -> text.append(text.length() > 0 ? VIEW_SHARES_SEPARATOR : "")
+                    .append(tool).append('=').append(share));
+            AppState.shared().put(VIEW_SHARES_KEY, text.toString());
+        }
     }
 
     private void recallShares(com.aresstack.spaceharvester.app.ui.controls.AreaStack stack, JComponent own,
