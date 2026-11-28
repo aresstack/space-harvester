@@ -1,0 +1,244 @@
+package com.aresstack.spaceharvester.provingground.store;
+
+import com.aresstack.spaceharvester.provingground.model.TestProject;
+import com.aresstack.spaceharvester.provingground.model.TestUser;
+import com.aresstack.spaceharvester.provingground.site.LoginAdapter;
+import com.aresstack.spaceharvester.provingground.site.LoginDetection;
+import com.aresstack.spaceharvester.provingground.site.LoginFields;
+import com.aresstack.spaceharvester.provingground.site.Website;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+import static com.aresstack.spaceharvester.provingground.store.ProjectFile.objects;
+import static com.aresstack.spaceharvester.provingground.store.ProjectFile.string;
+import static com.aresstack.spaceharvester.provingground.store.ProjectFile.strings;
+
+/**
+ * The app-wide library of websites (ADR 0050 section 6) as {@code webseiten.json} in its own directory, next to the
+ * Java files of own login adapters ({@code <website>/<Class>.java}). Not part of any test project: projects point to
+ * a website by its id. Nothing confidential and no address is stored: roles name KeePass entries only.
+ *
+ * <pre>
+ * {"websites":1,"entries":[{"id":"fachverfahren","name":"Fachverfahren","defaultRole":"sachbearbeiter",
+ *   "roles":[{"name":"sachbearbeiter","vaultEntry":"Fachverfahren/Test-SB"}],
+ *   "detection":{"pathPrefixes":["/login","/signin"],"statusCodes":[301,302,303,307,308]},
+ *   "adapter":{"kind":"FIELDS","fields":{"username":"input[name='username']", …}},
+ *   "chatMayLogin":false,"recordingsToAi":false}]}
+ * </pre>
+ */
+public final class WebsiteLibrary {
+
+    public static final String FILE_NAME = "webseiten.json";
+    public static final int FORMAT = 1;
+
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
+
+    /** An old project's users adopted as a website: the website (new or found) and the project pointing to it. */
+    public record Adoption(Website website, boolean added, TestProject project) {
+    }
+
+    private WebsiteLibrary() {
+    }
+
+    /** The websites in {@code directory}; none when the library does not exist yet. */
+    public static List<Website> read(Path directory) throws IOException {
+        Path file = directory.resolve(FILE_NAME);
+        if (!Files.exists(file)) {
+            return List.of();
+        }
+        JsonObject json;
+        try {
+            json = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (JsonParseException | IllegalStateException broken) {
+            throw new IOException(file + ": kein JSON-Objekt", broken);
+        }
+        if (!json.has("websites")) {
+            throw new IOException(file + ": keine Webseiten-Bibliothek");
+        }
+        if (json.get("websites").getAsInt() > FORMAT) {
+            throw new IOException(file + ": von einer neueren Version geschrieben");
+        }
+        try {
+            List<Website> websites = new ArrayList<>();
+            for (JsonObject entry : objects(json, "entries")) {
+                websites.add(website(entry));
+            }
+            return websites;
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException
+                 | UnsupportedOperationException broken) {
+            throw new IOException(file + ": " + broken.getMessage(), broken);
+        }
+    }
+
+    public static void write(List<Website> websites, Path directory) throws IOException {
+        JsonObject json = new JsonObject();
+        json.addProperty("websites", FORMAT);
+        JsonArray entries = new JsonArray();
+        websites.forEach(website -> entries.add(json(website)));
+        json.add("entries", entries);
+        ProjectFile.writeAtomically(directory, FILE_NAME, GSON.toJson(json) + "\n");
+    }
+
+    /** The file of an own adapter of {@code website}, {@code <website>/<Class>.java}. */
+    public static String defaultJavaFile(Website website, String className) {
+        return website.id() + "/" + className + ".java";
+    }
+
+    /** The Java source of the website's own adapter. */
+    public static String readJava(Path directory, Website website) throws IOException {
+        return Files.readString(javaFile(directory, website), StandardCharsets.UTF_8);
+    }
+
+    /** Writes the Java source of the website's own adapter (its folder is created when missing). */
+    public static void writeJava(Path directory, Website website, String source) throws IOException {
+        Path file = javaFile(directory, website);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source, StandardCharsets.UTF_8);
+    }
+
+    public static Path javaFile(Path directory, Website website) throws IOException {
+        String name = website.adapter().javaFile();
+        if (name == null) {
+            throw new IOException("Webseite " + website.name() + " hat kein eigenes Java");
+        }
+        Path file = directory.resolve(name).normalize();
+        if (!file.startsWith(directory.normalize())) {
+            throw new IOException("Webseite " + website.name() + ": Datei außerhalb der Bibliothek: " + name);
+        }
+        return file;
+    }
+
+    /**
+     * The users of a project from before the library as a website (ADR 0050: they move into the library without
+     * entering anything again): a website with exactly these roles and default is used, otherwise a new one named
+     * after the project. Null when nothing is to adopt (the project points to a website already, or has no users).
+     */
+    public static Adoption adopt(List<Website> websites, TestProject project) {
+        if (project.website() != null || project.users().isEmpty()) {
+            return null;
+        }
+        for (Website website : websites) {
+            if (website.roles().equals(project.users()) && Objects.equals(website.defaultRole(),
+                    project.defaultUser())) {
+                return new Adoption(website, false, project.withWebsite(website.id()));
+            }
+        }
+        Set<String> taken = new LinkedHashSet<>();
+        websites.forEach(website -> taken.add(website.id()));
+        Website website = Website.named(TestProject.newId(project.name(), taken), project.name())
+                .withRoles(project.users(), project.defaultUser());
+        return new Adoption(website, true, project.withWebsite(website.id()));
+    }
+
+    /** The website {@code id} among {@code websites}, or null. */
+    public static Website find(List<Website> websites, String id) {
+        return id == null ? null : websites.stream().filter(w -> w.id().equals(id)).findFirst().orElse(null);
+    }
+
+    // ---- JSON ----
+
+    private static JsonObject json(Website website) {
+        JsonObject json = new JsonObject();
+        json.addProperty("id", website.id());
+        json.addProperty("name", website.name());
+        if (website.defaultRole() != null) {
+            json.addProperty("defaultRole", website.defaultRole());
+        }
+        JsonArray roles = new JsonArray();
+        for (TestUser role : website.roles()) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("name", role.name());
+            if (!role.vaultEntry().isEmpty()) {
+                entry.addProperty("vaultEntry", role.vaultEntry());
+            }
+            if (!role.description().isEmpty()) {
+                entry.addProperty("description", role.description());
+            }
+            roles.add(entry);
+        }
+        json.add("roles", roles);
+        JsonObject detection = new JsonObject();
+        JsonArray prefixes = new JsonArray();
+        website.detection().pathPrefixes().forEach(prefixes::add);
+        detection.add("pathPrefixes", prefixes);
+        JsonArray codes = new JsonArray();
+        website.detection().statusCodes().stream().sorted().forEach(codes::add);
+        detection.add("statusCodes", codes);
+        json.add("detection", detection);
+        LoginAdapter adapter = website.adapter();
+        JsonObject login = new JsonObject();
+        login.addProperty("kind", adapter.kind().name());
+        JsonObject fields = new JsonObject();
+        fields.addProperty("username", adapter.fields().username());
+        fields.addProperty("password", adapter.fields().password());
+        fields.addProperty("otp", adapter.fields().otp());
+        fields.addProperty("submit", adapter.fields().submit());
+        login.add("fields", fields);
+        if (adapter.recordedIn() != null) {
+            login.addProperty("recordedIn", adapter.recordedIn());
+        }
+        if (adapter.recordedCase() != null) {
+            login.addProperty("recordedCase", adapter.recordedCase());
+        }
+        if (adapter.javaFile() != null) {
+            login.addProperty("javaFile", adapter.javaFile());
+        }
+        json.add("adapter", login);
+        json.addProperty("chatMayLogin", website.chatMayLogin());
+        json.addProperty("recordingsToAi", website.recordingsToAi());
+        return json;
+    }
+
+    private static Website website(JsonObject json) {
+        List<TestUser> roles = new ArrayList<>();
+        for (JsonObject role : objects(json, "roles")) {
+            roles.add(new TestUser(string(role, "name"), string(role, "vaultEntry"), string(role, "description")));
+        }
+        LoginDetection detection = null;
+        if (json.has("detection") && json.get("detection").isJsonObject()) {
+            JsonObject d = json.getAsJsonObject("detection");
+            Set<Integer> codes = null;
+            if (d.has("statusCodes")) {
+                codes = new LinkedHashSet<>();
+                for (JsonElement code : d.getAsJsonArray("statusCodes")) {
+                    codes.add(code.getAsInt());
+                }
+            }
+            detection = new LoginDetection(d.has("pathPrefixes") ? strings(d, "pathPrefixes") : null, codes);
+        }
+        LoginAdapter adapter = null;
+        if (json.has("adapter") && json.get("adapter").isJsonObject()) {
+            JsonObject a = json.getAsJsonObject("adapter");
+            LoginFields fields = null;
+            if (a.has("fields") && a.get("fields").isJsonObject()) {
+                JsonObject f = a.getAsJsonObject("fields");
+                fields = new LoginFields(string(f, "username"), string(f, "password"), string(f, "otp"),
+                        string(f, "submit"));
+            }
+            String kind = string(a, "kind");
+            adapter = new LoginAdapter(kind == null ? null : LoginAdapter.Kind.valueOf(kind), fields,
+                    string(a, "recordedIn"), string(a, "recordedCase"), string(a, "javaFile"));
+        }
+        return new Website(string(json, "id"), string(json, "name"), roles, string(json, "defaultRole"), detection,
+                adapter, bool(json, "chatMayLogin"), bool(json, "recordingsToAi"));
+    }
+
+    private static boolean bool(JsonObject json, String key) {
+        return json.has(key) && !json.get(key).isJsonNull() && json.get(key).getAsBoolean();
+    }
+}

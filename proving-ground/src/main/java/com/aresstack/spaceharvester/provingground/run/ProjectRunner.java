@@ -19,6 +19,10 @@ import com.aresstack.spaceharvester.provingground.player.RunResult;
 import com.aresstack.spaceharvester.provingground.player.StepResult;
 import com.aresstack.spaceharvester.provingground.player.StepEnvironment;
 import com.aresstack.spaceharvester.provingground.player.TestPlayer;
+import com.aresstack.spaceharvester.provingground.site.LoginDetection;
+import com.aresstack.spaceharvester.provingground.site.LoginSentry;
+import com.aresstack.spaceharvester.provingground.site.LoginUser;
+import com.aresstack.spaceharvester.provingground.site.SiteLogin;
 import com.microsoft.playwright.BrowserContext;
 
 import java.io.IOException;
@@ -196,6 +200,7 @@ public final class ProjectRunner {
         private final ContextFactory contexts;
         private final RunOptions options;
         private final RunVariables variables;
+        private final LoginSentry sentry;
         private Pages pages = new Pages();
 
         Run(TestProject project, CaseSource source, ContextFactory contexts, Credentials credentials,
@@ -207,6 +212,60 @@ public final class ProjectRunner {
             this.variables = new RunVariables(credentials);
             variables.functions(RunFunctions.registry(project, options.clock()));
             variables.page(() -> pages.current());
+            SiteLogin login = options.login();
+            sentry = login == null ? null : new LoginSentry(login.detection(),
+                    login.strategy() != null ? login.strategy() : this::playRecordedLogin);
+        }
+
+        /** A new context of {@code user}: watched for the website's login page when the run logs in. */
+        private void opened(TestUser user, BrowserContext context) {
+            if (sentry == null || user == null) {
+                return;
+            }
+            sentry.watch(context, new LoginUser(user, variables.credentials(user), options.clock(), variables::secret),
+                    () -> {
+                        UserCredentials access = variables.credentials(user);
+                        return access == null ? null : LoginDetection.hostOf(access.address().get());
+                    });
+        }
+
+        /**
+         * The adapter "aufgenommen" (ADR 0050 section 6): the recorded login test case played on the login page as the
+         * role, with the role's values, by the one player. Its first page is the page that shows the login.
+         */
+        private void playRecordedLogin(com.microsoft.playwright.Page page, LoginUser user) {
+            TestCase recorded = options.login().recorded();
+            Pages own = new Pages();
+            if (recorded.size() > 0) {
+                own.put(recorded.step(0).pageGuid(), page);
+            }
+            own.setCurrent(page);
+            TestUser role = user.testUser();
+            RunResult played = player.play(recorded, new StepEnvironment() {
+                @Override
+                public BrowserContext context(TestStep step) {
+                    return page.context();
+                }
+
+                @Override
+                public String resolve(String value, TestStep step) {
+                    try {
+                        return variables.resolve(value, role);
+                    } catch (ExpressionException missing) {
+                        throw new IllegalStateException(missing.getMessage(), missing);
+                    }
+                }
+
+                @Override
+                public String redact(String text) {
+                    return variables.redact(text);
+                }
+            }, own, PlaybackOptions.defaults().withActionTimeout(options.actionTimeout()));
+            if (!played.passed()) {
+                StepResult failure = played.failure();
+                throw new IllegalStateException("Aufgenommene Anmeldung „" + recorded.name() + "“, Schritt "
+                        + (failure.index() + 1) + ": " + failure.error());
+            }
         }
 
         ProjectRunResult project() {
@@ -264,7 +323,8 @@ public final class ProjectRunner {
             Path output = options.outputDirectory() == null ? null
                     : options.outputDirectory().resolve(UserSessions.safe(suite.id()))
                     .resolve(UserSessions.safe(entry.id()));
-            UserSessions sessions = new UserSessions(contexts, options.actionTimeout(), output, entry.name());
+            UserSessions sessions = new UserSessions(contexts, options.actionTimeout(), output, entry.name(),
+                    this::opened);
             try {
                 if (setup.isEmpty()) {
                     setup.addAll(set(reference + " · beforeAll", entry.scope().beforeAll(), user));
@@ -525,6 +585,13 @@ public final class ProjectRunner {
             @Override
             public String redact(String text) {
                 return variables.redact(text);
+            }
+
+            @Override
+            public void afterStep(TestStep step) {
+                if (sentry != null) {
+                    sentry.loginIfNeeded(context(step));
+                }
             }
 
             @Override

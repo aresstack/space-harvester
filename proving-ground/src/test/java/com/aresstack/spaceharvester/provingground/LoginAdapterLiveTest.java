@@ -1,0 +1,284 @@
+package com.aresstack.spaceharvester.provingground;
+
+import com.aresstack.spaceharvester.browser.runtime.BrowserChannel;
+import com.aresstack.spaceharvester.browser.runtime.BrowserRuntime;
+import com.aresstack.spaceharvester.browser.runtime.BrowserRuntimeConfig;
+import com.aresstack.spaceharvester.browser.runtime.Readiness;
+import com.aresstack.spaceharvester.browser.runtime.RunningBrowser;
+import com.aresstack.spaceharvester.provingground.model.Scope;
+import com.aresstack.spaceharvester.provingground.model.ScopeEntry;
+import com.aresstack.spaceharvester.provingground.model.StepBinding;
+import com.aresstack.spaceharvester.provingground.model.TestCase;
+import com.aresstack.spaceharvester.provingground.model.TestCaseEntry;
+import com.aresstack.spaceharvester.provingground.model.TestProject;
+import com.aresstack.spaceharvester.provingground.model.TestStep;
+import com.aresstack.spaceharvester.provingground.model.TestSuite;
+import com.aresstack.spaceharvester.provingground.model.TestUser;
+import com.aresstack.spaceharvester.provingground.run.Credentials;
+import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
+import com.aresstack.spaceharvester.provingground.run.ProjectRunner;
+import com.aresstack.spaceharvester.provingground.run.RunOptions;
+import com.aresstack.spaceharvester.provingground.run.Totp;
+import com.aresstack.spaceharvester.provingground.run.UserCredentials;
+import com.aresstack.spaceharvester.provingground.site.FieldLogin;
+import com.aresstack.spaceharvester.provingground.site.LoginAdapters;
+import com.aresstack.spaceharvester.provingground.site.LoginDetection;
+import com.aresstack.spaceharvester.provingground.site.LoginFields;
+import com.aresstack.spaceharvester.provingground.site.SiteLogin;
+import com.aresstack.spaceharvester.provingground.store.ProjectFile;
+import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
+import com.google.gson.JsonObject;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * Login adapters with a real browser (ADR 0050 section 6): an invented application redirects to its login page until
+ * a session cookie is set. The run sees the redirect, logs in exactly once per page call, with one-time code, as two
+ * roles side by side and as the default role, over fields, as own Java compiled at run time and as a recorded test
+ * case; a wrong password fails without a loop and without showing it. Browser as in {@link ProjectRunLiveTest}; all
+ * data invented, only a local test server is visited.
+ */
+@Tag("live")
+class LoginAdapterLiveTest {
+
+    private static final String SB_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+    private static final String LOGIN = """
+            <!doctype html><html lang="de"><head><meta charset="utf-8"><title>Anmeldung</title></head><body>
+            <form method="post" action="/login?next=%s">
+              <label>Benutzer <input name="username"></label>
+              <label>Passwort <input name="password" type="password"></label>
+              <label>Code <input name="otp"></label>
+              <button type="submit">Anmelden</button>
+            </form></body></html>
+            """;
+
+    @TempDir
+    Path data;
+
+    private BrowserRuntime runtime;
+    private HttpServer server;
+    private String base;
+    private final AtomicInteger logins = new AtomicInteger();
+
+    @BeforeEach
+    void start() throws IOException {
+        BrowserChannel channel = BrowserChannel.of(System.getenv().getOrDefault("PROVING_GROUND_TEST_CHANNEL",
+                BrowserChannel.FIREFOX.id()));
+        String executable = System.getenv().getOrDefault("PROVING_GROUND_TEST_EXECUTABLE", "");
+        runtime = new BrowserRuntime(BrowserRuntimeConfig.of(channel, executable, data.resolve("browser"),
+                Duration.ofMinutes(2)));
+        Readiness readiness = runtime.readiness();
+        assumeTrue(readiness.isReady(), "SKIPPED (environment-gated live test): " + readiness.render());
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/login", this::login);
+        server.createContext("/konto", exchange -> {
+            String cookie = exchange.getRequestHeaders().getFirst("Cookie");
+            if (cookie == null || !cookie.startsWith("session=")) {
+                exchange.getResponseHeaders().set("Location", "/login?next=/konto");
+                send(exchange, 302, "", null);
+                return;
+            }
+            send(exchange, 200, "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>Konto</title>"
+                    + "</head><body><h1 id=\"status\">Angemeldet als " + cookie.substring("session=".length())
+                    + "</h1></body></html>", null);
+        });
+        server.start();
+        base = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+    }
+
+    @AfterEach
+    void stop() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    private void login(HttpExchange exchange) throws IOException {
+        if (!"POST".equals(exchange.getRequestMethod())) {
+            send(exchange, 200, LOGIN.formatted("/konto"), null);
+            return;
+        }
+        logins.incrementAndGet();
+        Map<String, String> form = new HashMap<>();
+        for (String pair : new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8).split("&")) {
+            int equals = pair.indexOf('=');
+            if (equals > 0) {
+                form.put(pair.substring(0, equals), URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8));
+            }
+        }
+        Instant now = Instant.now();
+        String code = form.getOrDefault("otp", "");
+        boolean sb = "sb.login".equals(form.get("username")) && "pw-sb".equals(form.get("password"))
+                && (code.equals(Totp.code(SB_SECRET, now))
+                || code.equals(Totp.code(SB_SECRET, now.minusSeconds(Totp.DEFAULT_PERIOD_SECONDS))));
+        boolean pruefer = "pruefer.login".equals(form.get("username")) && "pw-pruefer".equals(form.get("password"));
+        if (sb || pruefer) {
+            exchange.getResponseHeaders().set("Location", "/konto");
+            send(exchange, 303, "", "session=" + form.get("username") + "; Path=/");
+        } else {
+            send(exchange, 200, LOGIN.formatted("/konto"), null);
+        }
+    }
+
+    private static void send(HttpExchange exchange, int status, String html, String cookie) throws IOException {
+        byte[] body = html.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        if (cookie != null) {
+            exchange.getResponseHeaders().set("Set-Cookie", cookie);
+        }
+        exchange.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
+        if (body.length > 0) {
+            exchange.getResponseBody().write(body);
+        }
+        exchange.close();
+    }
+
+    /** The vault: addresses on the test server's host, so the login page is recognised there. */
+    private Credentials vault() {
+        return user -> switch (user.name()) {
+            case "sb" -> new UserCredentials("sb.login", () -> "pw-sb", () -> SB_SECRET, null, () -> base);
+            case "pruefer" -> new UserCredentials("pruefer.login", () -> "pw-pruefer", () -> null, null, () -> base);
+            case "falsch" -> new UserCredentials("sb.login", () -> "pw-falsch", () -> SB_SECRET, null, () -> base);
+            default -> null;
+        };
+    }
+
+    @Test
+    void overFieldsTwoRolesSideBySideAndTheDefaultRoleEachLoggedInOnce() throws Exception {
+        ProjectRunResult result = run(project("sb", "pruefer"), new SiteLogin(LoginDetection.DEFAULTS,
+                new FieldLogin(LoginFields.DEFAULTS), null));
+        String report = result.render();
+        assertTrue(result.passed(), report);
+        assertEquals(2, logins.get(), "one login per role, though the page was called twice each: " + report);
+        assertFalse(report.contains("pw-sb") || report.contains("pw-pruefer"), report);
+    }
+
+    @Test
+    void ownJavaCompiledAtRunTime() throws Exception {
+        ProjectRunResult result = run(project("sb", "pruefer"), new SiteLogin(LoginDetection.DEFAULTS,
+                LoginAdapters.compile(LoginAdapters.template("TestAnmeldung")), null));
+        assertTrue(result.passed(), result.render());
+        assertEquals(2, logins.get(), result.render());
+    }
+
+    @Test
+    void aRecordedLoginTestCase() throws Exception {
+        TestCase recorded = new TestCase("Anmelden", List.of(
+                step("page@a", "fill", "input[name=\"username\"]", "{{user.login}}",
+                        "page.locator(\"input[name=\\\"username\\\"]\").fill(\"{{user.login}}\");"),
+                step("page@a", "fill", "input[name=\"password\"]", "{{secret.Passwort}}",
+                        "page.locator(\"input[name=\\\"password\\\"]\").fill(\"{{secret.Passwort}}\");"),
+                step("page@a", "fill", "input[name=\"otp\"]", "{{otp()}}",
+                        "page.locator(\"input[name=\\\"otp\\\"]\").fill(\"{{otp()}}\");"),
+                step("page@a", "click", "button", null, "page.locator(\"button\").click();")));
+        ProjectRunResult result = run(project("sb", null), new SiteLogin(LoginDetection.DEFAULTS, null, recorded));
+        assertTrue(result.passed(), result.render());
+        assertEquals(1, logins.get(), result.render());
+    }
+
+    @Test
+    void aWrongPasswordFailsOnceWithoutShowingIt() throws Exception {
+        ProjectRunResult result = run(project("falsch", null), new SiteLogin(LoginDetection.DEFAULTS,
+                new FieldLogin(LoginFields.DEFAULTS), null));
+        String report = result.render();
+        assertFalse(result.passed(), report);
+        String error = result.cases().get(0).steps().failure().error();
+        assertTrue(error.contains("Anmeldung als Rolle falsch fehlgeschlagen")
+                && error.contains("die Anmeldeseite /login erscheint weiter"), error);
+        assertEquals(1, logins.get(), "no loop: " + report);
+        assertFalse(report.contains("pw-falsch"), report);
+    }
+
+    @Test
+    void withoutAnAdapterTheRunStaysOnTheLoginPageAsBefore() throws Exception {
+        ProjectRunResult result = run(project("sb", null), null);
+        assertFalse(result.passed(), result.render());
+        assertEquals(0, logins.get());
+    }
+
+    private ProjectRunResult run(TestProject project, SiteLogin login) throws Exception {
+        Path directory = data.resolve("tests");
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            RunOptions options = RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5));
+            ProjectRunResult result = new ProjectRunner().run(project, directory,
+                    user -> browser.browser().newContext(), vault(), login == null ? options
+                            : options.withLogin(login));
+            System.out.println(result.render());
+            return result;
+        }
+    }
+
+    private static TestStep step(String page, String name, String selector, String text, String code) {
+        JsonObject action = new JsonObject();
+        action.addProperty("name", name);
+        if (selector != null) {
+            action.addProperty("selector", selector);
+        }
+        if (text != null) {
+            action.addProperty("text", text);
+        }
+        return TestStep.action(page, action).withCode(code);
+    }
+
+    /**
+     * One test case that opens the account twice as the default role and, when {@code second} is set, once as that
+     * role; every page call is redirected to the login page until the role is logged in.
+     */
+    private TestProject project(String defaultRole, String second) throws IOException {
+        Path directory = data.resolve("tests");
+        String login = defaultRole.equals("falsch") ? "sb.login" : defaultRole + ".login";
+        List<TestStep> steps = new java.util.ArrayList<>(List.of(
+                step("page@1", "openPage", null, null,
+                        "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"),
+                TestStep.assertText("page@1", "#status", "Angemeldet als " + login, false).withCode(
+                        "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet als " + login + "\");"),
+                step("page@1", "navigate", null, null, "page.navigate(\"{{start}}konto\");"),
+                TestStep.assertText("page@1", "#status", "Angemeldet als " + login, false).withCode(
+                        "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet als " + login + "\");")));
+        if (second != null) {
+            steps.add(step("page@2", "openPage", null, null,
+                    "Page page1 = context.newPage();\npage1.navigate(\"{{start}}konto\");"));
+            steps.add(TestStep.assertText("page@2", "#status", "Angemeldet als " + second + ".login", false)
+                    .withCode("assertThat(page1.locator(\"#status\")).hasText(\"Angemeldet als " + second
+                            + ".login\");"));
+        }
+        TestCase konto = new TestCase("Konto", steps);
+        TestCaseFile.write(konto, directory.resolve("konto/konto.jsonl"));
+        TestCaseEntry entry = TestCaseEntry.of("konto", "Konto", "konto/konto.jsonl");
+        if (second != null) {
+            entry = entry.withBinding(konto.step(4).id(), StepBinding.NONE.withUser(second))
+                    .withBinding(konto.step(5).id(), StepBinding.NONE.withUser(second));
+        }
+        TestProject model = new TestProject("Live", Scope.EMPTY.withBeforeAll(List.of(
+                ScopeEntry.variable("start", base))), List.of(),
+                List.of(new TestUser("sb", "Test/SB", ""), new TestUser("pruefer", "Test/Pruefer", ""),
+                        new TestUser("falsch", "Test/Falsch", "")), defaultRole,
+                List.of(TestSuite.of("konto", "Konto", List.of(entry))));
+        ProjectFile.write(model, directory);
+        return ProjectFile.read(directory);
+    }
+}

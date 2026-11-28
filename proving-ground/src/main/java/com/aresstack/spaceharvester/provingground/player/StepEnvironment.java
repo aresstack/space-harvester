@@ -27,6 +27,13 @@ public interface StepEnvironment {
         return step.describe();
     }
 
+    /**
+     * Called after the step's action, still as part of the step: the run logs in here when the step was sent to the
+     * website's login page (ADR 0050 section 6). Fails the step when that fails.
+     */
+    default void afterStep(TestStep step) {
+    }
+
     /** How long the step takes at least (WD4J's minimum duration, for slow applications); zero = as fast as possible. */
     default Duration minDuration(TestStep step) {
         return Duration.ZERO;
