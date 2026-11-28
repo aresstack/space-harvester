@@ -67,6 +67,13 @@ final class FtpDatasetsView extends JPanel {
     static final String SIDE_DATASETS = "Datasets";
     /** Zuletzt gewählter Reiter der Seitenleiste. */
     static final String SIDE_TAB_KEY = "deck.ftp.side-tab";
+    /** Reiter der Seitenleiste mit den gemerkten Pfaden; gemerkt je Server unter {@link #FAVORITES_KEY} + Host. */
+    static final String SIDE_FAVORITES = "Favoriten";
+    static final String FAVORITES_KEY = "deck.ftp.favorites.";
+    private final com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites =
+            new com.aresstack.spaceharvester.app.ui.controls.FavoritesList(
+                    "Noch keine Favoriten: mit dem Stern an der Adresszeile merken");
+    private final IconButton favoriteStar = new IconButton(Glyph.STAR, "Diesen Pfad als Favoriten merken");
     private EditorSideBar sideBar;
     private final Entries model = new Entries();
     private final JTable table = Comic.table(new JTable(model));
@@ -157,8 +164,10 @@ final class FtpDatasetsView extends JPanel {
         up.addActionListener(e -> up());
         IconButton reload = new IconButton(Glyph.REFRESH, "Neu laden");
         reload.addActionListener(e -> navigate(current.isEmpty() ? path.getText() : current, false));
+        favoriteStar.addActionListener(e -> toggleFavorite(current));
         pathFrame.addButton(up);
         pathFrame.addButton(reload);
+        pathFrame.addButton(favoriteStar);
         path.addActionListener(e -> openAddress());
         path.setToolTipText("HLQ, Dataset oder Pfad; Pfeil runter springt in die Liste");
         filter.setToolTipText("<html>Filter auf den Namen, Groß-/Kleinschreibung egal.<br>"
@@ -360,7 +369,12 @@ final class FtpDatasetsView extends JPanel {
                 new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_DATASETS, filter)
                         .actions(sortButton, detailsButton, groupButton),
                 listArea, com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll, expandAll)),
-                List.of(), AppState.shared().get(SIDE_TAB_KEY),
+                true, List.of(),
+                // Angelo 28.11.2026: überall eine Favoriten-Perle; hier die mit dem Stern gemerkten Pfade des Servers.
+                List.of(new EditorSideBar.Extra(SIDE_FAVORITES, Glyph.STAR,
+                        "Favoriten: gemerkte Pfade dieses Servers (Stern an der Adresszeile)", "Favoriten filtern",
+                        favorites, favorites::filter)),
+                AppState.shared().get(SIDE_TAB_KEY),
                 name -> AppState.shared().put(SIDE_TAB_KEY, name));
         javax.swing.JComponent side = sideBar;
         var split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
@@ -475,6 +489,7 @@ final class FtpDatasetsView extends JPanel {
                         }
                     }
                     current = resolved;
+                    showFavorites();
                     path.setText(document == null ? resolved : document.location());
                     model.columns(session.mvs(), withDetails);
                     widths();
@@ -1428,6 +1443,45 @@ final class FtpDatasetsView extends JPanel {
 
     String current() {
         return current;
+    }
+
+    /** Die gemerkten Pfade dieses Servers. */
+    List<String> favoritePaths() {
+        String saved = AppState.shared().get(FAVORITES_KEY + owner.session().profile().host());
+        return saved == null || saved.isBlank() ? List.of()
+                : saved.lines().filter(line -> !line.isBlank()).toList();
+    }
+
+    /** Merkt einen Pfad als Favoriten oder nimmt ihn wieder heraus. */
+    void toggleFavorite(String location) {
+        if (location == null || location.isBlank()) {
+            return;
+        }
+        List<String> marks = new java.util.ArrayList<>(favoritePaths());
+        if (!marks.remove(location)) {
+            marks.add(location);
+        }
+        AppState.shared().put(FAVORITES_KEY + owner.session().profile().host(), String.join("\n", marks));
+        showFavorites();
+    }
+
+    /** Die Favoriten in der Seitenleiste und der Stern an der Adresszeile zeigen den Stand. */
+    private void showFavorites() {
+        List<String> marks = favoritePaths();
+        favorites.show(marks.stream()
+                .map(mark -> new com.aresstack.spaceharvester.app.ui.controls.FavoritesList.Entry(mark, mark,
+                        () -> navigate(mark, true)))
+                .toList());
+        boolean marked = !current.isEmpty() && marks.contains(current);
+        favoriteStar.setIcon(marked ? Glyph.STAR_FILLED : Glyph.STAR);
+        favoriteStar.setEnabled(!current.isEmpty());
+        favoriteStar.setToolTipText(marked ? "Favorit für " + current + " entfernen"
+                : "Diesen Pfad als Favoriten merken");
+    }
+
+    /** Die Favoriten der Seitenleiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites() {
+        return favorites;
     }
 
     /** Der Text im gezeigten Editor (leer ohne Dokument). */

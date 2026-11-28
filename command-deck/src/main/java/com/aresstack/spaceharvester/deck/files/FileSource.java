@@ -33,6 +33,14 @@ public interface FileSource {
     /** Die Einträge eines Ordners in beliebiger Reihenfolge. */
     List<FileEntry> list(String folder) throws FileAccessException;
 
+    /**
+     * Bevor der Benutzer einen Ordner öffnet: stellt eine getrennte Verbindung wieder her, etwa ein getrenntes
+     * Netzlaufwerk. Darf blockieren und wird nur im Hintergrund aufgerufen ({@link FileBrowser}), nie von der
+     * Oberfläche. Vorgabe: nichts zu tun.
+     */
+    default void reconnect(String folder) throws FileAccessException {
+    }
+
     /** Legt einen Ordner an; gibt es den Namen schon, scheitert der Aufruf. */
     void createFolder(String location) throws FileAccessException;
 

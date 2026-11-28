@@ -828,10 +828,17 @@ class MainWindowTest {
                         assertThat(window.explorer().view.names()).as(area.name()).isEmpty();
                     } else {
                         assertThat(window.leftRail().target()).as(area.name()).isSameAs(pane);
+                        // Eine Leiste mit eigenen Reitern (z. B. Dateien: Dateien, Favoriten) stellt diese in die
+                        // Knopfleiste, jede andere ihr eines Symbol.
+                        var views = pane.views();
+                        List<String> tools = views == null ? List.of(MainWindow.PANE_TOOL)
+                                : views.views().stream().filter(view -> views.offered(view.name()))
+                                        .map(view -> views.kind() + " · " + view.name()).toList();
+                        String chosen = views == null ? MainWindow.PANE_TOOL : views.kind() + " · " + views.shown();
                         assertThat(window.explorer().view.names()).as(area.name())
-                                .containsExactly(MainWindow.PANE_TOOL);
+                                .containsExactlyElementsOf(tools);
                         assertThat(window.explorer().view.selected()).as(area.name())
-                                .isEqualTo(pane.isLeftCollapsed() ? null : MainWindow.PANE_TOOL);
+                                .isEqualTo(pane.isLeftCollapsed() ? null : chosen);
                         assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.grip(pane))
                                 .as(area.name()).isFalse();
                         assertThat(pane.stack().shown()).as(area.name()).contains(pane.primary());

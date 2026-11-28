@@ -179,6 +179,10 @@ public final class ProvingGroundWorkspace extends JPanel {
             + "Ein neuer, leerer Java-Testfall entsteht über das Plus links oben.";
     /** Was über den Schritten eines Java-Testfalls steht (und als Tooltip an ihnen). */
     static final String JAVA_NOTE = "Java ist die Quelle dieses Testfalls; die Schritte zeigen nur, was aufgenommen war";
+    static final String BACK_TO_RECORDING = "Auf Aufnahme zurückstellen";
+    static final String COPY_AS_JAVA = "Als Java-Testfall kopieren";
+    /** Über dem Code einer benutzten Vorbedingung (Nachtrag 1b, A1); davor steht, wer sie benutzt. */
+    static final String USED_NOTE = " Damit sie weiter läuft, bleibt sie eine Aufnahme; der Code hier ist nur zum Lesen.";
     static final String NEW_JAVA_CASE = "Neuer Java-Testfall …";
     static final String NEW_SUITE = "Neue Suite …";
     /** Wo der Anteil des Java-Codes an der Breite der Mitte gemerkt wird (App-Zustand). */
@@ -735,6 +739,10 @@ public final class ProvingGroundWorkspace extends JPanel {
                 : className.substring(className.lastIndexOf('.') + 1);
         String location = entry.java() ? entry.javaFile() : ProjectFile.defaultJavaFile(suite.id(), simple);
         Path base = directory;
+        // A recorded test case others use as a precondition stays recorded (a Java test case cannot be one): its code
+        // is only shown, with the offer to copy it as a new Java test case (Nachtrag 1b, A1).
+        List<String> usedBy = entry.java() ? List.of()
+                : project.usedAsPrecondition(TestProject.reference(suite, entry));
         code.show(location, simple + ".java", text, entry.java(),
                 (where, edited) -> {
                     TestCaseEntry target = javaCase.get();
@@ -743,8 +751,77 @@ public final class ProvingGroundWorkspace extends JPanel {
                     }
                     ProjectFile.writeJava(base, target, edited);
                 },
-                edited -> becomeJava(suite, entry, simple, edited));
+                usedBy.isEmpty() ? edited -> becomeJava(suite, entry, simple, edited) : null);
         showJava(entry.java());
+        if (!usedBy.isEmpty()) {
+            javaPlate.show("Vorbedingung von " + String.join(", ", usedBy) + "." + USED_NOTE, COPY_AS_JAVA,
+                    () -> copyAsJava(suite, entry, simple, text));
+        }
+    }
+
+    /**
+     * Ein aufgenommener Testfall, den andere als Vorbedingung benutzen, als neuer Java-Testfall daneben: eigene
+     * Aufnahme (Kopie der Schritte), eigene .java-Datei mit dem gezeigten Code; der aufgenommene bleibt, wie er ist.
+     */
+    void copyAsJava(TestSuite suite, TestCaseEntry entry, String className, String text) {
+        if (project == null || directory == null || project.suite(suite.id()) == null) {
+            return;
+        }
+        TestSuite current = project.suite(suite.id());
+        TestCaseEntry fresh = newCase(current, entry.name() + " Java");
+        TestCaseEntry copy = new TestCaseEntry(fresh.id(), entry.name() + " (Java)", fresh.file(), entry.user(),
+                entry.scope(), entry.preconditions(), entry.steps(), entry.description(),
+                freeJavaFile(current, className + "Java"));
+        TestProject changed = project.withSuite(current.withCase(copy));
+        Path base = directory;
+        io.execute(() -> {
+            try {
+                TestCaseFile.write(ProjectFile.readCase(base, entry), base.resolve(copy.file()));
+                ProjectFile.writeJava(base, copy, text);
+                ProjectFile.write(changed, base);
+                SwingUtilities.invokeLater(() -> {
+                    reopen(base, suite.id(), copy.id());
+                    status.show(StatusNote.plain("Java-Testfall angelegt: " + copy.javaFile()));
+                });
+            } catch (IOException | RuntimeException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Kopieren fehlgeschlagen: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+            }
+        });
+    }
+
+    /**
+     * Ein Java-Testfall, der aus einer Aufnahme entstand, wird nach Rückfrage wieder der aufgenommene (Nachtrag 1b,
+     * A3); die Schritte sind noch da, die .java-Datei bleibt im Ordner liegen.
+     */
+    void backToRecording(boolean ask) {
+        TestCaseEntry entry = javaCase.get();
+        TestSuite suite = shownSuite;
+        if (entry == null || suite == null || project == null || directory == null
+                || project.suite(suite.id()) == null) {
+            return;
+        }
+        if (ask && !Dialogs.confirm(this, BACK_TO_RECORDING, "„" + entry.name() + "“ wieder aus seiner Aufnahme "
+                + "abspielen? Die Datei " + entry.javaFile() + " bleibt im Ordner liegen.")) {
+            return;
+        }
+        String javaFile = entry.javaFile();
+        TestCaseEntry recorded = entry.withJavaFile(null);
+        javaCase.set(null);
+        TestProject changed = project.withSuite(project.suite(suite.id()).withCase(recorded));
+        Path base = directory;
+        io.execute(() -> {
+            try {
+                ProjectFile.write(changed, base);
+                SwingUtilities.invokeLater(() -> {
+                    reopen(base, suite.id(), recorded.id());
+                    status.show(StatusNote.plain("Wieder aufgenommener Testfall; " + javaFile + " bleibt liegen"));
+                });
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Speichern fehlgeschlagen: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+            }
+        });
     }
 
     /**
@@ -816,7 +893,10 @@ public final class ProvingGroundWorkspace extends JPanel {
         steps.readOnly(java);
         table.setToolTipText(java ? JAVA_NOTE : null);
         if (java) {
-            javaPlate.show(JAVA_NOTE, null, null);
+            // only one that came from a recording can go back to it (Nachtrag 1b, A3)
+            boolean recorded = shownCase != null && shownCase.size() > 0;
+            javaPlate.show(JAVA_NOTE, recorded ? BACK_TO_RECORDING : null,
+                    recorded ? () -> backToRecording(true) : null);
         } else {
             javaPlate.dismiss();
         }
