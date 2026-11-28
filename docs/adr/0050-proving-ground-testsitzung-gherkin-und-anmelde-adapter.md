@@ -244,6 +244,7 @@ einen Umbau verlangt.
 | 1 | Java-Editor in der Mitte: Java des gewählten Testfalls immer sichtbar, bearbeitbar, ausführbar; freie JUnit-Klassen | nichts |
 | 2 | Webseiten-Bibliothek mit Rollen und Anmelde-Adapter; Tests melden sich darüber an | nichts |
 | 3 | Testsitzung: durchgehende Aufnahme, Protokoll, Rückmeldung, Bemerkungen, Platzhalter; Testfälle von Hand herausschneiden | Schritt 2 |
+| 3b | Passwortwechsel einer Rolle auf Klick: neues Passwort auf der Webseite setzen und in den KeePass-Eintrag der Rolle schreiben | Schritt 2; gebaut wird nach Schritt 3 |
 | 4 | Chat-Browser mit Rolle und unsichtbarer Anmeldung (Anschlussstelle zuerst in research4j, dann Sync) | Schritt 2 |
 | 5 | Gherkin in Proving Ground, zuerst der Nachweis-Test aus Abschnitt 9; heutige Testfälle laufen als Schritte weiter | Schritt 1 |
 | 6 | Export als Cucumber-Paket (`.feature`, Java-Schritte, Startklasse für JUnit 5); der JUnit-Export bleibt | Schritt 5 |
@@ -268,12 +269,13 @@ Diese Punkte sind nicht Angelos Wortlaut. Sie folgen aus seinen Vorgaben oder au
 11. Ein Java-Testfall kann keine Vorbedingung sein, weil er als ganze Testklasse läuft. Ein aufgenommener Testfall,
     den andere als Vorbedingung benutzen, wird beim Bearbeiten deshalb nicht umgestellt, sondern als Java-Testfall
     kopiert. Ein aus einer Aufnahme entstandener Java-Testfall lässt sich auf seine Aufnahme zurückstellen.
+12. Der Passwortwechsel aus WD4J kommt als eigener Schritt 3b nach der Testsitzung (Angelo, 29.11.2026, 00:35 MEZ,
+    auf der Karte: „Ja, nach der Testsitzung“). Er läuft nur auf Klick. Das neue Passwort wird erst in den
+    KeePass-Eintrag geschrieben, wenn der Benutzer bestätigt hat, dass die Webseite es angenommen hat. Es geht nie
+    an ein Modell und steht in keinem Protokoll. Die Passwortregeln sind Einstellungen der Webseite.
 
 ## 12. Offene Punkte
 
-- **Passwortwechsel:** WD4J kann ein neues Passwort erzeugen, auf der Webseite setzen und speichern
-  (`LoginTool.changePassword`). Hier müsste dafür in KeePass geschrieben werden. Nicht Teil von Schritt 2; Angelo
-  entscheidet vorher, ob es als eigener Schritt folgt.
 - **Kontext je Rolle im Chat-Browser:** ob getrennte Kontexte je Rolle zu den dauerhaften Profilen aus
   research4j #1 passen, klärt Schritt 4.
 - **Jackson:** Laut Prüfbericht 0a ist Cucumbers Modul `messages-ndjson` gegen Jackson 3.3.0 gebaut, der Space Harvester hat 3.1.5. Ob das zusammen läuft, zeigt der Nachweis-Test in Schritt 5.
