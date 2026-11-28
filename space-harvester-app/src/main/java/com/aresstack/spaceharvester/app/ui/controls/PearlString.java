@@ -66,8 +66,8 @@ public final class PearlString {
     private java.util.function.Function<Point, PearlString> sideAt = point -> this;
     private boolean railShown = true;
     /**
-     * Je Gruppe die Höhe, auf der sie mit offenem Bereich zuletzt saß, als Anteil der Länge: Dort bleibt sie, wenn
-     * ihr Bereich zu ist oder die Leiste zugeklappt am Fensterrand steht.
+     * Je Gruppe die Höhe, auf der sie zuletzt saß oder losgelassen wurde, als Anteil der Länge: Dort bleibt sie.
+     * Nur ihr offener Bereich schiebt sie mit (sie steht immer neben ihm), und die Reihenfolge der Kette gilt.
      */
     private final Map<String, Integer> seats = new LinkedHashMap<>();
     /** Ein Anteil der Länge in {@link #seats}: so fein, dass die Höhe auf das Pixel genau wiederkommt. */
@@ -140,7 +140,7 @@ public final class PearlString {
         }
     }
     private boolean carrying;
-    private java.util.function.Function<String, Integer> centre = name -> null;
+    private java.util.function.Function<String, int[]> span = name -> null;
     private Runnable laidOut = () -> { };
 
     /** Ein Werkzeug: sein Name, sein Symbol und sein Tooltip, gleich wo es gerade steht. */
@@ -305,13 +305,11 @@ public final class PearlString {
     }
 
     /**
-     * Auf welcher Höhe der Spalte der Bereich eines Werkzeugs seine Mitte hat, oder {@code null}, wenn er nicht zu
-     * sehen ist. Ist die Spalte über einen Trenner gestreckt, sitzt die Knopfleiste auf Höhe des Bereichs ihres
-     * gewählten Symbols und jede offene Kugel auf Höhe ihres eigenen Bereichs: Man sieht, was wozu gehört. Was
-     * keinen offenen Bereich hat, bleibt auf der Höhe, auf der es offen zuletzt saß.
+     * Wo der Bereich eines Werkzeugs entlang der Kette liegt: oberer und unterer Rand in der Spalte, oder
+     * {@code null}, solange er nicht zu sehen ist. Eine Gruppe mit offenem Bereich steht immer neben ihm.
      */
-    public void centres(java.util.function.Function<String, Integer> centre) {
-        this.centre = centre;
+    public void spans(java.util.function.Function<String, int[]> span) {
+        this.span = span;
     }
 
     /** Meldet, wenn Leiste und Kugeln ihren Platz in der Spalte bekommen haben. */
@@ -713,22 +711,30 @@ public final class PearlString {
             return;
         }
         String self = !here ? null : views.containsKey(name) ? name : fixed ? RAIL : null;
-        Component own = self == null ? null : RAIL.equals(self) ? rail : views.get(name);
-        int from0 = own == null ? 0 : own.getY() + own.getHeight() / 2;
+        // Angelo 28.11.2026: Nur die Reihenfolge zählt. Getauscht wird erst, wenn das Symbol unter (oder über) der
+        // Mitte einer anderen Gruppe losgelassen wird, sie also überspringt; sonst bleibt die Reihenfolge.
         int index = 0;
         for (String unit : units) {
             if (unit.equals(self)) {
                 continue;
             }
             Component other = RAIL.equals(unit) ? rail : views.get(unit);
-            int middle = other.getY() + other.getHeight() / 2;
-            // Die Grenze zu einer anderen Gruppe liegt mittig zwischen ihr und dem alten Platz: bei gleich hohen
-            // Bereichen genau auf der Linie zwischen beiden. Ein Symbol, das gerade erst aus einer Leiste oder vom
-            // anderen Rand kommt, hat hier noch keinen Platz: Es ordnet sich nach den Mitten der anderen ein.
-            int border = own == null ? middle : (middle + from0) / 2;
-            if (border < point.y) {
+            if (other.getY() + other.getHeight() / 2 < point.y) {
                 index++;
             }
+        }
+        // Die Gruppe bleibt auf der Höhe, auf der sie losgelassen wurde, und jede andere, wo sie gerade steht.
+        if (column.getHeight() > 0) {
+            for (String unit : units) {
+                Component other = RAIL.equals(unit) ? rail : views.get(unit);
+                if (!seats.containsKey(unit) && other.getHeight() > 0) {
+                    seats.put(unit, (int) Math.round((other.getY() + other.getHeight() / 2)
+                            * (double) SEAT_SCALE / column.getHeight()));
+                }
+            }
+            int seat = (int) Math.round(point.y * (double) SEAT_SCALE / column.getHeight());
+            seats.put(self != null ? self : name, Math.max(0, Math.min(SEAT_SCALE, seat)));
+            seatsChanged.run();
         }
         if (!here) {
             from.move(name, this, index);
@@ -737,6 +743,7 @@ public final class PearlString {
         } else {
             detach(name, index);
         }
+        column.revalidate();
     }
 
     /** Ziehen an einem Symbol: Es wird als Abbild getragen und schnappt beim Loslassen an seinen Platz. */
@@ -889,36 +896,69 @@ public final class PearlString {
                 laidOut.run();
                 return;
             }
-            // Jedes Teil sitzt auf Höhe seines Bereichs. Ist der zu (oder die ganze Leiste zugeklappt, die Kette steht
-            // dann am Fensterrand), bleibt es auf der Höhe, auf der es offen zuletzt saß (Angelo 28.11.2026: zugeklappt
-            // genau dort, wo aufgeklappt). Was noch nie offen war, teilt sich die Länge in der Reihenfolge der Kette.
-            Map<Component, Integer> middles = new LinkedHashMap<>();
+            // Angelo 28.11.2026: Keine vorgegebene Höhe. Jedes Teil bleibt, wo es zuletzt saß (oder losgelassen
+            // wurde); nur zwei Dinge gelten: Ein Teil mit offenem Bereich steht neben diesem Bereich (ein Trenner
+            // schiebt es also mit, und es bleibt dort, wenn der Trenner zurückgeht), und die Teile stehen in der
+            // Reihenfolge der Kette untereinander. Was noch nie saß, beginnt mittig an seinem Bereich oder teilt
+            // sich die Länge in der Reihenfolge der Kette.
+            int count = parts.size();
+            int[] tops = new int[count];
+            int[] heights = new int[count];
+            boolean[] beside = new boolean[count];
             boolean moved = false;
-            for (int index = 0; index < parts.size(); index++) {
+            for (int index = 0; index < count; index++) {
                 Component part = parts.get(index);
                 String unit = unitOf(part);
                 String tool = toolOf(part);
-                Integer middle = tool == null ? null : centre.apply(tool);
-                if (middle != null) {
-                    int seat = (int) Math.round(middle * (double) SEAT_SCALE / getHeight());
-                    Integer before = seats.put(unit, seat);
-                    moved |= before == null || before != seat;
-                } else if (seats.containsKey(unit)) {
-                    middle = (int) Math.round(seats.get(unit) * (double) getHeight() / SEAT_SCALE);
-                } else {
-                    middle = (2 * index + 1) * getHeight() / (2 * parts.size());
+                int[] area = tool == null ? null : span.apply(tool);
+                heights[index] = part.getPreferredSize().height;
+                Integer seat = seats.get(unit);
+                int middle = seat != null ? (int) Math.round(seat * (double) getHeight() / SEAT_SCALE)
+                        : area != null ? (area[0] + area[1]) / 2 : (2 * index + 1) * getHeight() / (2 * count);
+                if (area != null) {
+                    int low = area[0] + heights[index] / 2;
+                    int high = area[1] - (heights[index] + 1) / 2;
+                    middle = low > high ? (area[0] + area[1]) / 2 : Math.max(low, Math.min(high, middle));
+                    int kept = (int) Math.round(middle * (double) SEAT_SCALE / getHeight());
+                    // Nur merken, wenn der Bereich das Teil wirklich verschoben hat (oder es noch nie saß).
+                    if (seat == null || Math.round(seat * (double) getHeight() / SEAT_SCALE) != middle) {
+                        seats.put(unit, kept);
+                        moved = true;
+                    }
+                    beside[index] = true;
                 }
-                middles.put(part, middle);
+                tops[index] = middle - heights[index] / 2;
             }
-            // Von oben nach unten: Zwei Teile auf fast derselben Höhe rücken untereinander statt aufeinander.
-            List<Component> down = new ArrayList<>(parts);
-            down.sort(java.util.Comparator.comparingInt(middles::get));
+            // Erst die Teile mit offenem Bereich untereinander, dann jedes andere in die Lücke zwischen seinen
+            // Nachbarn: So bleibt die Reihenfolge der Kette, ohne dass ein Teil von seinem Bereich wegrückt.
             int free = 0;
-            for (Component part : down) {
+            for (int index = 0; index < count; index++) {
+                if (beside[index]) {
+                    tops[index] = Math.max(free, tops[index]);
+                    free = tops[index] + heights[index] + GAP;
+                }
+            }
+            free = 0;
+            for (int index = 0; index < count; index++) {
+                if (!beside[index]) {
+                    // Platz bis zum nächsten Teil mit offenem Bereich, abzüglich der Teile dazwischen.
+                    int limit = getHeight() + GAP;
+                    int needed = 0;
+                    for (int next = index; next < count; next++) {
+                        if (beside[next]) {
+                            limit = tops[next];
+                            break;
+                        }
+                        needed += heights[next] + GAP;
+                    }
+                    tops[index] = Math.max(free, Math.min(limit - needed, tops[index]));
+                }
+                free = tops[index] + heights[index] + GAP;
+            }
+            for (int index = 0; index < count; index++) {
+                Component part = parts.get(index);
                 Dimension size = part.getPreferredSize();
-                int y = Math.max(free, middles.get(part) - size.height / 2);
-                part.setBounds((getWidth() - size.width + 1) / 2, y, size.width, size.height);
-                free = y + size.height + GAP;
+                part.setBounds((getWidth() - size.width + 1) / 2, tops[index], size.width, size.height);
             }
             if (moved) {
                 seatsChanged.run();
