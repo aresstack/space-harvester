@@ -189,12 +189,29 @@ class EakteWorkspaceTest {
                 .contains(com.aresstack.spaceharvester.deck.eakte.http.FakeOutlookMessage.SUBJECT)), "Text der E-Mail");
         assertThat(onEdt(() -> components(browser,
                 com.aresstack.spaceharvester.app.ui.content.viewer.AttachmentViewerPanel.class))).hasSize(1);
-        // Links „Ordner | Gliederung“: eine Outlook-Nachricht hat keine Überschriften, das steht dort.
-        SwingUtilities.invokeAndWait(() -> ((com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle)
-                browser.leftToggle()).select(EakteBrowser.OUTLINE));
+        // Links die Reiter „Ordner“ und „Gliederung“ (Angelo 28.11.2026: als Symbole der Knopfleiste auf dem Trenner,
+        // die Gliederung lässt sich als Kugel herausziehen; die Ordner sind die Leiste selbst und bleiben): Eine
+        // Outlook-Nachricht hat keine Überschriften, das steht dort.
+        SwingUtilities.invokeAndWait(() -> {
+            var cards = browser.leftCards();
+            assertThat(cards.kind()).isEqualTo(EakteBrowser.SIDE_KIND);
+            assertThat(cards.views()).extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::name)
+                    .containsExactly(EakteBrowser.FOLDERS, EakteBrowser.OUTLINE);
+            assertThat(cards.views()).extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::fixed)
+                    .containsExactly(true, false);
+            cards.show(EakteBrowser.OUTLINE);
+            assertThat(cards.shown()).isEqualTo(EakteBrowser.OUTLINE);
+        });
         assertThat(onEdt(browser::outline)).isEmpty();
-        SwingUtilities.invokeAndWait(() -> ((com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle)
-                browser.leftToggle()).select(EakteBrowser.FOLDERS));
+        SwingUtilities.invokeAndWait(() -> {
+            var cards = browser.leftCards();
+            cards.standalone(EakteBrowser.OUTLINE, true);
+            assertThat(cards.shown()).isEqualTo(EakteBrowser.FOLDERS);
+            assertThat(cards.area(EakteBrowser.OUTLINE).getComponentCount()).as("Kopf und Liste").isEqualTo(2);
+            cards.standalone(EakteBrowser.OUTLINE, false);
+            assertThat(cards.area(EakteBrowser.OUTLINE).getComponentCount()).isZero();
+            assertThat(cards.shown()).isEqualTo(EakteBrowser.FOLDERS);
+        });
         // „Vorschau | Text | Extraktion“ in der Leiste mit der Lupe, „Analyse starten“ daneben, nichts in der
         // Titelleiste; Extraktion ohne Analysedienst: nicht analysiert
         assertThat(onEdt(() -> browser.viewToggle().isVisible())).isTrue();

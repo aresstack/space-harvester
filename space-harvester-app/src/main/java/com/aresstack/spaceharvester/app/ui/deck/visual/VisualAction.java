@@ -17,6 +17,8 @@ public final class VisualAction {
     private final DocumentEditor editor;
     private final EditorSessions editors;
     private final IconButton button;
+    private final IconButton options;
+    static final String OPTIONS = "Weitere Einstellungen des Diagramms (Mindmap-Tiefe, Neu zeichnen)";
     private DiagramView view;
     private boolean active;
 
@@ -25,6 +27,14 @@ public final class VisualAction {
         this.editors = editors;
         this.button = editor.addAction(SHOW, VisualIcons.eye(), e -> toggle());
         button.getAccessibleContext().setAccessibleName("Visuell");
+        // Pfeil neben dem Auge: selten gebrauchte Einstellungen der Diagramm-Ansicht, nur solange sie offen ist
+        this.options = editor.addAction(OPTIONS, com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.chevronDown(),
+                e -> {
+                    if (view != null) {
+                        view.showOptions(optionsButton());
+                    }
+                });
+        options.getAccessibleContext().setAccessibleName("Weitere Einstellungen des Diagramms");
         refresh();
         editor.onLanguageChanged(this::refresh);
     }
@@ -97,6 +107,7 @@ public final class VisualAction {
 
     private void refresh() {
         button.setVisible(active || DiagramView.applies(editor));
+        options.setVisible(active);
     }
 
     void toggle() {
@@ -125,6 +136,7 @@ public final class VisualAction {
             }
         });
         editor.showInCenter(view);
+        refresh();
         view.generate();
     }
 
@@ -140,5 +152,9 @@ public final class VisualAction {
 
     IconButton button() {
         return button;
+    }
+
+    IconButton optionsButton() {
+        return options;
     }
 }

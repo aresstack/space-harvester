@@ -24,6 +24,21 @@ proving-ground ──► browser-runtime ──► Playwright Java 1.62 + playwr
 | Testmodell | `model.TestProject`, `TestSuite`, `TestCaseEntry`, `Scope`, `StepBinding`, `TestUser` | Fachliches aus WD4J (siehe 6) |
 | Projektdatei | `store.ProjectFile` | `projekt.json` neben den JSONL-Dateien |
 | Ablauf | `run.ProjectRunner` | Hooks in WD4J-Reihenfolge, Vorbedingungen, je Benutzer ein Browserkontext, Prüfungen |
+| Übersetzer | `compile.InMemoryCompiler`, `compile.LoaderClassPath` | Der eine Übersetzer für Java zur Laufzeit (ADR 0050, Abschnitt 5), auch im ausgelieferten App-Paket |
+| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und ihre `@Test`-Methoden ausführen |
+
+**Java-Code in der Mitte (ADR 0050, Schritt 1):** Ist ein Testfall gewählt, steht sein Java-Code links groß im Editor
+des Command Deck, die Schritte rechts. Bei einem aufgenommenen Testfall ist es sein JUnit-Export samt Vorbedingungen;
+ein Klick auf einen Schritt springt zu seiner Zeile. Mit der ersten Änderung wird er ein Java-Testfall: `javaFile` in
+`projekt.json` nennt seine Klasse (`<suite>/<Klasse>.java`), sie ist ab dann seine Quelle, die aufgenommenen Schritte
+bleiben zum Ansehen. Ein Java-Testfall läuft als ganze Klasse (seine Hooks gelten weiter, Vorbedingungen nicht) und
+kann selbst keine Vorbedingung sein. Aufnehmen fügt den Code neuer Schritte an der Schreibmarke ein;
+Übersetzungsfehler sind im Code unterstrichen.
+
+Benutzen andere einen aufgenommenen Testfall als Vorbedingung, bleibt er eine Aufnahme: sein Code ist nur zum Lesen,
+oben steht, wer ihn benutzt, und „Als Java-Testfall kopieren“ legt daneben einen Java-Testfall mit eigener Kopie der
+Aufnahme an. Die Auswahl der Vorbedingungen bietet keine Java-Testfälle an. Ein Java-Testfall, der aus einer Aufnahme
+entstand, lässt sich mit „Auf Aufnahme zurückstellen“ (mit Rückfrage) wieder abspielen; die `.java`-Datei bleibt liegen.
 
 Der Testlauf startet seinen Browser mit `BrowserRuntime.ephemeral(headless, null, false)`: Wegwerfprofil und ohne die
 Firefox-Einstellung „POST erneut senden immer annehmen“, damit ein Test nie still ein Formular erneut abschickt. Den
@@ -126,7 +141,8 @@ Wiedergabe wartet über Playwrights Auto-Waiting und Web-First-Assertions, ohne 
   der Schritt angepasst werden.
 - Playwright zeichnet vor einem `fill` den Klick ins Feld als eigenen Schritt auf (wie Playwright Codegen).
 - Java/JUnit-Export: Playwright erzeugt Java-Code für dieselben Aktionen (`JavaLanguageGenerator`), aber nur für eine
-  Sprache je Recorder. Der Player bildet die Aufrufe dieses Generators nach. Ein Export als JUnit-Datei ist offen.
+  Sprache je Recorder. Der Player bildet die Aufrufe dieses Generators nach. Der Export als JUnit-Datei steht in
+  `player.JUnitExport`.
 - Bildschirmfoto-Vergleich als Prüfung und die Perspektive in der App folgen.
 - Ein im Recorder getippter Text mit `{{` wird bei der Wiedergabe als Ausdruck gelesen (wie in WD4J).
 
@@ -167,3 +183,41 @@ geheime Wert und Einmalcode wird in Meldungen und Prüfwerten durch `{{secret}}`
 
 Nachweis: `ProjectRunLiveTest` (zwei Benutzer, Anmeldung mit Passwort und Einmalcode als Vorbedingung, Benutzerwechsel,
 Prüfungen über die Seite, Fehlerfall ohne Passwort in der Meldung) und `ProjectRunnerTest` (Reihenfolge ohne Browser).
+
+## 7. Webseiten, Rollen und Anmelde-Adapter (ADR 0050, Schritt 2)
+
+Die Webseiten liegen app-weit, nicht im Projekt: `<Datenordner>/webseiten/webseiten.json` (Liste der Webseiten),
+`<Datenordner>/webseiten/<id>/<Klasse>.java` (eigener Anmelde-Adapter) und `verweise.json` (welches Projekt welche
+Webseite benutzt, für die Rückfrage beim Löschen). `projekt.json` nennt nur die Webseite (`"website"`).
+
+| Feld | Bedeutung |
+|---|---|
+| Rollen | Name, KeePass-Eintrag, Beschreibung; eine Rolle ist Standard (früher Benutzer und Standardbenutzer) |
+| Erkennung | Pfade der Anmeldeseite (Vorgabe `/login /signin`) und Statuscodes der Weiterleitung (Vorgabe `301 302 303 307 308`); der Rechner kommt aus dem URL-Feld des KeePass-Eintrags der Rolle (`{{user.url}}`) |
+| Adapter | Keiner, Über Felder (vier Playwright-Selektoren, Vorgaben in `LoginFields`), Aufgenommener Testfall (Projekt und Testfall), Eigenes Java (`LoginStrategy`, zur Laufzeit übersetzt) |
+| Freigaben | Chat darf sich anmelden; Aufzeichnungen dürfen an die KI |
+
+Ablauf im Lauf (`site.LoginSentry`, Logik aus WD4J `LoginRedirectSentry`): Je Rolle hört der Wächter auf die Antworten
+der Hauptseite. Leitet ein Seitenaufruf mit einem der Statuscodes auf eine Anmeldeseite desselben Rechners um, wird
+die Seite einmal je Weiterleitungskette markiert. Nach dem Schritt meldet der Adapter die Rolle an (Werte aus KeePass,
+nie aus Dateien), währenddessen ignoriert der Wächter Antworten, danach wartet er, bis die Anmeldeseite verlassen ist.
+Bleibt sie, schlägt der Schritt mit „Anmeldung als Rolle X fehlgeschlagen“ fehl. Geheime Werte erscheinen nirgends.
+
+Ein eigener Adapter implementiert `LoginStrategy.performLogin(Page, LoginUser)`; `LoginUser` gibt Login, Passwort,
+Einmalcode und weitere Felder des Eintrags erst auf Anfrage heraus. Übersetzungsfehler nennen die Zeile
+(„Anmelde-Adapter nicht übersetzbar: Zeile N: …“). Ein aufgenommener Adapter wird mit demselben Abspieler auf der
+Anmeldeseite gespielt.
+
+Alte Projekte: Beim Öffnen werden Benutzer und Standardbenutzer still zu einer Webseite (eine gleiche wird
+wiederverwendet, sonst entsteht eine mit dem Projektnamen). `projekt.json` behält die Benutzer als Spiegel der
+Rollen, damit ältere Fassungen die Datei weiter lesen; gelöscht wird nichts.
+
+Oberfläche: Fußleisten-Reiter „Webseite“ (`app.ui.sites.WebsiteEditor`, ohne Bezug auf Proving Ground). „Anmeldung
+testen“ (Schlüssel oben neben Start/Stopp) öffnet die Adresse der Standardrolle und meldet „Angemeldet als Rolle X,
+Seite /pfad“.
+
+Nachweis: `LoginAdapterLiveTest` (erfundene Anmeldeseite: Felder mit zwei Rollen und Standardrolle, eigenes Java,
+aufgenommener Testfall, falsches Passwort, ohne Adapter, Anmeldung testen), `LoginAdaptersTest`,
+`WebsiteLibraryTest` (Migration, Wiederverwendung, alte Datei bleibt lesbar), `ProvingGroundWebsiteTest`.
+
+Offen: Java-Testfälle und der JUnit-Modus laufen noch ohne Wächter; automatischer Passwortwechsel nicht gebaut.

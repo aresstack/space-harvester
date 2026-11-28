@@ -9,7 +9,6 @@ import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.BusyOverlay;
-import com.aresstack.spaceharvester.app.ui.controls.ComicDivider;
 import com.aresstack.spaceharvester.app.ui.controls.InputFrame;
 import com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle;
 import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
@@ -32,7 +31,6 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -62,7 +60,6 @@ import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
@@ -77,9 +74,11 @@ import javax.swing.table.TableRowSorter;
 
 /**
  * Eine NDV-Sitzung im Command Deck, mit allen Funktionen des NDV-Reiters aus MainframeMate ({@code NdvConnectionTab}):
- * links die Bibliotheken, rechts oben Pfadleiste mit Zurück/Vorwärts und Lesezeichen, darunter die Objekte als Liste
- * oder nach Art gruppiert (Natural Navigator), unten der Quelltext im gemeinsamen Editor mit den Angaben des Servers.
- * Oben rechts ({@link #tools()}) Namensfilter, Arten, Namens-Ausdruck, Ansicht, Details und Neu laden; unten
+ * links die Navigation (Angelo 29.11.2026): die aufklappbare Zeile der Bibliothek und darunter die Objekte als Liste
+ * oder nach Art gruppiert (Natural Navigator); die Mitte gehört dem Lesen: Pfadleiste mit Zurück/Vorwärts und
+ * Lesezeichen, darunter der Quelltext im gemeinsamen Editor mit den Angaben des Servers.
+ * Rechts neben der Adresszeile Namensfilter, Arten und Namens-Ausdruck; im Fuß der linken Leiste ({@link #tools()}) Ansicht,
+ * Details und Neu laden; unten
  * ({@link #foot()}) Zustand und Aktionen der Sitzung.
  *
  * <p>Auflisten und Öffnen schreiben nichts auf den Server. Der Quelltext erscheint unten im gemeinsamen Editor des
@@ -124,6 +123,8 @@ final class NdvBrowser extends JPanel {
     private final NdvObjectTree objectTree;
     private final CardLayout viewCards = new CardLayout();
     private final JPanel views = new JPanel(viewCards);
+    /** Breite des Felds „Objekt filtern“ rechts neben der Adresszeile. */
+    private static final int OBJECT_FILTER_WIDTH = 200;
     private final PlaceholderField objectFilter = new PlaceholderField(12, "Objekt filtern, * erlaubt");
     private final IconButton typeFilter = new IconButton(Glyph.FILTER, "Arten ein- und ausblenden");
     private final ComposerButton nameFilterButton = Comic.button(".*",
@@ -137,6 +138,10 @@ final class NdvBrowser extends JPanel {
     /** Das eine Zurück wie im Space Harvester; gedrückt halten zeigt den Verlauf, Vor per Pfeil rechts/Maustaste. */
     private final com.aresstack.spaceharvester.app.ui.controls.BackButton backButton = new com.aresstack.spaceharvester.app.ui.controls.BackButton("Zurück (Pfeil links in der Liste)");
     private final PlaceholderField pathField = new PlaceholderField(20, "host:port/BIBLIOTHEK");
+    static final String SIDE_FAVORITES = "Favoriten";
+    private final com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites =
+            new com.aresstack.spaceharvester.app.ui.controls.FavoritesList(
+                    "Noch keine Favoriten: mit dem Stern an der Adresszeile merken");
     private final IconButton bookmarkStar = new IconButton(Glyph.STAR, "Lesezeichen für diese Bibliothek");
     private final IconButton bookmarkMenu = new IconButton(Glyph.MORE, "Lesezeichen");
     private final NdvNameFilter nameFilter = new NdvNameFilter();
@@ -147,7 +152,21 @@ final class NdvBrowser extends JPanel {
     private final CardLayout sourceCards = new CardLayout();
     private final JPanel sourceStage = new JPanel(sourceCards);
     private final Map<EditorSession, DocumentEditor> editorOf = new LinkedHashMap<>();
-    private final JSplitPane right;
+    private final JPanel right;
+    /**
+     * Die Navigation steht links (Angelo 29.11.2026): oben die Bibliotheken zum Aufklappen, darunter die Objekte der
+     * geöffneten Bibliothek als Liste oder nach Art gruppiert. Die Mitte gehört dem Quelltext.
+     */
+    private final JPanel navigation = new JPanel(new BorderLayout());
+    private final JPanel headerRow = new JPanel(new BorderLayout());
+    private final javax.swing.JButton libraryHeader = Comic.disclosure(SIDE_LIBRARIES,
+            "Bibliotheken auf- und zuklappen");
+    /** Ob die Bibliotheken über den Objekten aufgeklappt sind; gemerkt. */
+    static final String LIBRARIES_OPEN_KEY = "deck.ndv.libraries.open";
+    /** So viele Bibliotheken zeigt die aufgeklappte Liste über den Objekten, der Rest rollt. */
+    private static final int LIBRARY_ROWS = 8;
+    private boolean librariesOpen;
+    private String arranged;
     private final JLabel sourceTitle = Comic.caption("Quelltext – Objekt doppelt anklicken");
     private final JLabel sourceDetails = Comic.muted(" ");
     private final BusyOverlay libraryBusy;
@@ -164,7 +183,7 @@ final class NdvBrowser extends JPanel {
     private final IconButton save = new IconButton(FilesIcons.save(),
             "Speichern: Quelltext auf den Server schreiben (Strg+S); nur, wenn ihn seit dem Laden niemand geändert hat");
     private final IconButton reconnect = new IconButton(Glyph.SYNC, "Neu verbinden: Verbindung neu aufbauen");
-    private final JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    private final JPanel tools = com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons();
     private final JPanel foot = new JPanel(new BorderLayout());
     /** Zwischenspeicher, Abhängigkeiten und Sperrliste dieses Servers (wie NdvSourceCacheService in MainframeMate). */
     private NdvAnalysis analysis;
@@ -261,6 +280,32 @@ final class NdvBrowser extends JPanel {
         });
         libraryFilter.getDocument().addDocumentListener(changes(this::filterLibraries));
         libraryBusy = new BusyOverlay(Comic.scroll(libraryList));
+        libraryList.setVisibleRowCount(LIBRARY_ROWS);
+        librariesOpen = AppState.shared().getBoolean(LIBRARIES_OPEN_KEY, false);
+        libraryHeader.addActionListener(e -> librariesOpen(!librariesOpen));
+        // Gruppen auf/zu wirken auf den Baum direkt darunter und stehen deshalb in seiner Kopfzeile; der Fuß der Leiste
+        // hat eine feste Höhe und fasst in der schmalen Leiste nur eine Reihe.
+        headerRow.setOpaque(false);
+        headerRow.add(libraryHeader, BorderLayout.CENTER);
+        headerRow.add(com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(expandAll, collapseAll),
+                BorderLayout.EAST);
+        // Mit der Maus gewählt, klappt die Liste wieder zu: Jetzt zählen die Objekte der Bibliothek.
+        libraryList.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (library != null && SwingUtilities.isLeftMouseButton(event)
+                        && libraryList.locationToIndex(event.getPoint()) >= 0) {
+                    librariesOpen(false);
+                }
+            }
+        });
+        // Wer nach einer Bibliothek sucht, will die Liste sehen.
+        libraryFilter.getDocument().addDocumentListener(changes(() -> {
+            if (!libraryFilter.getText().isBlank()) {
+                librariesOpen(true);
+            }
+        }));
+        navigation.setOpaque(false);
         JPanel left = sideBar();
 
         // Rechts oben: Objekte als Liste (sortierbar, Mehrfachauswahl) oder nach Art gruppiert.
@@ -377,11 +422,14 @@ final class NdvBrowser extends JPanel {
         pathBar.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
         pathBar.add(backButton, BorderLayout.WEST);
         pathBar.add(pathFrame, BorderLayout.CENTER);
-        pathBar.add(Comic.row(bookmarkStar, bookmarkMenu), BorderLayout.EAST);
-        JPanel objectPanel = new JPanel(new BorderLayout());
-        objectPanel.setOpaque(false);
-        objectPanel.add(pathBar, BorderLayout.NORTH);
-        objectPanel.add(objectBusy, BorderLayout.CENTER);
+        // Namensfilter, Arten und Namens-Ausdruck stehen rechts neben der Adresszeile, nicht in der Reiterleiste
+        // (Angelo 28.11.2026): Die Adresszeile ist breit genug und gibt den Platz dafür her.
+        Comic.style(objectFilter);
+        InputFrame filterFrame = InputFrame.search(objectFilter);
+        filterFrame.setPreferredSize(new Dimension(OBJECT_FILTER_WIDTH, filterFrame.getPreferredSize().height));
+        pathBar.add(Comic.row(bookmarkStar, bookmarkMenu, filterFrame, typeFilter, nameFilterButton),
+                BorderLayout.EAST);
+        arrangeNavigation();
 
         // Rechts unten: Quelltext im gemeinsamen Editor, darüber die Angaben des Servers (wie der Kopf in NaturalONE).
         sourceStage.setOpaque(false);
@@ -400,11 +448,12 @@ final class NdvBrowser extends JPanel {
         sourcePanel.add(heading, BorderLayout.NORTH);
         sourcePanel.add(sourceStage, BorderLayout.CENTER);
 
-        right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, objectPanel, sourcePanel);
-        right.setResizeWeight(0.4);
+        // Die Mitte: Adresszeile und Quelltext. Die Objekte stehen links in der Seitenleiste.
+        right = new JPanel(new BorderLayout());
         right.setOpaque(false);
         right.setBorder(BorderFactory.createEmptyBorder(8, 6, 0, 12));
-        ComicDivider.install(right);
+        right.add(pathBar, BorderLayout.NORTH);
+        right.add(sourcePanel, BorderLayout.CENTER);
         // Unter der Arbeitsfläche rechts die Leiste mit der Lupe, auf einer Linie mit der Fußleiste der Seitenleiste.
         var split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
                 left, DeckBars.withFind(right), 280).withDividerToggle();
@@ -413,7 +462,6 @@ final class NdvBrowser extends JPanel {
         indexPanel.setVisible(indexVisible);
 
         // Kopfzeile rechts: Namensfilter (✕ im Feld), Arten, Namens-Ausdruck, Ansicht, Details, Verknüpfen, Neu laden.
-        Comic.style(objectFilter);
         objectFilter.getDocument().addDocumentListener(changes(this::filterObjects));
         typeFilter.addActionListener(e -> typeMenu().show(typeFilter, 0, typeFilter.getHeight()));
         nameFilterButton.addActionListener(e -> nameFilterMenu().show(nameFilterButton, 0,
@@ -422,7 +470,8 @@ final class NdvBrowser extends JPanel {
             state.saveFilter(nameFilter, session.profile().host(), session.user(), scope());
             filterObjects();
         });
-        viewToggle.segment(LIST).segment(GROUPED);
+        // Angelo 29.11.2026: die Werkzeuge stehen im Fuß der linken Seitenleiste, deshalb als Symbole.
+        viewToggle.segment(LIST, EditorIcons.outline()).segment(GROUPED, EditorIcons.group());
         viewToggle.select(groupByType ? GROUPED : LIST);
         viewToggle.onSelect(name -> {
             groupByType = GROUPED.equals(name);
@@ -470,15 +519,7 @@ final class NdvBrowser extends JPanel {
         indexPanel.search.getDocument().addDocumentListener(changes(this::searchSource));
         IconButton refresh = new IconButton(Glyph.REFRESH, "Bibliotheken und Objekte neu vom Server laden");
         refresh.addActionListener(e -> refresh());
-        tools.setOpaque(false);
-        InputFrame filterFrame = InputFrame.search(objectFilter);
-        filterFrame.setPreferredSize(new Dimension(200, filterFrame.getPreferredSize().height));
-        tools.add(filterFrame);
-        tools.add(typeFilter);
-        tools.add(nameFilterButton);
         tools.add(viewToggle);
-        tools.add(expandAll);
-        tools.add(collapseAll);
         tools.add(detailsToggle);
         tools.add(linkToggle);
         tools.add(hideBlockedToggle);
@@ -776,12 +817,17 @@ final class NdvBrowser extends JPanel {
     }
 
     private void updatePath() {
+        arrangeNavigation();
         libraryChanged.run();
         updateIndex();
         pathField.setText(session.profile().label() + (library != null ? "/" + library : ""));
         backButton.refresh();
         boolean marked = library != null && state.bookmarks(session.profile().host())
                 .contains(new NdvBookmark(library, ""));
+        favorites.show(state.bookmarks(session.profile().host()).stream()
+                .map(bookmark -> new com.aresstack.spaceharvester.app.ui.controls.FavoritesList.Entry(
+                        bookmark.label(), bookmark.label(), () -> openBookmark(bookmark)))
+                .toList());
         bookmarkStar.setIcon(marked ? Glyph.STAR_FILLED : Glyph.STAR);
         bookmarkStar.setEnabled(library != null);
         bookmarkStar.setToolTipText(marked ? "Lesezeichen für " + library + " entfernen"
@@ -911,14 +957,90 @@ final class NdvBrowser extends JPanel {
         sideBar = new EditorSideBar(
                 new EditorSideBar.Home(SIDE_LIBRARIES, FilesIcons.folder(), "Bibliotheken",
                         new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_LIBRARIES, libraryFilter),
-                        libraryBusy, null),
+                        navigation, tools),
                 false,
                 List.of(new EditorSideBar.Extra(SIDE_RELATIONS, EditorIcons.relations(), "Aufrufe/Aufrufer/Daten aus "
                         + "dem Index der Bibliothek (Tiefe bis " + NdvAnalysis.HIERARCHY_DEPTH + ")",
                         "Aufrufe/Daten filtern", relationsPanel, relationsPanel::query)),
+                // Angelo 28.11.2026: überall eine Favoriten-Perle; hier sind es die Lesezeichen des Sterns.
+                List.of(new EditorSideBar.Extra(SIDE_FAVORITES, Glyph.STAR,
+                        "Favoriten: gemerkte Bibliotheken und Objekte (Stern an der Adresszeile)",
+                        "Favoriten filtern", favorites, favorites::filter)),
                 remembered, state::sideTab);
         sideBar.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 6));
         return sideBar;
+    }
+
+    /** Klappt die Bibliotheken über den Objekten auf oder zu und merkt es. */
+    void librariesOpen(boolean open) {
+        if (librariesOpen != open) {
+            librariesOpen = open;
+            AppState.shared().put(LIBRARIES_OPEN_KEY, open);
+            arrangeNavigation();
+        }
+    }
+
+    boolean librariesOpen() {
+        return librariesOpen;
+    }
+
+    /**
+     * Wer mit den Pfeiltasten durch die Bibliotheken geht, öffnet jede gewählte; die Liste bleibt dabei stehen,
+     * sonst verlöre sie mit dem ersten Schritt den Fokus. Zu klappt sie erst der Mausklick oder die Kopfzeile.
+     */
+    private void keepLibrariesForKeys(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP) {
+            librariesOpen(true);
+        }
+    }
+
+    /** Die Navigation der Seitenleiste (für Tests). */
+    JPanel navigation() {
+        return navigation;
+    }
+
+    /** Die Liste der Bibliotheken (für Tests). */
+    JList<String> libraryList() {
+        return libraryList;
+    }
+
+    /** Die Tabelle der Objekte (für Tests). */
+    JTable objectTable() {
+        return objectTable;
+    }
+
+    /**
+     * Stellt die Navigation: Ohne geöffnete Bibliothek füllt die Liste der Bibliotheken die Leiste. Sonst steht oben
+     * die aufklappbare Zeile mit dem Namen der Bibliothek (aufgeklappt mit der Liste darunter) und darunter die
+     * Objekte.
+     */
+    private void arrangeNavigation() {
+        boolean chosen = library != null;
+        String wanted = library + "|" + librariesOpen + "|" + (objectBusy != null);
+        if (wanted.equals(arranged)) {
+            return;
+        }
+        arranged = wanted;
+        navigation.removeAll();
+        libraryHeader.setText(chosen ? "Bibliothek " + library : SIDE_LIBRARIES);
+        Comic.disclose(libraryHeader, !chosen || librariesOpen);
+        if (!chosen) {
+            navigation.add(headerRow, BorderLayout.NORTH);
+            navigation.add(libraryBusy, BorderLayout.CENTER);
+        } else {
+            JPanel top = new JPanel(new BorderLayout());
+            top.setOpaque(false);
+            top.add(headerRow, BorderLayout.NORTH);
+            if (librariesOpen) {
+                top.add(libraryBusy, BorderLayout.CENTER);
+            }
+            navigation.add(top, BorderLayout.NORTH);
+            if (objectBusy != null) {
+                navigation.add(objectBusy, BorderLayout.CENTER);
+            }
+        }
+        navigation.revalidate();
+        navigation.repaint();
     }
 
     /** Zeigt einen Reiter der Seitenleiste samt seiner Suche. */
@@ -928,6 +1050,11 @@ final class NdvBrowser extends JPanel {
 
     String sideTab() {
         return sideBar.tab();
+    }
+
+    /** Die Favoriten der Seitenleiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites() {
+        return favorites;
     }
 
     PlaceholderField sideFilter(String name) {
@@ -944,10 +1071,6 @@ final class NdvBrowser extends JPanel {
     private void show(EditorSession opened) {
         DocumentEditor editor = editorOf.get(opened);
         if (editor == null) {
-            if (editorOf.isEmpty()) {
-                // Mit dem ersten Quelltext bekommt der Editor den größeren Teil; die Liste bleibt sichtbar.
-                right.setDividerLocation(0.4);
-            }
             editor = new DocumentEditor(opened);
             sideBar.attach(editor);
             editorOf.put(opened, editor);
@@ -1777,6 +1900,7 @@ final class NdvBrowser extends JPanel {
                 if (size == 0) {
                     return;
                 }
+                keepLibrariesForKeys(event);
                 switch (event.getKeyCode()) {
                     case KeyEvent.VK_ENTER, KeyEvent.VK_RIGHT -> {
                         if (libraryList.getSelectedValue() != null) {
@@ -1813,6 +1937,7 @@ final class NdvBrowser extends JPanel {
                 int size = libraries.size();
                 if (size > 0 && (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP)) {
                     int index = event.getKeyCode() == KeyEvent.VK_DOWN ? 0 : size - 1;
+                    keepLibrariesForKeys(event);
                     libraryList.setSelectedIndex(index);
                     libraryList.ensureIndexIsVisible(index);
                     libraryList.requestFocusInWindow();

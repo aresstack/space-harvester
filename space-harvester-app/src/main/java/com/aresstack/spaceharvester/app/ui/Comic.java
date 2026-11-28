@@ -267,6 +267,14 @@ public final class Comic {
         return label;
     }
 
+    /** Die Beschriftung links vor einem Feld in Formularen (Einstellungen, Webseite): eine Spalte, ein Stil. */
+    public static JLabel formLabel(String text) {
+        JLabel label = new JLabel(text);
+        label.setFont(semiBold(12.5f));
+        label.setForeground(TEXT);
+        return label;
+    }
+
     public static JLabel text(String text) {
         JLabel label = new JLabel(text);
         label.setFont(regular(13f));

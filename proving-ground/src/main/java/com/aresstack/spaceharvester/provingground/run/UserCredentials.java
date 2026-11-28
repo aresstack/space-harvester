@@ -12,14 +12,22 @@ import java.util.function.Supplier;
  *                  may answer null
  * @param fields    further fields of the entry by name, for more passwords on one page ({@code {{secret.PIN}}} = the
  *                  field "PIN"); asked on use, answers null for a field the entry does not have
+ * @param address   the entry's URL field ({@code {{user.url}}}: the website's address, its host for the login page; no
+ *                  secret); asked on use, may answer null
  */
 public record UserCredentials(String login, Supplier<String> password, Supplier<String> otpSecret,
-                              java.util.function.Function<String, String> fields) {
+                              java.util.function.Function<String, String> fields, Supplier<String> address) {
 
     public UserCredentials {
         password = password == null ? () -> null : password;
         otpSecret = otpSecret == null ? () -> null : otpSecret;
         fields = fields == null ? name -> null : fields;
+        address = address == null ? () -> null : address;
+    }
+
+    public UserCredentials(String login, Supplier<String> password, Supplier<String> otpSecret,
+                           java.util.function.Function<String, String> fields) {
+        this(login, password, otpSecret, fields, null);
     }
 
     public UserCredentials(String login, Supplier<String> password, Supplier<String> otpSecret) {

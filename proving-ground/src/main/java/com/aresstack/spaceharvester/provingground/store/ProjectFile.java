@@ -88,17 +88,59 @@ public final class ProjectFile {
         }
     }
 
-    /** Reads the actions of {@code testCase}. */
+    /**
+     * Reads the actions of {@code testCase}. A test case written in Java without recorded steps (created as Java) has
+     * none.
+     */
     public static TestCase readCase(Path directory, TestCaseEntry testCase) throws IOException {
-        return TestCaseFile.read(caseFile(directory, testCase));
+        Path file = caseFile(directory, testCase);
+        if (testCase.java() && !Files.exists(file)) {
+            return new TestCase(testCase.name());
+        }
+        return TestCaseFile.read(file);
+    }
+
+    /** The Java file of a test case written in Java, {@code <suite>/<class>.java}. */
+    public static String defaultJavaFile(String suiteId, String className) {
+        return suiteId + "/" + className + ".java";
+    }
+
+    /** The Java file of {@code testCase} in the project directory {@code directory}. */
+    public static Path javaFile(Path directory, TestCaseEntry testCase) throws IOException {
+        if (!testCase.java()) {
+            throw new IOException("Testfall " + testCase.id() + " ist nicht in Java geschrieben");
+        }
+        Path file = directory.resolve(testCase.javaFile()).normalize();
+        if (!file.startsWith(directory.normalize())) {
+            throw new IOException("Testfall " + testCase.id() + ": Datei außerhalb des Projekts: "
+                    + testCase.javaFile());
+        }
+        return file;
+    }
+
+    /** The Java source of a test case written in Java. */
+    public static String readJava(Path directory, TestCaseEntry testCase) throws IOException {
+        return Files.readString(javaFile(directory, testCase), StandardCharsets.UTF_8);
+    }
+
+    /** Writes the Java source of a test case written in Java (its folder is created when missing). */
+    public static void writeJava(Path directory, TestCaseEntry testCase, String source) throws IOException {
+        Path file = javaFile(directory, testCase);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source, StandardCharsets.UTF_8);
     }
 
     public static void write(TestProject project, Path directory) throws IOException {
+        writeAtomically(directory, FILE_NAME, GSON.toJson(toJson(project)) + "\n");
+    }
+
+    /** Writes {@code text} to {@code directory/fileName} through a temporary file, so a crash never leaves half. */
+    static void writeAtomically(Path directory, String fileName, String text) throws IOException {
         Files.createDirectories(directory);
-        Path file = directory.resolve(FILE_NAME);
-        Path temporary = Files.createTempFile(directory, FILE_NAME, ".tmp");
+        Path file = directory.resolve(fileName);
+        Path temporary = Files.createTempFile(directory, fileName, ".tmp");
         try {
-            Files.writeString(temporary, GSON.toJson(toJson(project)) + "\n", StandardCharsets.UTF_8);
+            Files.writeString(temporary, text, StandardCharsets.UTF_8);
             try {
                 Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException noAtomicMove) {
@@ -138,6 +180,9 @@ public final class ProjectFile {
         JsonObject json = new JsonObject();
         json.addProperty("provingGround", FORMAT);
         json.addProperty("name", project.name());
+        if (project.website() != null) {
+            json.addProperty("website", project.website());
+        }
         if (project.defaultUser() != null) {
             json.addProperty("defaultUser", project.defaultUser());
         }
@@ -180,6 +225,9 @@ public final class ProjectFile {
             entry.addProperty("user", testCase.user());
         }
         putIfNotEmpty(entry, "description", testCase.description());
+        if (testCase.java()) {
+            entry.addProperty("javaFile", testCase.javaFile());
+        }
         putScope(entry, testCase.scope());
         putList(entry, "preconditions", testCase.preconditions());
         if (!testCase.steps().isEmpty()) {
@@ -270,7 +318,7 @@ public final class ProjectFile {
                     strings(suite, "preconditions"), cases, string(suite, "description")));
         }
         return new TestProject(string(json, "name"), scope(json), strings(json, "preconditions"), users,
-                string(json, "defaultUser"), suites);
+                string(json, "defaultUser"), suites, string(json, "website"));
     }
 
     private static TestCaseEntry testCase(JsonObject json) {
@@ -287,7 +335,8 @@ public final class ProjectFile {
             }
         }
         return new TestCaseEntry(string(json, "id"), string(json, "name"), string(json, "file"), string(json, "user"),
-                scope(json), strings(json, "preconditions"), steps, string(json, "description"));
+                scope(json), strings(json, "preconditions"), steps, string(json, "description"),
+                string(json, "javaFile"));
     }
 
     private static Scope scope(JsonObject json) {
@@ -314,7 +363,7 @@ public final class ProjectFile {
         return entries;
     }
 
-    private static List<JsonObject> objects(JsonObject json, String key) {
+    static List<JsonObject> objects(JsonObject json, String key) {
         List<JsonObject> objects = new ArrayList<>();
         if (json.has(key) && json.get(key).isJsonArray()) {
             for (JsonElement element : json.getAsJsonArray(key)) {
@@ -324,7 +373,7 @@ public final class ProjectFile {
         return objects;
     }
 
-    private static List<String> strings(JsonObject json, String key) {
+    static List<String> strings(JsonObject json, String key) {
         List<String> values = new ArrayList<>();
         if (json.has(key) && json.get(key).isJsonArray()) {
             for (JsonElement element : json.getAsJsonArray(key)) {
@@ -334,7 +383,7 @@ public final class ProjectFile {
         return values;
     }
 
-    private static String string(JsonObject json, String key) {
+    static String string(JsonObject json, String key) {
         JsonElement value = json.get(key);
         return value == null || value.isJsonNull() ? null : value.getAsString();
     }

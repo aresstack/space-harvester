@@ -45,8 +45,10 @@ final class SearchPane extends JPanel {
     static final String TIME = "Zeit";
     static final String DOCUMENT = "Dokument";
     static final String STATUS = "Status";
+    /** Reiter der Seitenleiste neben der Suche (Angelo 28.11.2026): die gespeicherten Suchen. */
     static final String SAVED = "Gespeichert";
-    static final String MARKED = "Gemerkt";
+    /** Reiter der Seitenleiste: die gemerkten Dokumente sind die Favoriten des Bereichs. */
+    static final String FAVORITES = "Favoriten";
 
     /** Was die Suchseite auslöst; die Sitzung führt es aus. */
     interface Actions {
@@ -122,11 +124,13 @@ final class SearchPane extends JPanel {
     private final javax.swing.ButtonGroup switchGroup = new javax.swing.ButtonGroup();
     final com.aresstack.enterpriseai.ui.comic.control.ComposerToggleButton maskTab =
             new com.aresstack.enterpriseai.ui.comic.control.ComposerToggleButton(null, "Suchmaske",
-                    "Suchmaske zeigen (Auswahl, gespeicherte Suchen, gemerkte Dokumente)");
+                    "Suchmaske zeigen");
     final List<HitList> hitLists = new java.util.ArrayList<>();
     private HitList shown;
     private int searchCount;
     private final Actions actions;
+    private final JComponent savedList;
+    private final JComponent favoritesList;
     private boolean savedLoaded;
     private boolean bookmarksLoaded;
     private boolean searching;
@@ -147,22 +151,13 @@ final class SearchPane extends JPanel {
         searchButton.addActionListener(e -> search());
         saveSearchButton = new IconButton(BetaViewIcons.save(), "Suche auf dem Server speichern");
         saveSearchButton.addActionListener(e -> actions.saveSearch());
+        // Gespeicherte Suchen und gemerkte Dokumente stehen nicht mehr als Reiter über der Suchmaske, sondern als
+        // eigene Reiter der Seitenleiste, die sich als Kugeln herausziehen lassen (Angelo 28.11.2026).
         tabs.tab(TIME, timeTab()).tab(DOCUMENT, documentTab()).tab(STATUS, statusTab())
-                .tab(SAVED, listTab(saved, "Gespeicherte Suchen neu laden", actions::loadSaved,
-                        actions::runSaved))
-                .tab(MARKED, listTab(bookmarks, "Gemerkte Dokumente neu laden", actions::loadBookmarks,
-                        actions::openBookmark))
                 .actions(saveSearchButton, searchButton);
-
-        tabs.onSelect(name -> {
-            if (SAVED.equals(name) && !savedLoaded) {
-                savedLoaded = true;
-                actions.loadSaved();
-            } else if (MARKED.equals(name) && !bookmarksLoaded) {
-                bookmarksLoaded = true;
-                actions.loadBookmarks();
-            }
-        });
+        savedList = listTab(saved, "Gespeicherte Suchen neu laden", actions::loadSaved, actions::runSaved);
+        favoritesList = listTab(bookmarks, "Gemerkte Dokumente neu laden", actions::loadBookmarks,
+                actions::openBookmark);
         tabs.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         table.setRowSorter(sorter);
@@ -324,7 +319,7 @@ final class SearchPane extends JPanel {
     /** Die Auswahl aus den Feldern; wirft mit lesbarer Meldung, wenn etwas fehlt. */
     /**
      * Breite, ab der die Unterreiter und die Aktionen in eine Zeile passen. Die Sitzung gibt der Suche mindestens so
-     * viel Platz, damit „Gemerkt“ bei 960 px nicht in eine zweite Zeile rutscht.
+     * viel Platz, damit „Suchen“ bei 960 px nicht in eine zweite Zeile rutscht.
      */
     int headerWidth() {
         int width = 0;
@@ -491,6 +486,27 @@ final class SearchPane extends JPanel {
         bookmarksLoaded = true;
         bookmarks.clear();
         items.forEach(bookmarks::addElement);
+    }
+
+    /** Die Liste der gespeicherten Suchen mit ihrem Knopf „neu laden“. */
+    JComponent savedList() {
+        return savedList;
+    }
+
+    /** Die Liste der gemerkten Dokumente (Favoriten) mit ihrem Knopf „neu laden“. */
+    JComponent favoritesList() {
+        return favoritesList;
+    }
+
+    /** Ein Reiter der Seitenleiste wird gezeigt: Seine Liste wird beim ersten Mal vom Server gelesen. */
+    void needed(String name) {
+        if (SAVED.equals(name) && !savedLoaded) {
+            savedLoaded = true;
+            actions.loadSaved();
+        } else if (FAVORITES.equals(name) && !bookmarksLoaded) {
+            bookmarksLoaded = true;
+            actions.loadBookmarks();
+        }
     }
 
     boolean bookmarksLoaded() {

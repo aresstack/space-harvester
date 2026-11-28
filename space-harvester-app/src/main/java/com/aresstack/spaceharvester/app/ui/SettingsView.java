@@ -162,6 +162,12 @@ public final class SettingsView implements View {
             new NumberSettingsPanel<>(LIST_STEPS_HEADING, "Alle Schritte der Listen auf ihre Vorgabe zurücksetzen",
                     ListSteps.Value.class, () -> ListSteps.shared().values(),
                     NumberSettingsPanel.Store.immediately(values -> ListSteps.shared().save(values)));
+    /** Bereich „Darstellung“: Haltezeiten der Bedienung, etwa am ✕ oben rechts (app-state.json). */
+    static final String HOLD_TIMES_HEADING = "Bedienung";
+    final NumberSettingsPanel<HoldTimes.Value> holdTimes =
+            new NumberSettingsPanel<>(HOLD_TIMES_HEADING, "Alle Haltezeiten auf ihre Vorgabe zurücksetzen",
+                    HoldTimes.Value.class, () -> HoldTimes.shared().values(),
+                    NumberSettingsPanel.Store.immediately(values -> HoldTimes.shared().save(values)));
     /** Bereich „NDV“: Natural-Blockfarben im Editor (wie MainframeMate). */
     final NdvSettingsPanel ndv = new NdvSettingsPanel();
     final NdvAnalysisSettingsPanel ndvAnalysis = new NdvAnalysisSettingsPanel();
@@ -396,7 +402,8 @@ public final class SettingsView implements View {
                 Comic.plate(LIST_STEPS_HEADING, Comic.PETROL, listSteps.component()),
                 Comic.plate("Diagnose", Comic.DARK, diagnosis),
                 Comic.plate(CONSOLE_TITLE, Comic.DARK, consoleRows)));
-        page(APPEARANCE, Comic.column(Comic.plate(DISPLAY_TITLE, Comic.BLUE, displayRows)));
+        page(APPEARANCE, Comic.column(Comic.plate(DISPLAY_TITLE, Comic.BLUE, displayRows),
+                Comic.plate(HOLD_TIMES_HEADING, Comic.PETROL, holdTimes.component())));
         page(AI, Comic.column(Comic.plate("KI-Dienst", Comic.YELLOW, ai.serviceComponent())));
         page(MODELS, Comic.column(Comic.plate("Modelle für alle Quellen", Comic.YELLOW, ai.modelsComponent())));
         // Die Wortlisten stehen in einem eigenen Bereich: Wörter für den Stand (Aussagenanalyse, ADR 0032) und

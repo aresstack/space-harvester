@@ -1789,9 +1789,7 @@ final class SettingDialogs {
 
         void add(String text, JComponent field, String hint) {
             int y = rows.size() * 2;
-            JLabel label = new JLabel(text);
-            label.setFont(Comic.semiBold(12.5f));
-            label.setForeground(Comic.TEXT);
+            JLabel label = Comic.formLabel(text);
             GridBagConstraints left = new GridBagConstraints();
             left.gridx = 0;
             left.gridy = y;

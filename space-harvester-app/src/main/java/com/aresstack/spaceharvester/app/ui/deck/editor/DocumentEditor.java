@@ -409,7 +409,22 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         JComponent[] barTools();
 
         JComponent sideTools();
+
+        /**
+         * Knöpfe für die Fußleiste der Seitenleiste des Arbeitsbereichs, solange deren Reiter dieser Ansicht gezeigt
+         * ist (Diagramm: die Diagrammarten); {@code null} = keine.
+         */
+        default JComponent footTools() {
+            return null;
+        }
     }
+
+    /** Die Fußleisten-Knöpfe der Ansicht in der Mitte ({@link CenterTools#footTools()}), {@code null} beim Text. */
+    public JComponent centerFoot() {
+        return currentCenterTools == null ? null : currentCenterTools.footTools();
+    }
+
+    private CenterTools currentCenterTools;
 
     /** Meldet die Seitenwerkzeuge der Mitte: beim Zeigen einer {@link CenterTools}-Ansicht, {@code null} beim Text. */
     public void onCenterSide(Consumer<JComponent> listener) {
@@ -430,6 +445,7 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     }
 
     private void centerTools(CenterTools view) {
+        currentCenterTools = view;
         centerTools.removeAll();
         if (view != null) {
             for (JComponent part : view.barTools()) {
@@ -1102,6 +1118,11 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     }
 
     private void showRelations(boolean show) {
+        if (codeOnly) {
+            relationsToggle.setVisible(false);
+            relationsPanel.setVisible(false);
+            return;
+        }
         if (sidePanels != null) {
             relationsToggle.setVisible(false);
             return;
@@ -1143,6 +1164,11 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     }
 
     private void showOutline(boolean show) {
+        if (codeOnly) {
+            outlineToggle.setVisible(false);
+            outlinePanel.setVisible(false);
+            return;
+        }
         if (sidePanels != null) {
             outlineToggle.setVisible(false);
             return;
@@ -1207,6 +1233,10 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     // ---- Zustand ---------------------------------------------------------------------------------------------------
 
     private void edited() {
+        if (!filling && !lineProblems.problems.isEmpty()) {
+            // Fehler gelten für den Text, den der Compiler gesehen hat; nach einer Änderung zeigen sie auf falsche Zeilen.
+            lineProblems(List.of());
+        }
         if (!findField.getText().isBlank()) {
             // Alte Fundstellen zeigen nach einer Änderung auf falsche Stellen: sofort verwerfen, gleich neu suchen.
             matches.clear();
@@ -1349,6 +1379,94 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     public void lineFilter(boolean on) {
         if (filterToggle.marked() != on) {
             filterToggle.doClick();
+        }
+    }
+
+    /** Nur der Text, ohne Gliederung und Beziehungen (etwa der Java-Code eines Testfalls in Proving Ground). */
+    private boolean codeOnly;
+
+    /**
+     * Zeigt nur den Text: Gliederung und Beziehungen samt ihren Umschaltern verschwinden, ohne die gemerkte Wahl der
+     * übrigen Editoren zu ändern.
+     */
+    public void codeOnly() {
+        codeOnly = true;
+        showOutline(false);
+        showRelations(false);
+    }
+
+    /** Ein Fehler an einer Zeile (ab 1), etwa vom Java-Compiler. */
+    public record LineProblem(int line, String message) {
+    }
+
+    /** Die Fehler, die gerade unterstrichen sind. */
+    private final LineProblemParser lineProblems = new LineProblemParser();
+
+    /**
+     * Unterstreicht die Zeilen der {@code problems} mit ihrer Meldung als Tooltip und springt zur ersten; eine leere
+     * Liste nimmt alle weg. Die Fehler verschwinden mit der nächsten Änderung am Text.
+     */
+    public void lineProblems(List<LineProblem> problems) {
+        lineProblems.problems = List.copyOf(problems);
+        if (!lineProblems.added) {
+            lineProblems.added = true;
+            area.addParser(lineProblems);
+        }
+        area.forceReparsing(lineProblems);
+        problems.stream().mapToInt(LineProblem::line).filter(line -> line > 0).min().ifPresent(this::goToLine);
+    }
+
+    /** Die unterstrichenen Fehler (für Tests). */
+    public List<LineProblem> lineProblems() {
+        return lineProblems.problems;
+    }
+
+    /** Die Stelle der Schreibmarke im Text. */
+    public int caretOffset() {
+        return area.getCaretPosition();
+    }
+
+    /**
+     * Fügt {@code text} an {@code offset} ein (eine Stelle hinter dem Ende gilt als Ende); jede weitere Zeile bekommt
+     * die Einrückung der Zeile, in der eingefügt wird.
+     */
+    public void insertAt(int offset, String text) {
+        if (!area.isEditable()) {
+            return; // a view only: nothing goes in
+        }
+        int at = Math.max(0, Math.min(offset, area.getDocument().getLength()));
+        String indent = "";
+        try {
+            int line = area.getLineOfOffset(at);
+            String start = area.getText(area.getLineStartOffset(line), at - area.getLineStartOffset(line));
+            indent = start.substring(0, start.length() - start.stripLeading().length());
+        } catch (javax.swing.text.BadLocationException outside) {
+            // dann ohne Einrückung
+        }
+        String body = text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;
+        String inserted = body.replace("\n", "\n" + indent) + (text.endsWith("\n") ? "\n" + indent : "");
+        area.insert(inserted, at);
+        area.setCaretPosition(Math.min(area.getDocument().getLength(), at + inserted.length()));
+    }
+
+    /** Liefert dem Textbereich die Fehler aus {@link #lineProblems(List)} als Unterstreichung. */
+    private static final class LineProblemParser extends org.fife.ui.rsyntaxtextarea.parser.AbstractParser {
+
+        private List<LineProblem> problems = List.of();
+        private boolean added;
+
+        @Override
+        public org.fife.ui.rsyntaxtextarea.parser.ParseResult parse(
+                org.fife.ui.rsyntaxtextarea.RSyntaxDocument document, String style) {
+            org.fife.ui.rsyntaxtextarea.parser.DefaultParseResult result =
+                    new org.fife.ui.rsyntaxtextarea.parser.DefaultParseResult(this);
+            int lines = document.getDefaultRootElement().getElementCount();
+            for (LineProblem problem : problems) {
+                int line = Math.max(0, Math.min(problem.line() - 1, lines - 1));
+                result.addNotice(new org.fife.ui.rsyntaxtextarea.parser.DefaultParserNotice(this, problem.message(),
+                        line));
+            }
+            return result;
         }
     }
 

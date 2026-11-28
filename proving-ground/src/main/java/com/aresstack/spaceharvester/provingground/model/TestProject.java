@@ -18,9 +18,11 @@ import java.util.Set;
  * @param users         the users tests run as (references to the vault only)
  * @param defaultUser   the user of test cases without one; null = a context without login
  * @param suites        the suites in run order
+ * @param website       the id of the project's website in the app-wide library (ADR 0050 section 6), whose roles the
+ *                      tests run as; null = the project's own users (projects from before the library)
  */
 public record TestProject(String name, Scope scope, List<String> preconditions, List<TestUser> users,
-                          String defaultUser, List<TestSuite> suites) {
+                          String defaultUser, List<TestSuite> suites, String website) {
 
     public TestProject {
         name = name == null ? "" : name;
@@ -29,6 +31,12 @@ public record TestProject(String name, Scope scope, List<String> preconditions, 
         users = users == null ? List.of() : List.copyOf(users);
         defaultUser = defaultUser == null || defaultUser.isBlank() ? null : defaultUser.trim();
         suites = suites == null ? List.of() : List.copyOf(suites);
+        website = website == null || website.isBlank() ? null : website.strip();
+    }
+
+    public TestProject(String name, Scope scope, List<String> preconditions, List<TestUser> users,
+                       String defaultUser, List<TestSuite> suites) {
+        this(name, scope, preconditions, users, defaultUser, suites, null);
     }
 
     public static TestProject of(String name, List<TestSuite> suites) {
@@ -73,15 +81,15 @@ public record TestProject(String name, Scope scope, List<String> preconditions, 
         } else {
             copy.set(index, suite);
         }
-        return new TestProject(name, scope, preconditions, users, defaultUser, copy);
+        return new TestProject(name, scope, preconditions, users, defaultUser, copy, website);
     }
 
     public TestProject withScope(Scope value) {
-        return new TestProject(name, value, preconditions, users, defaultUser, suites);
+        return new TestProject(name, value, preconditions, users, defaultUser, suites, website);
     }
 
     public TestProject withPreconditions(List<String> value) {
-        return new TestProject(name, scope, value, users, defaultUser, suites);
+        return new TestProject(name, scope, value, users, defaultUser, suites, website);
     }
 
     /** This project with other users and default user (null = a context without login). */
@@ -121,7 +129,20 @@ public record TestProject(String name, Scope scope, List<String> preconditions, 
             }
             changed.add(suite.withCases(cases));
         }
-        return new TestProject(name, scope, preconditions, value, defaultUserName, changed);
+        return new TestProject(name, scope, preconditions, value, defaultUserName, changed, website);
+    }
+
+    /** This project pointing to the website {@code id} of the library (null = its own users). */
+    public TestProject withWebsite(String id) {
+        return new TestProject(name, scope, preconditions, users, defaultUser, suites, id);
+    }
+
+    /**
+     * This project as it runs: with the roles and default role of its website as users (in memory only; the file keeps
+     * what it had, so an older version still reads its own users).
+     */
+    public TestProject withRoles(List<TestUser> roles, String defaultRole) {
+        return new TestProject(name, scope, preconditions, roles, defaultRole, suites, website);
     }
 
     /**
@@ -201,6 +222,28 @@ public record TestProject(String name, Scope scope, List<String> preconditions, 
         collect(reference, order);
         order.remove(reference);
         return List.copyOf(order);
+    }
+
+    /**
+     * Who names {@code reference} as a precondition directly: "Projekt", "Suite &lt;name&gt;" or
+     * "&lt;suite&gt; › &lt;case&gt;", in project order (empty = nobody).
+     */
+    public List<String> usedAsPrecondition(String reference) {
+        List<String> users = new ArrayList<>();
+        if (preconditions.contains(reference)) {
+            users.add("Projekt");
+        }
+        for (TestSuite suite : suites) {
+            if (suite.preconditions().contains(reference)) {
+                users.add("Suite " + suite.name());
+            }
+            for (TestCaseEntry testCase : suite.cases()) {
+                if (testCase.preconditions().contains(reference)) {
+                    users.add(suite.name() + " › " + testCase.name());
+                }
+            }
+        }
+        return users;
     }
 
     /** The own preconditions of a test case (not those of its suite and the project). */
