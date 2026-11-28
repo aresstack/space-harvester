@@ -172,6 +172,32 @@ public final class SegmentedToggle extends JPanel {
         return vertical;
     }
 
+    /**
+     * Fügt diesen senkrechten Umschalter mit dem darüber oder darunter zu einer Leiste zusammen (Angelo 28.11.2026:
+     * eine Kugel auf einer anderen abgelegt): An der gefügten Seite ist das Ende gerade statt rund, und eine einzelne
+     * Hälfte ist so hoch wie die einer Leiste.
+     */
+    public void joins(boolean above, boolean below) {
+        if (joinedAbove != above || joinedBelow != below) {
+            joinedAbove = above;
+            joinedBelow = below;
+            revalidate();
+            repaint();
+        }
+    }
+
+    /** Ob dieser Umschalter mit dem darüber bzw. darunter eine Leiste bildet (für Tests). */
+    public boolean joinedAbove() {
+        return joinedAbove;
+    }
+
+    public boolean joinedBelow() {
+        return joinedBelow;
+    }
+
+    private boolean joinedAbove;
+    private boolean joinedBelow;
+
     private boolean vertical;
     /**
      * Deckkraft des senkrechten Umschalters, solange die Maus nicht über ihm steht (Angelo 27.11.2026): Am Fensterrand
@@ -360,7 +386,8 @@ public final class SegmentedToggle extends JPanel {
                 int label = labelWidth(getFontMetrics(getFont()));
                 // Eine einzelne Hälfte ist eine Kugel: so hoch wie breit.
                 return new Dimension(label + 2 * VERTICAL_PAD,
-                        label + 2 * VERTICAL_PAD + (segments.size() == 1 ? 0 : SEGMENT_STRETCH));
+                        label + 2 * VERTICAL_PAD
+                                + (segments.size() == 1 && !joinedAbove && !joinedBelow ? 0 : SEGMENT_STRETCH));
             }
             int chip = chipWidth();
             return new Dimension(2 * PAD + labelWidth(getFontMetrics(getFont()))
@@ -381,8 +408,8 @@ public final class SegmentedToggle extends JPanel {
                 int width = getWidth();
                 int height = getHeight();
                 int index = new ArrayList<>(segments.values()).indexOf(this);
-                boolean first = index == 0;
-                boolean last = index == segments.size() - 1;
+                boolean first = index == 0 && !(vertical && joinedAbove);
+                boolean last = index == segments.size() - 1 && !(vertical && joinedBelow);
                 int arc = (vertical ? width : height) - 1;
                 // Der gemeinsame Rahmen: nur die äußeren Enden sind rund, dazwischen gerade Kanten.
                 int before = first ? 0 : arc;
