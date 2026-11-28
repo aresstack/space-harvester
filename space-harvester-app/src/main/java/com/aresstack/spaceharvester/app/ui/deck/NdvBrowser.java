@@ -158,6 +158,7 @@ final class NdvBrowser extends JPanel {
      * geöffneten Bibliothek als Liste oder nach Art gruppiert. Die Mitte gehört dem Quelltext.
      */
     private final JPanel navigation = new JPanel(new BorderLayout());
+    private final JPanel headerRow = new JPanel(new BorderLayout());
     private final javax.swing.JButton libraryHeader = Comic.disclosure(SIDE_LIBRARIES,
             "Bibliotheken auf- und zuklappen");
     /** Ob die Bibliotheken über den Objekten aufgeklappt sind; gemerkt. */
@@ -282,6 +283,12 @@ final class NdvBrowser extends JPanel {
         libraryList.setVisibleRowCount(LIBRARY_ROWS);
         librariesOpen = AppState.shared().getBoolean(LIBRARIES_OPEN_KEY, false);
         libraryHeader.addActionListener(e -> librariesOpen(!librariesOpen));
+        // Gruppen auf/zu wirken auf den Baum direkt darunter und stehen deshalb in seiner Kopfzeile; der Fuß der Leiste
+        // hat eine feste Höhe und fasst in der schmalen Leiste nur eine Reihe.
+        headerRow.setOpaque(false);
+        headerRow.add(libraryHeader, BorderLayout.CENTER);
+        headerRow.add(com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(expandAll, collapseAll),
+                BorderLayout.EAST);
         // Mit der Maus gewählt, klappt die Liste wieder zu: Jetzt zählen die Objekte der Bibliothek.
         libraryList.addMouseListener(new MouseAdapter() {
             @Override
@@ -513,8 +520,6 @@ final class NdvBrowser extends JPanel {
         IconButton refresh = new IconButton(Glyph.REFRESH, "Bibliotheken und Objekte neu vom Server laden");
         refresh.addActionListener(e -> refresh());
         tools.add(viewToggle);
-        tools.add(expandAll);
-        tools.add(collapseAll);
         tools.add(detailsToggle);
         tools.add(linkToggle);
         tools.add(hideBlockedToggle);
@@ -979,6 +984,16 @@ final class NdvBrowser extends JPanel {
         return librariesOpen;
     }
 
+    /**
+     * Wer mit den Pfeiltasten durch die Bibliotheken geht, öffnet jede gewählte; die Liste bleibt dabei stehen,
+     * sonst verlöre sie mit dem ersten Schritt den Fokus. Zu klappt sie erst der Mausklick oder die Kopfzeile.
+     */
+    private void keepLibrariesForKeys(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP) {
+            librariesOpen(true);
+        }
+    }
+
     /** Die Navigation der Seitenleiste (für Tests). */
     JPanel navigation() {
         return navigation;
@@ -1010,12 +1025,12 @@ final class NdvBrowser extends JPanel {
         libraryHeader.setText(chosen ? "Bibliothek " + library : SIDE_LIBRARIES);
         Comic.disclose(libraryHeader, !chosen || librariesOpen);
         if (!chosen) {
-            navigation.add(libraryHeader, BorderLayout.NORTH);
+            navigation.add(headerRow, BorderLayout.NORTH);
             navigation.add(libraryBusy, BorderLayout.CENTER);
         } else {
             JPanel top = new JPanel(new BorderLayout());
             top.setOpaque(false);
-            top.add(libraryHeader, BorderLayout.NORTH);
+            top.add(headerRow, BorderLayout.NORTH);
             if (librariesOpen) {
                 top.add(libraryBusy, BorderLayout.CENTER);
             }
@@ -1885,6 +1900,7 @@ final class NdvBrowser extends JPanel {
                 if (size == 0) {
                     return;
                 }
+                keepLibrariesForKeys(event);
                 switch (event.getKeyCode()) {
                     case KeyEvent.VK_ENTER, KeyEvent.VK_RIGHT -> {
                         if (libraryList.getSelectedValue() != null) {
@@ -1921,6 +1937,7 @@ final class NdvBrowser extends JPanel {
                 int size = libraries.size();
                 if (size > 0 && (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP)) {
                     int index = event.getKeyCode() == KeyEvent.VK_DOWN ? 0 : size - 1;
+                    keepLibrariesForKeys(event);
                     libraryList.setSelectedIndex(index);
                     libraryList.ensureIndexIsVisible(index);
                     libraryList.requestFocusInWindow();

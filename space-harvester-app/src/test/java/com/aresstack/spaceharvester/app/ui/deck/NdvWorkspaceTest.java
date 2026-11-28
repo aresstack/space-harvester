@@ -197,6 +197,23 @@ class NdvWorkspaceTest {
             assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
             browser.librariesOpen(false);
         });
+        // Review zu #1829: Mit den Pfeiltasten gewählt, bleibt die Liste der Bibliotheken stehen (sonst verlöre sie
+        // den Fokus), und der Fuß ist in beiden Ansichten gleich breit, weil Gruppen auf/zu in der Kopfzeile stehen.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.event.KeyEvent down = new java.awt.event.KeyEvent(browser.libraryFilter(),
+                    java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
+                    java.awt.event.KeyEvent.VK_DOWN, java.awt.event.KeyEvent.CHAR_UNDEFINED);
+            for (java.awt.event.KeyListener listener : browser.libraryFilter().getKeyListeners()) {
+                listener.keyPressed(down);
+            }
+            assertThat(browser.librariesOpen()).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
+            browser.librariesOpen(false);
+            int width = browser.tools().getPreferredSize().width;
+            browser.viewToggle().select("Nach Art");
+            assertThat(browser.tools().getPreferredSize().width).isEqualTo(width);
+            browser.viewToggle().select("Liste");
+        });
         SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("*N0"));
         assertThat(browser.visibleObjects()).containsExactly("LAGERN01");
         SwingUtilities.invokeAndWait(() -> {
