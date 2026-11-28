@@ -259,6 +259,12 @@ Dinge: Eine Gruppe mit offenem Bereich steht neben ihm (ein waagerechter Trenner
 sie bleibt dort, wenn er zurückgeht), und die Gruppen stehen in der Reihenfolge ihrer Bereiche untereinander, nie
 überkreuzt. Die Plätze tauschen erst, wenn eine Kugel (oder die Leiste aus einem Symbol) unter bzw. über der Mitte einer
 anderen losgelassen wird, sie also überspringt; die Größen bleiben.
+Fügen (Angelo, 28.11.2026, `PearlString.join`, `run`): Eine Kugel auf einer anderen Gruppe abgelegt (einer Kugel oder
+der Knopfleiste, in die sie nicht gehört, etwa der Chat am linken Rand) fügt sich mit ihr zu einer Leiste: ohne Abstand
+untereinander, die Enden dazwischen gerade (`SegmentedToggle.joins`). In einer gefügten Leiste ist höchstens ein
+Bereich offen; waren beim Fügen mehrere offen, bleibt der oberste. Öffnet eine gefügte Kugel ihren Bereich, gibt die
+Knopfleiste ihre Wahl ab (`onRailYield`), und wählt die Leiste, geht der Bereich der Kugel zu. Ein herausgezogenes
+Symbol ist wieder eine eigene Kugel. Gemerkt mit `+` vor dem Eintrag der gefügten Gruppe (`R,+*0:1`).
 Kugeln sind wie die Leiste leicht durchscheinend und unter der Maus voll deckend. Reihenfolge, Kugeln und ihre
 offenen Bereiche sind gemerkt (`sidebar.right.pearls`). Noch nicht gebaut: Kugeln an den linken Rand verschieben und die
 Symbole der linken Leiste herausziehen.
