@@ -207,6 +207,28 @@ Adapter aus und gibt der KI erst die Seite danach. Ohne Angabe gilt die Standard
   Zeitstempel, kein Ton.
 - **Daten an die KI:** Das Protokoll enthält getippte Texte und Seiteninhalte der Testanwendung. Es geht nur an die
   KI, wenn es für die Webseite erlaubt ist (Abschnitt 6). Passwörter und Einmalcodes gehen nie mit.
+- **Geheime Werte im Seitenzustand:** Der Recorder ersetzt ein getipptes Passwort nur im Text und im Code der Aktion.
+  Der Seitenzustand (ARIA-Schnappschuss) der folgenden Aktionen enthält den Wert des Passwortfelds im Klartext
+  (Befund aus dem Versuch 0b). Deshalb gilt für alles, was gespeichert, angezeigt oder an ein Modell gegeben wird:
+  Kein in ein Passwortfeld getippter Wert und kein geheimer Wert der Rolle (Passwort, Einmalcode, geheime Felder) steht
+  in einem Seitenzustand, auch nicht im erwarteten Wert einer Prüfung des Seitenzustands.
+- **Ergebnis des Versuchs 0b (29.11.2026):** Bericht unter `proving-ground/versuch-0b/bericht.md` in den
+  Projektdateien. Gemessen wurden gemma4:12b und gpt-oss:20b an einer erfundenen Sitzung mit 31 Aktionen und fünf
+  Testfällen, jede Fassung einmal. Zerlegen und Zuordnen gelangen in allen acht Läufen (Zuordnung in sieben). Die
+  Prüfung stimmte nur mit gesprochenen Bemerkungen brauchbar (gpt-oss:20b vier von fünf, gemma4:12b drei von fünf);
+  mit Knöpfen allein trugen beide Modelle beim fehlgeschlagenen Testfall den Fehler als Erwartung ein. Ohne
+  Rückmeldung schlugen beide eine Prüfung aus dem Seitenzustand vor statt „Prüfung fehlt“. Nicht gemessen:
+  gpt-oss-120b, die Modelle des Dienstrechners, eine echte, lange Sitzung und die Streuung von Lauf zu Lauf.
+  Daraus folgt für Schritt 8:
+  1. „Prüfung fehlt“ setzt der Code durch, nicht die Anweisung an das Modell: Eine Prüfung, zu der keine Rückmeldung
+     und keine Bemerkung des Testers gehört, ist ein unbestätigter Vorschlag und wird nie als Prüfung übernommen.
+     Ein Ergebnis ohne Knopf oder Bemerkung ist „unbekannt“.
+  2. Bei „nicht bestanden“ fragt die Rückmeldung nach der Erwartung („Was hättest du erwartet?“), damit die Prüfung
+     die Erwartung beschreibt und nicht den Fehler (Schritt 3).
+  3. Die Antwort des Modells wird im Code auf ihre Form geprüft: jede Aktion genau einer Zeile zugeordnet, keine
+     Aktion in einer Dann-Zeile.
+  4. Der Versuch legt kein Modell fest; die Modellzeile bleibt einstellbar. Gemessen ist nur, dass gemma4:12b dafür
+     nicht genügt hat.
 - **Auswertung:** immer auf Klick, immer mit Streaming, ohne feste Grenzen für Runden oder Länge.
 
 ## 9. Cucumber-JVM als normale Abhängigkeit
@@ -240,15 +262,16 @@ einen Umbau verlangt.
 | Schritt | Was | Braucht |
 |---|---|---|
 | 0a | entfällt (Berichtigung in Abschnitt 9): Cucumber kommt als normale Abhängigkeit aus Maven Central | – |
-| 0b | Versuch: Die echten Modelle werten eine erfundene Sitzung aus; Ergebnis sind Beispiele und ein Ja oder Nein | nichts |
+| 0b | Versuch: Die echten Modelle werten eine erfundene Sitzung aus. Erledigt am 29.11.2026, Ergebnis Ja mit Auflagen (Abschnitt 8) | nichts |
 | 1 | Java-Editor in der Mitte: Java des gewählten Testfalls immer sichtbar, bearbeitbar, ausführbar; freie JUnit-Klassen | nichts |
 | 2 | Webseiten-Bibliothek mit Rollen und Anmelde-Adapter; Tests melden sich darüber an | nichts |
 | 3 | Testsitzung: durchgehende Aufnahme, Protokoll, Rückmeldung, Bemerkungen, Platzhalter; Testfälle von Hand herausschneiden | Schritt 2 |
+| 3b | Passwortwechsel einer Rolle auf Klick: neues Passwort auf der Webseite setzen und in den KeePass-Eintrag der Rolle schreiben | Schritt 2; gebaut wird nach Schritt 3 |
 | 4 | Chat-Browser mit Rolle und unsichtbarer Anmeldung (Anschlussstelle zuerst in research4j, dann Sync) | Schritt 2 |
 | 5 | Gherkin in Proving Ground, zuerst der Nachweis-Test aus Abschnitt 9; heutige Testfälle laufen als Schritte weiter | Schritt 1 |
 | 6 | Export als Cucumber-Paket (`.feature`, Java-Schritte, Startklasse für JUnit 5); der JUnit-Export bleibt | Schritt 5 |
 | 7 | Chat-Werkzeuge für Proving Ground | Schritt 5; für das Durchklicken Schritt 4 |
-| 8 | Die KI wertet die Testsitzung aus | Schritt 3, 5 und 7; 0b mit Ja |
+| 8 | Die KI wertet die Testsitzung aus, mit den Auflagen aus dem Versuch 0b (Abschnitt 8) | Schritt 3, 5 und 7 |
 
 ## 11. Entscheidungen des Architekten
 
@@ -268,12 +291,13 @@ Diese Punkte sind nicht Angelos Wortlaut. Sie folgen aus seinen Vorgaben oder au
 11. Ein Java-Testfall kann keine Vorbedingung sein, weil er als ganze Testklasse läuft. Ein aufgenommener Testfall,
     den andere als Vorbedingung benutzen, wird beim Bearbeiten deshalb nicht umgestellt, sondern als Java-Testfall
     kopiert. Ein aus einer Aufnahme entstandener Java-Testfall lässt sich auf seine Aufnahme zurückstellen.
+12. Der Passwortwechsel aus WD4J kommt als eigener Schritt 3b nach der Testsitzung (Angelo, 29.11.2026, 00:35 MEZ,
+    auf der Karte: „Ja, nach der Testsitzung“). Er läuft nur auf Klick. Das neue Passwort wird erst in den
+    KeePass-Eintrag geschrieben, wenn der Benutzer bestätigt hat, dass die Webseite es angenommen hat. Es geht nie
+    an ein Modell und steht in keinem Protokoll. Die Passwortregeln sind Einstellungen der Webseite.
 
 ## 12. Offene Punkte
 
-- **Passwortwechsel:** WD4J kann ein neues Passwort erzeugen, auf der Webseite setzen und speichern
-  (`LoginTool.changePassword`). Hier müsste dafür in KeePass geschrieben werden. Nicht Teil von Schritt 2; Angelo
-  entscheidet vorher, ob es als eigener Schritt folgt.
 - **Kontext je Rolle im Chat-Browser:** ob getrennte Kontexte je Rolle zu den dauerhaften Profilen aus
   research4j #1 passen, klärt Schritt 4.
 - **Jackson:** Laut Prüfbericht 0a ist Cucumbers Modul `messages-ndjson` gegen Jackson 3.3.0 gebaut, der Space Harvester hat 3.1.5. Ob das zusammen läuft, zeigt der Nachweis-Test in Schritt 5.
