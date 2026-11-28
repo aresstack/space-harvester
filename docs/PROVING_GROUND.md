@@ -35,6 +35,11 @@ bleiben zum Ansehen. Ein Java-Testfall läuft als ganze Klasse (seine Hooks gelt
 kann selbst keine Vorbedingung sein. Aufnehmen fügt den Code neuer Schritte an der Schreibmarke ein;
 Übersetzungsfehler sind im Code unterstrichen.
 
+Benutzen andere einen aufgenommenen Testfall als Vorbedingung, bleibt er eine Aufnahme: sein Code ist nur zum Lesen,
+oben steht, wer ihn benutzt, und „Als Java-Testfall kopieren“ legt daneben einen Java-Testfall mit eigener Kopie der
+Aufnahme an. Die Auswahl der Vorbedingungen bietet keine Java-Testfälle an. Ein Java-Testfall, der aus einer Aufnahme
+entstand, lässt sich mit „Auf Aufnahme zurückstellen“ (mit Rückfrage) wieder abspielen; die `.java`-Datei bleibt liegen.
+
 Der Testlauf startet seinen Browser mit `BrowserRuntime.ephemeral(headless, null, false)`: Wegwerfprofil und ohne die
 Firefox-Einstellung „POST erneut senden immer annehmen“, damit ein Test nie still ein Formular erneut abschickt. Den
 Kontext legt Proving Ground selbst mit den originalen `Browser.NewContextOptions` an (Viewport, Downloads, Storage
