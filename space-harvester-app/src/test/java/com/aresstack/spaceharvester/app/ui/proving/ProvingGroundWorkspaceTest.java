@@ -311,10 +311,10 @@ class ProvingGroundWorkspaceTest {
             assertThat(workspace.get().shownCard()).isEqualTo(ProvingGroundWorkspace.PRECONDITIONS);
             tree.setSelectionRow(0);
         });
-        await(() -> workspace.get().viewTabs().tabs().names().contains(ProvingGroundWorkspace.USERS));
+        await(() -> workspace.get().viewTabs().tabs().names().contains(ProvingGroundWorkspace.WEBSITE));
         SwingUtilities.invokeAndWait(() -> assertThat(workspace.get().viewTabs().tabs().names()).containsExactly(
-                ProvingGroundWorkspace.HOOKS, ProvingGroundWorkspace.PRECONDITIONS, ProvingGroundWorkspace.USERS));
-        assertThat(ProvingGroundWorkspace.HELP_USERS).contains("Zusatzfeld „otp“").contains("„PIN“");
+                ProvingGroundWorkspace.HOOKS, ProvingGroundWorkspace.PRECONDITIONS, ProvingGroundWorkspace.WEBSITE));
+        assertThat(ProvingGroundWorkspace.HELP_WEBSITE).contains("Zusatzfeld „otp“").contains("„PIN“");
         assertThat(ProvingGroundWorkspace.HELP_PRECONDITIONS).contains("Vorbedingungen");
     }
 

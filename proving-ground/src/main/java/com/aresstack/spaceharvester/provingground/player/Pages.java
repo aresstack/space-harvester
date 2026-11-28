@@ -31,7 +31,7 @@ public final class Pages {
         return current == null || current.isClosed() ? null : current;
     }
 
-    void setCurrent(Page page) {
+    public void setCurrent(Page page) {
         current = page;
     }
 }

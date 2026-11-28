@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * values of its before hooks (resolved once) and its templates (resolved on every use).
  *
  * <p>Besides, for the user a step runs as: {@code {{user}}} (the user's name in the project), {@code {{user.login}}}
- * (the login name from the vault) and {@code {{secret.<field>}}} (the vault entry's field of that name, otherwise its
+ * (the login name from the vault), {@code {{user.url}}} (the URL field of the vault entry) and {@code {{secret.<field>}}} (the vault entry's field of that name, otherwise its
  * password; the recorder writes this for every password field). Every secret and one-time code handed out is remembered only to mask it in
  * messages.</p>
  */
@@ -35,6 +35,8 @@ public final class RunVariables {
     public static final String USER = "user";
     /** The variable of the login name from the vault. */
     public static final String USER_LOGIN = "user.login";
+    /** The variable of the address from the vault entry's URL field (no secret). */
+    public static final String USER_URL = "user.url";
     /** Prefix of the password variables the recorder writes. */
     public static final String SECRET_PREFIX = "secret.";
 
@@ -168,7 +170,8 @@ public final class RunVariables {
                 }
             }
             return USER.equals(name) && user != null
-                    || (USER_LOGIN.equals(name) || name.startsWith(SECRET_PREFIX)) && credentials(user) != null;
+                    || (USER_LOGIN.equals(name) || USER_URL.equals(name) || name.startsWith(SECRET_PREFIX))
+                    && credentials(user) != null;
         }
 
         @Override
@@ -193,15 +196,17 @@ public final class RunVariables {
             if (USER.equals(name) && user != null) {
                 return user.name();
             }
-            if (USER_LOGIN.equals(name) || name.startsWith(SECRET_PREFIX)) {
+            if (USER_LOGIN.equals(name) || USER_URL.equals(name) || name.startsWith(SECRET_PREFIX)) {
                 UserCredentials access = credentials(user);
                 String value = access == null ? null
-                        : USER_LOGIN.equals(name) ? access.login() : access.secret(name.substring(SECRET_PREFIX.length()));
+                        : USER_LOGIN.equals(name) ? access.login()
+                        : USER_URL.equals(name) ? access.address().get()
+                        : access.secret(name.substring(SECRET_PREFIX.length()));
                 if (value == null) {
                     throw new UnresolvedSymbolException(name + (user == null ? " (kein Benutzer)"
                             : " (nicht im Tresor für " + user.name() + ")"));
                 }
-                if (!USER_LOGIN.equals(name)) {
+                if (!USER_LOGIN.equals(name) && !USER_URL.equals(name)) {
                     secret(value);
                 }
                 return value;

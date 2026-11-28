@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.provingground.player;
 
 import com.aresstack.spaceharvester.provingground.compile.InMemoryCompiler;
+import com.aresstack.spaceharvester.provingground.compile.JavaSource;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -95,7 +96,7 @@ class JavaTestClassTest {
         List<InMemoryCompiler.Error> errors = JavaTestClass.check(broken);
         assertEquals(1, errors.size(), errors.toString());
         assertEquals(5, errors.get(0).line());
-        JavaTestClass.CompileFailure failure = assertThrows(JavaTestClass.CompileFailure.class,
+        JavaSource.CompileFailure failure = assertThrows(JavaSource.CompileFailure.class,
                 () -> JavaTestClass.run(broken, new JUnitExport.Hooks(null, null, null)));
         assertTrue(failure.getMessage().contains("Zeile 5"), failure.getMessage());
         assertTrue(JavaTestClass.check(HAND_WRITTEN).isEmpty());
