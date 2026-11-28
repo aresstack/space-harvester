@@ -23,6 +23,17 @@ public final class AnalysesSidebar extends JPanel {
     public static final String MORE = "Weitere Aktionen zu den Analysen";
 
     private final PageDetailPanel detail;
+    /** Die Analysen des Space Harvesters: die der Auswahl links bzw. der offenen Seite. */
+    private final AnalysesSource harvester;
+    private final java.awt.CardLayout contentCards = new java.awt.CardLayout();
+    private final JPanel contentSlot = new JPanel(contentCards);
+    private final java.awt.CardLayout footCards = new java.awt.CardLayout();
+    private final JPanel footSlot = new JPanel(footCards);
+    private final java.awt.CardLayout actionCards = new java.awt.CardLayout();
+    private final JPanel actionSlot = new JPanel(actionCards);
+    private final java.util.Map<AnalysesSource, String> known = new java.util.IdentityHashMap<>();
+    private AnalysesSource source;
+    private boolean visible;
     private final IconButton more = new IconButton(
             new com.aresstack.spaceharvester.app.ui.controls.DownTriangle(), MORE).compact();
     private final IconButton enlarge = new IconButton(ChatSidebar.enlargeIcon(false), ChatSidebar.ENLARGE);
@@ -45,7 +56,35 @@ public final class AnalysesSidebar extends JPanel {
         });
         // Kein Suchfeld oben in den Reitern (Angelo 28.11.2026): Gesucht und gefiltert wird unten in der Fußleiste,
         // die Suchfelder der Reiter bleiben hinter der Schleuse und nehmen nur noch deren Text entgegen.
-        com.aresstack.spaceharvester.app.ui.controls.InputFrame.gate(detail.analyses(), false);
+        harvester = new AnalysesSource() {
+            @Override
+            public javax.swing.JComponent content() {
+                return detail.analyses();
+            }
+
+            @Override
+            public javax.swing.JComponent foot() {
+                return detail.analysesFoot();
+            }
+
+            @Override
+            public javax.swing.JComponent actions() {
+                return detail.analysesActions();
+            }
+
+            @Override
+            public java.util.List<javax.swing.JMenuItem> menu() {
+                return detail.analysesMenu();
+            }
+
+            @Override
+            public void shown(boolean shown) {
+                detail.analysesShown(shown);
+            }
+        };
+        contentSlot.setOpaque(false);
+        footSlot.setOpaque(false);
+        actionSlot.setOpaque(false);
         // Links der Umschalter der Leiste; sein gewähltes Symbol sagt, dass hier die Analysen stehen.
         switchSlot.setOpaque(false);
         JPanel leading = new JPanel(new BorderLayout());
@@ -55,12 +94,13 @@ public final class AnalysesSidebar extends JPanel {
         head.add(leading, BorderLayout.CENTER);
         JPanel centered = new JPanel(new java.awt.GridBagLayout());
         centered.setOpaque(false);
-        centered.add(Comic.row(detail.analysesActions(), enlarge, more));
+        centered.add(Comic.row(actionSlot, enlarge, more));
         head.add(centered, BorderLayout.EAST);
         add(head, BorderLayout.NORTH);
-        add(detail.analyses(), BorderLayout.CENTER);
+        add(contentSlot, BorderLayout.CENTER);
         // Die Fußleiste ist die aller Bereiche (FindBar) und bringt Linie und Ränder selbst mit.
-        add(detail.analysesFoot(), BorderLayout.SOUTH);
+        add(footSlot, BorderLayout.SOUTH);
+        use(harvester);
         setMinimumSize(new Dimension(ChatSidebar.MIN_WIDTH, 0));
         setPreferredSize(new Dimension(ChatSidebar.DEFAULT_WIDTH, 0));
     }
@@ -70,10 +110,53 @@ public final class AnalysesSidebar extends JPanel {
      * Analysen lesen und zählen nicht.
      */
     public void shown(boolean shown) {
+        visible = shown;
         for (java.awt.Component child : getComponents()) {
             child.setVisible(shown);
         }
-        detail.analysesShown(shown);
+        source.shown(shown);
+    }
+
+    /**
+     * Zeigt die Analysen dieser Quelle (die der aktiven Perspektive, Angelo 28.11.2026). Die vorige ist danach
+     * verdeckt und rechnet nicht mehr; Kopf, Inhalt und Fußleiste wechseln zusammen.
+     */
+    public void use(AnalysesSource next) {
+        java.util.Objects.requireNonNull(next, "next");
+        if (next == source) {
+            return;
+        }
+        String card = known.get(next);
+        if (card == null) {
+            card = "quelle-" + known.size();
+            known.put(next, card);
+            // Kein Suchfeld oben in den Reitern: gesucht und gefiltert wird unten in der Fußleiste.
+            com.aresstack.spaceharvester.app.ui.controls.InputFrame.gate(next.content(), false);
+            contentSlot.add(next.content(), card);
+            footSlot.add(next.foot(), card);
+            actionSlot.add(next.actions(), card);
+        }
+        AnalysesSource previous = source;
+        source = next;
+        if (previous != null) {
+            previous.shown(false);
+        }
+        contentCards.show(contentSlot, card);
+        footCards.show(footSlot, card);
+        actionCards.show(actionSlot, card);
+        next.shown(visible);
+        revalidate();
+        repaint();
+    }
+
+    /** Die Analysen des Space Harvesters (Auswahl links bzw. offene Seite). */
+    public AnalysesSource harvester() {
+        return harvester;
+    }
+
+    /** Die Quelle, deren Analysen gerade gezeigt werden. */
+    public AnalysesSource source() {
+        return source;
     }
 
     /** Was „Seitenleiste einklappen“ im Menü tut; das bestimmt das Hauptfenster. */
@@ -102,7 +185,7 @@ public final class AnalysesSidebar extends JPanel {
         item.setFont(Comic.regular(13f));
         item.addActionListener(e -> collapse.run());
         menu.add(item);
-        java.util.List<javax.swing.JMenuItem> own = detail.analysesMenu();
+        java.util.List<javax.swing.JMenuItem> own = source.menu();
         if (!own.isEmpty()) {
             menu.addSeparator();
             own.forEach(menu::add);
