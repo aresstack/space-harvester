@@ -25,7 +25,7 @@ proving-ground ──► browser-runtime ──► Playwright Java 1.62 + playwr
 | Projektdatei | `store.ProjectFile` | `projekt.json` neben den JSONL-Dateien |
 | Ablauf | `run.ProjectRunner` | Hooks in WD4J-Reihenfolge, Vorbedingungen, je Benutzer ein Browserkontext, Prüfungen |
 | Übersetzer | `compile.InMemoryCompiler`, `compile.LoaderClassPath` | Der eine Übersetzer für Java zur Laufzeit (ADR 0050, Abschnitt 5), auch im ausgelieferten App-Paket |
-| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und ihre `@Test`-Methoden ausführen |
+| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und über die echte JUnit Platform ausführen (Jupiter-Engine direkt am Launcher, `selectClass` auf die geladene Klasse; übersprungene und abgebrochene Tests erscheinen als solche) |
 
 **Java-Code in der Mitte (ADR 0050, Schritt 1):** Ist ein Testfall gewählt, steht sein Java-Code links groß im Editor
 des Command Deck, die Schritte rechts. Bei einem aufgenommenen Testfall ist es sein JUnit-Export samt Vorbedingungen;

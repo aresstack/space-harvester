@@ -18,9 +18,12 @@ dependencies {
     implementation libs.gson
     // Einmalcodes wie WD4J (TotpService, googleauth), als Quellkopie unter libs/googleauth.
     implementation project(':googleauth')
-    // Der JUnit-Export wird auch in der App übersetzt und ausgeführt (@Test); nur die API, keine Engine.
+    // Java-Testfälle und der JUnit-Export laufen in der App über die echte JUnit Platform (Nachtrag 1b, B).
     implementation platform(libs.junit.bom)
     implementation 'org.junit.jupiter:junit-jupiter-api'
+    implementation 'org.junit.jupiter:junit-jupiter-params'
+    implementation 'org.junit.jupiter:junit-jupiter-engine'
+    implementation 'org.junit.platform:junit-platform-launcher'
 
     testImplementation platform(libs.junit.bom)
     testImplementation 'org.junit.jupiter:junit-jupiter'

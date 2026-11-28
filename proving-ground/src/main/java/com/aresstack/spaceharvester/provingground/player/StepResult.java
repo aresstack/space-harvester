@@ -11,13 +11,15 @@ package com.aresstack.spaceharvester.provingground.player;
  */
 public record StepResult(int index, String description, Status status, long durationMillis, String error) {
 
-    public enum Status { PASSED, FAILED, SKIPPED }
+    /** SKIPPED: not run (after a failure, or JUnit's @Disabled); ABORTED: JUnit's failed assumption. */
+    public enum Status { PASSED, FAILED, SKIPPED, ABORTED }
 
     public String render() {
         String mark = switch (status) {
             case PASSED -> "✓";
             case FAILED -> "✗";
             case SKIPPED -> "○";
+            case ABORTED -> "⊘";
         };
         return mark + " " + (index + 1) + ". " + description + (error == null ? "" : " – " + error);
     }

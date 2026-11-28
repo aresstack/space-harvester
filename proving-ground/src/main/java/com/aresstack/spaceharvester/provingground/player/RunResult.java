@@ -17,8 +17,9 @@ public record RunResult(String testCase, List<StepResult> steps, Path traceFile,
         steps = List.copyOf(steps);
     }
 
+    /** No step failed (skipped and aborted ones count as JUnit counts them: not as failures). */
     public boolean passed() {
-        return steps.stream().allMatch(step -> step.status() == StepResult.Status.PASSED);
+        return steps.stream().noneMatch(step -> step.status() == StepResult.Status.FAILED);
     }
 
     /** The first failed step, or null. */

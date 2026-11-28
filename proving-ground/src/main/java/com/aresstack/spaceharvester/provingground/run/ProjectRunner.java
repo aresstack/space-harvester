@@ -460,9 +460,18 @@ public final class ProjectRunner {
             try {
                 List<StepResult> results = new ArrayList<>();
                 for (JavaTestClass.Outcome outcome : JavaTestClass.run(code, hooks(null))) {
-                    String message = outcome.passed() ? null : message(outcome.failure());
-                    results.add(new StepResult(results.size(), description + " · " + outcome.method(),
-                            outcome.passed() ? StepResult.Status.PASSED : StepResult.Status.FAILED,
+                    String message = switch (outcome.result()) {
+                        case PASSED -> null;
+                        case FAILED -> message(outcome.failure());
+                        case SKIPPED, ABORTED -> outcome.reason();
+                    };
+                    StepResult.Status status = switch (outcome.result()) {
+                        case PASSED -> StepResult.Status.PASSED;
+                        case FAILED -> StepResult.Status.FAILED;
+                        case SKIPPED -> StepResult.Status.SKIPPED;
+                        case ABORTED -> StepResult.Status.ABORTED;
+                    };
+                    results.add(new StepResult(results.size(), description + " · " + outcome.method(), status,
                             outcome.millis(), message == null ? null : variables.redact(message.strip())));
                 }
                 return new RunResult(entry.name(), results, null, null);

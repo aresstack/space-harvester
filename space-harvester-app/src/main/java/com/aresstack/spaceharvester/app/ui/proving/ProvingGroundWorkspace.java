@@ -2150,7 +2150,8 @@ public final class ProvingGroundWorkspace extends JPanel {
             return switch (step.status()) {
                 case PASSED -> "✓ " + step.durationMillis() + " ms";
                 case FAILED -> "✗ " + step.error();
-                case SKIPPED -> "○ übersprungen";
+                case SKIPPED -> "○ übersprungen" + (step.error() == null ? "" : ": " + step.error());
+                case ABORTED -> "⊘ abgebrochen" + (step.error() == null ? "" : ": " + step.error());
             };
         }
 

@@ -263,7 +263,7 @@ public final class JUnitExport {
             throw new IllegalStateException("nicht als JUnit-Test ausführbar: " + String.join(" · ", result.notExported()));
         }
         for (JavaTestClass.Outcome outcome : JavaTestClass.run(result.source(), hooks)) {
-            if (!outcome.passed()) {
+            if (outcome.result() == JavaTestClass.Result.FAILED) {
                 throw outcome.failure();
             }
         }
