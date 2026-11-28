@@ -25,7 +25,6 @@ import java.util.function.Consumer;
 final class WordHitsPanel extends JPanel {
 
     static final String NO_WORDS = "Keine Wörter gefunden";
-    static final String ROW_TIP = "Klick zeigt die Seiten mit diesem Wort, Doppelklick öffnet die erste";
     static final String PREVIEW_CLICK = "; ein Klick zeigt die Seite in der Vorschau.";
 
     /** Führt Arbeit im Hintergrund aus und meldet das Ergebnis auf dem EDT; in Tests sofort. */
@@ -66,7 +65,6 @@ final class WordHitsPanel extends JPanel {
         this.onStatus = Objects.requireNonNull(onStatus, "onStatus");
         this.onProblem = Objects.requireNonNull(onProblem, "onProblem");
         setOpaque(false);
-        table.setToolTipText(ROW_TIP);
         table.setAutoCreateRowSorter(false);
         table.addMouseListener(new MouseAdapter() {
             @Override
