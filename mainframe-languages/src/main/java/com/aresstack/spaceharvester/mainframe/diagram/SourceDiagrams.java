@@ -108,6 +108,20 @@ public final class SourceDiagrams {
     public static Result generate(String content, String sourceName, Optional<SourceLanguage> language,
             DiagramType type, int mindmapDepth, boolean collapsed, boolean autoCollapse, SourceResolver resolver,
             Outline preparedOutline, boolean ai) {
+        return generate(content, sourceName, language, type, mindmapDepth, collapsed, autoCollapse, resolver,
+                preparedOutline, ai, null);
+    }
+
+    /** Fortschritt der KI-Fragen eines Diagramms: so viele beantwortet von so vielen. */
+    @FunctionalInterface
+    public interface Progress {
+        void answered(int done, int total);
+    }
+
+    /** Wie oben; {@code progress} (darf {@code null} sein) hört, wie viele KI-Fragen schon beantwortet sind. */
+    public static Result generate(String content, String sourceName, Optional<SourceLanguage> language,
+            DiagramType type, int mindmapDepth, boolean collapsed, boolean autoCollapse, SourceResolver resolver,
+            Outline preparedOutline, boolean ai, Progress progress) {
         if (content == null || content.isEmpty()) {
             return new Result(Optional.empty(), type, collapsed);
         }
@@ -140,7 +154,7 @@ public final class SourceDiagrams {
             // Parallel statt nacheinander (Angelo 28.11.2026): erst ohne Warten zeichnen und dabei alle Fragen an die
             // KI sammeln, sie dann gleichzeitig stellen (so viele, wie der Dienst parallel erlaubt), dann mit den
             // Antworten zeichnen; die zweite Runde nimmt die gesammelten Antworten.
-            ParallelLabels parallel = new ParallelLabels(summarizer);
+            ParallelLabels parallel = new ParallelLabels(summarizer, progress);
             draw.apply(FlowLabels.of(content, once, parallel, layout));
             parallel.askAll();
             return draw.apply(FlowLabels.of(content, once, parallel, layout));
@@ -168,7 +182,7 @@ public final class SourceDiagrams {
             if (procedure != null) {
                 boolean compact = collapsed
                         || autoCollapse && procedure.nodes().size() > OutlineToMermaidConverter.COLLAPSE_THRESHOLD;
-                String mermaid = CobolControlFlowDiagram.render(procedure, labels, compact) + labels.notes();
+                String mermaid = CobolControlFlowDiagram.render(procedure, labels, compact);
                 return new Result(Optional.of(mermaid), DiagramType.FLOWCHART, compact, labels.details());
             }
         }
@@ -210,7 +224,7 @@ public final class SourceDiagrams {
         }
         if (result != null && produced == DiagramType.FLOWCHART && !result.isBlank()) {
             // Erklärbox neben dem Ablauf (nur mit Erklärungen der KI)
-            result = (result.endsWith("\n") ? result : result + "\n") + labels.notes();
+            result = (result.endsWith("\n") ? result : result + "\n");
         }
         return new Result(Optional.ofNullable(result).filter(s -> !s.trim().isEmpty()), produced, compact,
                 labels.details());

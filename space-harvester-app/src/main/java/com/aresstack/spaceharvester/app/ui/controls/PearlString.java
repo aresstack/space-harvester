@@ -51,6 +51,15 @@ public final class PearlString {
     /** Die Gruppen von oben nach unten: die Knopfleiste ({@link #RAIL}) und jede Kugel mit ihrem Namen. */
     private final List<String> units = new ArrayList<>(List.of(RAIL));
     private final Map<String, SegmentedToggle> views = new HashMap<>();
+    /**
+     * Gruppen, die mit der Gruppe vor ihnen ({@link #units}) zu einer Leiste gefügt sind (Angelo 28.11.2026: eine
+     * Kugel auf einer anderen abgelegt): Sie stehen ohne Abstand untereinander, und von ihnen ist höchstens ein
+     * Bereich offen.
+     */
+    private final Set<String> joined = new java.util.HashSet<>();
+    /** Vor dem Eintrag einer Gruppe in {@link #placement}: Sie ist mit der davor gefügt. */
+    public static final String JOINED = "+";
+    private Runnable railYield = () -> { };
     private final Set<String> open = new LinkedHashSet<>();
     private final Set<String> kept = new java.util.HashSet<>();
     private final List<Runnable> listeners = new ArrayList<>();
@@ -160,6 +169,12 @@ public final class PearlString {
     /** Die Werkzeuge stehen zunächst alle in {@code rail}. */
     public PearlString(SegmentedToggle rail) {
         this.rail = rail;
+        // Mit der Leiste gefügte Kugeln: Wählt die Leiste etwas, gehen ihre Bereiche zu.
+        rail.onSelect(chosen -> {
+            if (closeMates(RAIL)) {
+                changed();
+            }
+        });
         column.rebuild();
     }
 
@@ -393,11 +408,140 @@ public final class PearlString {
         if (shown) {
             open.add(name);
             views.get(name).show(name);
+            // In einer gefügten Leiste ist höchstens ein Bereich offen.
+            closeMates(name);
         } else {
             open.remove(name);
             views.get(name).clear();
         }
         changed();
+    }
+
+    /**
+     * Die Knopfleiste soll keine Wahl mehr zeigen, weil eine mit ihr gefügte Kugel ihren Bereich öffnet: Der
+     * Aufrufer klappt den Bereich der Leiste zu.
+     */
+    public void onRailYield(Runnable yield) {
+        this.railYield = yield;
+    }
+
+    /** Die Gruppen der Leiste, zu der diese Gruppe gefügt ist, von oben nach unten; allein nur sie selbst. */
+    public List<String> run(String unit) {
+        int at = units.indexOf(unit);
+        if (at < 0) {
+            return List.of();
+        }
+        int from = at;
+        while (from > 0 && joined.contains(units.get(from))) {
+            from--;
+        }
+        int to = at + 1;
+        while (to < units.size() && joined.contains(units.get(to))) {
+            to++;
+        }
+        return List.copyOf(units.subList(from, to));
+    }
+
+    /** Schließt, was in der Leiste von {@code unit} sonst noch offen ist; sagt, ob eine Kugel zuging. */
+    private boolean closeMates(String unit) {
+        boolean closed = false;
+        for (String mate : run(unit)) {
+            if (mate.equals(unit)) {
+                continue;
+            }
+            if (RAIL.equals(mate)) {
+                if (rail.selected() != null) {
+                    railYield.run();
+                }
+            } else if (open.remove(mate)) {
+                views.get(mate).clear();
+                closed = true;
+            }
+        }
+        return closed;
+    }
+
+    /** Nimmt eine Gruppe aus der Reihenfolge; war sie der Anfang einer gefügten Leiste, ist es nun die nächste. */
+    private void take(String unit) {
+        int at = units.indexOf(unit);
+        if (at < 0) {
+            return;
+        }
+        if (!joined.remove(unit) && at + 1 < units.size() && joined.remove(units.get(at + 1))
+                && seats.containsKey(unit)) {
+            // Die Leiste bleibt, wo sie saß.
+            seats.put(units.get(at + 1), seats.get(unit));
+        }
+        units.remove(at);
+    }
+
+    /** Stellt eine Gruppe an einen Platz; mitten in einer gefügten Leiste gehört sie zu ihr. */
+    private void put(String unit, int index) {
+        int at = Math.max(0, Math.min(units.size(), index));
+        if (at < units.size() && joined.contains(units.get(at))) {
+            joined.add(unit);
+        }
+        units.add(at, unit);
+    }
+
+    /**
+     * Fügt die Gruppe {@code unit} (eine Kugel oder die Knopfleiste) mit der Gruppe {@code target} zu einer Leiste,
+     * direkt unter ihr ({@code below}) oder über ihr. Sind danach mehrere Bereiche offen, bleibt der oberste.
+     */
+    public void join(String unit, String target, boolean below) {
+        if (unit.equals(target) || !units.contains(unit) || !units.contains(target)) {
+            return;
+        }
+        take(unit);
+        int at = units.indexOf(target);
+        if (below) {
+            units.add(at + 1, unit);
+            joined.add(unit);
+        } else {
+            units.add(at, unit);
+            if (joined.contains(target)) {
+                joined.add(unit);
+            } else {
+                joined.add(target);
+                if (seats.containsKey(target)) {
+                    seats.put(unit, seats.get(target));
+                }
+            }
+        }
+        keepTopOpen(unit);
+        changed();
+    }
+
+    /** In der Leiste von {@code unit} bleibt der oberste offene Bereich, die anderen gehen zu. */
+    private void keepTopOpen(String unit) {
+        for (String mate : run(unit)) {
+            if (RAIL.equals(mate) ? rail.selected() != null : open.contains(mate)) {
+                closeMates(mate);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Der Platz für eine frei abgelegte Gruppe {@code self} (oder ein neues Symbol, {@code null}), gezählt ohne sie:
+     * nie mitten in einer gefügten Leiste, sondern hinter ihr, damit die Gruppe für sich bleibt.
+     */
+    private int apart(String self, int index) {
+        List<String> rest = new ArrayList<>(units);
+        Set<String> glued = new java.util.HashSet<>(joined);
+        int at = self == null ? -1 : rest.indexOf(self);
+        if (at >= 0) {
+            // Wie take: War sie der Anfang einer Leiste, ist es nun die nächste.
+            if (!glued.remove(self) && at + 1 < rest.size()) {
+                glued.remove(rest.get(at + 1));
+            }
+            rest.remove(at);
+        }
+        int place = Math.max(0, Math.min(rest.size(), index));
+        while (place < rest.size() && glued.contains(rest.get(place))) {
+            place++;
+        }
+        return place;
     }
 
     /** Schließt die Bereiche aller Kugeln. */
@@ -444,9 +588,10 @@ public final class PearlString {
         view.onAgain(chosen -> open(chosen, false));
         dress(view, name);
         views.put(name, view);
-        units.add(Math.max(0, Math.min(units.size(), index)), name);
+        put(name, index);
         if (shown) {
             open.add(name);
+            closeMates(name);
         }
     }
 
@@ -470,7 +615,7 @@ public final class PearlString {
             return;
         }
         boolean wasOpen = open.remove(name);
-        units.remove(name);
+        take(name);
         views.remove(name);
         rail.segment(name, tools.get(name).icon, index);
         dress(rail, name);
@@ -487,9 +632,13 @@ public final class PearlString {
             return;
         }
         int before = units.indexOf(unit);
-        units.remove(unit);
-        units.add(Math.max(0, Math.min(units.size(), index)), unit);
-        if (units.indexOf(unit) != before) {
+        Set<String> joinedBefore = new java.util.HashSet<>(joined);
+        take(unit);
+        put(unit, index);
+        if (units.indexOf(unit) != before || !joined.equals(joinedBefore)) {
+            if (!RAIL.equals(unit) && open.contains(unit)) {
+                closeMates(unit);
+            }
             changed();
         }
     }
@@ -522,7 +671,7 @@ public final class PearlString {
         boolean wasOpen;
         if (views.containsKey(name)) {
             wasOpen = open.remove(name);
-            units.remove(name);
+            take(name);
             views.remove(name);
             guests.remove(name);
         } else if (tools.containsKey(name) && rail.names().contains(name) && !stays(name)) {
@@ -615,6 +764,7 @@ public final class PearlString {
             if (text.length() > 0) {
                 text.append(',');
             }
+            text.append(joined.contains(unit) ? JOINED : "");
             if (RAIL.equals(unit)) {
                 text.append(RAIL);
             } else {
@@ -644,10 +794,17 @@ public final class PearlString {
         boolean railSeen = false;
         for (String part : placement.split(",")) {
             String[] fields = part.trim().split(":");
+            boolean glued = fields[0].startsWith(JOINED);
+            if (glued) {
+                fields[0] = fields[0].substring(JOINED.length());
+            }
             if (RAIL.equals(fields[0])) {
                 // Die Leiste steht hinter allem, was bis hierher Kugel wurde.
-                units.remove(RAIL);
+                take(RAIL);
                 units.add(RAIL);
+                if (glued && units.size() > 1) {
+                    joined.add(RAIL);
+                }
                 railSeen = true;
                 continue;
             }
@@ -665,6 +822,9 @@ public final class PearlString {
                     continue;
                 }
                 origin.move(names.get(number), this, units.size());
+                if (glued && units.size() > 1 && units.get(units.size() - 1).equals(names.get(number))) {
+                    joined.add(names.get(number));
+                }
                 // Gemerkt ist, ob der Bereich offen war; die Auswahl in der Leiste zählt hier nicht.
                 open(names.get(number), fields.length > 1 && "1".equals(fields[1]));
             } catch (NumberFormatException unreadable) {
@@ -672,8 +832,17 @@ public final class PearlString {
             }
         }
         if (!railSeen) {
-            units.remove(RAIL);
+            take(RAIL);
             units.add(0, RAIL);
+        }
+        // Auch wiederhergestellt ist in jeder gefügten Leiste höchstens ein Bereich offen: Die Leiste kann ihre Wahl
+        // aus einer anderen Perspektive mitbringen, und eine Kugel ging auf, bevor ihre Leiste vollständig war.
+        Set<String> seen = new java.util.HashSet<>();
+        for (String unit : List.copyOf(units)) {
+            if (seen.add(unit)) {
+                seen.addAll(run(unit));
+                keepTopOpen(unit);
+            }
         }
         changed();
     }
@@ -711,6 +880,25 @@ public final class PearlString {
             return;
         }
         String self = !here ? null : views.containsKey(name) ? name : fixed ? RAIL : null;
+        // Angelo 28.11.2026: Auf einer anderen Gruppe abgelegt (einer Kugel oder der Leiste, in die das Symbol nicht
+        // gehört), fügen sich beide zu einer Leiste, in der höchstens ein Bereich offen ist.
+        for (String unit : List.copyOf(units)) {
+            Component other = RAIL.equals(unit) ? rail : views.get(unit);
+            // Nur auf der Gruppe selbst: Daneben im Arbeitsbereich losgelassen, bleibt das Symbol für sich.
+            if (!near || unit.equals(self) || other.getHeight() <= 0 || RAIL.equals(unit) && !railShown
+                    || point.y < other.getY() || point.y >= other.getY() + other.getHeight()) {
+                continue;
+            }
+            boolean below = point.y >= other.getY() + other.getHeight() / 2;
+            if (!here) {
+                from.move(name, this, units.size());
+            } else if (self == null) {
+                detach(name, units.size());
+            }
+            join(self != null ? self : name, unit, below);
+            column.revalidate();
+            return;
+        }
         // Angelo 28.11.2026: Nur die Reihenfolge zählt. Getauscht wird erst, wenn das Symbol unter (oder über) der
         // Mitte einer anderen Gruppe losgelassen wird, sie also überspringt; sonst bleibt die Reihenfolge.
         int index = 0;
@@ -735,6 +923,7 @@ public final class PearlString {
             int seat = (int) Math.round(point.y * (double) SEAT_SCALE / column.getHeight());
             seats.put(self != null ? self : name, Math.max(0, Math.min(SEAT_SCALE, seat)));
         }
+        index = apart(self, index);
         if (!here) {
             from.move(name, this, index);
         } else if (self != null) {
@@ -868,17 +1057,66 @@ public final class PearlString {
             return parts;
         }
 
+        /**
+         * Die sichtbaren Teile, je gefügter Leiste zusammen: Was mit der Gruppe davor gefügt ist, steht ohne Abstand
+         * unter ihr, und die Enden dazwischen sind gerade.
+         */
+        private List<List<Component>> blocks() {
+            List<Component> visible = parts();
+            List<List<Component>> blocks = new ArrayList<>();
+            List<Component> current = null;
+            for (String unit : units) {
+                Component part = RAIL.equals(unit) ? rail : views.get(unit);
+                if (!joined.contains(unit)) {
+                    current = null;
+                }
+                if (part == null || !visible.contains(part)) {
+                    continue;
+                }
+                if (current == null) {
+                    current = new ArrayList<>();
+                    blocks.add(current);
+                }
+                current.add(part);
+            }
+            for (List<Component> block : blocks) {
+                for (int index = 0; index < block.size(); index++) {
+                    ((SegmentedToggle) block.get(index)).joins(index > 0, index < block.size() - 1);
+                }
+            }
+            return blocks;
+        }
+
+        private static int heightOf(List<Component> block) {
+            int height = 0;
+            for (Component part : block) {
+                height += part.getPreferredSize().height;
+            }
+            return height;
+        }
+
+        /** Stellt die Teile einer Leiste ohne Abstand untereinander, ab {@code top}. */
+        private void seat(List<Component> block, int top) {
+            int y = top;
+            for (Component part : block) {
+                Dimension size = part.getPreferredSize();
+                part.setBounds((getWidth() - size.width + 1) / 2, y, size.width, size.height);
+                y += size.height;
+            }
+        }
+
         @Override
         public Dimension getPreferredSize() {
             int width = 0;
             int height = 0;
-            List<Component> parts = parts();
-            for (Component part : parts) {
-                Dimension size = part.getPreferredSize();
-                width = Math.max(width, size.width);
-                height += size.height;
+            List<List<Component>> blocks = blocks();
+            for (List<Component> block : blocks) {
+                for (Component part : block) {
+                    width = Math.max(width, part.getPreferredSize().width);
+                }
+                height += heightOf(block);
             }
-            return new Dimension(width, height + GAP * Math.max(0, parts.size() - 1));
+            return new Dimension(width, height + GAP * Math.max(0, blocks.size() - 1));
         }
 
         @Override
@@ -886,33 +1124,38 @@ public final class PearlString {
             rail.setBounds(0, 0, 0, 0);
             // Gestreckt über die Länge eines Trenners (oder zugeklappt über dieselbe Länge am Fensterrand).
             boolean stretched = getHeight() > getPreferredSize().height;
-            List<Component> parts = parts();
+            List<List<Component>> blocks = blocks();
             if (!stretched) {
                 int y = 0;
-                for (Component part : parts) {
-                    Dimension size = part.getPreferredSize();
-                    part.setBounds((getWidth() - size.width + 1) / 2, y, size.width, size.height);
-                    y += size.height + GAP;
+                for (List<Component> block : blocks) {
+                    seat(block, y);
+                    y += heightOf(block) + GAP;
                 }
                 laidOut.run();
                 return;
             }
-            // Angelo 28.11.2026: Keine vorgegebene Höhe. Jedes Teil bleibt, wo es zuletzt saß (oder losgelassen
-            // wurde); nur zwei Dinge gelten: Ein Teil mit offenem Bereich steht neben diesem Bereich (ein Trenner
-            // schiebt es also mit, und es bleibt dort, wenn der Trenner zurückgeht), und die Teile stehen in der
+            // Angelo 28.11.2026: Keine vorgegebene Höhe. Jede Leiste oder Kugel bleibt, wo sie zuletzt saß (oder
+            // losgelassen wurde); nur zwei Dinge gelten: Mit offenem Bereich steht sie neben diesem Bereich (ein
+            // Trenner schiebt sie also mit, und sie bleibt dort, wenn der Trenner zurückgeht), und alle stehen in der
             // Reihenfolge der Kette untereinander. Was noch nie saß, beginnt mittig an seinem Bereich oder teilt
             // sich die Länge in der Reihenfolge der Kette.
-            int count = parts.size();
+            int count = blocks.size();
             int[] tops = new int[count];
             int[] heights = new int[count];
             boolean[] beside = new boolean[count];
             boolean moved = false;
             for (int index = 0; index < count; index++) {
-                Component part = parts.get(index);
-                String unit = unitOf(part);
-                String tool = toolOf(part);
-                int[] area = tool == null ? null : span.apply(tool);
-                heights[index] = part.getPreferredSize().height;
+                List<Component> block = blocks.get(index);
+                String unit = unitOf(block.get(0));
+                int[] area = null;
+                for (Component part : block) {
+                    String tool = toolOf(part);
+                    area = tool == null ? null : span.apply(tool);
+                    if (area != null) {
+                        break;
+                    }
+                }
+                heights[index] = heightOf(block);
                 Integer seat = seats.get(unit);
                 int middle = seat != null ? (int) Math.round(seat * (double) getHeight() / SEAT_SCALE)
                         : area != null ? (area[0] + area[1]) / 2 : (2 * index + 1) * getHeight() / (2 * count);
@@ -960,9 +1203,7 @@ public final class PearlString {
                 free = tops[index] + heights[index] + GAP;
             }
             for (int index = 0; index < count; index++) {
-                Component part = parts.get(index);
-                Dimension size = part.getPreferredSize();
-                part.setBounds((getWidth() - size.width + 1) / 2, tops[index], size.width, size.height);
+                seat(blocks.get(index), tops[index]);
             }
             if (moved) {
                 seatsChanged.run();

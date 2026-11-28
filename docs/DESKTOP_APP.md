@@ -259,6 +259,12 @@ Dinge: Eine Gruppe mit offenem Bereich steht neben ihm (ein waagerechter Trenner
 sie bleibt dort, wenn er zurückgeht), und die Gruppen stehen in der Reihenfolge ihrer Bereiche untereinander, nie
 überkreuzt. Die Plätze tauschen erst, wenn eine Kugel (oder die Leiste aus einem Symbol) unter bzw. über der Mitte einer
 anderen losgelassen wird, sie also überspringt; die Größen bleiben.
+Fügen (Angelo, 28.11.2026, `PearlString.join`, `run`): Eine Kugel auf einer anderen Gruppe abgelegt (einer Kugel oder
+der Knopfleiste, in die sie nicht gehört, etwa der Chat am linken Rand) fügt sich mit ihr zu einer Leiste: ohne Abstand
+untereinander, die Enden dazwischen gerade (`SegmentedToggle.joins`). In einer gefügten Leiste ist höchstens ein
+Bereich offen; waren beim Fügen mehrere offen, bleibt der oberste. Öffnet eine gefügte Kugel ihren Bereich, gibt die
+Knopfleiste ihre Wahl ab (`onRailYield`), und wählt die Leiste, geht der Bereich der Kugel zu. Ein herausgezogenes
+Symbol ist wieder eine eigene Kugel. Gemerkt mit `+` vor dem Eintrag der gefügten Gruppe (`R,+*0:1`).
 Kugeln sind wie die Leiste leicht durchscheinend und unter der Maus voll deckend. Reihenfolge, Kugeln und ihre
 offenen Bereiche sind gemerkt (`sidebar.right.pearls`). Noch nicht gebaut: Kugeln an den linken Rand verschieben und die
 Symbole der linken Leiste herausziehen.
@@ -635,3 +641,5 @@ nennen und das Core-JAR kein Fat-JAR ist. Für Maven-Nutzer mit transitiven Abh�
 - Versionierte Releases werden nie überschrieben. Frühere rollierende Releases (`beta`,
   `chatgpt-compatible`), die Einzel-Betas `v<x.y.z>-beta.<N>` und `v0.1.0-alpha.1` löscht der main-Lauf (Git-Tags
   bleiben).
+
+NDV: Navigation links, Mitte zum Lesen (Angelo, 29.11.2026, `NdvBrowser.arrangeNavigation`): Die Objekte einer Bibliothek stehen nicht mehr über dem Quelltext, sondern in der linken Seitenleiste unter der Zeile **Bibliothek X**. Ein Klick auf die Zeile klappt die Liste der Bibliotheken darüber auf und zu (`deck.ndv.libraries.open`); wer eine Bibliothek wählt, klappt sie zu, wer im Feld „Bibliothek filtern“ tippt, klappt sie auf. Ohne gewählte Bibliothek füllt die Liste die Leiste. Die Mitte zeigt nur Adresszeile und Quelltext. Die Werkzeuge der Sitzung (Liste/Nach Art als Symbole, Details, Verknüpfen, Gesperrte ausblenden, Index, Neu laden) stehen im Fuß der linken Leiste, den die Perlen freigeräumt haben, nicht mehr oben rechts in der Reiterleiste; „Gruppen auf/zu“ steht rechts in der Zeile der Bibliothek über dem Baum. Mit den Pfeiltasten gewählt, bleibt die Liste der Bibliotheken stehen.

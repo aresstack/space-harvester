@@ -179,6 +179,41 @@ class NdvWorkspaceTest {
             collectTips(browser.tools(), above);
             assertThat(above).noneMatch(beside::contains);
         });
+        // Angelo 29.11.2026: Die Navigation steht links, die Mitte gehört dem Lesen. Die Objekte liegen in der
+        // Seitenleiste unter der aufklappbaren Zeile der Bibliothek, die Werkzeuge im Fuß der Leiste.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.Container side = SwingUtilities.getAncestorOfClass(
+                    EditorSideBar.class, browser.navigation());
+            assertThat(side).isNotNull();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.tools(), side)).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.pathField(), side)).isFalse();
+            // Das Tippen im Filter oben hat die Liste aufgeklappt; zugeklappt bleiben die Objekte allein.
+            assertThat(browser.librariesOpen()).isTrue();
+            browser.librariesOpen(false);
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isFalse();
+            browser.librariesOpen(true);
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
+            browser.librariesOpen(false);
+        });
+        // Review zu #1829: Mit den Pfeiltasten gewählt, bleibt die Liste der Bibliotheken stehen (sonst verlöre sie
+        // den Fokus), und der Fuß ist in beiden Ansichten gleich breit, weil Gruppen auf/zu in der Kopfzeile stehen.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.event.KeyEvent down = new java.awt.event.KeyEvent(browser.libraryFilter(),
+                    java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
+                    java.awt.event.KeyEvent.VK_DOWN, java.awt.event.KeyEvent.CHAR_UNDEFINED);
+            for (java.awt.event.KeyListener listener : browser.libraryFilter().getKeyListeners()) {
+                listener.keyPressed(down);
+            }
+            assertThat(browser.librariesOpen()).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
+            browser.librariesOpen(false);
+            int width = browser.tools().getPreferredSize().width;
+            browser.viewToggle().select("Nach Art");
+            assertThat(browser.tools().getPreferredSize().width).isEqualTo(width);
+            browser.viewToggle().select("Liste");
+        });
         SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("*N0"));
         assertThat(browser.visibleObjects()).containsExactly("LAGERN01");
         SwingUtilities.invokeAndWait(() -> {
