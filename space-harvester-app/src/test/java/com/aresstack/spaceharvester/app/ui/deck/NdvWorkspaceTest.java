@@ -629,6 +629,19 @@ class NdvWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> browser.bookmarkStar().doClick());
         assertThat(new NdvNavigatorState().bookmarks("10.0.0.7"))
                 .containsExactly(new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("SYSTEM", ""));
+        // Angelo 28.11.2026: Die Lesezeichen stehen auch als Reiter „Favoriten“ in der Seitenleiste (als Kugel
+        // herausziehbar); ein Klick öffnet die Bibliothek.
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(browser.favorites().labels()).containsExactly("SYSTEM");
+            browser.selectSide(NdvBrowser.SIDE_FAVORITES);
+            assertThat(browser.sideTab()).isEqualTo(NdvBrowser.SIDE_FAVORITES);
+            browser.openLibrary("LAGER");
+        });
+        flush();
+        SwingUtilities.invokeAndWait(() -> browser.favorites().open(0));
+        flush();
+        assertThat(browser.visibleObjects()).containsExactly("MENU");
+        SwingUtilities.invokeAndWait(() -> browser.selectSide(NdvBrowser.SIDE_LIBRARIES));
         SwingUtilities.invokeAndWait(() -> browser.openBookmark(
                 new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("KASSE", "KASSE001.NSP")));
         flush();

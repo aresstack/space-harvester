@@ -77,10 +77,10 @@ class CobolJclBlocksTest {
 
         String compact = cobol(true, true);
 
-        assertThat(compact).contains("Beschreibung").contains("Frage");
+        assertThat(compact).contains("① Frage").doesNotContain("Beschreibung");
         assertThat(ai.codes).anySatisfy(code -> assertThat(code).contains("MOVE 1 TO WS-A")
                 .contains("MOVE WS-A TO WS-B"));
-        assertThat(cobol(true, false)).as("das erste Bild fragt keine KI").doesNotContain("Beschreibung");
+        assertThat(cobol(true, false)).as("das erste Bild fragt keine KI").doesNotContain("Frage");
     }
 
     @Test
@@ -123,12 +123,11 @@ class CobolJclBlocksTest {
         String compact = SourceDiagrams.generate(JCL, "SORT.jcl", Optional.of(SourceLanguage.JCL),
                 DiagramType.FLOWCHART, 0, true, false, null, null, true).mermaid().orElseThrow();
 
-        assertThat(flow).contains("STEP_STEP1[\"STEP1\\nPGM=SORT\\n① Frage")
-                .contains("erklaerung_1[\"① Beschreibung\"]");
-        assertThat(compact).contains("Beschreibung");
+        assertThat(flow).contains("STEP_STEP1[\"STEP1\\nPGM=SORT\\n① Frage").doesNotContain("erklaerung");
+        assertThat(compact).contains("① Frage");
         // Der Block nach dem Schritt kennt auch die EXEC-Zeile: welches Programm die Dateien benutzt
         assertThat(ai.codes).allSatisfy(code -> assertThat(code).contains("EXEC PGM=SORT").contains("SORTIN"));
-        assertThat(ai.purposes).anySatisfy(purpose -> assertThat(purpose).isEqualTo(FlowLabels.STEP_PURPOSE));
+        assertThat(ai.purposes).anySatisfy(purpose -> assertThat(purpose).isEqualTo(FlowLabels.STEP_TITLE_PURPOSE));
     }
 
     private static String cobol(boolean compact, boolean ai) {
@@ -150,6 +149,11 @@ class CobolJclBlocksTest {
 
         @Override
         public String summarize(String code, int maxLength, String purpose) {
+            // Die Titel der Blöcke und Schritte (die Fragen der Verzweigungen sehen die ganze Verzweigung)
+            if (!FlowLabels.DECISION_PURPOSE.equals(purpose)) {
+                codes.add(code);
+                purposes.add(purpose);
+            }
             return "Frage";
         }
 

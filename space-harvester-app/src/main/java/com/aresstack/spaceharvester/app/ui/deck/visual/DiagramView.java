@@ -172,6 +172,18 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         return sideTools;
     }
 
+    /**
+     * Bearbeiten, Übersicht und die Diagrammarten in der Fußleiste der Seitenleiste statt oben im Reiter (Angelo
+     * 28.11.2026: der Platz oben gehört der Erklärung).
+     */
+    @Override
+    public JComponent footTools() {
+        return editor.sidePanelsDetached() ? iconRow : null;
+    }
+
+    /** Die Symbolknöpfe der Ansicht (Bearbeiten, Übersicht, Diagrammarten). */
+    private JComponent iconRow;
+
     /** Ob der Editor Mermaid-Quelltext zeigt (Endung oder erstes Wort), dann wird er direkt gezeichnet. */
     static boolean isMermaid(DocumentEditor editor) {
         String name = editor.session().name().toLowerCase(java.util.Locale.ROOT);
@@ -212,7 +224,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
         header.setOpaque(false);
         header.setBorder(new EmptyBorder(4, 4, 4, 4));
-        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        JPanel row = new JPanel(new FlowLayout(editor.sidePanelsDetached() ? FlowLayout.CENTER : FlowLayout.LEFT, 2, 0));
         row.setOpaque(false);
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
 
@@ -252,80 +264,123 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 row.add(button);
             }
         }
-        header.add(row);
-
-        if (!mermaid) {
-            JPanel depth = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-            depth.setOpaque(false);
-            depth.setAlignmentX(Component.LEFT_ALIGNMENT);
-            JLabel label = Comic.caption("Mindmap-Tiefe");
-            label.setToolTipText("Rekursionstiefe für externe Aufrufe in der Mindmap (0 = keine Rekursion)");
-            javax.swing.JComboBox<Integer> choice = Comic.combo();
-            for (int value = 0; value <= 10; value++) {
-                choice.addItem(value);
-            }
-            choice.setSelectedItem(mindmapDepth);
-            choice.setToolTipText("0 = flach, 1 = direkte Aufrufe, 2+ = rekursiv");
-            choice.getAccessibleContext().setAccessibleName("Mindmap-Tiefe");
-            choice.addActionListener(e -> {
-                int value = choice.getSelectedItem() instanceof Integer chosen ? chosen : mindmapDepth;
-                if (value != mindmapDepth) {
-                    mindmapDepth = value;
-                    AppState.shared().put(DEPTH_KEY, value);
-                    if (type == DiagramType.MINDMAP) {
-                        generate();
-                    }
-                }
-            });
-            depth.add(label);
-            depth.add(choice);
-            header.add(depth);
+        iconRow = row;
+        if (!editor.sidePanelsDetached()) {
+            // Ohne Seitenleiste des Arbeitsbereichs (etwa FTP) gibt es keine gemeinsame Fußleiste: oben im Reiter
+            header.add(row);
         }
 
-        JPanel body = new JPanel();
-        body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-        body.setBorder(new EmptyBorder(4, 4, 8, 4));
-        body.setOpaque(false);
-        javax.swing.JTextArea details = diagram.getDetailArea();
-        details.setFont(Comic.regular(12.5f));
-        details.setBackground(AppColors.of("comic.fieldBg"));
-        details.setBorder(new EmptyBorder(4, 6, 4, 6));
-        JComponent detail = Comic.scroll(details);
-        detail.setBorder(Comic.fieldBorder());
-        detail.setMaximumSize(new Dimension(Integer.MAX_VALUE, 120));
-        detail.setPreferredSize(new Dimension(200, 90));
-        detail.setAlignmentX(Component.LEFT_ALIGNMENT);
-        body.add(detail);
-        body.add(Box.createVerticalStrut(6));
+        // Die Erklärung des gewählten Blocks in voller Höhe, als Markdown wie im Chat (Angelo 28.11.2026)
+        JPanel holder = new com.aresstack.spaceharvester.app.ui.controls.ScrollColumn(new BorderLayout());
+        holder.setBorder(new EmptyBorder(6, 8, 8, 8));
+        holder.add(explanationView, BorderLayout.NORTH);
+        javax.swing.JScrollPane detail = Comic.scroll(holder);
+        detail.setBorder(BorderFactory.createEmptyBorder());
+        detail.setHorizontalScrollBarPolicy(javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        explanationScroll = detail;
+        showMarkdown(START_TEXT);
+        diagram.setDetailChangeListener(this::detailChanged);
+
+        JPanel foot = new JPanel();
+        foot.setLayout(new BoxLayout(foot, BoxLayout.Y_AXIS));
+        foot.setBorder(new EmptyBorder(4, 4, 6, 4));
+        foot.setOpaque(false);
         JPanel edit = diagram.getEditPanel();
         edit.setOpaque(false);
         edit.setAlignmentX(Component.LEFT_ALIGNMENT);
-        body.add(edit);
-        body.add(Box.createVerticalStrut(4));
+        foot.add(edit);
         JLabel status = diagram.getStatusLabel();
         status.setFont(Comic.regular(12f));
         status.setForeground(Comic.MUTED);
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
-        body.add(status);
-        body.add(Box.createVerticalStrut(6));
-        body.add(advanced());
+        // Abgeschnittener Text der Statuszeile ganz im Tooltip
+        status.addPropertyChangeListener("text", e -> status.setToolTipText(status.getText() == null
+                || status.getText().isBlank() ? null : status.getText()));
+        foot.add(status);
 
         JPanel tools = new JPanel(new BorderLayout());
         tools.setOpaque(false);
         tools.add(header, BorderLayout.NORTH);
-        tools.add(Comic.scroll(body), BorderLayout.CENTER);
+        tools.add(detail, BorderLayout.CENTER);
+        tools.add(foot, BorderLayout.SOUTH);
         return tools;
     }
 
-    /** „Erweitert“: Neu-Rastern beim Zoomen (in MainframeMate unter Einstellungen › Allgemein). */
-    private JComponent advanced() {
+    static final String START_TEXT = "Ein Klick auf einen Block im Diagramm zeigt hier seine Erklärung.";
+
+    private final com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView explanationView =
+            new com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView(
+                    com.aresstack.spaceharvester.app.ui.markdown.MarkdownTheme.forSurface(Comic.SURFACE),
+                    com.aresstack.spaceharvester.app.ui.markdown.DesktopLinkOpener.systemDefault(),
+                    com.aresstack.spaceharvester.app.ui.markdown.CachingMermaidImageRenderer.forChat());
+    private javax.swing.JScrollPane explanationScroll;
+    /** Ob der letzte Klick einen Block mit eigener Erklärung traf (sonst zeigt das Panel seine Angaben). */
+    private boolean ownDetail;
+
+    /** Text des Detailbereichs als Markdown, oben beginnend. */
+    private void showMarkdown(String markdown) {
+        explanationView.setMarkdown(markdown);
+        if (explanationScroll != null) {
+            SwingUtilities.invokeLater(() -> explanationScroll.getVerticalScrollBar().setValue(0));
+        }
+    }
+
+    /** Knoten ohne eigene Erklärung (Start, Lesebefehl …): die Angaben des Panels, als Quelltext gesetzt. */
+    private void detailChanged() {
+        if (!ownDetail) {
+            showMarkdown("```\n" + diagram.getDetailArea().getText().replace("```", "` ` `") + "\n```");
+        }
+    }
+
+    /**
+     * Die selten gebrauchten Einstellungen (Mindmap-Tiefe, Neu zeichnen ab Zoom-Änderung) im Ausklappmenü neben dem
+     * Auge statt dauernd im Seitenbereich (Angelo 28.11.2026).
+     */
+    void showOptions(Component anchor) {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
         JPanel box = new JPanel();
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
-        box.setOpaque(false);
-        box.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JButton disclosure = Comic.disclosure("Erweitert", "Weitere Einstellungen der Diagramm-Ansicht");
-        disclosure.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JPanel content = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        box.setBorder(new EmptyBorder(6, 8, 6, 8));
+        box.setBackground(Comic.SURFACE);
+        if (!mermaid) {
+            box.add(depthRow());
+        }
+        box.add(advanced());
+        menu.add(box);
+        menu.show(anchor, 0, anchor.getHeight());
+    }
+
+    private JComponent depthRow() {
+        JPanel depth = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        depth.setOpaque(false);
+        depth.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel label = Comic.caption("Mindmap-Tiefe");
+        label.setToolTipText("Rekursionstiefe für externe Aufrufe in der Mindmap (0 = keine Rekursion)");
+        javax.swing.JComboBox<Integer> choice = Comic.combo();
+        for (int value = 0; value <= 10; value++) {
+            choice.addItem(value);
+        }
+        choice.setSelectedItem(mindmapDepth);
+        choice.setToolTipText("0 = flach, 1 = direkte Aufrufe, 2+ = rekursiv");
+        choice.getAccessibleContext().setAccessibleName("Mindmap-Tiefe");
+        choice.addActionListener(e -> {
+            int value = choice.getSelectedItem() instanceof Integer chosen ? chosen : mindmapDepth;
+            if (value != mindmapDepth) {
+                mindmapDepth = value;
+                AppState.shared().put(DEPTH_KEY, value);
+                if (type == DiagramType.MINDMAP) {
+                    generate();
+                }
+            }
+        });
+        depth.add(label);
+        depth.add(choice);
+        return depth;
+    }
+
+    /** Neu-Rastern beim Zoomen (in MainframeMate unter Einstellungen › Allgemein). */
+    private JComponent advanced() {
+        JPanel content = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
         content.setOpaque(false);
         content.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel label = Comic.caption("Neu zeichnen ab Zoom-Änderung (%)");
@@ -345,16 +400,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         });
         content.add(label);
         content.add(spinner);
-        content.setVisible(false);
-        disclosure.addActionListener(e -> {
-            boolean open = !Comic.disclosed(disclosure);
-            Comic.disclose(disclosure, open);
-            content.setVisible(open);
-            box.revalidate();
-        });
-        box.add(disclosure);
-        box.add(content);
-        return box;
+        return content;
     }
 
     private void showCollapse() {
@@ -398,6 +444,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         podcast.close();
         whenShown = null;
         ticket++;
+        cancelPending();
     }
 
     // ---- Podcast-Ansicht -------------------------------------------------------------------------------------------
@@ -573,8 +620,14 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                             wanted, false);
                 }
                 VisualAction.takeLabelProblem();
+                // Statt „Initialisierung“ steht da, wie weit die KI ist
                 SourceDiagrams.Result made = SourceDiagrams.generate(text, name, language, wanted, depth, compact,
-                        auto, targets, preparedOutline.get(), ai);
+                        auto, targets, preparedOutline.get(), ai, (done, total) -> SwingUtilities.invokeLater(() -> {
+                            if (mine == ticket) {
+                                diagram.setLoadingMessage("KI beschriftet das Diagramm: " + done + " von " + total
+                                        + " Antworten");
+                            }
+                        }));
                 if (made.type() != DiagramType.MINDMAP || made.mermaid().isEmpty()) {
                     return made;
                 }
@@ -612,7 +665,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 diagram.setMermaidSource(result.mermaid().get());
                 String labelProblem = VisualAction.takeLabelProblem();
                 diagram.getStatusLabel().setText(ai && labelProblem == null
-                        ? "Von der KI beschriftet. Klick auf einen Block erklärt ihn." : " ");
+                        ? "Von der KI beschriftet. Ein Klick auf einen Block erklärt ihn links." : " ");
                 if (result.type() != wanted && language.orElse(null) == SourceLanguage.COBOL
                         && (wanted == DiagramType.FLOWCHART || wanted == DiagramType.SEQUENCE)) {
                     plate.show("COBOL: Statische Struktur und Aufrufbeziehungen – der tatsächliche Ablauf "
@@ -634,27 +687,118 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     static final String ASK_IN_CHAT = "Gewählten Block im Chat erklären lassen (mit Zugriff auf Programme und Suche)";
 
     /**
-     * Detailbereich für einen angeklickten Knoten: Überschrift, die Erklärung der KI aus der Erklärbox und der
-     * Quelltext (Angelo 28.11.2026: im Knoten nur der kurze Titel, die Erklärung daneben).
+     * Detailbereich für einen angeklickten Knoten (Angelo 28.11.2026: die Erklärung gehört hierher, nicht als Notiz
+     * ins Diagramm): Schritt mit Nummer und Titel, die Zeilen, die Erklärung der KI und der Quelltext. Die Erklärung
+     * wird erst beim Klick erfragt, damit das Diagramm nicht auf sie wartet; ein zweiter Klick nimmt sie aus dem
+     * Zwischenspeicher der KI-Beschriftung.
      */
     private boolean explain(String nodeId) {
-        var detail = details.get(nodeId);
+        var detail = nodeId == null ? null : details.get(nodeId);
         selected = detail;
+        ownDetail = detail != null;
+        readAloud.explained(null); // ein neuer Klick löst das laufende Vorlesen ab
         if (detail == null) {
-            readAloud.explained(null);
+            cancelPending();
             return false;
         }
-        javax.swing.JTextArea area = diagram.getDetailArea();
-        StringBuilder text = new StringBuilder(detail.heading()).append("\n\n");
-        if (detail.explanation() != null) {
-            text.append(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.mark(detail.number())).append(' ')
-                    .append(detail.explanation()).append("\n\n");
+        var summarizer = com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter
+                .blockLabelSummarizer();
+        boolean ai = detail.purpose() != null && VisualAction.aiAvailable() && summarizer != null;
+        showDetail(detail, ai ? "KI erklärt den Abschnitt …" : null);
+        if (!ai) {
+            return true;
         }
-        text.append(detail.code());
-        area.setText(text.toString());
-        area.setCaretPosition(0);
-        readAloud.explained(detail.explanation());
+        int length = com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter.labelLayout()
+                .detailLength();
+        if (pending != null && pendingFor == detail && !pending.isDone()) {
+            return true; // dieselbe Frage läuft schon, ihre Antwort kommt hierher
+        }
+        cancelPending();
+        pendingFor = detail;
+        // Eigener Faden statt SwingWorker: eine langsame Antwort hält das Zeichnen von Diagrammen nicht auf, und eine
+        // überholte Frage wird abgebrochen statt nur ihre Antwort verworfen.
+        pending = EXPLAINING.submit(() -> {
+            VisualAction.takeLabelProblem();
+            String text = summarizer.describe(detail.code(), length, detail.purpose());
+            String problem = VisualAction.takeLabelProblem();
+            SwingUtilities.invokeLater(() -> explained(detail, text, problem));
+        });
         return true;
+    }
+
+    /** Die Erklärung von {@code detail} ist da (auf dem EDT); gilt nur, solange der Block gewählt ist. */
+    private void explained(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail, String text,
+            String problem) {
+        if (selected != detail) {
+            return; // inzwischen ein anderer Block gewählt
+        }
+        boolean explained = text != null && !text.isBlank();
+        showDetail(detail, explained ? text.strip()
+                : "Keine Erklärung" + (problem == null ? "" : " (" + problem + ")") + ".");
+        if (explained) {
+            readAloud.explained(text.strip());
+        }
+        if (explained && explainedListener != null) {
+            explainedListener.accept(text.strip());
+        }
+    }
+
+    private void cancelPending() {
+        if (pending != null) {
+            pending.cancel(true);
+        }
+        pending = null;
+        pendingFor = null;
+    }
+
+    /** Fragen nach Erklärungen, je Ansicht höchstens eine laufende (eine überholte wird abgebrochen). */
+    private static final java.util.concurrent.ExecutorService EXPLAINING =
+            java.util.concurrent.Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "diagramm-erklaerung");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private java.util.concurrent.Future<?> pending;
+    private com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail pendingFor;
+
+    private java.util.function.Consumer<String> explainedListener;
+
+    /**
+     * Hört die fertige Erklärung eines angeklickten Blocks, nur den reinen Text ohne Überschrift und Quelltext (etwa
+     * zum Vorlesen); auf dem EDT. {@code null} meldet ab.
+     */
+    void onExplained(java.util.function.Consumer<String> listener) {
+        explainedListener = listener;
+    }
+
+    /** Schreibt einen Block in den Detailbereich: Schritt, Zeilen, Erklärung ({@code null} = keine), Quelltext. */
+    private void showDetail(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
+            String explanation) {
+        showMarkdown(detailText(detail, explanation));
+    }
+
+    /**
+     * Text des Detailbereichs als Markdown: Schritt und Titel als Überschrift, die Zeilen, die Erklärung und der
+     * Quelltext als Codeblock. Die Nummer steht als „Schritt 3“ da, nicht als ③: das Kreiszeichen fehlt der Schrift
+     * des Seitenbereichs und erschien als Kästchen.
+     */
+    static String detailText(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
+            String explanation) {
+        StringBuilder text = new StringBuilder("### ");
+        if (detail.number() > 0) {
+            text.append("Schritt ").append(detail.number());
+            if (detail.title() != null) {
+                text.append(": ").append(detail.title());
+            }
+            text.append("\n\n*").append(detail.heading()).append("*\n\n");
+        } else {
+            text.append(detail.heading()).append("\n\n");
+        }
+        if (explanation != null) {
+            text.append(explanation).append("\n\n");
+        }
+        text.append("**Quelltext**\n\n```\n").append(detail.code().replace("```", "` ` `")).append("\n```\n");
+        return text.toString();
     }
 
     /**

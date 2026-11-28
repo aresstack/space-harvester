@@ -194,6 +194,99 @@ class PearlStringTest {
         });
     }
 
+    /**
+     * Angelo 28.11.2026: Keine vorgegebene Höhe. Eine Kugel bleibt, wo sie losgelassen wird; die Plätze tauschen erst,
+     * wenn sie eine andere überspringt; ihr offener Bereich schiebt sie mit, und sie bleibt, wenn er zurückgeht. Die
+     * Kugeln stehen immer in der Reihenfolge ihrer Bereiche, nie überkreuzt.
+     */
+    @Test
+    void ballsStayWhereTheyAreDroppedAndOnlyTheirOrderCounts() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            threeTools();
+            dock.detach(CHAT, 1);
+            dock.detach(JOBS, 2);
+            java.util.Map<String, int[]> areas = new java.util.HashMap<>();
+            dock.spans(areas::get);
+            int width = dock.column().getPreferredSize().width;
+            Runnable stretched = () -> {
+                dock.column().setSize(width, 600);
+                layoutAll(dock.column());
+            };
+            stretched.run();
+            Component chat = dock.button(CHAT).getParent();
+            Component jobs = dock.button(JOBS).getParent();
+            int half = chat.getHeight() / 2;
+            assertThat(chat.getY()).isLessThan(jobs.getY());
+
+            // Über der anderen Kugel losgelassen: nichts tauscht, die Kugel bleibt auf der Höhe des Loslassens.
+            int above = jobs.getY() - 30;
+            dock.drop(CHAT, new Point(5, above));
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL, CHAT, JOBS);
+            assertThat(chat.getY() + half).isCloseTo(above, org.assertj.core.data.Offset.offset(1));
+            int dropped = chat.getY();
+            stretched.run();
+            assertThat(chat.getY()).as("sie springt nicht").isEqualTo(dropped);
+
+            // Unter der anderen losgelassen: Sie überspringt sie, die Plätze tauschen; die andere bleibt, wo sie war.
+            int jobsAt = jobs.getY();
+            dock.drop(CHAT, new Point(5, 570));
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL, JOBS, CHAT);
+            assertThat(chat.getY() + half).isCloseTo(570, org.assertj.core.data.Offset.offset(1));
+            assertThat(jobs.getY()).isEqualTo(jobsAt);
+
+            // Offene Bereiche: Jede Kugel steht neben ihrem; wer schon daneben steht, rührt sich nicht.
+            dock.open(JOBS, true);
+            dock.open(CHAT, true);
+            areas.put(JOBS, new int[] {200, 400});
+            areas.put(CHAT, new int[] {400, 600});
+            stretched.run();
+            assertThat(jobs.getY() + jobs.getHeight()).as("an den unteren Rand ihres Bereichs geschoben")
+                    .isEqualTo(400);
+            assertThat(chat.getY() + half).isCloseTo(570, org.assertj.core.data.Offset.offset(1));
+            // Der Trenner geht hoch und nimmt die Kugel mit; geht er zurück, bleibt sie.
+            areas.put(JOBS, new int[] {200, 300});
+            areas.put(CHAT, new int[] {300, 600});
+            stretched.run();
+            assertThat(jobs.getY() + jobs.getHeight()).isEqualTo(300);
+            areas.put(JOBS, new int[] {200, 400});
+            areas.put(CHAT, new int[] {400, 600});
+            stretched.run();
+            assertThat(jobs.getY() + jobs.getHeight()).as("sie bleibt, wo der Trenner sie hingeschoben hat")
+                    .isEqualTo(300);
+            assertThat(chat.getY() + half).isCloseTo(570, org.assertj.core.data.Offset.offset(1));
+
+            // Nie überkreuzt: Eine geschlossene Kugel, deren Platz weiter unten war, steht nach dem Umordnen über
+            // der, die in der Reihenfolge nach ihr kommt.
+            dock.open(CHAT, false);
+            areas.remove(CHAT);
+            dock.order(CHAT, 1);
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL, CHAT, JOBS);
+            assertThat(chat.getY() + chat.getHeight()).isLessThanOrEqualTo(jobs.getY());
+            assertThat(rail.getY() + rail.getHeight()).isLessThanOrEqualTo(chat.getY());
+
+            // Liegt ein offener Bereich ganz oben, bleibt über seiner Kugel Platz für die Gruppen vor ihr: Nichts
+            // liegt übereinander.
+            areas.put(JOBS, new int[] {0, 30});
+            stretched.run();
+            assertThat(rail.getY()).isGreaterThanOrEqualTo(0);
+            assertThat(rail.getY() + rail.getHeight()).isLessThanOrEqualTo(chat.getY());
+            assertThat(chat.getY() + chat.getHeight()).isLessThanOrEqualTo(jobs.getY());
+
+            // Eine Kugel vom anderen Rand: Ihre Höhe ist gemerkt, sobald sie hier angekommen ist.
+            SegmentedToggle otherRail = new SegmentedToggle();
+            PearlString other = new PearlString(otherRail);
+            other.tool("Fern", Glyph.STAR, "").tool("Nah", Glyph.TABLE, "");
+            List<String> remembered = new ArrayList<>();
+            dock.onSeats(() -> remembered.add(dock.seats()));
+            dock.settle(other, "Fern", new Point(5, 590));
+            assertThat(remembered).isNotEmpty();
+            assertThat(remembered.get(remembered.size() - 1)).contains(PearlString.GUEST + "0=");
+        });
+    }
+
     @Test
     void aBallMovesToTheStringOfTheOtherEdgeAndBack() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

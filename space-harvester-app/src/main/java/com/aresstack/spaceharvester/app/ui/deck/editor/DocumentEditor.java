@@ -409,7 +409,22 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         JComponent[] barTools();
 
         JComponent sideTools();
+
+        /**
+         * Knöpfe für die Fußleiste der Seitenleiste des Arbeitsbereichs, solange deren Reiter dieser Ansicht gezeigt
+         * ist (Diagramm: die Diagrammarten); {@code null} = keine.
+         */
+        default JComponent footTools() {
+            return null;
+        }
     }
+
+    /** Die Fußleisten-Knöpfe der Ansicht in der Mitte ({@link CenterTools#footTools()}), {@code null} beim Text. */
+    public JComponent centerFoot() {
+        return currentCenterTools == null ? null : currentCenterTools.footTools();
+    }
+
+    private CenterTools currentCenterTools;
 
     /** Meldet die Seitenwerkzeuge der Mitte: beim Zeigen einer {@link CenterTools}-Ansicht, {@code null} beim Text. */
     public void onCenterSide(Consumer<JComponent> listener) {
@@ -430,6 +445,7 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     }
 
     private void centerTools(CenterTools view) {
+        currentCenterTools = view;
         centerTools.removeAll();
         if (view != null) {
             for (JComponent part : view.barTools()) {
@@ -1424,6 +1440,9 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
      * die Einrückung der Zeile, in der eingefügt wird.
      */
     public void insertAt(int offset, String text) {
+        if (!area.isEditable()) {
+            return; // a view only: nothing goes in
+        }
         int at = Math.max(0, Math.min(offset, area.getDocument().getLength()));
         String indent = "";
         try {

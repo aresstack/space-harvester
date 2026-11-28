@@ -117,9 +117,10 @@ final class EakteBrowser extends JPanel {
     private boolean viewerShows;
     static final String FOLDERS = "Ordner";
     static final String OUTLINE = "Gliederung";
-    private final SegmentedToggle leftToggle = new SegmentedToggle();
-    private final CardLayout leftCards = new CardLayout();
-    private final JPanel leftStage = new JPanel(leftCards);
+    /** Art der Seitenleiste für die Kette ({@link com.aresstack.spaceharvester.app.ui.controls.SideViews#kind}). */
+    static final String SIDE_KIND = "E-Akte";
+    private final com.aresstack.spaceharvester.app.ui.controls.SideCards leftCards =
+            new com.aresstack.spaceharvester.app.ui.controls.SideCards(SIDE_KIND);
     private final javax.swing.DefaultListModel<AttachmentViewerPanel.Heading> outlineModel =
             new javax.swing.DefaultListModel<>();
     private final javax.swing.JList<AttachmentViewerPanel.Heading> outlineList = new javax.swing.JList<>(outlineModel);
@@ -213,15 +214,11 @@ final class EakteBrowser extends JPanel {
     }
 
     /**
-     * Links „Ordner | Gliederung“ in der Fußleiste der Seitenleiste (Angelo 24.11.): die Gliederung steht an Stelle
-     * des Baums, nie neben dem Text.
+     * Links die Reiter „Ordner“ und „Gliederung“ (Angelo 24.11.: die Gliederung steht in der Seitenleiste, nie neben
+     * dem Text). Sie stehen als Symbole in der Knopfleiste auf dem Trenner und lassen sich als Kugeln herausziehen
+     * (Angelo 28.11.2026); die Ordner sind die Leiste selbst und bleiben in ihr.
      */
     private JComponent leftPane() {
-        leftToggle.segment(FOLDERS).segment(OUTLINE);
-        leftToggle.select(FOLDERS);
-        leftToggle.setToolTipText("Links die Mappen oder die Überschriften des gezeigten Dokuments");
-        leftToggle.getAccessibleContext().setAccessibleName("Ordner oder Gliederung");
-        leftToggle.onSelect(choice -> leftCards.show(leftStage, choice));
         outlineList.setOpaque(false);
         outlineList.setFont(Comic.regular(13f));
         outlineList.getAccessibleContext().setAccessibleName("Gliederung des Dokuments");
@@ -254,9 +251,6 @@ final class EakteBrowser extends JPanel {
         outline.add(Comic.scroll(outlineList), BorderLayout.CENTER);
         outline.add(outlineEmpty, BorderLayout.NORTH);
         refreshOutline();
-        leftStage.setOpaque(false);
-        leftStage.add(Comic.scroll(tree), FOLDERS);
-        leftStage.add(outline, OUTLINE);
         filter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             @Override
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
@@ -277,15 +271,18 @@ final class EakteBrowser extends JPanel {
                 tree.collapseRow(row);
             }
         });
-        JPanel left = new JPanel(new BorderLayout(0, 6));
-        left.setOpaque(false);
-        left.add(new com.aresstack.spaceharvester.app.ui.controls.SideHead("E-Akte", filter), BorderLayout.NORTH);
-        left.add(leftStage, BorderLayout.CENTER);
-        // Angelo 24.11.: der Umschalter einer Seitenleiste steht unten in ihrer Fußleiste, überall gleich hoch
-        left.add(new com.aresstack.spaceharvester.app.ui.controls.SideFoot(
-                com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll),
-                com.aresstack.spaceharvester.app.ui.controls.SideFoot.centered(leftToggle), null), BorderLayout.SOUTH);
-        return left;
+        leftCards.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(FOLDERS, FilesIcons.folder(),
+                        "Ordner: die Mappen der E-Akte", true),
+                new com.aresstack.spaceharvester.app.ui.controls.SideHead("E-Akte", filter), Comic.scroll(tree));
+        leftCards.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(OUTLINE,
+                        com.aresstack.spaceharvester.app.ui.deck.editor.EditorIcons.outline(),
+                        "Gliederung: die Überschriften des gezeigten Dokuments", false),
+                new com.aresstack.spaceharvester.app.ui.controls.SideHead(OUTLINE, null), outline);
+        // Die Knöpfe links in der Fußleiste gehören zu den Ordnern.
+        JPanel folderTools = com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll);
+        leftCards.onShown(() -> folderTools.setVisible(FOLDERS.equals(leftCards.shown())));
+        leftCards.foot(new com.aresstack.spaceharvester.app.ui.controls.SideFoot(folderTools, null, null));
+        return leftCards;
     }
 
     /** Filtert die Dokumente aller gelesenen Mappen nach dem Titel; aufgeklappte Mappen bleiben aufgeklappt. */
@@ -338,9 +335,9 @@ final class EakteBrowser extends JPanel {
         outlineEmpty.setVisible(headings.isEmpty());
     }
 
-    /** „Ordner | Gliederung“ unten in der Seitenleiste. */
-    JComponent leftToggle() {
-        return leftToggle;
+    /** Die Reiter „Ordner“ und „Gliederung“ der Seitenleiste. */
+    com.aresstack.spaceharvester.app.ui.controls.SideCards leftCards() {
+        return leftCards;
     }
 
     /** Die Überschriften, wie die Gliederung sie zeigt. */

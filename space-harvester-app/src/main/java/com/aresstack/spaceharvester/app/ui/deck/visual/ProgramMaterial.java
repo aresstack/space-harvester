@@ -84,12 +84,12 @@ final class ProgramMaterial {
             if (!seen.add(detail.number())) {
                 continue;
             }
-            StringBuilder text = new StringBuilder();
-            if (detail.explanation() != null && !detail.explanation().isBlank()) {
-                text.append("Erklärung: ").append(detail.explanation().strip()).append('\n');
-            }
-            text.append("Code:\n").append(detail.code());
-            steps.add(new PagePodcasts.Step(detail.number(), detail.heading(), text.toString()));
+            // Die Erklärung gibt es erst beim Klick (#1828); der Podcast erklärt den Schritt selbst aus dem Quelltext
+            boolean titled = detail.title() != null && !detail.title().isBlank();
+            String title = titled ? detail.title().strip() : detail.heading();
+            String text = (titled && detail.heading() != null ? detail.heading() + "\n" : "") + "Code:\n"
+                    + detail.code();
+            steps.add(new PagePodcasts.Step(detail.number(), title, text));
         }
         return steps;
     }

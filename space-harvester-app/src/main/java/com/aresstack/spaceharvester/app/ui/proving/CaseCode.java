@@ -51,14 +51,16 @@ final class CaseCode extends JPanel {
      * Shows {@code text} as the code of the test case at {@code location} ({@code name} ends in {@code .java}).
      *
      * @param java        whether the test case is written in Java already (then edits are saved to {@code write})
-     * @param onFirstEdit for a recorded one: called once with the edited text on its first edit
+     * @param onFirstEdit for a recorded one: called once with the edited text on its first edit; null = the code is
+     *                    only shown (a recorded test case others use as a precondition)
      */
     void show(String location, String name, String text, boolean java, Writer write, Consumer<String> onFirstEdit) {
         clear();
         store.texts.put(location, text);
         store.writer = write;
+        store.writable = java || onFirstEdit != null;
         this.java = java;
-        this.onFirstEdit = onFirstEdit;
+        this.onFirstEdit = onFirstEdit == null ? edited -> { } : onFirstEdit;
         session = sessions.open(store, location, name);
         session.observe(watch);
         editor = new DocumentEditor(session);
@@ -141,7 +143,7 @@ final class CaseCode extends JPanel {
     }
 
     private void changed() {
-        if (session != null && !java && session.dirty()) {
+        if (session != null && !java && store.writable && session.dirty()) {
             java = true;
             onFirstEdit.accept(editor.text());
         }
@@ -152,6 +154,12 @@ final class CaseCode extends JPanel {
 
         private final Map<String, String> texts = new ConcurrentHashMap<>();
         private volatile Writer writer;
+        private volatile boolean writable = true;
+
+        @Override
+        public boolean writable() {
+            return writable;
+        }
 
         @Override
         public EditorDocument load(String location) throws DocumentException {

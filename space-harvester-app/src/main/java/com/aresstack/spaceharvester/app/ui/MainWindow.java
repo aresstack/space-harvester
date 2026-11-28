@@ -844,10 +844,10 @@ public final class MainWindow implements AppContext.Navigator {
         rightRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(chatSplit, sideSwitch, edges,
                 edges.right()).spanning();
         // Leiste und Kugeln sitzen auf dem Trenner je auf Höhe ihres eigenen Bereichs.
-        sidePearls.centres(tool -> {
+        sidePearls.spans(tool -> {
             JComponent area = sidePearls.pearl(tool) ? pearlArea(tool) : sideDeck;
             return sideShown() && sideStack.shown().contains(area) && (sidePearls.pearl(tool) || chatOpen)
-                    ? area.getY() + area.getHeight() / 2 : null;
+                    ? new int[] {area.getY(), area.getY() + area.getHeight()} : null;
         });
         sidePearls.onLayout(() -> rightRail.rests());
         sideStack.onLayout(() -> {
@@ -917,12 +917,13 @@ public final class MainWindow implements AppContext.Navigator {
             // Dieselben Ränder wie der Explorer, damit die Fußleisten untereinander in einer Flucht stehen.
             explorer.area(tab).setBorder(side.getBorder());
         }
-        leftPearls.centres(tool -> {
+        leftPearls.spans(tool -> {
             com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane host = leftHost();
             java.awt.Component own = primaryOf(host);
             java.awt.Component area = leftPearls.pearl(tool) ? pearlArea(tool) : own;
             return area != null && host.stack().shown().contains(area) && host.getDividerSize() > 0
-                    && (area != own || !host.isLeftCollapsed()) ? area.getY() + area.getHeight() / 2 : null;
+                    && (area != own || !host.isLeftCollapsed())
+                    ? new int[] {area.getY(), area.getY() + area.getHeight()} : null;
         });
         // Jede Perspektive mit eigener linker Leiste hat in der Knopfleiste ihr Symbol; es klappt sie auf und zu.
         leftPearls.tool(PANE_TOOL, Glyph.SIDEBAR, PANE_TIP);

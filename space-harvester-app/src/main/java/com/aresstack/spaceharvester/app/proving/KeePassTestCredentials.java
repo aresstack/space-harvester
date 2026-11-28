@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 /**
  * Zugangsdaten der Testbenutzer aus KeePass (Proving Ground, #1153): der KeePass-Eintrag des Benutzers
  * ({@link TestUser#vaultEntry()}) liefert Login und Passwort, ein Zusatzfeld das OTP-Geheimnis, weitere Zusatzfelder
- * weitere Passwörter ({@code {{secret.<Feldname>}}}). Über dieselbe Kopplung
+ * weitere Passwörter ({@code {{secret.<Feldname>}}}), das URL-Feld die Adresse der Webseite ({@code {{user.url}}}). Über dieselbe Kopplung
  * wie das Command Deck und immer still (kein Kopplungsdialog mitten im Testlauf). Gelesen wird erst, wenn ein Schritt
  * den Wert braucht, und nichts davon wird gespeichert; nur der Login (kein Geheimnis) bleibt für einen Testlauf im
  * Speicher. Darum je Testlauf eine neue Instanz.
@@ -42,7 +42,8 @@ public final class KeePassTestCredentials implements Credentials {
         return users.computeIfAbsent(user.name(), name -> new UserCredentials(read(entry, VaultEntryDraft::userName),
                 () -> read(entry, KeePassTestCredentials::password),
                 () -> read(entry, draft -> otp(draft.fields())),
-                field -> read(entry, draft -> field(draft.fields(), field))));
+                field -> read(entry, draft -> field(draft.fields(), field)),
+                () -> read(entry, VaultEntryDraft::location)));
     }
 
     private interface Field {

@@ -828,10 +828,17 @@ class MainWindowTest {
                         assertThat(window.explorer().view.names()).as(area.name()).isEmpty();
                     } else {
                         assertThat(window.leftRail().target()).as(area.name()).isSameAs(pane);
+                        // Eine Leiste mit eigenen Reitern (z. B. Dateien: Dateien, Favoriten) stellt diese in die
+                        // Knopfleiste, jede andere ihr eines Symbol.
+                        var views = pane.views();
+                        List<String> tools = views == null ? List.of(MainWindow.PANE_TOOL)
+                                : views.views().stream().filter(view -> views.offered(view.name()))
+                                        .map(view -> views.kind() + " · " + view.name()).toList();
+                        String chosen = views == null ? MainWindow.PANE_TOOL : views.kind() + " · " + views.shown();
                         assertThat(window.explorer().view.names()).as(area.name())
-                                .containsExactly(MainWindow.PANE_TOOL);
+                                .containsExactlyElementsOf(tools);
                         assertThat(window.explorer().view.selected()).as(area.name())
-                                .isEqualTo(pane.isLeftCollapsed() ? null : MainWindow.PANE_TOOL);
+                                .isEqualTo(pane.isLeftCollapsed() ? null : chosen);
                         assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.grip(pane))
                                 .as(area.name()).isFalse();
                         assertThat(pane.stack().shown()).as(area.name()).contains(pane.primary());
@@ -1270,7 +1277,7 @@ class MainWindowTest {
                         com.aresstack.spaceharvester.app.ui.content.ChatSidebar.MIN_WIDTH);
                 assertThat(window.leftStack().getMinimumSize().width).isEqualTo(
                         com.aresstack.spaceharvester.app.ui.content.ChatSidebar.MIN_WIDTH);
-                // Die Kugel sitzt auf dem linken Trenner, auf Höhe ihres Bereichs.
+                // Die Kugel sitzt auf dem linken Trenner, neben ihrem Bereich.
                 Component ballView = window.chatToggle().getParent();
                 java.awt.Rectangle ballAt = SwingUtilities.convertRectangle(ballView.getParent(),
                         ballView.getBounds(), surface);
@@ -1279,8 +1286,7 @@ class MainWindowTest {
                 Component line = ((javax.swing.plaf.basic.BasicSplitPaneUI) window.split().getUI()).getDivider();
                 java.awt.Rectangle lineAt = SwingUtilities.convertRectangle(line.getParent(), line.getBounds(),
                         surface);
-                assertThat(ballAt.y + ballAt.height / 2).isCloseTo(lower.y + lower.height / 2,
-                        org.assertj.core.data.Offset.offset(1));
+                assertBeside(ballAt, lower);
                 assertThat(ballAt.x + ballAt.width / 2).isEqualTo(lineAt.x + lineAt.width / 2);
 
                 // Groß wird nur die rechte Leiste: Am linken Rand bietet der Bereich das nicht an.
@@ -1396,8 +1402,9 @@ class MainWindowTest {
                         org.assertj.core.data.Offset.offset(1));
                 assertThat(shown.get(0).getHeight() + shown.get(1).getHeight()
                         + com.aresstack.spaceharvester.app.ui.controls.AreaStack.GAP).isEqualTo(full);
-                // Jede Gruppe sitzt auf dem Trenner auf Höhe ihres eigenen Bereichs: die verschmolzene Leiste (Analysen
+                // Jede Gruppe sitzt auf dem Trenner neben ihrem eigenen Bereich: die verschmolzene Leiste (Analysen
                 // und Aufträge) am oberen, die Kugel des Chats am unteren. Zwei Gruppen, zwei Bereiche, ein Trenner.
+                // Eine feste Höhe gibt es nicht (Angelo 28.11.2026): Nur die Reihenfolge zählt.
                 layoutAll(surface);
                 layoutAll(surface);
                 java.awt.Rectangle railAt = SwingUtilities.convertRectangle(window.sideSwitch().getParent(),
@@ -1409,10 +1416,8 @@ class MainWindowTest {
                         shown.get(0).getBounds(), surface);
                 java.awt.Rectangle lower = SwingUtilities.convertRectangle(window.sideStack(),
                         shown.get(1).getBounds(), surface);
-                assertThat(railAt.y + railAt.height / 2).isCloseTo(upper.y + upper.height / 2,
-                        org.assertj.core.data.Offset.offset(1));
-                assertThat(ballAt.y + ballAt.height / 2).isCloseTo(lower.y + lower.height / 2,
-                        org.assertj.core.data.Offset.offset(1));
+                assertBeside(railAt, upper);
+                assertBeside(ballAt, lower);
                 assertThat(((com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle) window.sideSwitch())
                         .names()).as("die übrigen Symbole bleiben eine verschmolzene Leiste").hasSize(2);
                 Component line = ((javax.swing.plaf.basic.BasicSplitPaneUI) window.chatSplit().getUI()).getDivider();
@@ -1431,27 +1436,37 @@ class MainWindowTest {
                 assertThat(chatArea.getY()).isZero();
                 ballView = window.chatToggle().getParent();
                 ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
-                assertThat(ballAt.y + ballAt.height / 2).as("die Kugel sitzt jetzt oben, auf Höhe ihres Bereichs")
-                        .isCloseTo(upper.y + upper.height / 2, org.assertj.core.data.Offset.offset(1));
+                // Die Kugel sitzt jetzt oben, neben ihrem Bereich.
+                assertBeside(ballAt, upper);
                 dock.order(chat, 1);
                 layoutAll(surface);
 
-                // Am waagerechten Trenner gezogen: Die Höhen ändern sich, Leiste und Kugel wandern mit ihrem Bereich,
-                // und die Anteile sind gemerkt.
-                window.sideStack().pull(1, 120);
+                // Am waagerechten Trenner gezogen: Die Höhen ändern sich, der Trenner schiebt die Kugel wie einen
+                // Schieber mit, und die Anteile sind gemerkt.
+                ballView = window.chatToggle().getParent();
+                ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
+                lower = SwingUtilities.convertRectangle(window.sideStack(),
+                        window.sideStack().shown().get(1).getBounds(), surface);
+                // So weit, dass der Trenner an der Kugel vorbeigeht.
+                int past = ballAt.y + ballAt.height - lower.y + 40;
+                window.sideStack().pull(1, past);
                 layoutAll(surface);
                 layoutAll(surface);
                 shown = window.sideStack().shown();
-                assertThat(shown.get(0).getHeight() - shown.get(1).getHeight()).isCloseTo(240,
+                assertThat(shown.get(0).getHeight() - shown.get(1).getHeight()).isCloseTo(2 * past,
                         org.assertj.core.data.Offset.offset(1));
                 ballView = window.chatToggle().getParent();
                 ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
                 lower = SwingUtilities.convertRectangle(window.sideStack(), shown.get(1).getBounds(), surface);
-                assertThat(ballAt.y + ballAt.height / 2).as("die Kugel wandert mit ihrem Bereich")
-                        .isCloseTo(lower.y + lower.height / 2, org.assertj.core.data.Offset.offset(1));
+                assertThat(ballAt.y).as("der Trenner hat die Kugel mitgenommen: Sie klebt an ihm")
+                        .isCloseTo(lower.y, org.assertj.core.data.Offset.offset(1));
                 assertThat(AppState.shared().get(MainWindow.SIDE_SHARES_KEY)).isNotBlank();
-                window.sideStack().pull(1, -120);
+                int pushed = ballAt.y;
+                window.sideStack().pull(1, -past);
                 layoutAll(surface);
+                layoutAll(surface);
+                ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
+                assertThat(ballAt.y).as("geht der Trenner zurück, bleibt die Kugel, wo sie ist").isEqualTo(pushed);
                 window.analysesToggle().doClick();
                 window.jobsToggle().doClick();
                 layoutAll(surface);
@@ -2390,6 +2405,12 @@ class MainWindowTest {
             assertThat(search.status.getWidth()).isLessThan(search.status.getPreferredSize().width);
             assertThat(search.status.getToolTipText()).isEqualTo(hint);
         });
+    }
+
+    /** Eine Gruppe der Perlenkette steht neben ihrem Bereich: irgendwo auf seiner Höhe. */
+    private static void assertBeside(java.awt.Rectangle group, java.awt.Rectangle area) {
+        assertThat(group.y).isGreaterThanOrEqualTo(area.y - 1);
+        assertThat(group.y + group.height).isLessThanOrEqualTo(area.y + area.height + 1);
     }
 
     private static void layoutAll(Component component) {
