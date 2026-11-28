@@ -47,7 +47,9 @@ jobs:
           key: ${{ steps.key.outputs.key }}
       - name: Alle Abhängigkeiten laden
         if: steps.cache.outputs.cache-hit != 'true'
-        run: ./gradlew resolveDependencies --console=plain
+        # resolveDependencies erfasst nur den Haupt-Build; assemble baut zusätzlich die per Composite Build eingebundenen
+        # libs/-Kopien samt ihrer internen Konfigurationen (z. B. playwrightDriverArchive), damit auch deren Downloads im Cache landen.
+        run: ./gradlew resolveDependencies assemble --console=plain
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
