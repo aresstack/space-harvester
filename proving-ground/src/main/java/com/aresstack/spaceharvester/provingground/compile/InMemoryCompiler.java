@@ -1,4 +1,4 @@
-package com.aresstack.spaceharvester.provingground.player;
+package com.aresstack.spaceharvester.provingground.compile;
 
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
@@ -22,14 +22,15 @@ import javax.tools.ToolProvider;
 
 /**
  * One Java class compiled in memory with the JDK's compiler and loaded on top of a class loader, also inside the
- * packaged app (classes the code uses are read through {@link LoaderClassPath}).
+ * packaged app (classes the code uses are read through {@link LoaderClassPath}). Proving Ground's only compiler for
+ * Java at run time (ADR 0050, section 5): recorded steps, free JUnit classes and, later, login adapters.
  */
-final class InMemoryCompiler {
+public final class InMemoryCompiler {
 
-    static final String NO_COMPILER = "Zum Abspielen wird ein JDK gebraucht (der Java-Compiler fehlt)";
+    public static final String NO_COMPILER = "Zum Abspielen wird ein JDK gebraucht (der Java-Compiler fehlt)";
 
     /** A compiler error: line in the source and message. */
-    record Error(long line, String message) {
+    public record Error(long line, String message) {
     }
 
     /**
@@ -39,13 +40,20 @@ final class InMemoryCompiler {
      * @param errors  compiler errors (empty when compiled)
      * @param failure why it could not be compiled or loaded at all, or null
      */
-    record Compiled(Class<?> type, List<Error> errors, String failure) {
+    public record Compiled(Class<?> type, List<Error> errors, String failure) {
     }
 
     private InMemoryCompiler() {
     }
 
-    static Compiled compile(String className, CharSequence source, ClassLoader runtime, String fileClasspath,
+    /**
+     * Compiles {@code source} (one compilation unit whose top-level class is {@code className}, fully qualified) and
+     * loads that class on top of {@code runtime}.
+     *
+     * @param fileClasspath the compiler's class path from the file system ({@link #classpath})
+     * @param anchors       classes whose JARs the code uses, read through {@code runtime} inside the packaged app
+     */
+    public static Compiled compile(String className, CharSequence source, ClassLoader runtime, String fileClasspath,
                             List<Class<?>> anchors) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
@@ -70,7 +78,7 @@ final class InMemoryCompiler {
                     };
                 }
             };
-            JavaFileObject unit = new SimpleJavaFileObject(URI.create("string:///" + className + ".java"),
+            JavaFileObject unit = new SimpleJavaFileObject(URI.create("string:///" + className.replace('.', '/') + ".java"),
                     JavaFileObject.Kind.SOURCE) {
                 @Override
                 public CharSequence getCharContent(boolean ignoreEncodingErrors) {
@@ -108,5 +116,27 @@ final class InMemoryCompiler {
         } catch (ReflectiveOperationException | LinkageError broken) {
             return new Compiled(null, List.of(), "nicht ladbar: " + broken);
         }
+    }
+
+    /** Where the anchors' JARs are (and the openable rest of the JVM's class path), for the compiler. */
+    public static String classpath(List<Class<?>> anchors) {
+        java.util.Set<String> entries = new java.util.LinkedHashSet<>();
+        for (Class<?> type : anchors) {
+            try {
+                entries.add(java.nio.file.Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI())
+                        .toString());
+            } catch (Exception | LinkageError unknown) {
+                // nested JAR of the packaged app: LoaderClassPath reads it through the class loader
+            }
+        }
+        String own = System.getProperty("java.class.path");
+        if (own != null) {
+            for (String entry : own.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator))) {
+                if (LoaderClassPath.openable(entry)) {
+                    entries.add(entry);
+                }
+            }
+        }
+        return String.join(java.io.File.pathSeparator, entries);
     }
 }

@@ -88,9 +88,46 @@ public final class ProjectFile {
         }
     }
 
-    /** Reads the actions of {@code testCase}. */
+    /**
+     * Reads the actions of {@code testCase}. A test case written in Java without recorded steps (created as Java) has
+     * none.
+     */
     public static TestCase readCase(Path directory, TestCaseEntry testCase) throws IOException {
-        return TestCaseFile.read(caseFile(directory, testCase));
+        Path file = caseFile(directory, testCase);
+        if (testCase.java() && !Files.exists(file)) {
+            return new TestCase(testCase.name());
+        }
+        return TestCaseFile.read(file);
+    }
+
+    /** The Java file of a test case written in Java, {@code <suite>/<class>.java}. */
+    public static String defaultJavaFile(String suiteId, String className) {
+        return suiteId + "/" + className + ".java";
+    }
+
+    /** The Java file of {@code testCase} in the project directory {@code directory}. */
+    public static Path javaFile(Path directory, TestCaseEntry testCase) throws IOException {
+        if (!testCase.java()) {
+            throw new IOException("Testfall " + testCase.id() + " ist nicht in Java geschrieben");
+        }
+        Path file = directory.resolve(testCase.javaFile()).normalize();
+        if (!file.startsWith(directory.normalize())) {
+            throw new IOException("Testfall " + testCase.id() + ": Datei außerhalb des Projekts: "
+                    + testCase.javaFile());
+        }
+        return file;
+    }
+
+    /** The Java source of a test case written in Java. */
+    public static String readJava(Path directory, TestCaseEntry testCase) throws IOException {
+        return Files.readString(javaFile(directory, testCase), StandardCharsets.UTF_8);
+    }
+
+    /** Writes the Java source of a test case written in Java (its folder is created when missing). */
+    public static void writeJava(Path directory, TestCaseEntry testCase, String source) throws IOException {
+        Path file = javaFile(directory, testCase);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source, StandardCharsets.UTF_8);
     }
 
     public static void write(TestProject project, Path directory) throws IOException {
@@ -180,6 +217,9 @@ public final class ProjectFile {
             entry.addProperty("user", testCase.user());
         }
         putIfNotEmpty(entry, "description", testCase.description());
+        if (testCase.java()) {
+            entry.addProperty("javaFile", testCase.javaFile());
+        }
         putScope(entry, testCase.scope());
         putList(entry, "preconditions", testCase.preconditions());
         if (!testCase.steps().isEmpty()) {
@@ -287,7 +327,8 @@ public final class ProjectFile {
             }
         }
         return new TestCaseEntry(string(json, "id"), string(json, "name"), string(json, "file"), string(json, "user"),
-                scope(json), strings(json, "preconditions"), steps, string(json, "description"));
+                scope(json), strings(json, "preconditions"), steps, string(json, "description"),
+                string(json, "javaFile"));
     }
 
     private static Scope scope(JsonObject json) {

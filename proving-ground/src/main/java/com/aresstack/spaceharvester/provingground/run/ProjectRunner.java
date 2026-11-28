@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.provingground.run;
 
 import com.aresstack.spaceharvester.provingground.player.JUnitExport;
+import com.aresstack.spaceharvester.provingground.player.JavaTestClass;
 
 import com.aresstack.spaceharvester.provingground.expressions.ExpressionException;
 import com.aresstack.spaceharvester.provingground.model.ScopeEntry;
@@ -57,6 +58,11 @@ public final class ProjectRunner {
         default Path screenshotReferences(TestCaseEntry testCase) {
             return null;
         }
+
+        /** The Java source of a test case written in Java ({@link TestCaseEntry#java()}). */
+        default String java(TestCaseEntry testCase) throws IOException {
+            throw new IOException("Java-Quelle von " + testCase.id() + " nicht lesbar");
+        }
     }
 
     private final TestPlayer player = new TestPlayer();
@@ -64,7 +70,12 @@ public final class ProjectRunner {
     /** Runs the project in {@code directory} (its test case files), with users' access data from {@code credentials}. */
     public ProjectRunResult run(TestProject project, Path directory, ContextFactory contexts, Credentials credentials,
                                 RunOptions options) {
-        return run(project, new CaseSource() {
+        return run(project, files(directory), contexts, credentials, options);
+    }
+
+    /** The test cases' files in the project directory {@code directory}. */
+    public static CaseSource files(Path directory) {
+        return new CaseSource() {
             @Override
             public TestCase read(TestCaseEntry testCase) throws IOException {
                 return com.aresstack.spaceharvester.provingground.store.ProjectFile.readCase(directory, testCase);
@@ -75,7 +86,12 @@ public final class ProjectRunner {
                 return com.aresstack.spaceharvester.provingground.store.ProjectFile.screenshotReferences(directory,
                         testCase);
             }
-        }, contexts, credentials, options);
+
+            @Override
+            public String java(TestCaseEntry testCase) throws IOException {
+                return com.aresstack.spaceharvester.provingground.store.ProjectFile.readJava(directory, testCase);
+            }
+        };
     }
 
     public ProjectRunResult run(TestProject project, CaseSource source, ContextFactory contexts,
@@ -91,6 +107,86 @@ public final class ProjectRunner {
         }
         Run run = new Run(project, source, contexts, credentials, options);
         return run.project();
+    }
+
+    /**
+     * A test case as the JUnit test "Als JUnit-Test ausführen" runs: the steps of its preconditions (deepest first),
+     * then its own, each as its user.
+     *
+     * @param export   the exported class
+     * @param ownFirst the index of the test case's first own step among the exported steps
+     */
+    public record CaseExport(JUnitExport.Result export, int ownFirst) {
+
+        /** The line in the source where the test case's own step {@code index} starts, or 0. */
+        public int line(int index) {
+            int at = ownFirst + index;
+            return index < 0 || at >= export.stepLines().size() ? 0 : export.stepLines().get(at);
+        }
+    }
+
+    /** The test case {@code reference} with its preconditions as one JUnit test (see {@link CaseExport}). */
+    public static CaseExport export(TestProject project, CaseSource source, String reference, JUnitExport.Launch launch)
+            throws IOException {
+        TestCaseEntry entry = project.testCase(reference);
+        if (entry == null) {
+            throw new IllegalArgumentException("Testfall unbekannt: " + reference);
+        }
+        TestSuite suite = project.suite(reference.substring(0, reference.indexOf('/')));
+        return export(project, source, preconditionsOf(project, suite, entry), reference, entry, launch);
+    }
+
+    private static CaseExport export(TestProject project, CaseSource source, List<String> preconditions,
+                                     String reference, TestCaseEntry entry, JUnitExport.Launch launch)
+            throws IOException {
+        List<TestStep> steps = new ArrayList<>();
+        List<String> users = new ArrayList<>();
+        List<String> parts = new ArrayList<>();
+        java.util.Map<String, TestCaseEntry> all = new java.util.LinkedHashMap<>();
+        for (String precondition : preconditions) {
+            all.put(precondition, recorded(project.testCase(precondition)));
+        }
+        all.put(reference, entry);
+        int ownFirst = 0;
+        for (java.util.Map.Entry<String, TestCaseEntry> part : all.entrySet()) {
+            if (part.getKey().equals(reference)) {
+                ownFirst = steps.size();
+            }
+            TestCase read = source.read(part.getValue());
+            for (int i = 0; i < read.size(); i++) {
+                steps.add(read.step(i));
+                users.add(project.userName(part.getValue(), read.step(i)));
+                parts.add(part.getKey());
+            }
+        }
+        return new CaseExport(JUnitExport.export(new TestCase(entry.name(), steps), users, parts, launch), ownFirst);
+    }
+
+    /** A precondition is played from its recorded steps; a test case written in Java cannot serve as one. */
+    private static TestCaseEntry recorded(TestCaseEntry precondition) throws IOException {
+        if (precondition.java()) {
+            throw new IOException("Der Java-Testfall „" + precondition.name()
+                    + "“ kann keine Vorbedingung sein: Er läuft nur als ganze Testklasse");
+        }
+        return precondition;
+    }
+
+    /** Project, suite and own preconditions with theirs, deepest first, each once, never the test case itself. */
+    static List<String> preconditionsOf(TestProject project, TestSuite suite, TestCaseEntry entry) {
+        String self = TestProject.reference(suite, entry);
+        LinkedHashSet<String> order = new LinkedHashSet<>();
+        List<String> direct = new ArrayList<>(project.preconditions());
+        direct.addAll(suite.preconditions());
+        direct.addAll(entry.preconditions());
+        for (String reference : direct) {
+            order.addAll(project.preconditionsOf(reference));
+            order.add(reference);
+        }
+        for (String own : project.preconditionsOf(self)) {
+            order.add(own);
+        }
+        order.remove(self);
+        return List.copyOf(order);
     }
 
     private final class Run {
@@ -174,7 +270,10 @@ public final class ProjectRunner {
                     setup.addAll(set(reference + " · beforeAll", entry.scope().beforeAll(), user));
                     setup.addAll(set(reference + " · beforeEach", entry.scope().beforeEach(), user));
                 }
-                if (setup.isEmpty()) {
+                if (setup.isEmpty() && entry.java()) {
+                    // the Java class is the whole test: what its preconditions did is in its code
+                    steps = asJava(entry);
+                } else if (setup.isEmpty()) {
                     boolean ready = true;
                     for (String precondition : preconditionsOf(suite, entry)) {
                         TestCaseEntry other = project.testCase(precondition);
@@ -246,7 +345,7 @@ public final class ProjectRunner {
 
         private RunResult play(TestCaseEntry entry, UserSessions sessions, Path output, String screenshotName)
                 throws IOException {
-            TestCase testCase = source.read(entry);
+            TestCase testCase = source.read(recorded(entry));
             PlaybackOptions playback = PlaybackOptions.defaults().withActionTimeout(options.actionTimeout())
                     .withScreenshotOnFailure(output == null ? null : output.resolve(screenshotName + ".png"))
                     .withScreenshotReferences(source.screenshotReferences(entry));
@@ -261,23 +360,10 @@ public final class ProjectRunner {
         private RunResult asJUnit(java.util.Map<String, TestCaseEntry> preconditions,
                                   java.util.Map<String, RunVariables.Level> levels, String reference,
                                   TestCaseEntry entry) throws IOException {
-            List<TestStep> steps = new ArrayList<>();
-            List<String> users = new ArrayList<>();
-            List<String> parts = new ArrayList<>();
-            java.util.Map<String, TestCaseEntry> all = new java.util.LinkedHashMap<>(preconditions);
-            all.put(reference, entry);
-            for (java.util.Map.Entry<String, TestCaseEntry> part : all.entrySet()) {
-                TestCase read = source.read(part.getValue());
-                for (int i = 0; i < read.size(); i++) {
-                    steps.add(read.step(i));
-                    users.add(project.userName(part.getValue(), read.step(i)));
-                    parts.add(part.getKey());
-                }
-            }
-            TestCase testCase = new TestCase(entry.name(), steps);
             JUnitExport.Launch launch = options.junit();
-            JUnitExport.Result exported = JUnitExport.export(testCase, users, parts, new JUnitExport.Launch(
-                    launch.firefox(), launch.channel(), launch.executable(), options.actionTimeout().toMillis()));
+            JUnitExport.Result exported = export(project, source, List.copyOf(preconditions.keySet()), reference,
+                    entry, new JUnitExport.Launch(launch.firefox(), launch.channel(), launch.executable(),
+                            options.actionTimeout().toMillis())).export();
             String description = "JUnit-Test " + exported.className();
             long started = System.nanoTime();
             // the level of the precondition whose steps run now sits on the case's, as when its steps are played
@@ -294,22 +380,11 @@ public final class ProjectRunner {
                 }
             };
             try {
-                JUnitExport.run(exported, new JUnitExport.Hooks((text, user) -> {
-                    try {
-                        return variables.resolve(text, project.user(user));
-                    } catch (ExpressionException missing) {
-                        throw new IllegalStateException(missing.getMessage(), missing);
-                    }
-                }, partOf, options.junitStarted()));
-                return new RunResult(testCase.name(), List.of(new StepResult(0, description, StepResult.Status.PASSED,
+                JUnitExport.run(exported, hooks(partOf));
+                return new RunResult(entry.name(), List.of(new StepResult(0, description, StepResult.Status.PASSED,
                         (System.nanoTime() - started) / 1_000_000L, null)), null, null);
             } catch (Throwable failed) {
-                if (failed instanceof Error error && !(failed instanceof AssertionError)) {
-                    throw error;
-                }
-                String message = failed.getMessage() == null ? failed.toString() : failed.getMessage();
-                return new RunResult(testCase.name(), List.of(new StepResult(0, description, StepResult.Status.FAILED,
-                        (System.nanoTime() - started) / 1_000_000L, variables.redact(message.strip()))), null, null);
+                return failedRun(entry, description, started, failed);
             } finally {
                 if (entered[0]) {
                     variables.leave();
@@ -317,22 +392,47 @@ public final class ProjectRunner {
             }
         }
 
-        /** Project, suite and own preconditions with theirs, deepest first, each once, never the test case itself. */
+        /** A test case written in Java: its class, run with this run's values; one result per test method. */
+        private RunResult asJava(TestCaseEntry entry) throws IOException {
+            String code = source.java(entry);
+            String description = "Java-Test " + JavaTestClass.className(code);
+            long started = System.nanoTime();
+            try {
+                List<StepResult> results = new ArrayList<>();
+                for (JavaTestClass.Outcome outcome : JavaTestClass.run(code, hooks(null))) {
+                    String message = outcome.passed() ? null : message(outcome.failure());
+                    results.add(new StepResult(results.size(), description + " · " + outcome.method(),
+                            outcome.passed() ? StepResult.Status.PASSED : StepResult.Status.FAILED,
+                            outcome.millis(), message == null ? null : variables.redact(message.strip())));
+                }
+                return new RunResult(entry.name(), results, null, null);
+            } catch (Throwable failed) {
+                return failedRun(entry, description, started, failed);
+            }
+        }
+
+        /** What Space Harvester hands into a JUnit class: values as the steps would get them (from the vault). */
+        private JUnitExport.Hooks hooks(java.util.function.Consumer<String> partOf) {
+            return new JUnitExport.Hooks((text, user) -> {
+                try {
+                    return variables.resolve(text, project.user(user));
+                } catch (ExpressionException missing) {
+                    throw new IllegalStateException(missing.getMessage(), missing);
+                }
+            }, partOf, options.junitStarted());
+        }
+
+        private RunResult failedRun(TestCaseEntry entry, String description, long started, Throwable failed) {
+            if (failed instanceof Error error && !(failed instanceof AssertionError)) {
+                throw error;
+            }
+            String message = failed.getMessage() == null ? failed.toString() : failed.getMessage();
+            return new RunResult(entry.name(), List.of(new StepResult(0, description, StepResult.Status.FAILED,
+                    (System.nanoTime() - started) / 1_000_000L, variables.redact(message.strip()))), null, null);
+        }
+
         private List<String> preconditionsOf(TestSuite suite, TestCaseEntry entry) {
-            String self = TestProject.reference(suite, entry);
-            LinkedHashSet<String> order = new LinkedHashSet<>();
-            List<String> direct = new ArrayList<>(project.preconditions());
-            direct.addAll(suite.preconditions());
-            direct.addAll(entry.preconditions());
-            for (String reference : direct) {
-                order.addAll(project.preconditionsOf(reference));
-                order.add(reference);
-            }
-            for (String own : project.preconditionsOf(self)) {
-                order.add(own);
-            }
-            order.remove(self);
-            return List.copyOf(order);
+            return ProjectRunner.preconditionsOf(project, suite, entry);
         }
 
         private TestUser userOf(TestCaseEntry entry) {

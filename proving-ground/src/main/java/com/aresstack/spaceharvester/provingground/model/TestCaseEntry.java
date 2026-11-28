@@ -18,9 +18,18 @@ import java.util.stream.Collectors;
  * @param preconditions test cases played before it, as {@code <suite>/<case>}
  * @param steps         the subject matter per step id
  * @param description   what the test case checks; may be empty
+ * @param javaFile      the Java file of a test case written in Java, relative to the project directory; null for a
+ *                      recorded one. From the first edit of its code on, the Java is the test case's source and its
+ *                      recorded steps are only shown (ADR 0050, step 1)
  */
 public record TestCaseEntry(String id, String name, String file, String user, Scope scope, List<String> preconditions,
-                            Map<String, StepBinding> steps, String description) {
+                            Map<String, StepBinding> steps, String description, String javaFile) {
+
+    /** A recorded test case (older projects know only these). */
+    public TestCaseEntry(String id, String name, String file, String user, Scope scope, List<String> preconditions,
+                         Map<String, StepBinding> steps, String description) {
+        this(id, name, file, user, scope, preconditions, steps, description, null);
+    }
 
     public TestCaseEntry {
         if (id == null || id.isBlank() || id.contains("/")) {
@@ -43,6 +52,17 @@ public record TestCaseEntry(String id, String name, String file, String user, Sc
         }
         steps = java.util.Collections.unmodifiableMap(copy);
         description = description == null ? "" : description;
+        javaFile = javaFile == null || javaFile.isBlank() ? null : javaFile;
+    }
+
+    /** Whether the test case is written in Java (its {@link #javaFile} is the source). */
+    public boolean java() {
+        return javaFile != null;
+    }
+
+    /** The test case written in Java from now on, in {@code value} (relative to the project directory). */
+    public TestCaseEntry withJavaFile(String value) {
+        return new TestCaseEntry(id, name, file, user, scope, preconditions, steps, description, value);
     }
 
     /** A test case with only its file. */
@@ -62,7 +82,7 @@ public record TestCaseEntry(String id, String name, String file, String user, Sc
         } else {
             copy.put(stepId, binding);
         }
-        return new TestCaseEntry(id, name, file, user, scope, preconditions, copy, description);
+        return new TestCaseEntry(id, name, file, user, scope, preconditions, copy, description, javaFile);
     }
 
     /** Without the bindings of steps that are no longer in {@code testCase} (deleted in the editor). */
@@ -70,18 +90,18 @@ public record TestCaseEntry(String id, String name, String file, String user, Sc
         Set<String> present = testCase.steps().stream().map(TestStep::id).collect(Collectors.toSet());
         Map<String, StepBinding> copy = new LinkedHashMap<>(steps);
         copy.keySet().retainAll(present);
-        return new TestCaseEntry(id, name, file, user, scope, preconditions, copy, description);
+        return new TestCaseEntry(id, name, file, user, scope, preconditions, copy, description, javaFile);
     }
 
     public TestCaseEntry withUser(String value) {
-        return new TestCaseEntry(id, name, file, value, scope, preconditions, steps, description);
+        return new TestCaseEntry(id, name, file, value, scope, preconditions, steps, description, javaFile);
     }
 
     public TestCaseEntry withScope(Scope value) {
-        return new TestCaseEntry(id, name, file, user, value, preconditions, steps, description);
+        return new TestCaseEntry(id, name, file, user, value, preconditions, steps, description, javaFile);
     }
 
     public TestCaseEntry withPreconditions(List<String> value) {
-        return new TestCaseEntry(id, name, file, user, scope, value, steps, description);
+        return new TestCaseEntry(id, name, file, user, scope, value, steps, description, javaFile);
     }
 }
