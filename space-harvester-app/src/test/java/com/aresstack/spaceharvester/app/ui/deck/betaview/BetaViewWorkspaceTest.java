@@ -65,6 +65,39 @@ class BetaViewWorkspaceTest {
             BetaViewSession session = connected();
             SessionPanel panel = onEdt(() -> workspace.panel(session));
 
+            // Angelo 28.11.2026: „Gespeichert“ und „Gemerkt“ stehen nicht mehr als Reiter über der Suchmaske. Sie
+            // sind Reiter der Seitenleiste für die Knopfleiste auf dem Trenner und lassen sich als Kugeln
+            // herausziehen; die gemerkten Dokumente heißen dort „Favoriten“. Die Suche ist die Leiste selbst.
+            SwingUtilities.invokeAndWait(() -> {
+                assertThat(panel.search.tabs.names()).containsExactly(SearchPane.TIME, SearchPane.DOCUMENT,
+                        SearchPane.STATUS);
+                assertThat(((com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane) panel.split).views())
+                        .isSameAs(panel.side);
+                assertThat(panel.side.kind()).isEqualTo(SessionPanel.SIDE_KIND);
+                assertThat(panel.side.views())
+                        .extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::name)
+                        .containsExactly(SessionPanel.SEARCH, SearchPane.SAVED, SearchPane.FAVORITES);
+                assertThat(panel.side.views())
+                        .extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::fixed)
+                        .containsExactly(true, false, false);
+                assertThat(panel.search.savedLoaded()).as("nichts wird gelesen, bevor der Reiter gebraucht wird")
+                        .isFalse();
+                assertThat(panel.search.bookmarksLoaded()).isFalse();
+                // Als Kugel herausgezogen steht die Liste in ihrem eigenen Bereich und wird gelesen.
+                panel.side.standalone(SearchPane.FAVORITES, true);
+                assertThat(SwingUtilities.isDescendingFrom(panel.search.favoritesList(),
+                        panel.side.area(SearchPane.FAVORITES))).isTrue();
+                assertThat(panel.search.bookmarksLoaded()).isTrue();
+                assertThat(panel.search.savedLoaded()).isFalse();
+                // In der Leiste gezeigt, wird die andere Liste gelesen; die Fußleiste der Suche tritt zurück.
+                panel.side.show(SearchPane.SAVED);
+                assertThat(panel.search.savedLoaded()).isTrue();
+                assertThat(panel.search.footTabs().isVisible()).isFalse();
+                panel.side.show(SessionPanel.SEARCH);
+                assertThat(panel.search.footTabs().isVisible()).isTrue();
+                panel.side.standalone(SearchPane.FAVORITES, false);
+            });
+
             SwingUtilities.invokeAndWait(() -> {
                 panel.search.favorite.setText(FakeBetaViewServer.FAVORITE);
                 // Vorgabe aus MainframeMate ist Form APZF; die erfundenen Dokumente haben andere Formen.

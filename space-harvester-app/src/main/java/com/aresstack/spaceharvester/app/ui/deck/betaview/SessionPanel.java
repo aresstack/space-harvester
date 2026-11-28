@@ -33,7 +33,11 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
 
     private final BetaViewSession session;
     private final Prompts prompts;
+    /** Art der Seitenleiste für die Kette ({@link com.aresstack.spaceharvester.app.ui.controls.SideViews#kind}). */
+    static final String SIDE_KIND = "BetaView";
+    static final String SEARCH = "Suche";
     final SearchPane search;
+    final com.aresstack.spaceharvester.app.ui.controls.SideCards side;
     final JSplitPane split;
     final DocumentPane documents;
     /** Stand der Sitzung; die Arbeitsfläche zeigt den der gewählten Sitzung in der Statuszeile der App. */
@@ -50,11 +54,28 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
         documents = new DocumentPane(this);
         // Zweigeteilt wie im Space Harvester (Angelo 24.11.2026): unter der Suche die Fußleiste der Seitenleiste, unter
         // den Dokumenten die Leiste mit der Lupe.
-        javax.swing.JPanel side = new javax.swing.JPanel(new java.awt.BorderLayout());
-        side.setOpaque(false);
-        side.add(search, java.awt.BorderLayout.CENTER);
-        side.add(new com.aresstack.spaceharvester.app.ui.controls.SideFoot(null, search.footTabs(), null),
-                java.awt.BorderLayout.SOUTH);
+        // Die Reiter der Seitenleiste stehen in der Knopfleiste auf ihrem Trenner (Angelo 28.11.2026): die Suche ist
+        // die Leiste selbst, gespeicherte Suchen und Favoriten (gemerkte Dokumente) lassen sich als Kugeln
+        // herausziehen.
+        side = new com.aresstack.spaceharvester.app.ui.controls.SideCards(SIDE_KIND);
+        javax.swing.JPanel noHead = new javax.swing.JPanel();
+        noHead.setOpaque(false);
+        noHead.setPreferredSize(new java.awt.Dimension(0, 0));
+        side.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(SEARCH,
+                com.aresstack.spaceharvester.app.ui.Glyph.PROGRAM_SEARCH, "Suche: Suchmaske und Trefferlisten",
+                true), noHead, search);
+        side.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(SearchPane.SAVED,
+                BetaViewIcons.save(), "Gespeicherte Suchen", false),
+                new com.aresstack.spaceharvester.app.ui.controls.SideHead("Gespeicherte Suchen", null),
+                search.savedList());
+        side.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(SearchPane.FAVORITES,
+                com.aresstack.spaceharvester.app.ui.Glyph.STAR, "Favoriten: gemerkte Dokumente", false),
+                new com.aresstack.spaceharvester.app.ui.controls.SideHead(SearchPane.FAVORITES, null),
+                search.favoritesList());
+        side.onNeeded(search::needed);
+        // „Suchmaske“ und die Trefferlisten in der Fußleiste gehören zur Suche.
+        side.onShown(() -> search.footTabs().setVisible(SEARCH.equals(side.shown())));
+        side.foot(new com.aresstack.spaceharvester.app.ui.controls.SideFoot(null, search.footTabs(), null));
         split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(side,
                 com.aresstack.spaceharvester.app.ui.deck.DeckBars.withFind(documents),
                 Math.max(380, search.headerWidth())).withDividerToggle();

@@ -35,6 +35,7 @@ public final class SideCards extends JPanel implements SideViews {
     private Predicate<String> offered = name -> true;
     private Runnable viewsChanged = () -> { };
     private Runnable shownChanged = () -> { };
+    private java.util.function.Consumer<String> needed = name -> { };
     private String home;
     private String shown;
 
@@ -85,6 +86,14 @@ public final class SideCards extends JPanel implements SideViews {
         shownChanged = listener;
     }
 
+    /**
+     * Meldet, wenn der Inhalt eines Reiters gebraucht wird: Er wird in der Leiste gezeigt oder steht als Kugel für
+     * sich (etwa um eine Liste erst dann zu laden).
+     */
+    public void onNeeded(java.util.function.Consumer<String> listener) {
+        needed = listener;
+    }
+
     /** Der Reiter der Leiste selbst. */
     public String home() {
         return home;
@@ -119,6 +128,7 @@ public final class SideCards extends JPanel implements SideViews {
         shown = name;
         cards.show(stage, name);
         headCards.show(heads, name);
+        needed.accept(name);
         shownChanged.run();
         if (other) {
             viewsChanged.run();
@@ -152,6 +162,7 @@ public final class SideCards extends JPanel implements SideViews {
             content.setVisible(true);
             area.add(head, BorderLayout.NORTH);
             area.add(content, BorderLayout.CENTER);
+            needed.accept(name);
             if (name.equals(shown)) {
                 show(home);
             }
