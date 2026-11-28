@@ -180,6 +180,29 @@ class FileBrowserTest {
     }
 
     @Test
+    void reconnectsADisconnectedDriveBeforeListingIt() throws IOException {
+        Path drive = root.resolve("netzlaufwerk");
+        List<String> asked = new ArrayList<>();
+        FileBrowser withDrives = new FileBrowser(new LocalFileSource(FileSystems.getDefault(), root, () -> List.of(),
+                location -> {
+                    asked.add(location);
+                    try {
+                        Files.createDirectory(drive);
+                        Files.writeString(drive.resolve("plan.txt"), "da");
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    return com.aresstack.spaceharvester.deck.files.local.DriveReconnect.Outcome.restored();
+                }), NOW);
+
+        withDrives.open(drive.toString());
+
+        assertThat(asked).containsExactly(drive.toString());
+        assertThat(withDrives.failure()).isEmpty();
+        assertThat(withDrives.visible()).extracting(FileEntry::name).containsExactly("plan.txt");
+    }
+
+    @Test
     void tellsObserversAboutEveryChangeWithoutPolling() {
         AtomicInteger calls = new AtomicInteger();
         browser.observe(b -> calls.incrementAndGet());
