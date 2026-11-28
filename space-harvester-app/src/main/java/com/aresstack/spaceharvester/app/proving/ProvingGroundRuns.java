@@ -16,6 +16,7 @@ import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
 import com.aresstack.spaceharvester.provingground.player.JUnitExport;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunner;
 import com.aresstack.spaceharvester.provingground.run.RunOptions;
+import com.aresstack.spaceharvester.provingground.site.SiteLogin;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -72,6 +73,17 @@ public final class ProvingGroundRuns implements AutoCloseable {
     public void run(TestProject project, Path directory, List<String> only, Supplier<Setup> setup,
                     Supplier<Credentials> credentials, Path outputDirectory, JUnitExport.Launch junit,
                     Consumer<ProjectRunResult> done, Consumer<String> failed) {
+        run(project, directory, only, setup, credentials, outputDirectory, junit, () -> null, done, failed);
+    }
+
+    /**
+     * Wie oben; {@code login} sagt im Lauf-Thread, wie die Schritte an der Webseite des Projekts anmelden (null = nie,
+     * ADR 0050 Abschnitt 6). Scheitert das (eigenes Java nicht übersetzbar …), startet der Lauf nicht.
+     */
+    public void run(TestProject project, Path directory, List<String> only, Supplier<Setup> setup,
+                    Supplier<Credentials> credentials, Path outputDirectory, JUnitExport.Launch junit,
+                    java.util.concurrent.Callable<SiteLogin> login, Consumer<ProjectRunResult> done,
+                    Consumer<String> failed) {
         if (busy) {
             failed.accept("Es läuft schon ein Test");
             return;
@@ -80,6 +92,7 @@ public final class ProvingGroundRuns implements AutoCloseable {
         thread.execute(() -> {
             try {
                 Setup current = setup.get();
+                SiteLogin siteLogin = login.call();
                 if (junit != null) {
                     try {
                         done.accept(new ProjectRunner().run(project, directory, user -> {
@@ -100,7 +113,7 @@ public final class ProvingGroundRuns implements AutoCloseable {
                     ProjectRunResult result = new ProjectRunner().run(project, directory,
                             user -> browser.newTestContext(), credentials.get(),
                             RunOptions.defaults().withOnly(only).withActionTimeout(current.actionTimeout())
-                                    .withOutputDirectory(outputDirectory));
+                                    .withOutputDirectory(outputDirectory).withLogin(siteLogin));
                     done.accept(result);
                 } finally {
                     running.set(null);

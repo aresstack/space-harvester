@@ -131,11 +131,16 @@ public final class ProjectFile {
     }
 
     public static void write(TestProject project, Path directory) throws IOException {
+        writeAtomically(directory, FILE_NAME, GSON.toJson(toJson(project)) + "\n");
+    }
+
+    /** Writes {@code text} to {@code directory/fileName} through a temporary file, so a crash never leaves half. */
+    static void writeAtomically(Path directory, String fileName, String text) throws IOException {
         Files.createDirectories(directory);
-        Path file = directory.resolve(FILE_NAME);
-        Path temporary = Files.createTempFile(directory, FILE_NAME, ".tmp");
+        Path file = directory.resolve(fileName);
+        Path temporary = Files.createTempFile(directory, fileName, ".tmp");
         try {
-            Files.writeString(temporary, GSON.toJson(toJson(project)) + "\n", StandardCharsets.UTF_8);
+            Files.writeString(temporary, text, StandardCharsets.UTF_8);
             try {
                 Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException noAtomicMove) {
@@ -175,6 +180,9 @@ public final class ProjectFile {
         JsonObject json = new JsonObject();
         json.addProperty("provingGround", FORMAT);
         json.addProperty("name", project.name());
+        if (project.website() != null) {
+            json.addProperty("website", project.website());
+        }
         if (project.defaultUser() != null) {
             json.addProperty("defaultUser", project.defaultUser());
         }
@@ -310,7 +318,7 @@ public final class ProjectFile {
                     strings(suite, "preconditions"), cases, string(suite, "description")));
         }
         return new TestProject(string(json, "name"), scope(json), strings(json, "preconditions"), users,
-                string(json, "defaultUser"), suites);
+                string(json, "defaultUser"), suites, string(json, "website"));
     }
 
     private static TestCaseEntry testCase(JsonObject json) {
@@ -355,7 +363,7 @@ public final class ProjectFile {
         return entries;
     }
 
-    private static List<JsonObject> objects(JsonObject json, String key) {
+    static List<JsonObject> objects(JsonObject json, String key) {
         List<JsonObject> objects = new ArrayList<>();
         if (json.has(key) && json.get(key).isJsonArray()) {
             for (JsonElement element : json.getAsJsonArray(key)) {
@@ -365,7 +373,7 @@ public final class ProjectFile {
         return objects;
     }
 
-    private static List<String> strings(JsonObject json, String key) {
+    static List<String> strings(JsonObject json, String key) {
         List<String> values = new ArrayList<>();
         if (json.has(key) && json.get(key).isJsonArray()) {
             for (JsonElement element : json.getAsJsonArray(key)) {
@@ -375,7 +383,7 @@ public final class ProjectFile {
         return values;
     }
 
-    private static String string(JsonObject json, String key) {
+    static String string(JsonObject json, String key) {
         JsonElement value = json.get(key);
         return value == null || value.isJsonNull() ? null : value.getAsString();
     }

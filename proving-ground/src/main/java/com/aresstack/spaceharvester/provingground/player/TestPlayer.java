@@ -103,6 +103,7 @@ public final class TestPlayer {
             long started = System.nanoTime();
             try {
                 perform(i, step, code, environment, pages, screenshots);
+                environment.afterStep(step);
                 waitForMinimum(environment.minDuration(step), started);
                 results.add(new StepResult(i, description, StepResult.Status.PASSED, millisSince(started), null));
             } catch (Throwable failure) {

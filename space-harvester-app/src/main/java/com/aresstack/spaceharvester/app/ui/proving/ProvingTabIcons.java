@@ -64,4 +64,16 @@ final class ProvingTabIcons {
             }
         };
     }
+
+    /** Webseite: ein Globus mit Äquator und Meridian. */
+    static Icon website() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g2) {
+                g2.drawOval(1, 1, 13, 13);
+                g2.drawLine(1, 8, 14, 8);
+                g2.drawOval(5, 1, 5, 13);
+            }
+        };
+    }
 }

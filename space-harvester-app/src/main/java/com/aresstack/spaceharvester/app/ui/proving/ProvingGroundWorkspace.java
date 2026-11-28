@@ -45,6 +45,15 @@ import com.aresstack.spaceharvester.provingground.run.CaseRunResult;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
+import com.aresstack.spaceharvester.provingground.store.WebsiteLibrary;
+import com.aresstack.spaceharvester.provingground.model.TestUser;
+import com.aresstack.spaceharvester.provingground.site.LoginAdapter;
+import com.aresstack.spaceharvester.provingground.site.LoginAdapters;
+import com.aresstack.spaceharvester.provingground.site.LoginProbe;
+import com.aresstack.spaceharvester.provingground.site.Website;
+import com.aresstack.spaceharvester.app.proving.WebsiteBook;
+import com.aresstack.spaceharvester.app.ui.controls.BusyOverlay;
+import com.aresstack.spaceharvester.app.ui.sites.WebsiteEditor;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -157,15 +166,20 @@ public final class ProvingGroundWorkspace extends JPanel {
             + "Am Projekt eingetragen gelten sie für jeden Testfall, an einer Suite für deren Testfälle, am Testfall nur "
             + "für ihn. Jede läuft je Testfall einmal, auch wenn sie mehrfach eingetragen ist. Schlägt eine fehl, "
             + "läuft der Testfall nicht.";
-    static final String HELP_USERS = "Die Testbenutzer des Projekts. Jeder hat einen Namen (z. B. sb) und einen "
-            + "KeePass-Eintrag; Benutzername, Passwort und weitere Felder holt Space Harvester beim Abspielen still "
-            + "über die bestehende KeePass-Anbindung, gespeichert wird nichts.\n\n"
-            + "So geht es: In KeePass je Testbenutzer einen Eintrag mit Benutzername und Passwort anlegen. Das "
-            + "OTP-Geheimnis als Zusatzfeld „otp“ (Base32 oder otpauth://-Adresse; „TOTP Seed“ geht auch), jedes "
-            + "weitere Passwort als Zusatzfeld mit eigenem Namen, z. B. „PIN“. Hier den Eintrag wählen. In den "
-            + "Schritten dann {{user.login}}, {{secret.Passwort}}, {{secret.PIN}} und {{otp()}}.\n\n"
-            + "Der Standard-Benutzer gilt für alle Schritte ohne eigenen Benutzer. Jeder Benutzer läuft in seinem "
-            + "eigenen Browser-Kontext, so lassen sich z. B. Sachbearbeiter und Prüfer in einem Testfall abwechseln.";
+    static final String HELP_WEBSITE = "Die Webseite, die das Projekt testet, aus der Webseiten-Bibliothek der App "
+            + "(eine für alle Projekte). Ihre Rollen haben je einen Namen (z. B. sb) und einen KeePass-Eintrag; "
+            + "Benutzername, Passwort, weitere Felder und die Adresse (URL-Feld) holt Space Harvester beim Abspielen "
+            + "still über die bestehende KeePass-Anbindung, gespeichert wird nichts.\n\n"
+            + "So geht es: In KeePass je Rolle einen Eintrag mit Benutzername, Passwort und der Adresse der Webseite "
+            + "anlegen. Das OTP-Geheimnis als Zusatzfeld „otp“ (Base32 oder otpauth://-Adresse; „TOTP Seed“ geht "
+            + "auch), jedes weitere Passwort als Zusatzfeld mit eigenem Namen, z. B. „PIN“. Hier den Eintrag wählen. "
+            + "In den Schritten dann {{user.login}}, {{secret.Passwort}}, {{secret.PIN}}, {{otp()}} und {{user.url}}."
+            + "\n\nDie Standardrolle gilt für alle Schritte ohne eigene Rolle. Jede Rolle läuft in ihrem eigenen "
+            + "Browser-Kontext, so lassen sich z. B. Sachbearbeiter und Prüfer in einem Testfall abwechseln.\n\n"
+            + "Anmeldung: Leitet die Webseite auf ihre Anmeldeseite um, meldet der Lauf die Rolle an, einmal je "
+            + "Seitenaufruf. Wege: über Felder (Selektoren unter „Erweitert“), ein aufgenommener Testfall wie "
+            + "„Anmelden“, oder eigenes Java nach LoginStrategy, bearbeitet im Editor in der Mitte. Der Schlüssel oben "
+            + "probiert die Anmeldung mit der gewählten Rolle aus.";
     static final String HELP_JAVA = "Der Java-Code des gewählten Testfalls: ein JUnit-Test über Playwright, genau "
             + "der, den „Als JUnit-Test ausführen“ startet. Ein Klick auf einen Schritt rechts springt zu seiner "
             + "Zeile.\n\n"
@@ -190,7 +204,11 @@ public final class ProvingGroundWorkspace extends JPanel {
     /** Anteil des Java-Codes an der Breite der Mitte, solange keiner gemerkt ist. */
     static final double CODE_SHARE = 0.7;
     static final String PRECONDITIONS = "Vorbedingungen";
-    static final String USERS = "Benutzer";
+    static final String WEBSITE = "Webseite";
+    static final String LOGIN_TEST_TIP = "Anmeldung testen: Adresse aus KeePass öffnen und als gewählte Rolle anmelden";
+    static final String LOGIN_TEST_NO_WEBSITE = "Anmeldung testen: erst eine Webseite wählen (Reiter Webseite)";
+    static final String LOGIN_TEST_NO_ADAPTER = "Anmeldung testen: die Webseite hat keinen Anmelde-Adapter";
+    static final String LOGIN_TEST_NO_ENTRY = "Anmeldung testen: die Rolle hat keinen KeePass-Eintrag";
     /** Benutzer des Testfalls „Standard“: der Standardbenutzer des Projekts. */
     static final String STANDARD_USER = "Standard des Projekts";
     /** Rolle „automatisch“: aus der Aktion (Assertion = Then, sonst When). */
@@ -247,7 +265,13 @@ public final class ProvingGroundWorkspace extends JPanel {
     private int recordAt = -1;
     private final ScopeEditor hooks = new ScopeEditor();
     private final PreconditionsEditor preconditions = new PreconditionsEditor();
-    private final UsersEditor users = new UsersEditor();
+    /** Die Webseite des Projekts aus der Bibliothek (ADR 0050 Abschnitt 6), im Reiter „Webseite“. */
+    private final WebsiteEditor site = new WebsiteEditor();
+    private final BusyOverlay siteBusy = new BusyOverlay(site);
+    private final WebsiteBook book;
+    /** Die Webseiten der Bibliothek, gelesen beim Öffnen eines Projekts. */
+    private List<Website> library = List.of();
+    private final IconButton loginTest = new IconButton(Glyph.KEY, LOGIN_TEST_TIP).compact();
     private final JComboBox<String> caseUser = Comic.combo();
     private final CardLayout cards = new CardLayout();
     /** Die Leiste mit der Lupe unter der Arbeitsfläche, wie überall in Space Harvester; sucht im gezeigten Reiter. */
@@ -256,7 +280,7 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final java.util.Map<String, HelpButton> helps = new java.util.LinkedHashMap<>();
     /** Der Hilfetext je Reiter; mit gezeigtem Code kommt der Abschnitt „Java“ davor. */
     private static final Map<String, String> HELP_TEXTS = Map.of(STEPS, HELP_STEPS, HOOKS, HELP_HOOKS,
-            PRECONDITIONS, HELP_PRECONDITIONS, USERS, HELP_USERS);
+            PRECONDITIONS, HELP_PRECONDITIONS, WEBSITE, HELP_WEBSITE);
     private String shownCard = STEPS;
     private final JPanel views = new JPanel(cards);
     /**
@@ -265,7 +289,7 @@ public final class ProvingGroundWorkspace extends JPanel {
      */
     private final com.aresstack.spaceharvester.app.ui.FootTabs viewTabs =
             new com.aresstack.spaceharvester.app.ui.FootTabs(viewIcons());
-    private static final List<String> PROJECT_VIEWS = List.of(HOOKS, PRECONDITIONS, USERS);
+    private static final List<String> PROJECT_VIEWS = List.of(HOOKS, PRECONDITIONS, WEBSITE);
     private static final List<String> SUITE_VIEWS = List.of(HOOKS, PRECONDITIONS);
     private static final List<String> CASE_VIEWS = List.of(STEPS, HOOKS, PRECONDITIONS);
     /** Je Art des Knotens (seine Ansichten) die zuletzt gewählte Ansicht. */
@@ -294,6 +318,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         super(new BorderLayout());
         this.keePass = keePass;
         this.dataDirectory = dataDirectory;
+        this.book = new WebsiteBook(dataDirectory);
         setBackground(Comic.SURFACE);
         folder.dialogTitle("Ordner des Testprojekts wählen");
         folder.onChange(this::open);
@@ -334,6 +359,10 @@ public final class ProvingGroundWorkspace extends JPanel {
         stop.setEnabled(false);
         record.setForeground(Comic.RED);
         record.addActionListener(event -> startRecording());
+        loginTest.addActionListener(event -> testLogin());
+        loginTest.setEnabled(false);
+        loginTest.setToolTipText(LOGIN_TEST_NO_WEBSITE);
+        site.roles().rows().addTableModelListener(event -> updateLoginTest());
         pause.setEnabled(false);
         pause.addActionListener(event -> togglePause());
         up.addActionListener(event -> moveSelected(-1));
@@ -397,7 +426,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         views.add(stepsView, STEPS);
         views.add(hooks, HOOKS);
         views.add(preconditions, PRECONDITIONS);
-        views.add(users, USERS);
+        views.add(siteBusy, WEBSITE);
         viewTabs.tabs().onSelect(name -> {
             if (!switchingViews && currentViews != null) {
                 chosenViews.put(currentViews, name);
@@ -470,6 +499,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         tools.add(delete);
         tools.add(record);
         tools.add(pause);
+        tools.add(loginTest);
         tools.add(run);
         tools.add(stop);
         content.add(DeckBars.head(title, tools), BorderLayout.NORTH);
@@ -477,7 +507,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         JPanel help = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         help.setOpaque(false);
         for (String[] each : new String[][] {{STEPS, HELP_STEPS}, {HOOKS, HELP_HOOKS},
-                {PRECONDITIONS, HELP_PRECONDITIONS}, {USERS, HELP_USERS}}) {
+                {PRECONDITIONS, HELP_PRECONDITIONS}, {WEBSITE, HELP_WEBSITE}}) {
             HelpButton button = new HelpButton(HELP_SIZE, each[0], each[1]);
             helps.put(each[0], button);
             help.add(button);
@@ -536,16 +566,21 @@ public final class ProvingGroundWorkspace extends JPanel {
         noOffer();
         CompletableFuture.supplyAsync(() -> {
             try {
-                return Files.exists(chosen.resolve(ProjectFile.FILE_NAME)) ? ProjectFile.read(chosen) : null;
+                return opened(chosen);
             } catch (IOException broken) {
                 throw new IllegalStateException(broken.getMessage(), broken);
             }
-        }).whenComplete((read, failure) -> SwingUtilities.invokeLater(() -> {
+        }).whenComplete((openedProject, failure) -> SwingUtilities.invokeLater(() -> {
             if (request != openRequests) {
                 return; // a later open() was asked for; an earlier read finishing last must not win
             }
             opening = false;
             directory = chosen;
+            TestProject read = null;
+            if (openedProject != null) {
+                library = openedProject.library();
+                read = openedProject.project() == null ? null : effective(openedProject.project());
+            }
             results.clear();
             if (failure != null) {
                 show(null, "Testprojekt nicht lesbar: " + cause(failure), StatusNote.Tone.ERROR);
@@ -558,6 +593,319 @@ public final class ProvingGroundWorkspace extends JPanel {
                         problems.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.ERROR);
             }
         }));
+    }
+
+    /** Ein gelesenes Projekt mit der Webseiten-Bibliothek. */
+    private record Opened(TestProject project, List<Website> library) {
+    }
+
+    /**
+     * Liest Projekt und Bibliothek; ein Projekt von vor der Bibliothek bekommt seine Webseite: Seine Benutzer werden
+     * still zu deren Rollen, die Datei behält sie für eine ältere Version (UX 28.11.2026: nichts löschen).
+     */
+    private Opened opened(Path chosen) throws IOException {
+        List<Website> websites = book.read();
+        if (!Files.exists(chosen.resolve(ProjectFile.FILE_NAME))) {
+            return new Opened(null, websites);
+        }
+        TestProject read = ProjectFile.read(chosen);
+        WebsiteLibrary.Adoption adoption = WebsiteLibrary.adopt(websites, read);
+        if (adoption != null) {
+            if (adoption.added()) {
+                List<Website> more = new ArrayList<>(websites);
+                more.add(adoption.website());
+                websites = List.copyOf(more);
+                book.write(websites);
+            }
+            read = adoption.project();
+            ProjectFile.write(read, chosen);
+        }
+        if (read.website() != null) {
+            WebsiteLibrary.noteUse(book.directory(), chosen, read.website());
+        }
+        return new Opened(read, websites);
+    }
+
+    /** Das Projekt, wie es läuft: mit den Rollen seiner Webseite als Benutzer (die Datei führt sie mit). */
+    private TestProject effective(TestProject read) {
+        Website own = WebsiteLibrary.find(library, read.website());
+        return own == null ? read : read.withRoles(own.roles(), own.defaultRole());
+    }
+
+    /** Die Webseite des gezeigten Projekts, oder null. */
+    Website currentSite() {
+        return project == null ? null : WebsiteLibrary.find(library, project.website());
+    }
+
+    /** Der Reiter „Webseite“ zeigt die Webseite des Projekts. */
+    private void showSite() {
+        List<WebsiteEditor.Recorded> choices = new ArrayList<>();
+        if (project != null && directory != null) {
+            for (TestSuite suite : project.suites()) {
+                for (TestCaseEntry testCase : suite.cases()) {
+                    if (!testCase.java()) {
+                        choices.add(new WebsiteEditor.Recorded(directory.toAbsolutePath().normalize().toString(),
+                                TestProject.reference(suite, testCase), suite.name() + " › " + testCase.name()));
+                    }
+                }
+            }
+        }
+        site.show(library, currentSite(), choices, project == null ? null : new SiteHost());
+        loadVaultEntries();
+        updateLoginTest();
+    }
+
+    /** Schreibt die Bibliothek (im Hintergrund) und zeigt sie neu. */
+    private void saveLibrary(List<Website> websites, String done) {
+        library = List.copyOf(websites);
+        save(() -> book.write(websites), done);
+    }
+
+    private List<Website> replaced(Website website) {
+        List<Website> next = new ArrayList<>();
+        for (Website each : library) {
+            next.add(each.id().equals(website.id()) ? website : each);
+        }
+        return next;
+    }
+
+    /** Was der Reiter „Webseite“ ändert: Bibliothek und Verweis des Projekts. */
+    private final class SiteHost implements WebsiteEditor.Host {
+
+        @Override
+        public void choose(String id) {
+            edit(p -> effective(p.withWebsite(id)));
+            Path base = directory;
+            io.execute(() -> {
+                try {
+                    WebsiteLibrary.noteUse(book.directory(), base, id);
+                } catch (IOException unnoted) {
+                    // only a note for „wie viele Projekte“
+                }
+            });
+            showSite();
+            updateUsers();
+        }
+
+        @Override
+        public void create() {
+            String name = Dialogs.askText(ProvingGroundWorkspace.this, "Neue Webseite", "Name der Webseite",
+                    project == null ? "" : project.name());
+            if (name == null || name.isBlank()) {
+                return;
+            }
+            Website fresh = Website.named(TestProject.newId(name, library.stream().map(Website::id).toList()),
+                    name.strip());
+            if (project != null && project.website() == null) {
+                // the project's own users become the new website's roles: nothing is entered again
+                fresh = fresh.withRoles(project.users(), project.defaultUser());
+            }
+            List<Website> next = new ArrayList<>(library);
+            next.add(fresh);
+            saveLibrary(next, "Webseite angelegt: " + fresh.name());
+            choose(fresh.id());
+        }
+
+        @Override
+        public void rename(Website website) {
+            String name = Dialogs.askText(ProvingGroundWorkspace.this, "Webseite umbenennen", "Name der Webseite",
+                    website.name());
+            if (name != null && !name.isBlank() && !name.strip().equals(website.name())) {
+                saveLibrary(replaced(website.withName(name.strip())), "Webseite umbenannt");
+                showSite();
+            }
+        }
+
+        @Override
+        public void delete(Website website) {
+            int using;
+            try {
+                using = WebsiteLibrary.projectsUsing(book.directory(), website.id()).size();
+            } catch (IOException unknown) {
+                using = 0;
+            }
+            String question = using == 0 ? "Webseite „" + website.name() + "“ löschen?"
+                    : "Webseite „" + website.name() + "“ löschen? " + Texts.count(using, "Projekt verweist",
+                    "Projekte verweisen") + " auf sie; sie laufen dann mit ihren eigenen Benutzern.";
+            if (!Dialogs.confirm(ProvingGroundWorkspace.this, "Webseite löschen", question)) {
+                return;
+            }
+            List<Website> next = new ArrayList<>(library);
+            next.removeIf(each -> each.id().equals(website.id()));
+            saveLibrary(next, "Webseite gelöscht: " + website.name());
+            if (project != null && website.id().equals(project.website())) {
+                edit(p -> p.withWebsite(null));
+            }
+            showSite();
+        }
+
+        @Override
+        public void changed(Website website, Map<String, String> renamedRoles) {
+            saveLibrary(replaced(website), "Webseite gespeichert");
+            if (project != null && website.id().equals(project.website())) {
+                edit(p -> p.withUsers(website.roles(), website.defaultRole(), renamedRoles));
+                updateUsers();
+            }
+            updateLoginTest();
+        }
+
+        @Override
+        public void rolesWithoutWebsite(List<TestUser> roles, String defaultRole) {
+            if (project == null) {
+                return;
+            }
+            String name = project.name().isBlank() ? "Webseite" : project.name();
+            Website fresh = Website.named(TestProject.newId(name, library.stream().map(Website::id).toList()), name)
+                    .withRoles(roles, defaultRole);
+            List<Website> next = new ArrayList<>(library);
+            next.add(fresh);
+            saveLibrary(next, "Webseite angelegt: " + fresh.name());
+            choose(fresh.id());
+        }
+
+        @Override
+        public void editJava(Website website) {
+            Website current = WebsiteLibrary.find(library, website.id());
+            Website withFile = current.adapter().javaFile() != null ? current
+                    : current.withAdapter(current.adapter().withJavaFile(
+                    WebsiteLibrary.defaultJavaFile(current, adapterClass(current.name()))));
+            if (withFile != current) {
+                saveLibrary(replaced(withFile), "Anmelde-Adapter angelegt: " + withFile.adapter().javaFile());
+            }
+            Path libraryDirectory = book.directory();
+            CompletableFuture.supplyAsync(() -> {
+                try {
+                    Path file = WebsiteLibrary.javaFile(libraryDirectory, withFile);
+                    if (!Files.exists(file)) {
+                        String name = file.getFileName().toString();
+                        WebsiteLibrary.writeJava(libraryDirectory, withFile,
+                                LoginAdapters.template(name.substring(0, name.length() - ".java".length())));
+                    }
+                    return WebsiteLibrary.readJava(libraryDirectory, withFile);
+                } catch (IOException broken) {
+                    throw new IllegalStateException(broken.getMessage(), broken);
+                }
+            }, io).whenComplete((text, failure) -> SwingUtilities.invokeLater(() -> {
+                if (failure != null) {
+                    status.show(new StatusNote("Anmelde-Adapter nicht lesbar: " + cause(failure),
+                            StatusNote.Tone.ERROR, null, null));
+                } else {
+                    showAdapterCode(withFile, text);
+                }
+            }));
+        }
+
+        @Override
+        public void problem(String message) {
+            status.show(new StatusNote(message, StatusNote.Tone.ERROR, null, null));
+        }
+    }
+
+    /** Ein Klassenname aus dem Namen der Webseite: Buchstaben und Ziffern, dazu „Anmeldung“. */
+    static String adapterClass(String websiteName) {
+        StringBuilder name = new StringBuilder();
+        boolean upper = true;
+        for (char each : websiteName.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("Ä", "Ae")
+                .replace("Ö", "Oe").replace("Ü", "Ue").replace("ß", "ss").toCharArray()) {
+            if (Character.isLetterOrDigit(each) && each < 128) {
+                name.append(upper ? Character.toUpperCase(each) : each);
+                upper = false;
+            } else {
+                upper = true;
+            }
+        }
+        if (name.length() == 0 || Character.isDigit(name.charAt(0))) {
+            name.insert(0, "Webseite");
+        }
+        return name + "Anmeldung";
+    }
+
+    /**
+     * Das eigene Java des Anmelde-Adapters in der Mitte (derselbe Editor wie beim Java-Testfall): Strg+S speichert in
+     * die Bibliothek, danach stehen Übersetzungsfehler an ihrer Zeile.
+     */
+    private void showAdapterCode(Website website, String text) {
+        javaCase.set(null);
+        shownExport = null;
+        Path libraryDirectory = book.directory();
+        String file = website.adapter().javaFile();
+        code.show(WebsiteBook.DIRECTORY + "/" + file, file.substring(file.lastIndexOf('/') + 1), text, true,
+                (where, edited) -> {
+                    WebsiteLibrary.writeJava(libraryDirectory, website, edited);
+                    List<DocumentEditor.LineProblem> problems = new ArrayList<>();
+                    LoginAdapters.check(edited).forEach(error -> problems.add(
+                            new DocumentEditor.LineProblem((int) error.line(), error.message())));
+                    SwingUtilities.invokeLater(() -> {
+                        code.problems(problems);
+                        status.show(problems.isEmpty() ? StatusNote.plain("Anmelde-Adapter gespeichert und übersetzt")
+                                : new StatusNote("Anmelde-Adapter nicht übersetzbar: Zeile " + problems.get(0).line()
+                                + ": " + problems.get(0).message(), StatusNote.Tone.ERROR, null, null));
+                    });
+                }, null);
+        layoutCenter(true);
+        javaPlate.show("Anmelde-Adapter der Webseite „" + website.name() + "“ (LoginStrategy): Strg+S speichert, "
+                + "Fehler stehen an ihrer Zeile.", null, null);
+    }
+
+    /** Der Schlüssel oben: an nur, wenn Webseite, Adapter und KeePass-Eintrag der Rolle da sind; sonst sagt er warum. */
+    private void updateLoginTest() {
+        Website current = currentSite();
+        TestUser role = loginRole(current);
+        String why = current == null ? LOGIN_TEST_NO_WEBSITE
+                : current.adapter().kind() == LoginAdapter.Kind.NONE ? LOGIN_TEST_NO_ADAPTER
+                : role == null || role.vaultEntry().isEmpty() ? LOGIN_TEST_NO_ENTRY : null;
+        loginTest.setEnabled(why == null && run.isEnabled());
+        loginTest.setToolTipText(why == null ? LOGIN_TEST_TIP : why);
+    }
+
+    /** Die Rolle für „Anmeldung testen“: die gewählte Zeile im Reiter Webseite, sonst die Standardrolle. */
+    private TestUser loginRole(Website current) {
+        if (current == null) {
+            return null;
+        }
+        String chosen = site.roles().selectedName();
+        TestUser role = chosen == null ? null : current.role(chosen);
+        return role != null ? role : current.role(current.defaultRole());
+    }
+
+    /** „Anmeldung testen“: Adresse aus KeePass öffnen, über den Adapter anmelden, Ergebnis ohne geheime Werte. */
+    void testLogin() {
+        Website current = currentSite();
+        TestUser role = loginRole(current);
+        if (current == null || role == null) {
+            return;
+        }
+        Path probe = dataDirectory.get().resolve("proving-ground").resolve("anmeldung-testen")
+                .resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
+        run.setEnabled(false);
+        record.setEnabled(false);
+        loginTest.setEnabled(false);
+        stop.setEnabled(true);
+        siteBusy.setText("Anmeldung als Rolle " + role.name() + " wird getestet …");
+        siteBusy.setBusy(true);
+        status.show(StatusNote.plain("Anmeldung als Rolle " + role.name() + " wird getestet …"));
+        io.execute(() -> {
+            TestProject written;
+            try {
+                written = LoginProbe.write(current, role, probe);
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> loginTested("Anmeldung testen: " + broken.getMessage(), false));
+                return;
+            }
+            SwingUtilities.invokeLater(() -> runs.run(written, probe, List.of(), this::setup,
+                    () -> new KeePassTestCredentials(keePass), null, null, () -> book.login(current, true),
+                    result -> SwingUtilities.invokeLater(() -> loginTested(LoginProbe.report(result, role),
+                            result.passed())),
+                    problem -> SwingUtilities.invokeLater(() -> loginTested("Anmeldung testen: " + problem,
+                            false))));
+        });
+    }
+
+    private void loginTested(String message, boolean passed) {
+        siteBusy.setBusy(false);
+        finishedRun();
+        updateLoginTest();
+        status.show(new StatusNote(message, passed ? StatusNote.Tone.PLAIN : StatusNote.Tone.ERROR, null, null));
     }
 
     private void show(TestProject read, String note, StatusNote.Tone tone) {
@@ -1079,13 +1427,15 @@ public final class ProvingGroundWorkspace extends JPanel {
                 .resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
         run.setEnabled(false);
         record.setEnabled(false);
+        loginTest.setEnabled(false);
         stop.setEnabled(true);
         offer.offer(false);
         status.show(StatusNote.plain("Test läuft …"));
         TestProject current = project;
         Path base = directory;
+        Website currentSite = currentSite();
         runs.run(current, base, only, this::setup,
-                () -> new KeePassTestCredentials(keePass), output, junit,
+                () -> new KeePassTestCredentials(keePass), output, junit, () -> book.login(currentSite, false),
                 result -> SwingUtilities.invokeLater(() -> finished(result, output)),
                 problem -> SwingUtilities.invokeLater(() -> {
                     finishedRun();
@@ -1120,6 +1470,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         stop.setEnabled(false);
         pause.setEnabled(false);
         updateOffer();
+        updateLoginTest();
     }
 
     /** Die Benutzer des Projekts als Auswahl in der Spalte „Benutzer“ (leer = der des Testfalls). */
@@ -1137,7 +1488,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         icons.put(STEPS, ProvingTabIcons.steps());
         icons.put(HOOKS, ProvingTabIcons.hooks());
         icons.put(PRECONDITIONS, ProvingTabIcons.preconditions());
-        icons.put(USERS, ProvingTabIcons.users());
+        icons.put(WEBSITE, ProvingTabIcons.website());
         return icons;
     }
 
@@ -1214,11 +1565,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             toggle = PROJECT_VIEWS;
             hooks.show(project.scope(), false, scope -> edit(p -> p.withScope(scope)));
             preconditions.show(project, project.preconditions(), null, list -> edit(p -> p.withPreconditions(list)));
-            users.show(project.users(), project.defaultUser(), (list, standard, renamed) -> {
-                edit(p -> p.withUsers(list, standard, renamed));
-                updateUsers();
-            });
-            loadVaultEntries();
+            showSite();
         }
         currentViews = toggle;
         String chosen = chosenViews.getOrDefault(toggle, toggle.get(0));
@@ -1272,7 +1619,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             } catch (Exception unavailable) {
                 return List.<String>of();
             }
-        }).thenAccept(titles -> SwingUtilities.invokeLater(() -> users.entries(titles)));
+        }).thenAccept(titles -> SwingUtilities.invokeLater(() -> site.entries(titles)));
     }
 
     /** Ändert das Projekt und speichert es; der gezeigte Testfall folgt der Änderung. */
@@ -1315,8 +1662,12 @@ public final class ProvingGroundWorkspace extends JPanel {
         return preconditions;
     }
 
-    UsersEditor users() {
-        return users;
+    IconButton loginTest() {
+        return loginTest;
+    }
+
+    WebsiteEditor site() {
+        return site;
     }
 
     TestProject project() {
@@ -1384,6 +1735,7 @@ public final class ProvingGroundWorkspace extends JPanel {
     private void record(TestSuite suite, TestCaseEntry entry, TestCase target, String startUrl) {
         run.setEnabled(false);
         record.setEnabled(false);
+        loginTest.setEnabled(false);
         stop.setEnabled(true);
         pause.setEnabled(true);
         title.setText(entry.name() + " · Aufnahme");
