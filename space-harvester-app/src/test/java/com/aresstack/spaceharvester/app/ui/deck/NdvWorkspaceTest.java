@@ -179,6 +179,24 @@ class NdvWorkspaceTest {
             collectTips(browser.tools(), above);
             assertThat(above).noneMatch(beside::contains);
         });
+        // Angelo 29.11.2026: Die Navigation steht links, die Mitte gehört dem Lesen. Die Objekte liegen in der
+        // Seitenleiste unter der aufklappbaren Zeile der Bibliothek, die Werkzeuge im Fuß der Leiste.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.Container side = SwingUtilities.getAncestorOfClass(
+                    EditorSideBar.class, browser.navigation());
+            assertThat(side).isNotNull();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.tools(), side)).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.pathField(), side)).isFalse();
+            // Das Tippen im Filter oben hat die Liste aufgeklappt; zugeklappt bleiben die Objekte allein.
+            assertThat(browser.librariesOpen()).isTrue();
+            browser.librariesOpen(false);
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isFalse();
+            browser.librariesOpen(true);
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
+            browser.librariesOpen(false);
+        });
         SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("*N0"));
         assertThat(browser.visibleObjects()).containsExactly("LAGERN01");
         SwingUtilities.invokeAndWait(() -> {
