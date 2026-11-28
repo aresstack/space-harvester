@@ -90,6 +90,9 @@ public final class MainWindow implements AppContext.Navigator {
     private com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane split;
     /** Arbeitsfläche links, Chat-Seitenleiste rechts (Angelo, 21.11.2026). */
     private javax.swing.JSplitPane chatSplit;
+    /** Die Knopfleisten als Griffe der Trenner beider Seitenleisten. */
+    private com.aresstack.spaceharvester.app.ui.controls.DividerRail leftRail;
+    private com.aresstack.spaceharvester.app.ui.controls.DividerRail rightRail;
     private com.aresstack.spaceharvester.app.ui.content.ChatSidebar chatSidebar;
     /**
      * Der Umschalter der rechten Seitenleiste (Angelo 27.11.2026): Chat | Analysen | Aufträge, nur Symbole, wie der
@@ -125,6 +128,46 @@ public final class MainWindow implements AppContext.Navigator {
     /** Die rechte Seitenleiste zeigt entweder den Chat oder die Aufträge (Angelo 22.11.2026). */
     private final java.awt.CardLayout sideModes = new java.awt.CardLayout();
     private final JPanel sideDeck = new JPanel(sideModes);
+    /**
+     * Die Bereiche der rechten Leiste untereinander (Angelo 28.11.2026): oben, was die Knopfleiste gewählt hat
+     * ({@link #sideDeck}), darunter der Bereich jeder offenen Kugel; sie teilen sich die Höhe.
+     */
+    private final com.aresstack.spaceharvester.app.ui.controls.AreaStack sideStack =
+            new com.aresstack.spaceharvester.app.ui.controls.AreaStack();
+    /** Knopfleiste und Kugeln der rechten Leiste: Jedes Symbol lässt sich herausziehen und zurückschieben. */
+    private final com.aresstack.spaceharvester.app.ui.controls.PearlString sidePearls =
+            new com.aresstack.spaceharvester.app.ui.controls.PearlString(sideSwitch);
+    /** Gemerkte Kugeln der rechten Leiste aus der ersten Fassung; gilt nur noch, solange nichts Neues gemerkt ist. */
+    static final String SIDE_PEARLS_KEY = "sidebar.right.pearls";
+    /**
+     * Gemerkte Anordnung der Kugeln je Perspektive (Schlüssel plus Punkt und Kennung der Perspektive): links und
+     * rechts je {@code PearlString.placement}, etwa {@code "L=R,*0:1;R=R,2:0"} (der Stern: ein Werkzeug vom anderen Rand).
+     */
+    static final String PEARLS_KEY = "sidebar.pearls";
+    /**
+     * Gemerkte Höhen von Knopfleisten und Kugeln je Perspektive (Schlüssel plus Punkt und Kennung der Perspektive),
+     * links und rechts je {@code PearlString.seats}: Zugeklappt sitzen sie schon beim Start dort, wo aufgeklappt.
+     */
+    static final String SEATS_KEY = "sidebar.pearls.seats";
+    /**
+     * Die Bereiche der linken Leiste untereinander: ihr eigentlicher Inhalt ({@link #side}) und der Bereich jeder
+     * Kugel, die an den linken Rand verschoben wurde.
+     */
+    private final com.aresstack.spaceharvester.app.ui.controls.AreaStack leftStack =
+            new com.aresstack.spaceharvester.app.ui.controls.AreaStack();
+    /** Die Kette am linken Rand: die Knopfleiste des Explorers und Kugeln, die von rechts herüberkamen. */
+    private com.aresstack.spaceharvester.app.ui.controls.PearlString leftPearls;
+    /** Für welche Perspektive die Kugeln gerade angeordnet sind; jede merkt ihre eigene Anordnung. */
+    private String arrangedFor;
+    private boolean arranging;
+    /**
+     * Gemerkte Anteile der Bereiche der rechten Leiste an ihrer Höhe, in Tausendsteln des Mittels: zuerst der Bereich
+     * der Knopfleiste, dann Chat, Aufträge und Analysen ({@link #SIDE_MODES}).
+     */
+    static final String SIDE_SHARES_KEY = "sidebar.right.shares";
+    /** Wie {@link #SIDE_SHARES_KEY} für die linke Leiste: der Explorer und die Bereiche der Kugeln am linken Rand. */
+    static final String LEFT_SHARES_KEY = "sidebar.left.shares";
+    private static final int SHARE_SCALE = 1000;
     private String sideMode = SIDE_CHAT;
     /** Die Leiste über die ganze Arbeitsfläche („Groß anzeigen“); der Explorer bleibt. */
     private boolean chatLarge;
@@ -189,6 +232,27 @@ public final class MainWindow implements AppContext.Navigator {
     static final String RESTORE_TOOLTIP = "Doppelklick: Verkleinern";
     private final JPanel top = new JPanel(new HeaderLayout(12)) {
         @Override
+        protected void paintComponent(java.awt.Graphics graphics) {
+            super.paintComponent(graphics);
+            // In der Weihnachtszeit liegt dezenter Schnee in der Titelleiste (Angelo 28.11.2026).
+            com.aresstack.spaceharvester.app.ui.controls.Snow.paint(graphics, getWidth(), getHeight(),
+                    this::freeOfControls);
+        }
+
+        /** Ob in diesem Rechteck nur leere Fläche der Leiste liegt, kein Knopf, Text oder Feld. */
+        private boolean freeOfControls(java.awt.Rectangle box) {
+            int[][] points = {{box.x, box.y}, {box.x + box.width, box.y}, {box.x, box.y + box.height},
+                    {box.x + box.width, box.y + box.height}, {box.x + box.width / 2, box.y + box.height / 2}};
+            for (int[] point : points) {
+                java.awt.Component at = javax.swing.SwingUtilities.getDeepestComponentAt(this, point[0], point[1]);
+                if (at != null && !(at instanceof JPanel)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        @Override
         public String getToolTipText(java.awt.event.MouseEvent event) {
             // Nur die freien Flächen fragen hier: Knöpfe und Felder zeigen ihre eigenen Tooltips.
             return windowBarTooltip(
@@ -216,7 +280,7 @@ public final class MainWindow implements AppContext.Navigator {
             return -1;
         }
         int tabs = span[1] - span[0];
-        int start = chatOpen ? left : left + (stage.getWidth() - tabs) / 2;
+        int start = sideShown() ? left : left + (stage.getWidth() - tabs) / 2;
         return start + tabs + Math.max(0, width - span[1]);
     }
 
@@ -477,6 +541,7 @@ public final class MainWindow implements AppContext.Navigator {
 
     /** Öffnet das rahmenlose Fenster; Schließen beendet die Laufzeit (Rückfrage bei laufenden Aufträgen). */
     public JFrame open() {
+        com.aresstack.spaceharvester.app.ui.theme.ThemeSwitcher.activateStored();
         ComicTheme.installMenuDefaults(Comic.PALETTE);
         JFrame frame = new JFrame("Space Harvester");
         frame.setUndecorated(true);
@@ -569,12 +634,10 @@ public final class MainWindow implements AppContext.Navigator {
         }
         // Chat, Analysen und Aufträge sind keine Bereiche, sondern Leisten neben jedem Bereich: ihr Umschalter steht
         // im Kopf der Leiste, zugeklappt senkrecht am rechten Fensterrand unter der Kopfleiste (Angelo 27.11.2026).
-        sideSwitch.segment(SWITCH_CHAT, com.aresstack.spaceharvester.app.ui.content.ChatSidebar.icon())
-                .segment(SWITCH_ANALYSES, com.aresstack.spaceharvester.app.ui.content.AnalysesSidebar.icon())
-                .segment(SWITCH_JOBS, stack());
-        sideSwitch.button(SWITCH_CHAT).setToolTipText(CHAT_TOOLTIP);
-        sideSwitch.button(SWITCH_ANALYSES).setToolTipText(ANALYSES_TOOLTIP);
-        sideSwitch.button(SWITCH_JOBS).setToolTipText(JOBS_TOOLTIP);
+        sidePearls.tool(SWITCH_CHAT, com.aresstack.spaceharvester.app.ui.content.ChatSidebar.icon(), CHAT_TOOLTIP)
+                .tool(SWITCH_ANALYSES, com.aresstack.spaceharvester.app.ui.content.AnalysesSidebar.icon(),
+                        ANALYSES_TOOLTIP)
+                .tool(SWITCH_JOBS, stack(), JOBS_TOOLTIP);
         sideSwitch.clear();
         sideSwitch.onSelect(name -> sideOpen(true, sideModeOf(name)));
         sideSwitch.onAgain(name -> sideOpen(false, sideMode));
@@ -697,15 +760,15 @@ public final class MainWindow implements AppContext.Navigator {
         work.add(deckHolder, BorderLayout.CENTER);
         work.add(workFoot, BorderLayout.SOUTH);
         chatSidebar = content.chatSidebar();
-        chatSidebar.onCollapse(() -> sideOpen(false, sideMode));
+        chatSidebar.onCollapse(() -> sideOpen(false, SIDE_CHAT));
         // Diagramm-Ansicht: „im Chat erklären lassen“ geht in diesen Chat, mit den Werkzeugen des Bereichs
         com.aresstack.spaceharvester.app.ui.deck.visual.VisualAction.chat((question, excerpt, reference) -> {
             sideOpen(true, SIDE_CHAT);
             return chatSidebar.chat().askAbout(question, excerpt, reference);
         });
-        activities.sidebar(() -> chatLarge(!chatLarge), () -> sideOpen(false, sideMode));
+        activities.sidebar(() -> chatLarge(!chatLarge), () -> sideOpen(false, SIDE_JOBS));
         analysesSidebar = content.analysesSidebar();
-        analysesSidebar.onCollapse(() -> sideOpen(false, sideMode));
+        analysesSidebar.onCollapse(() -> sideOpen(false, SIDE_ANALYSES));
         analysesSidebar.onOpen(() -> sideOpen(true, SIDE_ANALYSES));
         // Ein Sprung zu einer Fundstelle oder Seite soll sie zeigen: die große Ansicht wird wieder zur Leiste.
         analysesSidebar.onRevealMiddle(() -> {
@@ -767,19 +830,43 @@ public final class MainWindow implements AppContext.Navigator {
             });
             commandDeck.onSidebarChanged(this::refreshDrawerToggle);
         }
-        chatSplit = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT, stage, sideDeck);
+        chatSplit = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT, stage, sideStack);
         chatSplit.setBorder(null);
         chatSplit.setBackground(Comic.SURFACE);
         chatSplit.setResizeWeight(1);
         chatSplit.setContinuousLayout(true);
         chatSplit.setMinimumSize(new Dimension(320, 0));
         ComicDivider.install(chatSplit, Comic.PALETTE);
+        rightRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(chatSplit, sideSwitch, edges,
+                edges.right()).spanning();
+        // Leiste und Kugeln sitzen auf dem Trenner je auf Höhe ihres eigenen Bereichs.
+        sidePearls.centres(tool -> {
+            JComponent area = sidePearls.pearl(tool) ? pearlArea(tool) : sideDeck;
+            return sideShown() && sideStack.shown().contains(area) && (sidePearls.pearl(tool) || chatOpen)
+                    ? area.getY() + area.getHeight() / 2 : null;
+        });
+        sidePearls.onLayout(() -> rightRail.rests());
+        sideStack.onLayout(() -> {
+            edges.revalidate();
+            edges.repaint();
+        });
+        sideStack.onShares(() -> rememberShares(sideStack, sideDeck, SIDE_SHARES_KEY));
+        leftStack.onShares(() -> rememberShares(leftStack, side, LEFT_SHARES_KEY));
+        // Zur Seite zieht die Knopfleiste ihren Trenner, nach oben oder unten löst sich ein Symbol als Kugel.
+        sidePearls.carrier(edges);
+        sidePearls.sideways(rightRail::onDivider, rightRail::dragging);
+        rightRail.yieldWhile(sidePearls::carrying);
+        sidePearls.onAttach((tool, wasOpen) -> {
+            if (wasOpen) {
+                sideOpen(true, sideModeOf(tool));
+            }
+        });
         if (chatSplit.getUI() instanceof javax.swing.plaf.basic.BasicSplitPaneUI basic) {
             basic.getDivider().addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
                 public void mouseClicked(java.awt.event.MouseEvent event) {
                     if (event.getClickCount() == 2) {
-                        sideOpen(!chatOpen, sideMode);
+                        sideClose();
                     }
                 }
             });
@@ -798,12 +885,57 @@ public final class MainWindow implements AppContext.Navigator {
         chatLarge = WindowSizes.recallInt(CHAT_LARGE_KEY, 0) == 1;
         int recalled = WindowSizes.recallInt(SIDE_JOBS_KEY, 0);
         sideMode = recalled >= 0 && recalled < SIDE_MODES.size() ? SIDE_MODES.get(recalled) : SIDE_CHAT;
+        recallShares(sideStack, sideDeck, SIDE_SHARES_KEY);
+        recallShares(leftStack, side, LEFT_SHARES_KEY);
+        placePearls();
         selectSideToggles();
-        sideModes.show(sideDeck, sideMode);
         placeChat();
+        leftStack.show(java.util.List.of(side));
         split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
-                side, chatSplit, 200, 520, WindowSizes.recallInt(LEFT_WIDTH_KEY, SIDEBAR_WIDTH));
+                leftStack, chatSplit, 200, 520, WindowSizes.recallInt(LEFT_WIDTH_KEY, SIDEBAR_WIDTH));
         split.setLeftWidthListener(width -> WindowSizes.rememberInt(LEFT_WIDTH_KEY, width));
+        leftRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(split, explorer.view, edges,
+                edges.left()).spanning();
+        // Die Kette am linken Rand nimmt Kugeln auf, die von rechts herübergezogen werden; ihre Bereiche stehen in
+        // der linken Leiste unter deren eigentlichem Inhalt.
+        leftPearls = new com.aresstack.spaceharvester.app.ui.controls.PearlString(explorer.view);
+        leftPearls.carrier(edges);
+        leftPearls.sideways(leftRail::onDivider, leftRail::dragging);
+        leftRail.yieldWhile(leftPearls::carrying);
+        java.util.function.Function<java.awt.Point, com.aresstack.spaceharvester.app.ui.controls.PearlString> sides =
+                point -> point.x < edges.getWidth() / 2 ? leftPearls : sidePearls;
+        leftPearls.sides(sides);
+        sidePearls.sides(sides);
+        // Favoriten und Artefakte lassen sich wie Chat und Aufträge herausziehen; die Wissensquellen sind die
+        // Leiste selbst und bleiben in ihr.
+        explorer.string(leftPearls);
+        for (String tab : explorer.standaloneTabs()) {
+            // Dieselben Ränder wie der Explorer, damit die Fußleisten untereinander in einer Flucht stehen.
+            explorer.area(tab).setBorder(side.getBorder());
+        }
+        leftPearls.centres(tool -> {
+            com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane host = leftHost();
+            java.awt.Component own = primaryOf(host);
+            java.awt.Component area = leftPearls.pearl(tool) ? pearlArea(tool) : own;
+            return area != null && host.stack().shown().contains(area) && host.getDividerSize() > 0
+                    && (area != own || !host.isLeftCollapsed()) ? area.getY() + area.getHeight() / 2 : null;
+        });
+        // Jede Perspektive mit eigener linker Leiste hat in der Knopfleiste ihr Symbol; es klappt sie auf und zu.
+        leftPearls.tool(PANE_TOOL, Glyph.SIDEBAR, PANE_TIP);
+        stage.putClientProperty(com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.HOST,
+                (Runnable) this::refreshDrawerToggle);
+        leftPearls.onLayout(() -> leftRail.rests());
+        split.onPrimary(this::placeLeft);
+        arrange(perspectives.current() == null ? null : perspectives.current().id());
+        // Die wiederhergestellte Anordnung gilt auch für die Bereiche: Jeder steht in der Leiste seines Rands.
+        placePearls();
+        selectSideToggles();
+        placeChat();
+        // Erst jetzt hören: Das Wiederherstellen der gemerkten Kugeln ist keine Änderung des Benutzers.
+        sidePearls.onChange(this::sideChanged);
+        leftPearls.onChange(this::sideChanged);
+        sidePearls.onSeats(this::rememberSeats);
+        leftPearls.onSeats(this::rememberSeats);
         if (WindowSizes.recallInt(LEFT_OPEN_KEY, 1) == 0) {
             collapseDrawer();
         }
@@ -853,7 +985,7 @@ public final class MainWindow implements AppContext.Navigator {
         // den linken Fensterrand, und ein Klick dort klappt sie wieder auf (Angelo 27.11.2026).
         explorer.view.onAgain(name -> toggleDrawer());
         explorer.view.onSelect(name -> {
-            if (explorerDrawer() && split.isLeftCollapsed()) {
+            if (leftHost().isLeftCollapsed() && (explorerDrawer() || PANE_TOOL.equals(name))) {
                 toggleDrawer();
             }
         });
@@ -953,7 +1085,7 @@ public final class MainWindow implements AppContext.Navigator {
         surface.getActionMap().put("chat-shrink", new javax.swing.AbstractAction() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent e) {
-                if (chatOpen && chatLarge) {
+                if (sideShown() && chatLarge) {
                     chatLarge(false);
                 }
             }
@@ -1004,17 +1136,375 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     boolean analysesOpen() {
-        return chatOpen && SIDE_ANALYSES.equals(sideMode);
+        return sideShows(SIDE_ANALYSES);
+    }
+
+    /** Ob der Bereich dieser Leiste zu sehen ist: als Wahl der Knopfleiste oder als offene Kugel. */
+    private boolean sideShows(String mode) {
+        String tool = switchOf(mode);
+        return sidePearls.pearl(tool) ? sidePearls.open(tool) : chatOpen && mode.equals(sideMode);
+    }
+
+    /** Ob rechts überhaupt etwas offen ist: die Wahl der Knopfleiste oder der Bereich einer Kugel. */
+    private boolean sideShown() {
+        return chatOpen || !sidePearls.openPearls().isEmpty();
+    }
+
+    private static String switchOf(String mode) {
+        return SIDE_JOBS.equals(mode) ? SWITCH_JOBS : SIDE_ANALYSES.equals(mode) ? SWITCH_ANALYSES : SWITCH_CHAT;
+    }
+
+    private javax.swing.AbstractButton enlargeOf(String mode) {
+        return SIDE_JOBS.equals(mode) ? activities.enlarge
+                : SIDE_ANALYSES.equals(mode) ? analysesSidebar.enlargeButton() : chatSidebar.enlargeButton();
+    }
+
+    private boolean onTheRight(String mode) {
+        return sidePearls.host(switchOf(mode)) == sidePearls;
+    }
+
+    private JComponent sideArea(String mode) {
+        return SIDE_JOBS.equals(mode) ? activities.component()
+                : SIDE_ANALYSES.equals(mode) ? analysesSidebar : chatSidebar;
+    }
+
+    /** Der Bereich, den eine Kugel öffnet, gleich von welcher Leiste ihr Werkzeug stammt. */
+    private JComponent pearlArea(String tool) {
+        return sideTool(tool) ? sideArea(sideModeOf(tool)) : explorer.area(tool);
+    }
+
+    /** Stellt einen Bereich in den Stapel seines Rands. */
+    private static void seat(JComponent area, java.awt.Container home) {
+        if (area.getParent() != home) {
+            if (area.getParent() != null) {
+                area.getParent().remove(area);
+            }
+            home.add(area);
+        }
+    }
+
+    /** Die Kugeln der rechten Leiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.PearlString sidePearls() {
+        return sidePearls;
+    }
+
+    /** Die Bereiche der rechten Leiste untereinander (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.AreaStack sideStack() {
+        return sideStack;
+    }
+
+    /**
+     * Stellt jeden Bereich dorthin, wo sein Werkzeug steht: Der einer Kugel steht für sich in {@link #sideStack}, der
+     * eines Symbols der Knopfleiste in {@link #sideDeck}. Wird das gewählte Symbol der Leiste zur Kugel, zeigt die
+     * Leiste nichts mehr; der Bereich bleibt als der der Kugel offen.
+     */
+    private void placePearls() {
+        for (String mode : SIDE_MODES) {
+            JComponent area = sideArea(mode);
+            String tool = switchOf(mode);
+            // Als Kugel steht der Bereich in der Leiste des Rands, an dem die Kugel sitzt.
+            java.awt.Container left = leftHostStack();
+            java.awt.Container home = !sidePearls.pearl(tool) ? sideDeck
+                    : sidePearls.host(tool) == sidePearls ? sideStack : left;
+            if (area.getParent() != home) {
+                if (area.getParent() != null) {
+                    area.getParent().remove(area);
+                }
+                if (home == sideDeck) {
+                    area.setVisible(true);
+                    sideDeck.add(area, mode);
+                } else {
+                    home.add(area);
+                }
+            }
+            // Groß wird nur die rechte Leiste (die Arbeitsfläche weicht ihr); am linken Rand gibt es das nicht.
+            enlargeOf(mode).setVisible(home != left);
+        }
+        // Die herausgezogenen Hälften des Explorers stehen ebenso am Rand ihrer Kugel, sonst in seinem Stapel.
+        if (leftPearls != null) {
+            for (String tab : explorer.standaloneTabs()) {
+                if (leftPearls.pearl(tab)) {
+                    seat(explorer.area(tab), leftPearls.host(tab) == leftPearls ? leftHostStack() : sideStack);
+                }
+            }
+        }
+        if (chatOpen && sidePearls.pearl(switchOf(sideMode))) {
+            chatOpen = false;
+            WindowSizes.rememberInt(CHAT_OPEN_KEY, 0);
+        }
+        if (!sidePearls.pearl(switchOf(sideMode))) {
+            sideModes.show(sideDeck, sideMode);
+        }
+        // Die Bereiche stehen in der Reihenfolge ihrer Gruppen: Die oberste Kugel hat den oberen Bereich.
+        java.util.List<java.awt.Component> areas = new java.util.ArrayList<>();
+        for (String unit : sidePearls.units()) {
+            if (com.aresstack.spaceharvester.app.ui.controls.PearlString.RAIL.equals(unit)) {
+                // Ist rechts alles zu, bleibt der Bereich der Leiste der eine, der mit ihr auf null schrumpft.
+                if (chatOpen || sidePearls.openPearls().isEmpty()) {
+                    areas.add(sideDeck);
+                }
+            } else if (sidePearls.open(unit)) {
+                areas.add(pearlArea(unit));
+            }
+        }
+        sideStack.show(areas);
+        placeLeft();
+    }
+
+    private static boolean sideTool(String tool) {
+        return SWITCH_CHAT.equals(tool) || SWITCH_JOBS.equals(tool) || SWITCH_ANALYSES.equals(tool);
+    }
+
+    /**
+     * Die Bereiche der linken Leiste: ihr eigentlicher Inhalt und darunter oder darüber, in der Reihenfolge der Kette,
+     * der Bereich jeder offenen Kugel am linken Rand. Offene Kugeln halten die Leiste offen, auch wenn ihr
+     * eigentlicher Inhalt zugeklappt ist.
+     */
+    private void placeLeft() {
+        if (split == null || leftPearls == null) {
+            return;
+        }
+        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane host = leftHost();
+        rehost(host);
+        boolean any = !leftPearls.openPearls().isEmpty();
+        boolean guests = leftPearls.openPearls().stream().anyMatch(MainWindow::sideTool);
+        host.extras(any);
+        java.awt.Component own = primaryOf(host);
+        java.util.List<java.awt.Component> areas = new java.util.ArrayList<>();
+        for (String unit : leftPearls.units()) {
+            if (com.aresstack.spaceharvester.app.ui.controls.PearlString.RAIL.equals(unit)) {
+                if (own != null && (!any || !host.isLeftCollapsed())) {
+                    areas.add(own);
+                }
+            } else if (leftPearls.open(unit)) {
+                areas.add(pearlArea(unit));
+            }
+        }
+        host.stack().show(areas);
+        fitLeftWidth(host, guests);
+    }
+
+    /** Das Symbol der linken Leiste einer Perspektive in der Knopfleiste des linken Rands. */
+    static final String PANE_TOOL = "Seitenleiste";
+    static final String PANE_TIP = "Seitenleiste · ein weiterer Klick klappt sie zu";
+
+    /** Die linke Leiste, in der die Kette des linken Rands gerade steht; {@code null} vor dem ersten Stellen. */
+    private com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane hosted;
+    private final java.util.Set<com.aresstack.spaceharvester.app.ui.controls.AreaStack> knownStacks =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /**
+     * Die linke Leiste, die gerade gilt (Angelo 28.11.2026: die Kette steht in jeder Perspektive an beiden Rändern):
+     * im Space Harvester und über den Einstellungen die des Fensters, sonst die eigene der gezeigten Perspektive
+     * (Proving Ground, jeder Bereich des Command Deck mit Leiste). Ohne eigene bleibt es die des Fensters, die dann
+     * nur die Bereiche der Kugeln zeigt.
+     */
+    private com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane leftHost() {
+        if (harvesterDrawerActive()) {
+            return split;
+        }
+        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane pane = activeDeckSidebar();
+        return pane == null ? split : pane;
+    }
+
+    /** Der Stapel der Leiste, die gerade gilt; vor dem Aufbau der Leiste des Fensters deren eigener. */
+    private com.aresstack.spaceharvester.app.ui.controls.AreaStack leftHostStack() {
+        return split == null ? leftStack : leftHost().stack();
+    }
+
+    /** Der eigentliche Inhalt einer linken Leiste. */
+    private java.awt.Component primaryOf(com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane host) {
+        return host == split ? side : host.primary();
+    }
+
+    /**
+     * Die Kette zieht auf die Leiste, die jetzt gilt: Knopfleiste und Kugeln sitzen auf ihrem Trenner, die alte
+     * zeigt wieder nur ihren eigenen Inhalt und ihren gelben Griff. Die Bereiche der Kugeln stellt
+     * {@link #placePearls} um.
+     */
+    private void rehost(com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane host) {
+        if (host == hosted) {
+            return;
+        }
+        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane old = hosted;
+        hosted = host;
+        if (old != null) {
+            fitLeftWidth(old, false);
+            java.awt.Component own = primaryOf(old);
+            boolean open = !old.isLeftCollapsed();
+            old.stack().show(own != null && open ? java.util.List.of(own) : java.util.List.of());
+            old.extras(false);
+            if (old != split) {
+                old.onPrimary(() -> { });
+            }
+        }
+        if (host != split) {
+            host.onPrimary(this::refreshDrawerToggle);
+        }
+        if (knownStacks.add(host.stack())) {
+            host.stack().onLayout(() -> {
+                edges.revalidate();
+                edges.repaint();
+            });
+            if (host != split) {
+                recallShares(host.stack(), (JComponent) primaryOf(host), LEFT_SHARES_KEY);
+                host.stack().onShares(() -> rememberShares(host.stack(), (JComponent) primaryOf(host),
+                        LEFT_SHARES_KEY));
+            }
+        }
+        leftRail.target(host);
+    }
+
+    /** Die Breite, die die linke Leiste hatte, bevor ein Bereich der rechten sie breiter brauchte; sonst -1. */
+    private int leftWidthBefore = -1;
+
+    /**
+     * Chat, Analysen und Aufträge brauchen ihre Mindestbreite auch am linken Rand (in schmalerer Leiste überlappen
+     * sich die Knöpfe neben „Senden“). Solange einer dort offen ist, ist die linke Leiste mindestens so breit und
+     * lässt sich nicht schmaler ziehen; danach hat sie wieder ihre alte Breite, wenn niemand sie verstellt hat.
+     */
+    private void fitLeftWidth(com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane split, boolean guests) {
+        int min = com.aresstack.spaceharvester.app.ui.content.ChatSidebar.MIN_WIDTH;
+        split.stack().setMinimumSize(new Dimension(guests ? min : 0, 0));
+        // Über die gemerkte Breite der Teilung, nicht über den Teiler: Das gilt auch, solange die Leiste zugeklappt
+        // ist, und zählt nicht als Ziehen des Benutzers (die gespeicherte Breite bleibt seine).
+        int width = split.getPreferredLeftWidth();
+        if (guests && width < min) {
+            leftWidthBefore = width;
+            split.setPreferredLeftWidth(min);
+        } else if (!guests && leftWidthBefore >= 0) {
+            if (width == min) {
+                split.setPreferredLeftWidth(leftWidthBefore);
+            }
+            leftWidthBefore = -1;
+        }
+    }
+
+    /** Die Kette am linken Rand (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.PearlString leftPearls() {
+        return leftPearls;
+    }
+
+    /** Die Bereiche der linken Leiste untereinander (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.AreaStack leftStack() {
+        return leftStack;
+    }
+
+    private static String side(String[] sides, String prefix) {
+        for (String side : sides) {
+            if (side.startsWith(prefix)) {
+                return side.substring(prefix.length());
+            }
+        }
+        return null;
+    }
+
+    private void rememberSeats() {
+        if (!arranging && arrangedFor != null) {
+            AppState.shared().put(SEATS_KEY + "." + arrangedFor,
+                    "L=" + leftPearls.seats() + ";R=" + sidePearls.seats());
+        }
+    }
+
+    /**
+     * Ordnet die Kugeln so an, wie es für diese Perspektive gemerkt ist (Angelo 28.11.2026: jede Perspektive hat
+     * ihre eigene Anordnung); ohne Gemerktes stehen alle Werkzeuge in ihrer Knopfleiste.
+     */
+    private void arrange(String perspective) {
+        arranging = true;
+        try {
+            for (String tool : sidePearls.tools()) {
+                sidePearls.home(tool);
+            }
+            for (String tool : leftPearls.tools()) {
+                leftPearls.home(tool);
+            }
+            // Erst danach stellt sich Gemerktes wieder her: nur mit den Werkzeugen, die es hier gibt.
+            offerLeft();
+            String stored = perspective == null ? null : AppState.shared().get(PEARLS_KEY + "." + perspective);
+            if (stored == null) {
+                String first = AppState.shared().get(SIDE_PEARLS_KEY);
+                stored = first == null ? "" : "R=" + first;
+            }
+            for (String part : stored.split(";")) {
+                if (part.startsWith("R=")) {
+                    sidePearls.restore(part.substring(2), leftPearls);
+                } else if (part.startsWith("L=")) {
+                    leftPearls.restore(part.substring(2), sidePearls);
+                }
+            }
+            String seats = perspective == null ? null : AppState.shared().get(SEATS_KEY + "." + perspective);
+            String[] sides = seats == null ? new String[0] : seats.split(";");
+            leftPearls.seats(side(sides, "L="), sidePearls);
+            sidePearls.seats(side(sides, "R="), leftPearls);
+        } finally {
+            arranging = false;
+        }
+        arrangedFor = perspective;
+    }
+
+    /**
+     * Die Bereiche, die in einer Leiste untereinander stehen können, in der Reihenfolge der gemerkten Anteile
+     * ({@link #SIDE_SHARES_KEY}, {@link #LEFT_SHARES_KEY}): zuerst der eigene Inhalt der Leiste, dann die Bereiche
+     * der Kugeln beider Ränder. Neue kommen hinten an, damit Gemerktes lesbar bleibt.
+     */
+    private java.util.List<JComponent> shareAreas(JComponent own) {
+        java.util.List<JComponent> areas = new java.util.ArrayList<>();
+        areas.add(own);
+        for (String mode : SIDE_MODES) {
+            areas.add(sideArea(mode));
+        }
+        for (String tab : explorer.standaloneTabs()) {
+            areas.add(explorer.area(tab));
+        }
+        return areas;
+    }
+
+    private void rememberShares(com.aresstack.spaceharvester.app.ui.controls.AreaStack stack, JComponent own,
+                                String key) {
+        StringBuilder text = new StringBuilder();
+        for (JComponent area : shareAreas(own)) {
+            text.append(text.length() > 0 ? "," : "").append(Math.round(stack.share(area) * SHARE_SCALE));
+        }
+        AppState.shared().put(key, text.toString());
+    }
+
+    private void recallShares(com.aresstack.spaceharvester.app.ui.controls.AreaStack stack, JComponent own,
+                              String key) {
+        String text = AppState.shared().get(key);
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        String[] parts = text.split(",");
+        java.util.List<JComponent> areas = shareAreas(own);
+        for (int index = 0; index < Math.min(parts.length, areas.size()); index++) {
+            try {
+                stack.share(areas.get(index), Integer.parseInt(parts[index].trim()) / (double) SHARE_SCALE);
+            } catch (NumberFormatException unreadable) {
+                // Ein unlesbarer Anteil bleibt gleich groß wie die anderen.
+            }
+        }
+    }
+
+    /** Klappt die rechte Leiste ganz zu: die Wahl der Knopfleiste und die Bereiche aller Kugeln. */
+    private void sideClose() {
+        chatOpen = false;
+        WindowSizes.rememberInt(CHAT_OPEN_KEY, 0);
+        if (sidePearls.openPearls().isEmpty()) {
+            sideChanged();
+        } else {
+            sidePearls.closePearls();
+        }
     }
 
     /** Die Hälfte „Analysen“ des Umschalters der rechten Leiste (für Tests). */
     javax.swing.AbstractButton analysesToggle() {
-        return sideSwitch.button(SWITCH_ANALYSES);
+        return sidePearls.button(SWITCH_ANALYSES);
     }
 
     /** Die Hälfte „Aufträge“ des Umschalters der rechten Leiste (für Tests). */
     javax.swing.AbstractButton jobsToggle() {
-        return sideSwitch.button(SWITCH_JOBS);
+        return sidePearls.button(SWITCH_JOBS);
     }
 
     private static String sideModeOf(String name) {
@@ -1022,42 +1512,32 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     /**
-     * Zeigt am Umschalter, welche Leiste offen ist, und stellt ihn an seinen Platz: in den Kopf der gezeigten Leiste
-     * oder, zugeklappt, ohne gewähltes Symbol senkrecht an den rechten Fensterrand, direkt unter die Kopfleiste.
+     * Zeigt am Umschalter, welche Leiste offen ist. Er steht immer senkrecht als Knopfleiste: offen als Griff auf dem
+     * Trenner der Leiste ({@link com.aresstack.spaceharvester.app.ui.controls.DividerRail}), zugeklappt ohne
+     * gewähltes Symbol am rechten Fensterrand.
      */
     private void selectSideToggles() {
-        JComponent slot = null;
         if (!chatOpen) {
             sideSwitch.clear();
-        } else if (SIDE_JOBS.equals(sideMode)) {
-            sideSwitch.show(SWITCH_JOBS);
-            slot = activities.switchSlot();
-        } else if (SIDE_ANALYSES.equals(sideMode)) {
-            sideSwitch.show(SWITCH_ANALYSES);
-            slot = analysesSidebar.switchSlot();
         } else {
-            sideSwitch.show(SWITCH_CHAT);
-            slot = chatSidebar.switchSlot();
+            sideSwitch.show(switchOf(sideMode));
         }
-        if (slot == null) {
-            sideSwitch.vertical(true);
-            edges.place(edges.right(), sideSwitch);
-            return;
-        }
-        java.awt.Container old = sideSwitch.getParent();
-        if (old != slot) {
-            sideSwitch.vertical(false);
-            slot.add(sideSwitch);
-            slot.revalidate();
-            slot.repaint();
-            edges.place(edges.right(), null);
-            if (old != null && old != edges.right()) {
-                old.revalidate();
-                old.repaint();
-            }
-        }
+        sideSwitch.vertical(true);
+        edges.place(edges.right(), sidePearls.column());
+        edges.revalidate();
+        edges.repaint();
     }
 
+
+    /** Die Knopfleiste am Trenner der linken Leiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.DividerRail leftRail() {
+        return leftRail;
+    }
+
+    /** Die Knopfleiste am Trenner der rechten Leiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.DividerRail rightRail() {
+        return rightRail;
+    }
 
     /** Der Umschalter der rechten Leiste (für Tests). */
     JComponent sideSwitch() {
@@ -1076,19 +1556,48 @@ public final class MainWindow implements AppContext.Navigator {
         }
     }
 
+    /** Die Knopfleiste des linken Rands bietet die Werkzeuge der Leiste an, die gerade gilt. */
+    private void offerLeft() {
+        boolean drawer = explorerDrawer();
+        boolean own = !drawer && leftHost() != split;
+        leftPearls.offer(tool -> PANE_TOOL.equals(tool) ? own : drawer);
+    }
+
     /**
-     * Stellt den Umschalter der linken Leiste an seinen Platz: in ihren Kopf oder, zugeklappt, ohne gewähltes Symbol
-     * senkrecht an den linken Fensterrand, direkt unter die Kopfleiste.
+     * Stellt den Umschalter der linken Leiste an seinen Platz: als Knopfleiste auf ihren Trenner oder, zugeklappt,
+     * ohne gewähltes Symbol an den linken Fensterrand. Leisten ohne Umschalter behalten den gelben Griff.
      */
     private void placeExplorerSwitch() {
-        boolean collapsed = explorerDrawer() && split.isLeftCollapsed();
-        if (collapsed) {
+        boolean drawer = explorerDrawer();
+        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane host = leftHost();
+        boolean own = !drawer && host != split;
+        offerLeft();
+        if (own) {
+            // Die Leiste einer anderen Perspektive: ihr eines Symbol zeigt, ob sie offen ist.
+            explorer.view.vertical(true);
+            if (host.isLeftCollapsed()) {
+                explorer.view.clear();
+            } else {
+                explorer.view.show(PANE_TOOL);
+            }
+        } else if (drawer && split.isLeftCollapsed()) {
             explorer.switchAway();
-            edges.place(edges.left(), explorer.view);
         } else {
-            edges.place(edges.left(), null);
             explorer.switchHome();
         }
+        // Wo es links keine Leiste gibt (Startseite des Command Deck, Mission Control, Einstellungen), stehen am
+        // Rand nur die Kugeln.
+        leftPearls.rail(drawer || own);
+        if (host != hosted) {
+            // Eine andere Leiste gilt: Auch die Bereiche der Kugeln ziehen in sie um.
+            placePearls();
+        } else {
+            placeLeft();
+        }
+        edges.place(edges.left(), leftPearls.column());
+        leftRail.active(drawer || own || !leftPearls.pearls().isEmpty());
+        edges.revalidate();
+        edges.repaint();
     }
 
     /**
@@ -1097,17 +1606,37 @@ public final class MainWindow implements AppContext.Navigator {
      * beide; was zuletzt offen war, gilt auch nach dem Neustart.
      */
     private void sideOpen(boolean open, String mode) {
+        String tool = switchOf(mode);
+        if (sidePearls.pearl(tool)) {
+            // Eine Kugel öffnet ihren eigenen Bereich, unabhängig von der Knopfleiste.
+            if (sidePearls.open(tool) != open) {
+                sidePearls.open(tool, open);
+            }
+            return;
+        }
         chatOpen = open;
         if (open) {
             sideMode = mode;
             WindowSizes.rememberInt(SIDE_JOBS_KEY, SIDE_MODES.indexOf(mode));
-            sideModes.show(sideDeck, mode);
+        }
+        WindowSizes.rememberInt(CHAT_OPEN_KEY, open ? 1 : 0);
+        sideChanged();
+    }
+
+    /** Nach jeder Änderung rechts: Bereiche stellen, Knopfleiste und Kugeln zeigen den Stand, Plätze merken. */
+    private void sideChanged() {
+        placePearls();
+        if (!arranging && arrangedFor != null && leftPearls != null) {
+            AppState.shared().put(PEARLS_KEY + "." + arrangedFor,
+                    "L=" + leftPearls.placement() + ";R=" + sidePearls.placement());
+        }
+        if (split != null && leftPearls != null) {
+            placeExplorerSwitch();
         }
         selectSideToggles();
         if (chatOpen()) {
             chatUnread(false);
         }
-        WindowSizes.rememberInt(CHAT_OPEN_KEY, open ? 1 : 0);
         placeChat();
         if (jobsOpen()) {
             activities.shown();
@@ -1117,7 +1646,7 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     boolean jobsOpen() {
-        return chatOpen && SIDE_JOBS.equals(sideMode);
+        return sideShows(SIDE_JOBS);
     }
 
     /** Eine Antwort ist fertig: Ist die Leiste zu, zeigt der Chat-Knopf einen Punkt, bis sie aufgeklappt wird. */
@@ -1133,13 +1662,13 @@ public final class MainWindow implements AppContext.Navigator {
 
     private void chatUnread(boolean unread) {
         chatUnread = unread;
-        sideSwitch.icon(SWITCH_CHAT, unread ? com.aresstack.spaceharvester.app.ui.content.ChatSidebar.unreadIcon()
+        sidePearls.icon(SWITCH_CHAT, unread ? com.aresstack.spaceharvester.app.ui.content.ChatSidebar.unreadIcon()
                 : com.aresstack.spaceharvester.app.ui.content.ChatSidebar.icon());
-        sideSwitch.button(SWITCH_CHAT).setToolTipText(unread ? CHAT_UNREAD_TOOLTIP : CHAT_TOOLTIP);
+        sidePearls.tip(SWITCH_CHAT, unread ? CHAT_UNREAD_TOOLTIP : CHAT_TOOLTIP);
     }
 
     boolean chatOpen() {
-        return chatOpen && SIDE_CHAT.equals(sideMode);
+        return sideShows(SIDE_CHAT);
     }
 
     /**
@@ -1164,26 +1693,28 @@ public final class MainWindow implements AppContext.Navigator {
         placingChat = true;
         try {
             int min = com.aresstack.spaceharvester.app.ui.content.ChatSidebar.MIN_WIDTH;
-            sideDeck.setMinimumSize(new Dimension(chatOpen ? min : 0, 0));
+            boolean shown = sideShown();
+            sideStack.setMinimumSize(new Dimension(shown ? min : 0, 0));
             chatSidebar.shown(chatOpen());
             activities.sidebarShown(jobsOpen());
             analysesSidebar.shown(analysesOpen());
-            boolean large = chatOpen && chatLarge;
-            chatSidebar.large(large);
-            analysesSidebar.large(large);
-            activities.large(large);
+            boolean large = shown && chatLarge;
+            chatSidebar.large(large && onTheRight(SIDE_CHAT));
+            analysesSidebar.large(large && onTheRight(SIDE_ANALYSES));
+            activities.large(large && onTheRight(SIDE_JOBS));
             // Groß: die Arbeitsfläche weicht ganz, die Teilung gibt der Leiste dann allen Platz und zeigt keinen Teiler.
             chatSplit.getLeftComponent().setVisible(!large);
-            // Zugeklappt lässt sich der Teiler nicht ziehen, nur doppelt klicken. Die Teilung selbst bleibt
-            // eingeschaltet: Abgeschaltet verlören alle Trenner der Arbeitsfläche ihren Doppelpfeil-Zeiger.
-            ComicDivider.draggable(chatSplit, chatOpen && !large);
-            chatSplit.setDividerSize(large ? 0 : chatOpen ? ComicDivider.THICKNESS : COLLAPSED_DIVIDER);
+            // Zugeklappt oder groß gibt es keinen Teiler (Angelo 28.11.2026: kein Griff, der sich nicht bewegen lässt);
+            // auf geht die Leiste über ihre Knöpfe. Die Teilung selbst bleibt eingeschaltet: Abgeschaltet verlören
+            // alle Trenner der Arbeitsfläche ihren Doppelpfeil-Zeiger.
+            ComicDivider.draggable(chatSplit, shown && !large);
+            chatSplit.setDividerSize(shown && !large ? ComicDivider.THICKNESS : 0);
             int width = chatSplit.getWidth();
             if (width > 0 && !large) {
                 // Die Arbeitsfläche behält ihre Mindestbreite; in einem schmalen Fenster gibt die Leiste nach.
                 int room = Math.max(0, width - chatSplit.getDividerSize() - 320);
-                int shown = chatOpen ? Math.max(Math.min(min, room), Math.min(chatWidth, room)) : 0;
-                chatSplit.setDividerLocation(width - chatSplit.getDividerSize() - shown);
+                int wide = shown ? Math.max(Math.min(min, room), Math.min(chatWidth, room)) : 0;
+                chatSplit.setDividerLocation(width - chatSplit.getDividerSize() - wide);
             }
             chatSplit.revalidate();
         } finally {
@@ -1195,7 +1726,7 @@ public final class MainWindow implements AppContext.Navigator {
 
     /** Merkt die Breite, die der Benutzer der offenen Leiste durch Ziehen gegeben hat. */
     private void rememberChatWidth() {
-        if (placingChat || !chatOpen || chatLarge || chatSplit.getWidth() <= 0) {
+        if (placingChat || !sideShown() || chatLarge || chatSplit.getWidth() <= 0) {
             return;
         }
         int width = chatSplit.getWidth() - chatSplit.getDividerSize() - chatSplit.getDividerLocation();
@@ -1206,9 +1737,6 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     /** Klappt den linken Drawer zu oder wieder auf. */
-    /** Breite des Teilers bei zugeklapptem Drawer: sichtbar und per Doppelklick erreichbar. */
-    static final int COLLAPSED_DIVIDER = 6;
-
     void toggleDrawer() {
         if (split == null || perspectives == null) {
             return;
@@ -1229,8 +1757,14 @@ public final class MainWindow implements AppContext.Navigator {
         return settingsOver != null || perspectives.isCurrent(Perspectives.HARVESTER);
     }
 
+    /**
+     * Die Seitenleiste der gezeigten Perspektive außerhalb des Space Harvester. Auch Perspektiven ohne eigenen
+     * Umschalter (Proving Ground) klappen ihre Leiste über das Logo wieder auf: Zugeklappt hat sie keinen Trenner
+     * mehr, an dem das ginge.
+     */
     private com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane activeDeckSidebar() {
-        return perspectives.isCurrent(Perspectives.COMMAND_DECK) ? commandDeck.activeSidebar() : null;
+        return perspectives.isCurrent(Perspectives.COMMAND_DECK) ? commandDeck.activeSidebar()
+                : com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.activeIn(stage);
     }
 
     private void refreshDrawerToggle() {
@@ -1249,7 +1783,7 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     private void collapseDrawer() {
-        split.collapseWithHandle();
+        split.collapseByUser();
     }
 
     /**
@@ -1257,6 +1791,10 @@ public final class MainWindow implements AppContext.Navigator {
      * Seitenleiste (Chat und Aufträge), Statuszeile und laufende Aufträge bleiben unberührt (#1141).
      */
     private void perspectiveChanged(Perspective next) {
+        if (leftPearls != null && !next.id().equals(arrangedFor)) {
+            arrange(next.id());
+            sideChanged();
+        }
         boolean harvester = Perspectives.HARVESTER.equals(next.id());
         if (settingsOver != null) {
             // Gewechselt, während die Einstellungen über einer Perspektive standen: Sie gehen mit zu.
@@ -1301,7 +1839,7 @@ public final class MainWindow implements AppContext.Navigator {
             navGroup.clearSelection();
         }
         if (next.drawer() == null) {
-            if (split.getDividerSize() > 0 || !split.isLeftCollapsed()) {
+            if (split.hiddenByUser() || !split.isLeftCollapsed()) {
                 harvesterDrawerCollapsed = split.isLeftCollapsed();
             }
             // Ganz ohne Teiler: die Mitte nimmt die volle Breite; der gemerkte Zustand der Leiste bleibt.
@@ -1346,14 +1884,14 @@ public final class MainWindow implements AppContext.Navigator {
 
     /** Die Chat-/Auftrags-Seitenleiste (für Tests). */
     JComponent sideDeck() {
-        return sideDeck;
+        return sideStack;
     }
 
     @Override
     public void show(AppContext.Section section) {
         // Wer einen Bereich aufruft, will ihn sehen: aus der großen Chat-Ansicht wird wieder die Leiste. Nur die
         // Auswahl im Explorer lässt sie groß, denn dort wählt man den Bereich der nächsten Frage.
-        if (chatSplit != null && chatOpen && chatLarge) {
+        if (chatSplit != null && sideShown() && chatLarge) {
             chatLarge = false;
             WindowSizes.rememberInt(CHAT_LARGE_KEY, 0);
             placeChat();
@@ -2074,7 +2612,7 @@ public final class MainWindow implements AppContext.Navigator {
     /** Für Tests: der Umschalter der Chat-Seitenleiste oben rechts. */
     /** Die Hälfte „Chat“ des Umschalters der rechten Leiste (für Tests). */
     javax.swing.AbstractButton chatToggle() {
-        return sideSwitch.button(SWITCH_CHAT);
+        return sidePearls.button(SWITCH_CHAT);
     }
 
     /** Für Tests: die Teilung zwischen Drawer und Arbeitsfläche. */

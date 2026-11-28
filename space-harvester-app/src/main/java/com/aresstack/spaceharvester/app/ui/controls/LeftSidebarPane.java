@@ -11,14 +11,17 @@ import javax.swing.SwingUtilities;
 /** Reuse the existing Harvester split layout in every workspace. */
 public final class LeftSidebarPane extends ComicSplitPane {
     public static final String HOST = "leftSidebar.host";
-    public static final int COLLAPSED_DIVIDER = 6;
+    /** Ob die Leiste über ihren Knopf zugeklappt wurde (nicht von einer Perspektive ohne Leiste weggenommen). */
+    private boolean hiddenByUser;
 
     public LeftSidebarPane(Component sidebar, Component content, int width) {
         this(sidebar, content, 200, 1200, width);
     }
 
     public LeftSidebarPane(Component sidebar, Component content, int min, int max, int width) {
-        super(sidebar, content, min, max, Comic.PALETTE);
+        super(stacked(sidebar), content, min, max, Comic.PALETTE);
+        stack = (AreaStack) getLeftComponent();
+        primary = sidebar instanceof AreaStack ? null : sidebar;
         setBackground(Comic.SURFACE);
         ComicDivider.install(this, Comic.PALETTE);
         setPreferredLeftWidth(width);
@@ -29,16 +32,113 @@ public final class LeftSidebarPane extends ComicSplitPane {
         });
     }
 
-    public void collapseWithHandle() {
+    /**
+     * Jede Leiste kann neben ihrem eigentlichen Inhalt weitere Bereiche tragen (Angelo 28.11.2026: Kugeln stehen in
+     * jeder Perspektive an beiden Rändern): Ihr Inhalt steht deshalb in einem {@link AreaStack}, zunächst allein.
+     */
+    private static AreaStack stacked(Component sidebar) {
+        if (sidebar instanceof AreaStack given) {
+            return given;
+        }
+        AreaStack stack = new AreaStack();
+        stack.setOpaque(false);
+        stack.add(sidebar);
+        stack.show(java.util.List.of(sidebar));
+        return stack;
+    }
+
+    private final AreaStack stack;
+    private final Component primary;
+
+    /** Die Bereiche der Leiste untereinander. */
+    public AreaStack stack() {
+        return stack;
+    }
+
+    /** Der eigentliche Inhalt der Leiste; {@code null}, wenn der Aufrufer den Stapel selbst mitgebracht hat. */
+    public Component primary() {
+        return primary;
+    }
+
+    /**
+     * Klappt die Leiste über ihren Knopf zu. Der Trenner verschwindet dabei ganz (Angelo 28.11.2026): Ein sichtbarer
+     * Trenner ließ sich weiter aufziehen, und die Leiste stand danach falsch. Wieder auf geht sie nur über den Knopf.
+     */
+    public void collapseByUser() {
         collapseLeft();
-        setDividerSize(COLLAPSED_DIVIDER);
+        hiddenByUser = true;
+    }
+
+    /** Zugeklappt, ohne dass der Mensch es wollte (eine Perspektive ohne Leiste, das Ende der Einstellungen). */
+    @Override
+    public void collapseLeft() {
+        if (extras) {
+            // Weitere Bereiche halten die Leiste offen: Zu ist dann nur ihr eigentlicher Inhalt.
+            primaryHidden = true;
+        } else {
+            super.collapseLeft();
+        }
+        hiddenByUser = false;
+        primaryChanged.run();
+    }
+
+    @Override
+    public void openLeft() {
+        primaryHidden = false;
+        if (super.isLeftCollapsed() || !extras) {
+            super.openLeft();
+        }
+        hiddenByUser = false;
+        primaryChanged.run();
+    }
+
+    /** Ob der eigentliche Inhalt der Leiste zu ist; weitere Bereiche ({@link #extras}) können sie trotzdem offen halten. */
+    @Override
+    public boolean isLeftCollapsed() {
+        return extras ? primaryHidden : super.isLeftCollapsed();
+    }
+
+    private boolean extras;
+    private boolean primaryHidden;
+    private Runnable primaryChanged = () -> { };
+
+    /**
+     * Ob neben dem eigentlichen Inhalt weitere Bereiche in der Leiste offen sind (Angelo 28.11.2026: Kugeln, die an
+     * den linken Rand verschoben wurden, öffnen ihren Bereich in dieser Leiste). Solange es welche gibt, bleibt die
+     * Leiste offen, auch wenn ihr eigentlicher Inhalt zugeklappt ist; ohne sie klappt sie dann ganz zu.
+     */
+    public void extras(boolean any) {
+        if (extras == any) {
+            return;
+        }
+        if (any) {
+            primaryHidden = super.isLeftCollapsed();
+            extras = true;
+            if (primaryHidden) {
+                super.openLeft();
+            }
+        } else {
+            extras = false;
+            if (primaryHidden) {
+                super.collapseLeft();
+            }
+        }
+    }
+
+    /** Meldet, wenn der eigentliche Inhalt auf- oder zugeklappt wurde. */
+    public void onPrimary(Runnable listener) {
+        this.primaryChanged = listener;
+    }
+
+    public boolean hiddenByUser() {
+        return hiddenByUser;
     }
 
     public void toggle() {
         if (isLeftCollapsed()) {
             openLeft();
         } else {
-            collapseWithHandle();
+            collapseByUser();
         }
         notifyHost();
     }

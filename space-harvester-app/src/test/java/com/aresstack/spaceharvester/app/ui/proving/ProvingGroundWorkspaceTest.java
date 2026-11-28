@@ -227,6 +227,96 @@ class ProvingGroundWorkspaceTest {
         }
     }
 
+    /**
+     * Angelo 28.11.2026: Unter den Schritten stand immer ein Trenner mit einem leeren Bereich. Er ist der Bericht des
+     * letzten Laufs und nimmt nur Platz, solange es einen gibt.
+     */
+    @Test
+    void theReportBelowTheViewsTakesNoRoomUntilThereIsOne() throws Exception {
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> {
+            ProvingGroundWorkspace shown = workspace.get();
+            shown.setSize(1200, 800);
+            layoutAll(shown);
+            javax.swing.JSplitPane center = (javax.swing.JSplitPane) SwingUtilities.getAncestorOfClass(
+                    javax.swing.JSplitPane.class, shown.report());
+            assertThat(center.getOrientation()).isEqualTo(javax.swing.JSplitPane.VERTICAL_SPLIT);
+            assertThat(center.getBottomComponent().isVisible()).isFalse();
+            assertThat(center.getTopComponent().getHeight()).as("die Ansicht hat die ganze Höhe")
+                    .isEqualTo(center.getHeight()).isPositive();
+
+            shown.report().setText("1 von 1 bestanden");
+            layoutAll(shown);
+            assertThat(center.getBottomComponent().isVisible()).isTrue();
+            assertThat(center.getTopComponent().getHeight()).isLessThan(center.getHeight());
+            assertThat(center.getBottomComponent().getHeight()).isPositive();
+
+            shown.report().setText("");
+            layoutAll(shown);
+            assertThat(center.getBottomComponent().isVisible()).isFalse();
+            assertThat(center.getTopComponent().getHeight()).isEqualTo(center.getHeight());
+        });
+    }
+
+    /**
+     * Angelo 28.11.: unten die Leiste mit der Lupe wie überall, rechts das „?“, das den gezeigten Reiter erklärt –
+     * jeder Reiter seine eigene Hilfe, auch wie man weitere Passwörter und Einmalcodes nutzt.
+     */
+    @Test
+    void theFootHasTheSearchAndAHelpThatExplainsTheShownTab() throws Exception {
+        TestCase recorded = new TestCase("Anmelden", List.of(TestStep.navigate("p", "{{start}}")));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/login.jsonl"));
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("anmeldung", "Anmeldung", List.of(TestCaseEntry.of("login", "Anmelden",
+                        "anmeldung/login.jsonl"))))), directory);
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 3);
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(SwingUtilities.isDescendingFrom(workspace.get().findBar(), workspace.get())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(workspace.get().shownHelp(),
+                    workspace.get().findBar().helpArea())).isTrue();
+            tree.setSelectionRow(1);
+        });
+        await(() -> ProvingGroundWorkspace.HOOKS.equals(workspace.get().shownCard()));
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(workspace.get().shownHelp().isVisible()).isTrue();
+            assertThat(workspace.get().shownHelp().popup().bodyText()).contains("beforeAll");
+            tree.setSelectionRow(0);
+        });
+        await(() -> ProvingGroundWorkspace.HOOKS.equals(workspace.get().shownCard()));
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> ProvingGroundWorkspace.STEPS.equals(workspace.get().shownCard()));
+        SwingUtilities.invokeAndWait(() -> {
+            String steps = workspace.get().shownHelp().popup().bodyText();
+            assertThat(steps).contains("{{secret.PIN}}").contains("{{otp()}}");
+        });
+        // Angelo 28.11.2026: Die Ansichten stehen als Symbolknöpfe unten in der Fußleiste neben der Lupe, wie die
+        // Reiter der Analysen; der Name steht im Tooltip. Oben bleiben nur die Aktionen (Aufnehmen, Starten …).
+        SwingUtilities.invokeAndWait(() -> {
+            com.aresstack.spaceharvester.app.ui.PillTabs tabs = workspace.get().viewTabs().tabs();
+            assertThat(tabs.names()).containsExactly(ProvingGroundWorkspace.STEPS, ProvingGroundWorkspace.HOOKS,
+                    ProvingGroundWorkspace.PRECONDITIONS);
+            for (String name : tabs.names()) {
+                assertThat(SwingUtilities.isDescendingFrom(tabs.button(name), workspace.get().findBar())).isTrue();
+                assertThat(tabs.button(name).getIcon()).as(name).isNotNull();
+                assertThat(tabs.button(name).getToolTipText()).isEqualTo(name);
+            }
+            tabs.button(ProvingGroundWorkspace.PRECONDITIONS).doClick();
+            assertThat(workspace.get().shownCard()).isEqualTo(ProvingGroundWorkspace.PRECONDITIONS);
+            tree.setSelectionRow(0);
+        });
+        await(() -> workspace.get().viewTabs().tabs().names().contains(ProvingGroundWorkspace.USERS));
+        SwingUtilities.invokeAndWait(() -> assertThat(workspace.get().viewTabs().tabs().names()).containsExactly(
+                ProvingGroundWorkspace.HOOKS, ProvingGroundWorkspace.PRECONDITIONS, ProvingGroundWorkspace.USERS));
+        assertThat(ProvingGroundWorkspace.HELP_USERS).contains("Zusatzfeld „otp“").contains("„PIN“");
+        assertThat(ProvingGroundWorkspace.HELP_PRECONDITIONS).contains("Vorbedingungen");
+    }
+
     private static void await(BooleanSupplier condition) throws Exception {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         boolean[] met = new boolean[1];
@@ -238,6 +328,15 @@ class ProvingGroundWorkspaceTest {
             Thread.sleep(20);
         }
         throw new AssertionError("condition not met in time");
+    }
+
+    private static void layoutAll(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                layoutAll(child);
+            }
+        }
     }
 
     private static <T> T find(java.awt.Container root, Class<T> type) {

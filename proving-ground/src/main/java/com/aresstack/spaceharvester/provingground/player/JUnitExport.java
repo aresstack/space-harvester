@@ -102,7 +102,7 @@ public final class JUnitExport {
             if (switching && (first || !java.util.Objects.equals(user, current))) {
                 // each user in an own browser context, as Proving Ground runs it
                 body.append("user = ").append(user == null ? "null" : TestStep.javaString(user)).append(";\n")
-                        .append("context = contexts.computeIfAbsent(String.valueOf(user), name -> browser.newContext());\n")
+                        .append("context = contexts.computeIfAbsent(String.valueOf(user), name -> newContext(browser, start));\n")
                         .append(timeout);
             }
             current = user;
@@ -169,7 +169,7 @@ public final class JUnitExport {
             start = "Map<String, BrowserContext> contexts = new HashMap<>();\nBrowserContext context;\n";
         } else {
             start = (firstUser == null ? "" : "user = " + TestStep.javaString(firstUser) + ";\n")
-                    + "BrowserContext context = browser.newContext();\n" + timeout + pages;
+                    + "BrowserContext context = newContext(browser, start);\n" + timeout + pages;
         }
         String source = TEMPLATE.formatted(testCase.name().replace("*/", "* /"), className,
                 launch.firefox() ? "firefox" : "chromium", launchOptions(launch), indent(start + steps, "      "));
@@ -188,7 +188,8 @@ public final class JUnitExport {
     /** What the exported code uses directly; their JARs make the compiler's class path. */
     private static final List<Class<?>> ANCHORS = List.of(com.microsoft.playwright.Page.class,
             com.microsoft.playwright.assertions.PlaywrightAssertions.class,
-            com.microsoft.playwright.options.AriaRole.class, org.junit.jupiter.api.Test.class);
+            com.microsoft.playwright.options.AriaRole.class, org.junit.jupiter.api.Test.class,
+            com.warrenstrange.googleauth.GoogleAuthenticator.class);
 
     /**
      * Runs the exported test as JUnit would call it, with the values from {@code values} ({{...}}-text and user →
@@ -264,12 +265,16 @@ public final class JUnitExport {
             import com.microsoft.playwright.*;
             import com.microsoft.playwright.options.*;
             import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
-            import java.nio.ByteBuffer;
+            import java.io.IOException;
+            import java.nio.file.Files;
+            import java.nio.file.Path;
             import java.nio.file.Paths;
             import java.util.*;
+            import java.util.concurrent.TimeUnit;
             import java.util.regex.*;
-            import javax.crypto.Mac;
-            import javax.crypto.spec.SecretKeySpec;
+            import com.warrenstrange.googleauth.GoogleAuthenticator;
+            import com.warrenstrange.googleauth.GoogleAuthenticatorConfig;
+            import com.warrenstrange.googleauth.HmacHashFunction;
             import org.junit.jupiter.api.Test;
 
             /**
@@ -280,6 +285,10 @@ public final class JUnitExport {
              * Benutzer {{name}} aus NAME; für den Benutzer der folgenden Schritte (user, z. B. sb): {{user.login}} aus SB_LOGIN, {{secret.Passwort}} aus
              * SB_SECRET_PASSWORT, {{otp()}} als Einmalcode aus SB_OTP (Base32 oder otpauth://-Adresse),
              * {{otp('pr')}} aus PR_OTP; {{user}} ist der Name selbst.</p>
+             *
+             * <p>Braucht im Klassenpfad Playwright für Java, JUnit 5 und googleauth (com.warrenstrange:googleauth, für
+             * die Einmalcodes). Den Browser nennt die Systemeigenschaft playwright.executable; ohne sie gilt der Pfad, der
+             * beim Export unter Einstellungen › Browser stand.</p>
              */
             public class %s {
 
@@ -287,13 +296,36 @@ public final class JUnitExport {
               private String user;
 
               @Test
-              void test() {
+              void test() throws IOException {
+                Path profile = Files.createTempDirectory("proving-ground-");
                 try (Playwright playwright = Playwright.create()) {
                   if (started != null) {
                     started.accept(playwright);
                   }
-                  Browser browser = playwright.%s().launch(%s);
-            %s    }
+                  // Firefox öffnet beim Start selbst ein Fenster. Mit einem Wegwerfprofil gestartet ist es eine Seite
+                  // von start, und newContext schließt sie, sobald das Fenster des Tests offen ist: ein Fenster.
+                  BrowserContext start = playwright.%s().launchPersistentContext(profile, %s);
+                  Browser browser = start.browser();
+            %s    } finally {
+                  deleteProfile(profile);
+                }
+              }
+
+              /** Ein eigener Browserkontext (Benutzer); sein erstes Fenster schließt das Startfenster des Browsers. */
+              private static BrowserContext newContext(Browser browser, BrowserContext start) {
+                BrowserContext context = browser.newContext();
+                context.onPage(page -> {
+                  for (Page first : new ArrayList<>(start.pages())) {
+                    first.close();
+                  }
+                });
+                return context;
+              }
+
+              private static void deleteProfile(Path profile) throws IOException {
+                try (var files = Files.walk(profile)) {
+                  files.sorted(Comparator.reverseOrder()).forEach(file -> file.toFile().delete());
+                }
               }
 
               private static final Pattern OTP = Pattern.compile("otp\\\\(\\\\s*(?:'([^']*)'|\\"([^\\"]*)\\")?\\\\s*\\\\)");
@@ -359,7 +391,7 @@ public final class JUnitExport {
                 return value;
               }
 
-              /** Einmalcode nach RFC 6238 zur jetzigen Zeit; otpauth://-Adressen mit digits, period, algorithm. */
+              /** Einmalcode zur jetzigen Zeit mit googleauth (wie TotpService in WD4J); otpauth://-Adressen mit digits, period, algorithm. */
               private static String totp(String secretOrUri) {
                 String secret = secretOrUri.trim();
                 int digits = 6;
@@ -384,41 +416,30 @@ public final class JUnitExport {
                     }
                   }
                 }
-                String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
                 String clean = secret.replace(" ", "").replace("-", "").replace("=", "").toUpperCase(Locale.ROOT);
-                ByteBuffer key = ByteBuffer.allocate(clean.length() * 5 / 8);
-                int buffer = 0;
-                int bits = 0;
-                for (char c : clean.toCharArray()) {
-                  int index = alphabet.indexOf(c);
-                  if (index < 0) {
-                    throw new IllegalArgumentException("OTP-Geheimnis ist kein Base32");
-                  }
-                  buffer = (buffer << 5) | index;
-                  bits += 5;
-                  if (bits >= 8) {
-                    key.put((byte) (buffer >> (bits - 8)));
-                    bits -= 8;
-                  }
+                if (clean.isEmpty() || !clean.matches("[A-Z2-7]+")) {
+                  throw new IllegalArgumentException("OTP-Geheimnis ist kein Base32");
                 }
-                try {
-                  Mac hmac = Mac.getInstance("Hmac" + algorithm);
-                  hmac.init(new SecretKeySpec(key.array(), "Hmac" + algorithm));
-                  byte[] hash = hmac.doFinal(ByteBuffer.allocate(Long.BYTES)
-                      .putLong(System.currentTimeMillis() / 1000 / period).array());
-                  int offset = hash[hash.length - 1] & 0x0f;
-                  int binary = ((hash[offset] & 0x7f) << 24) | ((hash[offset + 1] & 0xff) << 16)
-                      | ((hash[offset + 2] & 0xff) << 8) | (hash[offset + 3] & 0xff);
-                  return String.format("%%0" + digits + "d", binary %% (long) Math.pow(10, digits));
-                } catch (java.security.GeneralSecurityException unsupported) {
-                  throw new IllegalArgumentException("OTP-Verfahren nicht unterstützt: " + algorithm, unsupported);
-                }
+                HmacHashFunction function = switch (algorithm) {
+                  case "SHA1" -> HmacHashFunction.HmacSHA1;
+                  case "SHA256" -> HmacHashFunction.HmacSHA256;
+                  case "SHA512" -> HmacHashFunction.HmacSHA512;
+                  default -> throw new IllegalArgumentException("OTP-Verfahren nicht unterstützt: " + algorithm);
+                };
+                GoogleAuthenticator authenticator = new GoogleAuthenticator(new GoogleAuthenticatorConfig
+                    .GoogleAuthenticatorConfigBuilder()
+                    .setCodeDigits(digits)
+                    .setTimeStepSizeInMillis(TimeUnit.SECONDS.toMillis(period))
+                    .setHmacHashFunction(function)
+                    .build());
+                // googleauth gibt eine Zahl zurück; führende Nullen gehören zum Code
+                return String.format("%%0" + digits + "d", authenticator.getTotpPassword(clean));
               }
             }
             """;
 
     private static String launchOptions(Launch launch) {
-        StringBuilder options = new StringBuilder("new BrowserType.LaunchOptions()");
+        StringBuilder options = new StringBuilder("new BrowserType.LaunchPersistentContextOptions()");
         if (launch.channel() != null && !launch.channel().isBlank()) {
             options.append("\n          .setChannel(").append(TestStep.javaString(launch.channel())).append(')');
         }

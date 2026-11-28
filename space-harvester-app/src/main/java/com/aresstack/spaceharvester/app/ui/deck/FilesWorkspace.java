@@ -69,6 +69,7 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
+import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 
 /**
  * Arbeitsbereich „Dateien“ des Command Deck (#1141/#1142), Funktionen aus dem lokalen Dateibrowser von MainframeMate
@@ -427,6 +428,8 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
         if (!filter.getText().equals(tab.filter)) {
             filter.setText(tab.filter);
         }
+        // Reiterwechsel: Pfadfeld immer auf den Ort des neuen Reiters setzen, auch wenn es den Fokus hat.
+        path.setText(browser.location().orElse(""));
         collapsed.clear();
         select(null);
         render();
@@ -626,7 +629,7 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
                 && browser == browseTabs.get(0).browser) {
             AppState.shared().put(LOCATION_KEY, location);
         }
-        filter.setBackground(browser.filterValid() ? Color.WHITE : Comic.CHANGE_REMOVED);
+        filter.setBackground(browser.filterValid() ? AppColors.of("comic.fieldBg") : Comic.CHANGE_REMOVED);
         filterFrame.setBackground(filter.getBackground());
         Set<String> chosen = new HashSet<>();
         selectedEntries().forEach(entry -> chosen.add(entry.location()));

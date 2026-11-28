@@ -14,14 +14,15 @@ import com.aresstack.spaceharvester.app.ui.AppTimeouts;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Dialogs;
 import com.aresstack.spaceharvester.app.ui.Glyph;
+import com.aresstack.spaceharvester.app.ui.FindBar;
 import com.aresstack.spaceharvester.app.ui.IconButton;
+import com.aresstack.spaceharvester.app.ui.controls.HelpButton;
 import com.aresstack.spaceharvester.app.ui.Texts;
 import com.aresstack.spaceharvester.app.ui.controls.CenterOffer;
 import com.aresstack.spaceharvester.app.ui.controls.ComicDivider;
 import com.aresstack.spaceharvester.app.ui.controls.ComicTreeRenderer;
 import com.aresstack.spaceharvester.app.ui.controls.FolderField;
 import com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane;
-import com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle;
 import com.aresstack.spaceharvester.app.ui.controls.SideHead;
 import com.aresstack.spaceharvester.app.ui.controls.StatusLabel;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
@@ -123,6 +124,44 @@ public final class ProvingGroundWorkspace extends JPanel {
     static final String OFFER_RECORD = "Testfall aufnehmen";
     static final String STEPS = "Schritte";
     static final String HOOKS = "Hooks";
+    /** Größe des „?“-Knopfs, wie die der übrigen Ansichten (Bereich, Leseansicht). */
+    static final int HELP_SIZE = 24;
+    /** Die „?“-Hilfe je Reiter (Angelo 28.11.): jeder Reiter erklärt sich selbst. */
+    static final String HELP_STEPS = "Die Schritte des gewählten Testfalls, so wie Playwright sie aufgenommen hat: "
+            + "jede Zeile ist Playwright-Java-Code und wird beim Abspielen genau so ausgeführt.\n\n"
+            + "Rolle (Given, When, Then) und Beschreibung machen daraus einen lesbaren Ablauf. In der Spalte Benutzer "
+            + "lässt sich ein Schritt einem anderen Testbenutzer geben; er läuft dann in dessen eigenem Browser. "
+            + "„Testfall läuft als“ legt den Benutzer für alle übrigen Schritte fest.\n\n"
+            + "Oben: ● nimmt weitere Schritte auf, ▶ spielt ab, das Bild fügt einen Bildvergleich ein, der Pfeil "
+            + "speichert den Testfall als JUnit-Test oder führt ihn als JUnit-Test aus.\n\n"
+            + "Werte aus KeePass statt fester Texte: {{user.login}} = Benutzername, {{secret.Passwort}} = Passwort des "
+            + "KeePass-Eintrags, {{secret.PIN}} = sein Zusatzfeld „PIN“ (für jedes weitere Passwort ein Zusatzfeld), "
+            + "{{otp()}} = aktueller Einmalcode aus dem Zusatzfeld „otp“, {{otp('pr')}} = der Code des Benutzers pr. "
+            + "Die Aufnahme schreibt bei Passwortfeldern {{secret.…}} von selbst; in den Testdateien steht nie ein "
+            + "Wert.";
+    static final String HELP_HOOKS = "Hooks setzen Werte und prüfen Ergebnisse rund um die Schritte, für die gewählte "
+            + "Ebene: das Projekt, eine Suite oder einen Testfall.\n\n"
+            + "beforeAll und beforeEach setzen Variablen vor den Schritten (einmal je Lauf oder vor jedem Testfall), "
+            + "z. B. start = die Startadresse; in den Schritten steht dann {{start}}. Vorlagen werden bei jeder "
+            + "Verwendung neu ausgewertet. afterEach und afterAll prüfen danach, z. B. ob {{title()}} gleich "
+            + "„Konto“ ist; „Prüfung“ und „Erwartet“ sagen wie.\n\n"
+            + "Ausdrücke in {{…}} dürfen Funktionen nutzen: {{otp()}}, {{title()}}, {{url()}}, {{text('#id')}}. Werte "
+            + "der Ebene darüber gelten weiter, eigene überdecken sie.";
+    static final String HELP_PRECONDITIONS = "Vorbedingungen sind andere Testfälle, die vorher laufen, z. B. „Anmelden“: "
+            + "einmal aufnehmen, überall als Vorbedingung eintragen. Ihr Browser bleibt offen, der Testfall macht "
+            + "dort weiter, wo die Vorbedingung aufgehört hat.\n\n"
+            + "Am Projekt eingetragen gelten sie für jeden Testfall, an einer Suite für deren Testfälle, am Testfall nur "
+            + "für ihn. Jede läuft je Testfall einmal, auch wenn sie mehrfach eingetragen ist. Schlägt eine fehl, "
+            + "läuft der Testfall nicht.";
+    static final String HELP_USERS = "Die Testbenutzer des Projekts. Jeder hat einen Namen (z. B. sb) und einen "
+            + "KeePass-Eintrag; Benutzername, Passwort und weitere Felder holt Space Harvester beim Abspielen still "
+            + "über die bestehende KeePass-Anbindung, gespeichert wird nichts.\n\n"
+            + "So geht es: In KeePass je Testbenutzer einen Eintrag mit Benutzername und Passwort anlegen. Das "
+            + "OTP-Geheimnis als Zusatzfeld „otp“ (Base32 oder otpauth://-Adresse; „TOTP Seed“ geht auch), jedes "
+            + "weitere Passwort als Zusatzfeld mit eigenem Namen, z. B. „PIN“. Hier den Eintrag wählen. In den "
+            + "Schritten dann {{user.login}}, {{secret.Passwort}}, {{secret.PIN}} und {{otp()}}.\n\n"
+            + "Der Standard-Benutzer gilt für alle Schritte ohne eigenen Benutzer. Jeder Benutzer läuft in seinem "
+            + "eigenen Browser-Kontext, so lassen sich z. B. Sachbearbeiter und Prüfer in einem Testfall abwechseln.";
     static final String PRECONDITIONS = "Vorbedingungen";
     static final String USERS = "Benutzer";
     /** Benutzer des Testfalls „Standard“: der Standardbenutzer des Projekts. */
@@ -141,6 +180,8 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final JLabel title = Comic.caption("Proving Ground");
     private final StepsModel steps = new StepsModel();
     private final JTable table = Comic.table(new JTable(steps));
+    /** Der Anteil der Ansicht über dem Bericht des letzten Laufs, solange es einen gibt. */
+    private static final double REPORT_WEIGHT = 0.65;
     private final JTextArea report = Comic.code();
     /** Bericht des letzten Laufs, sichtbar bei Projekt und Suite. */
     private String lastRun = "";
@@ -167,15 +208,28 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final UsersEditor users = new UsersEditor();
     private final JComboBox<String> caseUser = Comic.combo();
     private final CardLayout cards = new CardLayout();
+    /** Die Leiste mit der Lupe unter der Arbeitsfläche, wie überall in Space Harvester; sucht im gezeigten Reiter. */
+    private final FindBar findBar = new FindBar(this::shownView);
+    /** Die „?“-Hilfe unten rechts, je Reiter eine; nur die des gezeigten ist sichtbar. */
+    private final java.util.Map<String, HelpButton> helps = new java.util.LinkedHashMap<>();
+    private String shownCard = STEPS;
     private final JPanel views = new JPanel(cards);
-    private final JPanel viewSwitch = new JPanel(new BorderLayout());
-    private final SegmentedToggle projectViews = toggle(HOOKS, PRECONDITIONS, USERS);
-    private final SegmentedToggle suiteViews = toggle(HOOKS, PRECONDITIONS);
-    private final SegmentedToggle caseViews = toggle(STEPS, HOOKS, PRECONDITIONS);
+    /**
+     * Die Umschalter der Ansichten unten in der Fußleiste, als Symbolknöpfe wie die Reiter der Analysen (Angelo
+     * 28.11.2026). Projekt, Suite und Testfall zeigen je ihre Auswahl daraus und merken, was zuletzt gewählt war.
+     */
+    private final com.aresstack.spaceharvester.app.ui.FootTabs viewTabs =
+            new com.aresstack.spaceharvester.app.ui.FootTabs(viewIcons());
+    private static final List<String> PROJECT_VIEWS = List.of(HOOKS, PRECONDITIONS, USERS);
+    private static final List<String> SUITE_VIEWS = List.of(HOOKS, PRECONDITIONS);
+    private static final List<String> CASE_VIEWS = List.of(STEPS, HOOKS, PRECONDITIONS);
+    /** Je Art des Knotens (seine Ansichten) die zuletzt gewählte Ansicht. */
+    private final Map<List<String>, String> chosenViews = new HashMap<>();
+    private boolean switchingViews;
     /** Während die Ansicht gefüllt wird, sind Änderungen der Auswahlfelder keine Bearbeitung. */
     private boolean filling;
-    /** Die Umschaltung, die zum gewählten Knoten gehört, oder null. */
-    private SegmentedToggle currentViews;
+    /** Die Ansichten, die zum gewählten Knoten gehören, oder null. */
+    private List<String> currentViews;
     private ProvingGroundRuns.Recording recording;
     /** Ergebnisse des letzten Laufs je Testfall ({@code <suite>/<fall>}). */
     private final Map<String, CaseRunResult> results = new HashMap<>();
@@ -270,21 +324,57 @@ public final class ProvingGroundWorkspace extends JPanel {
         views.add(hooks, HOOKS);
         views.add(preconditions, PRECONDITIONS);
         views.add(users, USERS);
-        for (SegmentedToggle toggle : List.of(projectViews, suiteViews, caseViews)) {
-            toggle.onSelect(name -> cards.show(views, name));
-        }
-        viewSwitch.setOpaque(false);
+        viewTabs.tabs().onSelect(name -> {
+            if (!switchingViews && currentViews != null) {
+                chosenViews.put(currentViews, name);
+                showCard(name);
+            }
+        });
+        viewTabs.bar().setVisible(false);
         // The report under every view: a run of the project or a suite shows its result there, too (Codex #1770).
-        JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, views, Comic.scroll(report));
-        center.setResizeWeight(0.65);
+        JComponent reportArea = Comic.scroll(report);
+        JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, views, reportArea);
+        center.setResizeWeight(REPORT_WEIGHT);
         center.setBorder(null);
         ComicDivider.install(center, Comic.PALETTE);
+        // Der Bericht nimmt nur Platz, solange es einen gibt (Angelo 28.11.2026): Vor dem ersten Lauf war der untere
+        // Bereich samt Trenner immer zu sehen und immer leer.
+        int divider = center.getDividerSize();
+        Runnable fit = () -> {
+            boolean any = !report.getText().isBlank();
+            if (reportArea.isVisible() != any) {
+                reportArea.setVisible(any);
+                center.setDividerSize(any ? divider : 0);
+                center.resetToPreferredSizes();
+                if (any) {
+                    javax.swing.SwingUtilities.invokeLater(() -> center.setDividerLocation(REPORT_WEIGHT));
+                }
+                center.revalidate();
+                center.repaint();
+            }
+        };
+        report.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                fit.run();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                fit.run();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+            }
+        });
+        reportArea.setVisible(false);
+        center.setDividerSize(0);
         offer = new CenterOffer(center, OFFER_PROJECT, CREATE_TIP).onAccept(() -> offerAction.run());
         JPanel content = new JPanel(new BorderLayout());
         content.setOpaque(false);
         JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         tools.setOpaque(false);
-        tools.add(viewSwitch);
         tools.add(up);
         tools.add(down);
         tools.add(screenshot);
@@ -296,6 +386,28 @@ public final class ProvingGroundWorkspace extends JPanel {
         tools.add(stop);
         content.add(DeckBars.head(title, tools), BorderLayout.NORTH);
         content.add(offer, BorderLayout.CENTER);
+        JPanel help = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        help.setOpaque(false);
+        for (String[] each : new String[][] {{STEPS, HELP_STEPS}, {HOOKS, HELP_HOOKS},
+                {PRECONDITIONS, HELP_PRECONDITIONS}, {USERS, HELP_USERS}}) {
+            HelpButton button = new HelpButton(HELP_SIZE, each[0], each[1]);
+            helps.put(each[0], button);
+            help.add(button);
+        }
+        findBar.help(help);
+        // Die Umschalter der Ansichten stehen unten in der Fußleiste, wie die Reiter der Analysen (Angelo
+        // 28.11.2026); oben bleiben nur die Aktionen.
+        findBar.tools(viewTabs.bar());
+        content.add(findBar, BorderLayout.SOUTH);
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(javax.swing.KeyStroke.getKeyStroke(
+                java.awt.event.KeyEvent.VK_F, java.awt.event.InputEvent.CTRL_DOWN_MASK), "find");
+        getActionMap().put("find", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                findBar.focus();
+            }
+        });
+        showCard(STEPS);
         add(new LeftSidebarPane(sidebar, content, 280).withDividerToggle(), BorderLayout.CENTER);
 
         String remembered = AppState.shared().get(PROJECT_KEY);
@@ -413,15 +525,15 @@ public final class ProvingGroundWorkspace extends JPanel {
         offerAction = action;
         offer.offer(true);
         // solange der Weg geführt wird: leere Schrittansicht, keine Editoren
-        viewSwitch.setVisible(false);
-        cards.show(views, STEPS);
+        viewTabs.bar().setVisible(false);
+        showCard(STEPS);
     }
 
     private void noOffer() {
         offer.offer(false);
-        viewSwitch.setVisible(true);
+        viewTabs.bar().setVisible(currentViews != null);
         if (currentViews != null) {
-            cards.show(views, currentViews.selected());
+            showCard(viewTabs.tabs().selected());
         }
     }
 
@@ -592,27 +704,69 @@ public final class ProvingGroundWorkspace extends JPanel {
         table.getColumnModel().getColumn(2).setCellEditor(new DefaultCellEditor(users));
     }
 
-    private static SegmentedToggle toggle(String... names) {
-        SegmentedToggle toggle = new SegmentedToggle();
-        for (String name : names) {
-            toggle.segment(name);
+    private static Map<String, javax.swing.Icon> viewIcons() {
+        Map<String, javax.swing.Icon> icons = new java.util.LinkedHashMap<>();
+        icons.put(STEPS, ProvingTabIcons.steps());
+        icons.put(HOOKS, ProvingTabIcons.hooks());
+        icons.put(PRECONDITIONS, ProvingTabIcons.preconditions());
+        icons.put(USERS, ProvingTabIcons.users());
+        return icons;
+    }
+
+    /** Die Umschalter der Ansichten in der Fußleiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.FootTabs viewTabs() {
+        return viewTabs;
+    }
+
+    /** Zeigt den Reiter {@code name}; Hilfe und Suche folgen ihm. */
+    private void showCard(String name) {
+        shownCard = name;
+        cards.show(views, name);
+        helps.forEach((card, button) -> button.setVisible(card.equals(name)));
+        findBar.areaChanged();
+    }
+
+    /** Der gezeigte Reiter, in dem die Lupe sucht. */
+    private JComponent shownView() {
+        for (java.awt.Component card : views.getComponents()) {
+            if (card.isVisible() && card instanceof JComponent view) {
+                return view;
+            }
         }
-        return toggle;
+        return views;
+    }
+
+    /** Der gezeigte Reiter (für Tests). */
+    String shownCard() {
+        return shownCard;
+    }
+
+    /** Die „?“-Hilfe des gezeigten Reiters (für Tests). */
+    HelpButton shownHelp() {
+        return helps.get(shownCard);
+    }
+
+    /** Der Bericht des letzten Laufs unter den Ansichten (für Tests). */
+    JTextArea report() {
+        return report;
+    }
+
+    /** Die Leiste mit der Lupe (für Tests). */
+    FindBar findBar() {
+        return findBar;
     }
 
     /** Zeigt zum gewählten Knoten die passenden Ansichten: Projekt, Suite oder Testfall. */
     private void showEditors(Node node) {
-        viewSwitch.removeAll();
         currentViews = null;
         if (project == null || node == null) {
-            cards.show(views, STEPS);
-            viewSwitch.revalidate();
-            viewSwitch.repaint();
+            showCard(STEPS);
+            viewTabs.bar().setVisible(false);
             return;
         }
-        SegmentedToggle toggle;
+        List<String> toggle;
         if (node.testCase() != null) {
-            toggle = caseViews;
+            toggle = CASE_VIEWS;
             TestCaseEntry entry = project.suite(node.suite().id()).testCase(node.testCase().id());
             String self = TestProject.reference(node.suite(), entry);
             hooks.show(entry.scope(), true, scope -> editCase(entry.id(), c -> c.withScope(scope)));
@@ -620,13 +774,13 @@ public final class ProvingGroundWorkspace extends JPanel {
                     list -> editCase(entry.id(), c -> c.withPreconditions(list)));
             fillCaseUser(entry);
         } else if (node.suite() != null) {
-            toggle = suiteViews;
+            toggle = SUITE_VIEWS;
             TestSuite suite = project.suite(node.suite().id());
             hooks.show(suite.scope(), false, scope -> editSuite(suite.id(), s -> s.withScope(scope)));
             preconditions.show(project, suite.preconditions(), null,
                     list -> editSuite(suite.id(), s -> s.withPreconditions(list)));
         } else {
-            toggle = projectViews;
+            toggle = PROJECT_VIEWS;
             hooks.show(project.scope(), false, scope -> edit(p -> p.withScope(scope)));
             preconditions.show(project, project.preconditions(), null, list -> edit(p -> p.withPreconditions(list)));
             users.show(project.users(), project.defaultUser(), (list, standard, renamed) -> {
@@ -635,11 +789,17 @@ public final class ProvingGroundWorkspace extends JPanel {
             });
             loadVaultEntries();
         }
-        viewSwitch.add(toggle, BorderLayout.CENTER);
         currentViews = toggle;
-        cards.show(views, toggle.selected());
-        viewSwitch.revalidate();
-        viewSwitch.repaint();
+        String chosen = chosenViews.getOrDefault(toggle, toggle.get(0));
+        switchingViews = true;
+        try {
+            viewTabs.tabs().showOnly(toggle);
+            viewTabs.tabs().select(chosen);
+        } finally {
+            switchingViews = false;
+        }
+        viewTabs.bar().setVisible(true);
+        showCard(chosen);
     }
 
     /** Die Auswahl „Testfall läuft als“: Standard des Projekts oder einer der Benutzer. */
