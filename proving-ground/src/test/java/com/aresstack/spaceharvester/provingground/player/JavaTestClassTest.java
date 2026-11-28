@@ -145,6 +145,33 @@ class JavaTestClassTest {
         assertEquals(6, outcomes.size(), all);
     }
 
+    /** The screenshot comparison is handed in like the values, with JDK types only (Nachtrag 1b, C). */
+    @Test
+    void theScreenshotComparisonIsHandedInWithTheBrowserAndRunsOnlyWhenSet() throws Throwable {
+        String source = """
+                import org.junit.jupiter.api.*;
+                public class BildTest {
+                  public static java.util.function.Function<String, java.util.function.BiConsumer<String,
+                      java.util.function.Supplier<byte[]>>> screenshots;
+                  private static final String BROWSER = "chromium";
+                  @Test
+                  void vergleicht() {
+                    if (screenshots != null) {
+                      screenshots.apply(BROWSER).accept("start", () -> new byte[] {7});
+                    }
+                  }
+                }
+                """;
+        List<String> compared = new ArrayList<>();
+        List<JavaTestClass.Outcome> outcomes = JavaTestClass.run(source, new JUnitExport.Hooks(null, null, null,
+                browser -> (name, shot) -> compared.add(browser + ":" + name + ":" + shot.get()[0])));
+        assertTrue(outcomes.get(0).passed(), outcomes.toString());
+        assertEquals(List.of("chromium:start:7"), compared);
+
+        List<JavaTestClass.Outcome> without = JavaTestClass.run(source, new JUnitExport.Hooks(null, null, null));
+        assertTrue(without.get(0).passed(), "without the field no comparison runs: " + without);
+    }
+
     private static Map<String, JavaTestClass.Outcome> byName(List<JavaTestClass.Outcome> outcomes) {
         Map<String, JavaTestClass.Outcome> byName = new java.util.LinkedHashMap<>();
         outcomes.forEach(outcome -> byName.put(outcome.method(), outcome));

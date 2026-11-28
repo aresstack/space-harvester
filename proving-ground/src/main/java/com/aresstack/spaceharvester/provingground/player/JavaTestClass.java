@@ -29,7 +29,7 @@ import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
  * A JUnit 5 test class as Java source, compiled and run inside the app by the real JUnit Platform (Nachtrag 1b, B):
  * the exported test of a recorded test case as well as a class written by hand, so a class runs here exactly as it
  * runs for the programmers. Space Harvester hands in the values from KeePass through the static fields
- * {@code values}, {@code parts} and {@code started} when the class has them; the class never reads KeePass itself.
+ * {@code values}, {@code parts}, {@code started} and {@code screenshots} when the class has them; the class never reads KeePass itself.
  *
  * <p>The launcher gets the Jupiter engine directly (no lookup over the class path, which in the app package is the
  * loader's nested JARs) and the loaded class as its only selector; a listener reports every test with name,
@@ -100,6 +100,7 @@ public final class JavaTestClass {
         hand(type, "values", hooks.values());
         hand(type, "parts", hooks.parts());
         hand(type, "started", hooks.started());
+        hand(type, "screenshots", hooks.screenshots());
         Launcher launcher = LauncherFactory.create(LauncherConfig.builder()
                 .enableTestEngineAutoRegistration(false)
                 .enableTestExecutionListenerAutoRegistration(false)

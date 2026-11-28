@@ -184,6 +184,15 @@ geheime Wert und Einmalcode wird in Meldungen und Prüfwerten durch `{{secret}}`
 Nachweis: `ProjectRunLiveTest` (zwei Benutzer, Anmeldung mit Passwort und Einmalcode als Vorbedingung, Benutzerwechsel,
 Prüfungen über die Seite, Fehlerfall ohne Passwort in der Meldung) und `ProjectRunnerTest` (Reihenfolge ohne Browser).
 
+### Wechsel zu Java ohne verlorene Prüfschritte (Nachtrag 1b, C)
+
+Ein Bildvergleich bleibt im Java-Testfall erhalten: Die Klasse hat das Feld `screenshots` (Browser → Name und Bild,
+nur JDK-Typen, damit sie ohne Space Harvester übersetzt) und die Konstante `BROWSER`. Führt Space Harvester den Test
+aus, setzt es das Feld mit demselben Vergleich wie beim Abspielen (Referenzbilder aus `<Testfall>-snapshots`, gleiche
+Dateinamen); ohne das Feld läuft kein Vergleich, und ein Kommentar an der Stelle sagt das. „Als Java-Testfall
+kopieren“ nimmt die Referenzbilder mit. Bleiben Schritte nur als Kommentar im Code (Ausdrücke mit Seitenfunktionen),
+nennt die Statuszeile sie sofort beim Umstellen, beim Kopieren und beim Einfügen einer Aufnahme.
+
 ## 7. Webseiten, Rollen und Anmelde-Adapter (ADR 0050, Schritt 2)
 
 Die Webseiten liegen app-weit, nicht im Projekt: `<Datenordner>/webseiten/webseiten.json` (Liste der Webseiten),
