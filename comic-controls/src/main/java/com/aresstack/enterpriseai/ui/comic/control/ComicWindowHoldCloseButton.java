@@ -31,6 +31,8 @@ import java.util.function.IntSupplier;
  */
 public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
 
+    /** Hold time of {@link #ComicWindowHoldCloseButton(ComicPalette, Runnable, Runnable, int)}, for hosts without a setting. */
+    public static final int DEFAULT_HOLD_MILLIS = 800;
     static final String HOLD_TOOLTIP = "Gedrückt halten zum Schließen";
     private static final int TICK_MILLIS = 16;
     private static final Runnable NOTHING = new Runnable() {
@@ -47,6 +49,16 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
     private long pressedAt;
     private float progress;
     private boolean closedByHold;
+
+    /** With the fixed {@link #DEFAULT_HOLD_MILLIS}. */
+    public ComicWindowHoldCloseButton(ComicPalette palette, Runnable minimizeAction, Runnable closeAction, int size) {
+        this(palette, minimizeAction, closeAction, size, new IntSupplier() {
+            @Override
+            public int getAsInt() {
+                return DEFAULT_HOLD_MILLIS;
+            }
+        });
+    }
 
     /**
      * @param holdMillis how long to hold until closing is requested, read on every press (at least 1 ms)

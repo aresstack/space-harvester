@@ -80,6 +80,23 @@ public class ComicWindowHoldCloseButtonTest {
         });
     }
 
+    @Test
+    public void withoutSettingTheDefaultHoldTimeApplies() throws Exception {
+        onEdt(new Runnable() {
+            public void run() {
+                ComicWindowHoldCloseButton b = new ComicWindowHoldCloseButton(ComicPalette.defaultPalette(),
+                        minimized::incrementAndGet, closed::incrementAndGet, 24);
+                b.startHold();
+                b.completeHold();
+            }
+        });
+        onEdt(new Runnable() {
+            public void run() {
+                assertEquals(1, closed.get());
+            }
+        });
+    }
+
     private ComicWindowHoldCloseButton create() {
         ComicWindowHoldCloseButton b = new ComicWindowHoldCloseButton(ComicPalette.defaultPalette(),
                 minimized::incrementAndGet, closed::incrementAndGet, 24, hold::get);
