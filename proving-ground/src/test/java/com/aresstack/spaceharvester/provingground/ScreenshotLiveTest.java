@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.provingground;
 
 import com.aresstack.spaceharvester.browser.runtime.BrowserChannel;
+import com.aresstack.spaceharvester.browser.runtime.BrowserExecutables;
 import com.aresstack.spaceharvester.browser.runtime.BrowserRuntime;
 import com.aresstack.spaceharvester.browser.runtime.BrowserRuntimeConfig;
 import com.aresstack.spaceharvester.browser.runtime.Readiness;
@@ -140,7 +141,8 @@ class ScreenshotLiveTest {
         BrowserChannel channel = BrowserChannel.of(System.getenv().getOrDefault("PROVING_GROUND_TEST_CHANNEL",
                 BrowserChannel.FIREFOX.id()));
         JUnitExport.Result exported = JUnitExport.export(test, new JUnitExport.Launch(channel.firefoxFamily(),
-                channel.launchChannel(), System.getenv().getOrDefault("PROVING_GROUND_TEST_EXECUTABLE", "")));
+                channel.launchChannel(), BrowserExecutables.effective(channel.id(),
+                System.getenv().getOrDefault("PROVING_GROUND_TEST_EXECUTABLE", ""))));
         assertTrue(exported.notExported().isEmpty(), exported.notExported().toString());
         JUnitExport.Hooks hooks = new JUnitExport.Hooks((text, user) -> text.replace("{{start}}", base), null, null,
                 browser -> new Screenshots(references, output, Duration.ofSeconds(5)).bind(browser)::expect);
