@@ -180,6 +180,8 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final JLabel title = Comic.caption("Proving Ground");
     private final StepsModel steps = new StepsModel();
     private final JTable table = Comic.table(new JTable(steps));
+    /** Der Anteil der Ansicht über dem Bericht des letzten Laufs, solange es einen gibt. */
+    private static final double REPORT_WEIGHT = 0.65;
     private final JTextArea report = Comic.code();
     /** Bericht des letzten Laufs, sichtbar bei Projekt und Suite. */
     private String lastRun = "";
@@ -330,10 +332,44 @@ public final class ProvingGroundWorkspace extends JPanel {
         });
         viewTabs.bar().setVisible(false);
         // The report under every view: a run of the project or a suite shows its result there, too (Codex #1770).
-        JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, views, Comic.scroll(report));
-        center.setResizeWeight(0.65);
+        JComponent reportArea = Comic.scroll(report);
+        JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, views, reportArea);
+        center.setResizeWeight(REPORT_WEIGHT);
         center.setBorder(null);
         ComicDivider.install(center, Comic.PALETTE);
+        // Der Bericht nimmt nur Platz, solange es einen gibt (Angelo 28.11.2026): Vor dem ersten Lauf war der untere
+        // Bereich samt Trenner immer zu sehen und immer leer.
+        int divider = center.getDividerSize();
+        Runnable fit = () -> {
+            boolean any = !report.getText().isBlank();
+            if (reportArea.isVisible() != any) {
+                reportArea.setVisible(any);
+                center.setDividerSize(any ? divider : 0);
+                center.resetToPreferredSizes();
+                if (any) {
+                    javax.swing.SwingUtilities.invokeLater(() -> center.setDividerLocation(REPORT_WEIGHT));
+                }
+                center.revalidate();
+                center.repaint();
+            }
+        };
+        report.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                fit.run();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                fit.run();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+            }
+        });
+        reportArea.setVisible(false);
+        center.setDividerSize(0);
         offer = new CenterOffer(center, OFFER_PROJECT, CREATE_TIP).onAccept(() -> offerAction.run());
         JPanel content = new JPanel(new BorderLayout());
         content.setOpaque(false);
@@ -708,6 +744,11 @@ public final class ProvingGroundWorkspace extends JPanel {
     /** Die „?“-Hilfe des gezeigten Reiters (für Tests). */
     HelpButton shownHelp() {
         return helps.get(shownCard);
+    }
+
+    /** Der Bericht des letzten Laufs unter den Ansichten (für Tests). */
+    JTextArea report() {
+        return report;
     }
 
     /** Die Leiste mit der Lupe (für Tests). */

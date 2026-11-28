@@ -19,7 +19,9 @@ public final class LeftSidebarPane extends ComicSplitPane {
     }
 
     public LeftSidebarPane(Component sidebar, Component content, int min, int max, int width) {
-        super(sidebar, content, min, max, Comic.PALETTE);
+        super(stacked(sidebar), content, min, max, Comic.PALETTE);
+        stack = (AreaStack) getLeftComponent();
+        primary = sidebar instanceof AreaStack ? null : sidebar;
         setBackground(Comic.SURFACE);
         ComicDivider.install(this, Comic.PALETTE);
         setPreferredLeftWidth(width);
@@ -28,6 +30,34 @@ public final class LeftSidebarPane extends ComicSplitPane {
                 notifyHost();
             }
         });
+    }
+
+    /**
+     * Jede Leiste kann neben ihrem eigentlichen Inhalt weitere Bereiche tragen (Angelo 28.11.2026: Kugeln stehen in
+     * jeder Perspektive an beiden Rändern): Ihr Inhalt steht deshalb in einem {@link AreaStack}, zunächst allein.
+     */
+    private static AreaStack stacked(Component sidebar) {
+        if (sidebar instanceof AreaStack given) {
+            return given;
+        }
+        AreaStack stack = new AreaStack();
+        stack.setOpaque(false);
+        stack.add(sidebar);
+        stack.show(java.util.List.of(sidebar));
+        return stack;
+    }
+
+    private final AreaStack stack;
+    private final Component primary;
+
+    /** Die Bereiche der Leiste untereinander. */
+    public AreaStack stack() {
+        return stack;
+    }
+
+    /** Der eigentliche Inhalt der Leiste; {@code null}, wenn der Aufrufer den Stapel selbst mitgebracht hat. */
+    public Component primary() {
+        return primary;
     }
 
     /**

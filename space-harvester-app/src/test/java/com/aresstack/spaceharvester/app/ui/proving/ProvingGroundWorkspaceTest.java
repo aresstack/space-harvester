@@ -228,6 +228,38 @@ class ProvingGroundWorkspaceTest {
     }
 
     /**
+     * Angelo 28.11.2026: Unter den Schritten stand immer ein Trenner mit einem leeren Bereich. Er ist der Bericht des
+     * letzten Laufs und nimmt nur Platz, solange es einen gibt.
+     */
+    @Test
+    void theReportBelowTheViewsTakesNoRoomUntilThereIsOne() throws Exception {
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> {
+            ProvingGroundWorkspace shown = workspace.get();
+            shown.setSize(1200, 800);
+            layoutAll(shown);
+            javax.swing.JSplitPane center = (javax.swing.JSplitPane) SwingUtilities.getAncestorOfClass(
+                    javax.swing.JSplitPane.class, shown.report());
+            assertThat(center.getOrientation()).isEqualTo(javax.swing.JSplitPane.VERTICAL_SPLIT);
+            assertThat(center.getBottomComponent().isVisible()).isFalse();
+            assertThat(center.getTopComponent().getHeight()).as("die Ansicht hat die ganze Höhe")
+                    .isEqualTo(center.getHeight()).isPositive();
+
+            shown.report().setText("1 von 1 bestanden");
+            layoutAll(shown);
+            assertThat(center.getBottomComponent().isVisible()).isTrue();
+            assertThat(center.getTopComponent().getHeight()).isLessThan(center.getHeight());
+            assertThat(center.getBottomComponent().getHeight()).isPositive();
+
+            shown.report().setText("");
+            layoutAll(shown);
+            assertThat(center.getBottomComponent().isVisible()).isFalse();
+            assertThat(center.getTopComponent().getHeight()).isEqualTo(center.getHeight());
+        });
+    }
+
+    /**
      * Angelo 28.11.: unten die Leiste mit der Lupe wie überall, rechts das „?“, das den gezeigten Reiter erklärt –
      * jeder Reiter seine eigene Hilfe, auch wie man weitere Passwörter und Einmalcodes nutzt.
      */
@@ -296,6 +328,15 @@ class ProvingGroundWorkspaceTest {
             Thread.sleep(20);
         }
         throw new AssertionError("condition not met in time");
+    }
+
+    private static void layoutAll(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                layoutAll(child);
+            }
+        }
     }
 
     private static <T> T find(java.awt.Container root, Class<T> type) {
