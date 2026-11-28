@@ -61,6 +61,8 @@ class JUnitExportTest {
         assertFalse(source.contains("screenshots."), source);
         assertFalse(source.contains("com.aresstack"), "ohne Proving Ground lauffähig: " + source);
         assertTrue(source.contains(".fill(v(\"{{otp()}}\"));"), source);
+        assertTrue(source.contains("new GoogleAuthenticator("), "Einmalcodes mit googleauth: " + source);
+        assertFalse(source.contains("Mac.getInstance"), "keine eigene TOTP-Rechnung: " + source);
         assertEquals(1, result.notExported().size(), result.notExported().toString());
         assertTrue(result.notExported().get(0).contains("Bildvergleich"));
 
