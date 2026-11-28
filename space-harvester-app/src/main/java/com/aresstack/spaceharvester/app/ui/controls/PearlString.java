@@ -508,14 +508,40 @@ public final class PearlString {
                 }
             }
         }
-        // Der oberste offene Bereich bleibt, die anderen gehen zu.
+        keepTopOpen(unit);
+        changed();
+    }
+
+    /** In der Leiste von {@code unit} bleibt der oberste offene Bereich, die anderen gehen zu. */
+    private void keepTopOpen(String unit) {
         for (String mate : run(unit)) {
             if (RAIL.equals(mate) ? rail.selected() != null : open.contains(mate)) {
                 closeMates(mate);
-                break;
+                return;
             }
         }
-        changed();
+    }
+
+    /**
+     * Der Platz für eine frei abgelegte Gruppe {@code self} (oder ein neues Symbol, {@code null}), gezählt ohne sie:
+     * nie mitten in einer gefügten Leiste, sondern hinter ihr, damit die Gruppe für sich bleibt.
+     */
+    private int apart(String self, int index) {
+        List<String> rest = new ArrayList<>(units);
+        Set<String> glued = new java.util.HashSet<>(joined);
+        int at = self == null ? -1 : rest.indexOf(self);
+        if (at >= 0) {
+            // Wie take: War sie der Anfang einer Leiste, ist es nun die nächste.
+            if (!glued.remove(self) && at + 1 < rest.size()) {
+                glued.remove(rest.get(at + 1));
+            }
+            rest.remove(at);
+        }
+        int place = Math.max(0, Math.min(rest.size(), index));
+        while (place < rest.size() && glued.contains(rest.get(place))) {
+            place++;
+        }
+        return place;
     }
 
     /** Schließt die Bereiche aller Kugeln. */
@@ -809,6 +835,15 @@ public final class PearlString {
             take(RAIL);
             units.add(0, RAIL);
         }
+        // Auch wiederhergestellt ist in jeder gefügten Leiste höchstens ein Bereich offen: Die Leiste kann ihre Wahl
+        // aus einer anderen Perspektive mitbringen, und eine Kugel ging auf, bevor ihre Leiste vollständig war.
+        Set<String> seen = new java.util.HashSet<>();
+        for (String unit : List.copyOf(units)) {
+            if (seen.add(unit)) {
+                seen.addAll(run(unit));
+                keepTopOpen(unit);
+            }
+        }
         changed();
     }
 
@@ -849,7 +884,8 @@ public final class PearlString {
         // gehört), fügen sich beide zu einer Leiste, in der höchstens ein Bereich offen ist.
         for (String unit : List.copyOf(units)) {
             Component other = RAIL.equals(unit) ? rail : views.get(unit);
-            if (unit.equals(self) || other.getHeight() <= 0 || RAIL.equals(unit) && !railShown
+            // Nur auf der Gruppe selbst: Daneben im Arbeitsbereich losgelassen, bleibt das Symbol für sich.
+            if (!near || unit.equals(self) || other.getHeight() <= 0 || RAIL.equals(unit) && !railShown
                     || point.y < other.getY() || point.y >= other.getY() + other.getHeight()) {
                 continue;
             }
@@ -887,6 +923,7 @@ public final class PearlString {
             int seat = (int) Math.round(point.y * (double) SEAT_SCALE / column.getHeight());
             seats.put(self != null ? self : name, Math.max(0, Math.min(SEAT_SCALE, seat)));
         }
+        index = apart(self, index);
         if (!here) {
             from.move(name, this, index);
         } else if (self != null) {
