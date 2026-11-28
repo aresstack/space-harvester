@@ -1,7 +1,7 @@
 # ADR 0050: Proving Ground – Testsitzung, Gherkin mit Java-Schritten und Webseiten-Bibliothek mit Anmelde-Adapter
 
 - Status: **Angenommen** (28.11.2026). Angelo hat am 28.11.2026 um 23:06 MEZ auf der Entscheidungskarte „Ja, Gherkin
-  plus Java-Schritte“ gewählt. Damit gilt der Plan; zuerst laufen die zwei Prüfungen (Schritt 0a und 0b) und die
+  plus Java-Schritte“ gewählt. Damit gilt der Plan; zuerst laufen der Versuch (Schritt 0b) und die
   Schritte 1 bis 3 (Abschnitt 10). Was nicht Angelos Wortlaut ist, steht in Abschnitt 11 als Entscheidung des
   Architekten.
 - Quellen (Angelos Nachrichten vom 28.11.2026, Zeiten in MEZ):
@@ -209,35 +209,41 @@ Adapter aus und gibt der KI erst die Seite danach. Ohne Angabe gilt die Standard
   KI, wenn es für die Webseite erlaubt ist (Abschnitt 6). Passwörter und Einmalcodes gehen nie mit.
 - **Auswertung:** immer auf Klick, immer mit Streaming, ohne feste Grenzen für Runden oder Länge.
 
-## 9. Cucumber-JVM als Quellkopie
+## 9. Cucumber-JVM als normale Abhängigkeit
 
-Stand ist Cucumber-JVM 8.1.0. `cucumber-java` braucht `cucumber-core`; dieser verlangt fest: `cucumber-gherkin`,
-`cucumber-gherkin-messages`, `cucumber-plugin`, `datatable`, `docstring` (alle aus dem Cucumber-JVM-Projekt), dazu aus
-eigenen Projekten `gherkin`, `messages`, `messages-ndjson`, `cucumber-expressions`, `tag-expressions`,
-`ci-environment`, `html-formatter`, `junit-xml-formatter`, `testng-xml-formatter`, `pretty-formatter`,
-`teamcity-formatter`, `usage-formatter`, `cucumber-json-formatter`, sowie `jspecify` und `apiguardian-api`. Das sind
-gut 20 Module, und jedes kommt nach der geltenden Regel als unveränderte Quellkopie unter `libs/`.
+Cucumber-JVM (Stand 8.1.0, `io.cucumber:cucumber-java`) kommt wie jede andere Fremdbibliothek als Gradle-Abhängigkeit
+aus Maven Central, eingetragen im Versionskatalog `gradle/libs.versions.toml`. `cucumber-java` zieht `cucumber-core`
+und dessen Module selbst nach. **Cucumber wird nicht nachgebaut und nicht selbst gebaut.**
 
-- `cucumber-java` erzeugt seine Sprach-Annotationen beim Bau mit einem eigenen Generator
-  (`io.cucumber.java.codegen.GenerateI18n`); der Gradle-Bau muss das nachstellen.
 - Die App startet Cucumber direkt, so wie sie heute den JUnit-Export ohne JUnit-Laufzeit startet.
   `cucumber-junit-platform-engine` brauchen nur die Entwickler im Export.
-- Annahme, nicht geprüft: `html-formatter` bringt eine fertige Webseite mit, die außerhalb von Java entsteht.
+- Schritt 5 beginnt mit einem Nachweis-Test: ein deutsches `.feature` mit erfundenem Inhalt und eine zur Laufzeit
+  übersetzte Schritt-Klasse (`@Angenommen`, `@Wenn`, `@Dann`); dazu eine Zeile ohne Schritt, die als „nicht
+  umgesetzt“ erkennbar ist. Der Test zeigt auch, ob Cucumbers JSON-Modul mit der vorhandenen Jackson-Fassung läuft.
 
-Deshalb ist Schritt 0a eine Machbarkeitsprüfung mit dem Ergebnis Ja oder Nein. **Cucumber wird nicht nachgebaut.**
-Bei Nein geht genau eine Frage an Angelo.
+**Berichtigung vom 28.11.2026, 23:32 MEZ.** Die erste Fassung dieses Abschnitts verlangte Cucumber als unveränderte
+Quellkopie unter `libs/` und stellte eine Machbarkeitsprüfung (Schritt 0a) davor. Grundlage war eine Regel „neue
+Fremdbibliotheken nie von Maven Central“. Diese Regel stammt nicht von Angelo. Sie entstand am 28.11.2026 in PR #1784,
+als in einem von sechs CI-Jobs Maven Central einmal mit 429 antwortete, und wurde ohne Prüfung ihrer Herkunft
+übernommen. Angelo dazu am 28.11.2026 um 23:32 MEZ: „Wir verwenden die ganze Zeit über Maven Central. Wir haben die
+ganze Zeit über einfach in Gradle Dependency aus Maven Central importiert.“ Die Prüfung 0a hatte ergeben, dass sich
+Cucumber nicht nur mit Java aus Quellen bauen lässt (die Berichtsseite von `html-formatter` entsteht bei Cucumber mit
+Node.js). Das ist ohne Belang, weil niemand Cucumber selbst bauen muss. Das CI-Thema (in PR-Läufen ist der
+Gradle-Cache nur lesbar, ein einzelnes 429 macht den Lauf rot) behebt der CI-Strang. Die vorhandenen Quellkopien
+`libs/googleauth` und `libs/commons-codec` bleiben, wie sie sind; sie funktionieren, und es gibt keinen Fehler, der
+einen Umbau verlangt.
 
 ## 10. Reihenfolge
 
 | Schritt | Was | Braucht |
 |---|---|---|
-| 0a | Machbarkeit: Cucumber-JVM als unveränderte Quellkopie, nur mit Java und Gradle; ein deutsches `.feature` läuft in einem Test mit einer zur Laufzeit übersetzten Schritt-Klasse | nichts |
+| 0a | entfällt (Berichtigung in Abschnitt 9): Cucumber kommt als normale Abhängigkeit aus Maven Central | – |
 | 0b | Versuch: Die echten Modelle werten eine erfundene Sitzung aus; Ergebnis sind Beispiele und ein Ja oder Nein | nichts |
 | 1 | Java-Editor in der Mitte: Java des gewählten Testfalls immer sichtbar, bearbeitbar, ausführbar; freie JUnit-Klassen | nichts |
 | 2 | Webseiten-Bibliothek mit Rollen und Anmelde-Adapter; Tests melden sich darüber an | nichts |
 | 3 | Testsitzung: durchgehende Aufnahme, Protokoll, Rückmeldung, Bemerkungen, Platzhalter; Testfälle von Hand herausschneiden | Schritt 2 |
 | 4 | Chat-Browser mit Rolle und unsichtbarer Anmeldung (Anschlussstelle zuerst in research4j, dann Sync) | Schritt 2 |
-| 5 | Gherkin in Proving Ground; heutige Testfälle laufen als Schritte weiter | 0a mit Ja, Schritt 1 |
+| 5 | Gherkin in Proving Ground, zuerst der Nachweis-Test aus Abschnitt 9; heutige Testfälle laufen als Schritte weiter | Schritt 1 |
 | 6 | Export als Cucumber-Paket (`.feature`, Java-Schritte, Startklasse für JUnit 5); der JUnit-Export bleibt | Schritt 5 |
 | 7 | Chat-Werkzeuge für Proving Ground | Schritt 5; für das Durchklicken Schritt 4 |
 | 8 | Die KI wertet die Testsitzung aus | Schritt 3, 5 und 7; 0b mit Ja |
@@ -255,7 +261,7 @@ Diese Punkte sind nicht Angelos Wortlaut. Sie folgen aus seinen Vorgaben oder au
    die KI; beide Vorgaben sind aus.
 7. Das Mikrofon läuft nur nach Klick; gespeichert wird nur Text.
 8. Die KI liefert nur Entwürfe und erfindet keine Prüfung.
-9. Zwei Prüfungen (0a, 0b) stehen vor dem großen Bau.
+9. Ein Versuch (0b) steht vor dem großen Bau.
 
 ## 12. Offene Punkte
 
@@ -264,7 +270,7 @@ Diese Punkte sind nicht Angelos Wortlaut. Sie folgen aus seinen Vorgaben oder au
   entscheidet vorher, ob es als eigener Schritt folgt.
 - **Kontext je Rolle im Chat-Browser:** ob getrennte Kontexte je Rolle zu den dauerhaften Profilen aus
   research4j #1 passen, klärt Schritt 4.
-- **`html-formatter`:** siehe Abschnitt 9; klärt Schritt 0a.
+- **Jackson:** Laut Prüfbericht 0a ist Cucumbers Modul `messages-ndjson` gegen Jackson 3.3.0 gebaut, der Space Harvester hat 3.1.5. Ob das zusammen läuft, zeigt der Nachweis-Test in Schritt 5.
 - **Erweiterung im ferngesteuerten Firefox:** siehe Abschnitt 8; klärt der Strang der Websuche.
 
 ## 13. Grenzen
@@ -273,5 +279,5 @@ Diese Punkte sind nicht Angelos Wortlaut. Sie folgen aus seinen Vorgaben oder au
 - Kein WD4J-Unterbau (Browsersteuerung, Recorder, eigene Ereignisse).
 - Zugangsdaten nie in Dateien, Protokollen, Meldungen oder beim Modell; Adressen nur aus KeePass.
 - Nichts ohne Klick: Testsitzung, Mikrofon, Auswertung und Übernahme eines Entwurfs startet der Benutzer.
-- Nur Java; neue Bibliotheken nur als unveränderte Quellkopie unter `libs/`.
+- Nur Java. Fremdbibliotheken kommen als Gradle-Abhängigkeit aus Maven Central.
 - Testdaten, Beispiele und Bilder in Repository, Tests und Dokumenten sind erfunden.
