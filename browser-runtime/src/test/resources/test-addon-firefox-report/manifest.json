@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "Browser runtime report add-on",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser-runtime-report@example.org"
+    }
+  },
+  "permissions": ["http://127.0.0.1/*"],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*"],
+      "js": ["buttons.js"],
+      "run_at": "document_end"
+    }
+  ]
+}

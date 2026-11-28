@@ -197,6 +197,56 @@ class BrowserRuntimeLiveTest {
         }
     }
 
+    /**
+     * The installed Firefox: an add-on reports back to the app. Its content script draws "Bestanden" and "Nicht
+     * bestanden" into the page; a click goes to the add-on's background page, which posts the verdict to the app's
+     * loopback endpoint (the way the research add-on talks to its bridge). Runs in CI also under the company policy
+     * that blocks add-ons.
+     */
+    @Test
+    void theInstalledFirefoxsAddonReportsAClickToTheApp() throws Exception {
+        assumeTrue(runtime.config().channel() == BrowserChannel.FIREFOX, "the BiDi add-on path is for Firefox");
+        java.util.concurrent.CompletableFuture<String> verdict = new java.util.concurrent.CompletableFuture<>();
+        server.createContext("/report", exchange -> {
+            verdict.complete(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        try (RunningBrowser browser = runtime.persistent("report-addon", true, reportAddon(base + "report"))) {
+            assertTrue(browser.addonLoaded(), "add-on not loaded: " + browser.addonFailure());
+            Page page = browser.context().pages().isEmpty() ? browser.context().newPage()
+                    : browser.context().pages().get(0);
+            page.navigate(base + "verdict");
+            page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+                    new Page.GetByRoleOptions().setName("Nicht bestanden").setExact(true)).click();
+            assertEquals("Nicht bestanden", verdict.get((long) NAVIGATION_MILLIS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS));
+        }
+    }
+
+    /** The report add-on (test resources, test-addon-firefox-report) with the app's endpoint in its report.json. */
+    private static BrowserAddon reportAddon(String endpoint) {
+        return new BrowserAddon() {
+            @Override
+            public Path prepare(Path parent, boolean chromium) throws IOException {
+                String source = "test-addon-firefox-report";
+                Path directory = Files.createDirectories(parent.resolve(source));
+                for (String file : new String[]{"manifest.json", "buttons.js", "background.js"}) {
+                    try (InputStream in = BrowserRuntimeLiveTest.class.getResourceAsStream("/" + source + "/" + file)) {
+                        Files.copy(in, directory.resolve(file));
+                    }
+                }
+                Files.writeString(directory.resolve("report.json"), "{\"endpoint\":\"" + endpoint + "\"}");
+                return directory;
+            }
+
+            @Override
+            public String chromiumExtensionId() {
+                return null;
+            }
+        };
+    }
+
     /** An add-on that cannot be loaded is reported, never dropped silently; the browser still runs. */
     @Test
     void anAddonTheBrowserCannotLoadIsReported() throws Exception {
