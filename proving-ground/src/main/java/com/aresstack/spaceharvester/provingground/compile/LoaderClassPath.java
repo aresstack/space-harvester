@@ -1,4 +1,4 @@
-package com.aresstack.spaceharvester.provingground.player;
+package com.aresstack.spaceharvester.provingground.compile;
 
 import java.io.File;
 import java.io.IOException;

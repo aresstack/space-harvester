@@ -26,7 +26,8 @@ import java.util.Objects;
  */
 public final class MessagePlate extends JPanel {
 
-    private final JLabel text = new JLabel();
+    /** Der Satz; bricht um, statt abgeschnitten zu werden (UX 28.11.2026). */
+    private final javax.swing.JTextArea text = new javax.swing.JTextArea();
     private final JLabel action = new JLabel();
     private final ComicWindowCloseButton close;
     private Runnable onAction = () -> { };
@@ -39,6 +40,12 @@ public final class MessagePlate extends JPanel {
                 BorderFactory.createEmptyBorder(2, 8, 2, 4)));
         text.setFont(Comic.regular(13f));
         text.setForeground(Comic.TEXT);
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setEditable(false);
+        text.setFocusable(false);
+        text.setOpaque(false);
+        text.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
         Map<TextAttribute, Object> underline = Map.of(TextAttribute.UNDERLINE, TextAttribute.UNDERLINE_ON);
         action.setFont(Comic.semiBold(13f));
         action.setForeground(Comic.BLUE);
@@ -75,10 +82,13 @@ public final class MessagePlate extends JPanel {
             }
         });
         close = new ComicWindowCloseButton(Comic.PALETTE, this::dismiss, "Hinweis schließen", 20);
-        JPanel line = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        JPanel line = new JPanel(new BorderLayout(6, 0));
         line.setOpaque(false);
-        line.add(text);
-        line.add(action);
+        line.add(text, BorderLayout.CENTER);
+        JPanel link = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 2));
+        link.setOpaque(false);
+        link.add(action);
+        line.add(link, BorderLayout.EAST);
         JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 2));
         east.setOpaque(false);
         east.add(close);

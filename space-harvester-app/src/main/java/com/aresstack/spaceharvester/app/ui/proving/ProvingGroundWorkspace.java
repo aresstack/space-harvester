@@ -3,6 +3,10 @@ package com.aresstack.spaceharvester.app.ui.proving;
 import com.aresstack.spaceharvester.browser.runtime.BrowserChannel;
 import com.aresstack.spaceharvester.browser.runtime.BrowserExecutables;
 import com.aresstack.spaceharvester.provingground.player.JUnitExport;
+import com.aresstack.spaceharvester.provingground.player.JavaTestClass;
+import com.aresstack.spaceharvester.provingground.run.ProjectRunner;
+import com.aresstack.spaceharvester.app.ui.controls.MessagePlate;
+import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
 import javax.swing.JFileChooser;
 import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.spaceharvester.app.chat.browser.BrowserSettings;
@@ -162,6 +166,25 @@ public final class ProvingGroundWorkspace extends JPanel {
             + "Schritten dann {{user.login}}, {{secret.Passwort}}, {{secret.PIN}} und {{otp()}}.\n\n"
             + "Der Standard-Benutzer gilt für alle Schritte ohne eigenen Benutzer. Jeder Benutzer läuft in seinem "
             + "eigenen Browser-Kontext, so lassen sich z. B. Sachbearbeiter und Prüfer in einem Testfall abwechseln.";
+    static final String HELP_JAVA = "Der Java-Code des gewählten Testfalls: ein JUnit-Test über Playwright, genau "
+            + "der, den „Als JUnit-Test ausführen“ startet. Ein Klick auf einen Schritt rechts springt zu seiner "
+            + "Zeile.\n\n"
+            + "Der Code ist bearbeitbar. Mit der ersten Änderung wird der Testfall ein Java-Testfall: Seine Klasse liegt "
+            + "als .java-Datei im Testprojekt und ist ab dann die Quelle; die Schritte rechts zeigen nur noch, was "
+            + "aufgenommen war. Gespeichert wird mit Strg+S, vor jedem Lauf von selbst.\n\n"
+            + "● nimmt bei einem Java-Testfall neue Schritte auf und fügt ihren Code an der Schreibmarke ein. ▶ und "
+            + "„Als JUnit-Test ausführen“ übersetzen die Klasse und führen ihre @Test-Methoden aus; Fehler des "
+            + "Übersetzers sind im Code unterstrichen. Benutzer, Passwörter und Einmalcodes übergibt Space Harvester "
+            + "aus KeePass über v(\"{{…}}\"); im Code steht nie ein Wert.\n\n"
+            + "Ein neuer, leerer Java-Testfall entsteht über das Plus links oben.";
+    /** Was über den Schritten eines Java-Testfalls steht (und als Tooltip an ihnen). */
+    static final String JAVA_NOTE = "Java ist die Quelle dieses Testfalls; die Schritte zeigen nur, was aufgenommen war";
+    static final String NEW_JAVA_CASE = "Neuer Java-Testfall …";
+    static final String NEW_SUITE = "Neue Suite …";
+    /** Wo der Anteil des Java-Codes an der Breite der Mitte gemerkt wird (App-Zustand). */
+    static final String CODE_SHARE_KEY = "provingGround.codeShare";
+    /** Anteil des Java-Codes an der Breite der Mitte, solange keiner gemerkt ist. */
+    static final double CODE_SHARE = 0.7;
     static final String PRECONDITIONS = "Vorbedingungen";
     static final String USERS = "Benutzer";
     /** Benutzer des Testfalls „Standard“: der Standardbenutzer des Projekts. */
@@ -203,6 +226,21 @@ public final class ProvingGroundWorkspace extends JPanel {
     });
     private CenterOffer offer;
     private Runnable offerAction = () -> { };
+    /** Der Java-Code des gezeigten Testfalls, links groß in der Mitte. */
+    private final CaseCode code = new CaseCode(io);
+    private final MessagePlate javaPlate = new MessagePlate();
+    /** Code links, die Ansichten (Schritte, Hooks, Vorbedingungen) rechts; nur solange ein Testfall gewählt ist. */
+    private final JSplitPane caseSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+    /** Meldung oben, darunter Code und Ansichten. */
+    private final JPanel caseArea = new JPanel(new BorderLayout(0, 4));
+    private JSplitPane centerSplit;
+    /** Der Export des gezeigten aufgenommenen Testfalls (Zeilen der Schritte), sonst null. */
+    private ProjectRunner.CaseExport shownExport;
+    /** Der gezeigte Testfall, sobald er in Java geschrieben ist; dorthin speichert der Editor. */
+    private final java.util.concurrent.atomic.AtomicReference<TestCaseEntry> javaCase =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    /** Wo die Aufnahme in einen Java-Testfall ihren Code einfügt (Schreibmarke beim Start). */
+    private int recordAt = -1;
     private final ScopeEditor hooks = new ScopeEditor();
     private final PreconditionsEditor preconditions = new PreconditionsEditor();
     private final UsersEditor users = new UsersEditor();
@@ -212,6 +250,9 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final FindBar findBar = new FindBar(this::shownView);
     /** Die „?“-Hilfe unten rechts, je Reiter eine; nur die des gezeigten ist sichtbar. */
     private final java.util.Map<String, HelpButton> helps = new java.util.LinkedHashMap<>();
+    /** Der Hilfetext je Reiter; mit gezeigtem Code kommt der Abschnitt „Java“ davor. */
+    private static final Map<String, String> HELP_TEXTS = Map.of(STEPS, HELP_STEPS, HOOKS, HELP_HOOKS,
+            PRECONDITIONS, HELP_PRECONDITIONS, USERS, HELP_USERS);
     private String shownCard = STEPS;
     private final JPanel views = new JPanel(cards);
     /**
@@ -255,11 +296,18 @@ public final class ProvingGroundWorkspace extends JPanel {
         tree.setCellRenderer(new ComicTreeRenderer());
         tree.setRootVisible(true);
         tree.addTreeSelectionListener(event -> selected());
+        JPopupMenu createMenu = new JPopupMenu();
+        JMenuItem newSuite = new JMenuItem(NEW_SUITE);
+        newSuite.addActionListener(event -> askSuite());
+        JMenuItem newJava = new JMenuItem(NEW_JAVA_CASE);
+        newJava.addActionListener(event -> askJavaCase());
+        createMenu.add(newSuite);
+        createMenu.add(newJava);
         create.addActionListener(event -> {
             if (project == null) {
                 createProject();
             } else {
-                askSuite();
+                createMenu.show(create, 0, create.getHeight());
             }
         });
         JPanel sidebar = new JPanel(new BorderLayout(0, 6));
@@ -303,6 +351,22 @@ public final class ProvingGroundWorkspace extends JPanel {
         export.addActionListener(event -> exportMenu.show(export, 0, export.getHeight()));
         steps.onEdit(this::bindingEdited);
         table.getColumnModel().getColumn(0).setMaxWidth(48);
+        // Voller Schritt als Tooltip; Benutzer und Ergebnis nur so breit wie ihr Inhalt, der Schritt bekommt den Rest
+        // (UX 28.11.2026).
+        javax.swing.table.TableCellRenderer cells = table.getDefaultRenderer(Object.class);
+        table.setDefaultRenderer(Object.class, (shownTable, value, selected, focused, row, column) -> {
+            java.awt.Component cell = cells.getTableCellRendererComponent(shownTable, value, selected, focused, row,
+                    column);
+            if (cell instanceof JComponent component) {
+                component.setToolTipText(column == 3 && value != null && !value.toString().isBlank()
+                        ? value.toString() : null);
+            }
+            return cell;
+        });
+        steps.addTableModelListener(event -> SwingUtilities.invokeLater(() -> {
+            fitColumn(2);
+            fitColumn(4);
+        }));
         table.getColumnModel().getColumn(1).setMaxWidth(110);
         JComboBox<String> roles = Comic.combo();
         for (String role : List.of(AUTO, "Given", "When", "Then")) {
@@ -317,7 +381,13 @@ public final class ProvingGroundWorkspace extends JPanel {
         userRow.add(caseUser, BorderLayout.CENTER);
         JPanel stepsView = new JPanel(new BorderLayout(0, 6));
         stepsView.setOpaque(false);
+        javaPlate.dismiss();
         stepsView.add(userRow, BorderLayout.NORTH);
+        table.getSelectionModel().addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting() && shownExport != null && table.getSelectedRow() >= 0) {
+                code.goToLine(shownExport.line(table.getSelectedRow()));
+            }
+        });
         stepsView.add(Comic.scroll(table), BorderLayout.CENTER);
         views.setOpaque(false);
         views.add(stepsView, STEPS);
@@ -333,7 +403,21 @@ public final class ProvingGroundWorkspace extends JPanel {
         viewTabs.bar().setVisible(false);
         // The report under every view: a run of the project or a suite shows its result there, too (Codex #1770).
         JComponent reportArea = Comic.scroll(report);
+        // Der Java-Code hat Vorrang (Angelo 28.11.2026): links groß; die Ansichten rechts lassen sich ganz zuschieben.
+        views.setMinimumSize(new java.awt.Dimension(0, 0));
+        code.setMinimumSize(new java.awt.Dimension(0, 0));
+        caseSplit.setBorder(null);
+        caseSplit.setResizeWeight(1.0);
+        caseSplit.setContinuousLayout(true);
+        ComicDivider.install(caseSplit, Comic.PALETTE);
+        caseSplit.setLeftComponent(code);
+        // Die Meldung eines Java-Testfalls steht über der ganzen Mitte, damit der Satz ganz lesbar ist (UX 28.11.2026).
+        caseArea.setOpaque(false);
+        caseArea.add(javaPlate, BorderLayout.NORTH);
+        caseArea.add(caseSplit, BorderLayout.CENTER);
+        caseSplit.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, event -> rememberCodeShare());
         JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, views, reportArea);
+        centerSplit = center;
         center.setResizeWeight(REPORT_WEIGHT);
         center.setBorder(null);
         ComicDivider.install(center, Comic.PALETTE);
@@ -394,6 +478,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             helps.put(each[0], button);
             help.add(button);
         }
+
         findBar.help(help);
         // Die Umschalter der Ansichten stehen unten in der Fußleiste, wie die Reiter der Analysen (Angelo
         // 28.11.2026); oben bleiben nur die Aktionen.
@@ -587,6 +672,11 @@ public final class ProvingGroundWorkspace extends JPanel {
         steps.show(null, null, null);
         shownCase = null;
         shownEntry = null;
+        shownExport = null;
+        javaCase.set(null);
+        code.clear();
+        showJava(false);
+        layoutCenter(node != null && node.testCase() != null && directory != null);
         shownSuite = node == null ? null : node.suite();
         // Project and suite show the report of the last run, a test case its own result (below)
         report.setText(node == null || node.testCase() == null ? lastRun : "");
@@ -599,13 +689,21 @@ public final class ProvingGroundWorkspace extends JPanel {
         TestCaseEntry entry = node.testCase();
         String reference = TestProject.reference(node.suite(), entry);
         Path base = directory;
+        TestProject current = project;
+        JUnitExport.Launch launch = junitLaunch();
         CompletableFuture.supplyAsync(() -> {
             try {
-                return ProjectFile.readCase(base, entry);
-            } catch (IOException broken) {
+                TestCase read = ProjectFile.readCase(base, entry);
+                if (entry.java()) {
+                    return new Shown(read, ProjectFile.readJava(base, entry), null);
+                }
+                ProjectRunner.CaseExport export = ProjectRunner.export(current, ProjectRunner.files(base), reference,
+                        launch);
+                return new Shown(read, export.export().source(), export);
+            } catch (IOException | RuntimeException broken) {
                 throw new IllegalStateException(broken.getMessage(), broken);
             }
-        }).whenComplete((testCase, failure) -> SwingUtilities.invokeLater(() -> {
+        }, io).whenComplete((shown, failure) -> SwingUtilities.invokeLater(() -> {
             if (selectedNode() != node) {
                 return;
             }
@@ -614,10 +712,258 @@ public final class ProvingGroundWorkspace extends JPanel {
                 return;
             }
             CaseRunResult result = results.get(reference);
-            shownCase = testCase;
+            shownCase = shown.testCase();
             shownEntry = project.suite(node.suite().id()).testCase(entry.id());
-            steps.show(testCase, shownEntry, result);
+            shownExport = shown.export();
+            steps.show(shownCase, shownEntry, result);
             report.setText(result == null ? "" : result.render());
+            showCode(node.suite(), shownEntry, shown.code());
+        }));
+    }
+
+    /** Was zu einem Testfall gelesen wird: seine Schritte und sein Java-Code (beim aufgenommenen der Export). */
+    private record Shown(TestCase testCase, String code, ProjectRunner.CaseExport export) {
+    }
+
+    /** Zeigt den Java-Code des Testfalls; die erste Änderung an einem aufgenommenen macht ihn zum Java-Testfall. */
+    private void showCode(TestSuite suite, TestCaseEntry entry, String text) {
+        if (entry.java()) {
+            javaCase.set(entry);
+        }
+        String className = JavaTestClass.className(text);
+        String simple = className == null ? JUnitExport.className(entry.name())
+                : className.substring(className.lastIndexOf('.') + 1);
+        String location = entry.java() ? entry.javaFile() : ProjectFile.defaultJavaFile(suite.id(), simple);
+        Path base = directory;
+        code.show(location, simple + ".java", text, entry.java(),
+                (where, edited) -> {
+                    TestCaseEntry target = javaCase.get();
+                    if (target == null) {
+                        throw new IOException("Testfall ist noch nicht in Java geschrieben");
+                    }
+                    ProjectFile.writeJava(base, target, edited);
+                },
+                edited -> becomeJava(suite, entry, simple, edited));
+        showJava(entry.java());
+    }
+
+    /**
+     * Die erste Änderung am Code eines aufgenommenen Testfalls (Angelo 28.11.2026, „Code wird ab dann die Quelle“):
+     * Er wird ein Java-Testfall mit eigener .java-Datei, die Schritte bleiben zum Ansehen.
+     */
+    private void becomeJava(TestSuite suite, TestCaseEntry entry, String className, String edited) {
+        if (project == null || directory == null || project.suite(suite.id()) == null) {
+            return;
+        }
+        TestCaseEntry java = entry.withJavaFile(freeJavaFile(suite, className));
+        javaCase.set(java);
+        shownEntry = java;
+        shownExport = null;
+        TestProject changed = project.withSuite(project.suite(suite.id()).withCase(java));
+        project = changed;
+        replaceNode(suite.id(), java);
+        Path base = directory;
+        save(() -> {
+            ProjectFile.writeJava(base, java, edited);
+            ProjectFile.write(changed, base);
+        }, "Java-Testfall angelegt: " + java.javaFile());
+        code.save();
+        steps.show(shownCase, java, null);
+        showJava(true);
+    }
+
+    /** {@code <suite>/<Klasse>.java}, mit Zähler, falls schon ein anderer Testfall die Datei hat. */
+    private String freeJavaFile(TestSuite suite, String className) {
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        project.suites().forEach(s -> s.cases().forEach(c -> {
+            if (c.java()) {
+                taken.add(c.javaFile());
+            }
+        }));
+        String file = ProjectFile.defaultJavaFile(suite.id(), className);
+        for (int n = 2; taken.contains(file) || directory != null && Files.exists(directory.resolve(file)); n++) {
+            file = ProjectFile.defaultJavaFile(suite.id(), className + n);
+        }
+        return file;
+    }
+
+    /** Ersetzt im Baum den Knoten des Testfalls (gleiche ID), ohne die Auswahl zu verlieren. */
+    private void replaceNode(String suiteId, TestCaseEntry entry) {
+        DefaultMutableTreeNode found = find(root, suiteId, entry.id());
+        if (found != null && found.getUserObject() instanceof Node old) {
+            found.setUserObject(new Node(old.label(), project.suite(suiteId), entry));
+            treeModel.nodeChanged(found);
+        }
+    }
+
+    private static DefaultMutableTreeNode find(DefaultMutableTreeNode parent, String suiteId, String caseId) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            DefaultMutableTreeNode child = (DefaultMutableTreeNode) parent.getChildAt(i);
+            if (child.getUserObject() instanceof Node node && node.suite() != null && node.testCase() != null
+                    && node.suite().id().equals(suiteId) && node.testCase().id().equals(caseId)) {
+                return child;
+            }
+            DefaultMutableTreeNode deeper = find(child, suiteId, caseId);
+            if (deeper != null) {
+                return deeper;
+            }
+        }
+        return null;
+    }
+
+    /** Ein Java-Testfall: Hinweis über den Schritten, Tabelle nur zum Ansehen, Knöpfe für Schritte aus. */
+    private void showJava(boolean java) {
+        steps.readOnly(java);
+        table.setToolTipText(java ? JAVA_NOTE : null);
+        if (java) {
+            javaPlate.show(JAVA_NOTE, null, null);
+        } else {
+            javaPlate.dismiss();
+        }
+        for (IconButton stepTool : new IconButton[] {up, down, delete, screenshot}) {
+            stepTool.setEnabled(!java);
+        }
+    }
+
+    /** Mit gewähltem Testfall: Code links, Ansichten rechts; sonst füllen die Ansichten die Mitte. */
+    private void layoutCenter(boolean withCode) {
+        java.awt.Component top = withCode ? caseArea : views;
+        helps.forEach((card, button) -> button.popup().text(card, withCode && CASE_VIEWS.contains(card)
+                ? "Java-Code links: " + HELP_JAVA + "\n\n" + card + " rechts: " + HELP_TEXTS.get(card)
+                : HELP_TEXTS.get(card)));
+        if (centerSplit.getTopComponent() == top) {
+            return;
+        }
+        int location = centerSplit.getDividerLocation();
+        if (withCode) {
+            caseSplit.setRightComponent(views);
+            centerSplit.setTopComponent(caseArea);
+            restoreCodeShare();
+        } else {
+            caseSplit.remove(views);
+            centerSplit.setTopComponent(views);
+        }
+        if (centerSplit.getBottomComponent().isVisible()) {
+            centerSplit.setDividerLocation(location);
+        }
+        centerSplit.revalidate();
+        centerSplit.repaint();
+        findBar.areaChanged();
+    }
+
+    private boolean restoringShare;
+
+    private void restoreCodeShare() {
+        double share = CODE_SHARE;
+        String remembered = AppState.shared().get(CODE_SHARE_KEY);
+        if (remembered != null) {
+            try {
+                share = Math.max(0, Math.min(1, Double.parseDouble(remembered)));
+            } catch (NumberFormatException odd) {
+                // dann der Vorgabewert
+            }
+        }
+        double chosen = share;
+        SwingUtilities.invokeLater(() -> {
+            restoringShare = true;
+            try {
+                caseSplit.setDividerLocation(chosen);
+            } finally {
+                restoringShare = false;
+            }
+        });
+    }
+
+    private void rememberCodeShare() {
+        int width = caseSplit.getWidth() - caseSplit.getDividerSize();
+        if (restoringShare || width <= 0 || !caseSplit.isShowing()) {
+            return;
+        }
+        double share = Math.max(0, Math.min(1, caseSplit.getDividerLocation() / (double) width));
+        AppState.shared().put(CODE_SHARE_KEY, String.valueOf(share));
+    }
+
+    /** Der Code des gezeigten Testfalls (für Tests). */
+    CaseCode code() {
+        return code;
+    }
+
+    /** Die Meldung über den Schritten (für Tests). */
+    MessagePlate javaPlate() {
+        return javaPlate;
+    }
+
+    /** Fragt den Namen und legt in der gewählten Suite einen leeren Java-Testfall an. */
+    private void askJavaCase() {
+        String name = Dialogs.askText(this, "Neuer Java-Testfall", "Name des Testfalls", "");
+        if (name != null && !name.isBlank()) {
+            createJavaCase(name.strip());
+        }
+    }
+
+    /** Ein neuer Java-Testfall: die leere JUnit-Klasse des Exports, in der gewählten Suite (sonst der ersten). */
+    void createJavaCase(String name) {
+        if (project == null || directory == null) {
+            status.show(new StatusNote(NO_PROJECT, StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        Node node = selectedNode();
+        TestSuite suite = node != null && node.suite() != null ? project.suite(node.suite().id())
+                : project.suites().isEmpty() ? TestSuite.of(TestProject.newId(FIRST_SUITE, List.of()), FIRST_SUITE,
+                List.of()) : project.suites().get(0);
+        JUnitExport.Result empty = JUnitExport.export(new TestCase(name), junitLaunch());
+        TestCaseEntry entry = newCase(suite, name).withJavaFile(freeJavaFile(suite, empty.className()));
+        TestProject changed = project.withSuite(suite.withCase(entry));
+        Path base = directory;
+        io.execute(() -> {
+            try {
+                ProjectFile.writeJava(base, entry, empty.source());
+                ProjectFile.write(changed, base);
+                SwingUtilities.invokeLater(() -> {
+                    reopen(base, suite.id(), entry.id());
+                    status.show(StatusNote.plain("Java-Testfall angelegt: " + entry.javaFile()));
+                });
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Speichern fehlgeschlagen: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+            }
+        });
+    }
+
+    /**
+     * Startet einen Lauf; ist ein Java-Testfall gewählt, wird sein Code vorher gespeichert und übersetzt, und
+     * Übersetzungsfehler stehen an ihrer Zeile statt eines Laufs.
+     */
+    private void startChecked(List<String> only, JUnitExport.Launch junit) {
+        TestCaseEntry java = javaCase.get();
+        if (java == null || !code.shown() || directory == null) {
+            start(only, junit);
+            return;
+        }
+        String text = code.text();
+        Path base = directory;
+        status.show(StatusNote.plain("Java-Code wird übersetzt …"));
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                ProjectFile.writeJava(base, java, text);
+            } catch (IOException broken) {
+                throw new IllegalStateException("Speichern fehlgeschlagen: " + broken.getMessage(), broken);
+            }
+            return JavaTestClass.check(text);
+        }, io).whenComplete((errors, failure) -> SwingUtilities.invokeLater(() -> {
+            if (failure != null) {
+                status.show(new StatusNote(cause(failure), StatusNote.Tone.ERROR, null, null));
+                return;
+            }
+            code.save();
+            if (errors.isEmpty()) {
+                start(only, junit);
+                return;
+            }
+            code.problems(errors.stream().map(e -> new DocumentEditor.LineProblem((int) e.line(), e.message()))
+                    .toList());
+            status.show(new StatusNote("Nicht übersetzbar: " + Texts.count(errors.size(), "Fehler", "Fehler")
+                    + " – im Code unterstrichen", StatusNote.Tone.ERROR, null, null));
         }));
     }
 
@@ -636,6 +982,8 @@ public final class ProvingGroundWorkspace extends JPanel {
         List<String> only = new ArrayList<>();
         if (node != null && node.testCase() != null) {
             only.add(TestProject.reference(node.suite(), node.testCase()));
+            startChecked(only, null);
+            return;
         } else if (node != null && node.suite() != null) {
             node.suite().cases().forEach(c -> only.add(TestProject.reference(node.suite(), c)));
         }
@@ -728,6 +1076,9 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     /** Der gezeigte Reiter, in dem die Lupe sucht. */
     private JComponent shownView() {
+        if (code.shown() && centerSplit != null && centerSplit.getTopComponent() == caseArea) {
+            return code.editor();
+        }
         for (java.awt.Component card : views.getComponents()) {
             if (card.isVisible() && card instanceof JComponent view) {
                 return view;
@@ -913,6 +1264,12 @@ public final class ProvingGroundWorkspace extends JPanel {
             if (shownCase == null) {
                 return;
             }
+            if (shownEntry.java()) {
+                // ins Java an der Schreibmarke (ADR 0050): neue Schritte, deren Code eingefügt wird
+                rememberRecordingPlace();
+                record(node.suite(), shownEntry, new TestCase(shownCase.name()), null);
+                return;
+            }
             record(node.suite(), shownEntry, new TestCase(shownCase.name(), shownCase.steps()), null);
         } else {
             recordNew(node.suite());
@@ -980,11 +1337,63 @@ public final class ProvingGroundWorkspace extends JPanel {
     private void recorded(TestSuite suite, TestCaseEntry entry, TestCase recorded) {
         recording = null;
         finishedRun();
+        if (entry.java()) {
+            insertRecorded(entry, recorded);
+            return;
+        }
         TestCase snapshot = new TestCase(recorded.name(), recorded.steps());
         TestSuite base = project.suite(suite.id()) != null ? project.suite(suite.id()) : suite;
         TestProject changed = project.withSuite(base.withCase(entry));
         saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte",
                 suite.id(), entry.id());
+    }
+
+    /** Die Spalte {@code column} so breit wie Kopf und längster Inhalt. */
+    private void fitColumn(int column) {
+        javax.swing.table.TableColumn shown = table.getColumnModel().getColumn(column);
+        javax.swing.table.TableCellRenderer head = shown.getHeaderRenderer() != null ? shown.getHeaderRenderer()
+                : table.getTableHeader().getDefaultRenderer();
+        int width = head.getTableCellRendererComponent(table, shown.getHeaderValue(), false, false, -1, column)
+                .getPreferredSize().width;
+        for (int row = 0; row < table.getRowCount(); row++) {
+            width = Math.max(width, table.prepareRenderer(table.getCellRenderer(row, column), row, column)
+                    .getPreferredSize().width);
+        }
+        width += table.getIntercellSpacing().width + 8;
+        shown.setMinWidth(width);
+        shown.setMaxWidth(width);
+        shown.setPreferredWidth(width);
+    }
+
+    /** Merkt die Schreibmarke: dort fügt die Aufnahme in einen Java-Testfall ihren Code ein. */
+    void rememberRecordingPlace() {
+        recordAt = code.caret();
+    }
+
+    /** Die Tabelle der Schritte (für Tests). */
+    JTable stepsTable() {
+        return table;
+    }
+
+    /** Fügt den Code der aufgenommenen Schritte in den Java-Testfall ein, an der Schreibmarke beim Start. */
+    void insertRecorded(TestCaseEntry entry, TestCase recorded) {
+        TestCaseEntry shown = javaCase.get();
+        int at = recordAt;
+        recordAt = -1;
+        title.setText(entry.name());
+        steps.show(shownCase, shownEntry, null);
+        if (shown == null || !shown.id().equals(entry.id()) || !code.shown()) {
+            status.show(new StatusNote("Aufnahme nicht eingefügt: der Java-Testfall ist nicht mehr gezeigt",
+                    StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        if (recorded.size() == 0) {
+            status.show(StatusNote.plain("Nichts aufgenommen"));
+            return;
+        }
+        code.insert(at < 0 ? code.caret() : at, JUnitExport.snippet(recorded.steps(), code.text()));
+        code.save();
+        status.show(StatusNote.plain("Aufnahme eingefügt: " + Texts.count(recorded.size(), "Schritt", "Schritte")));
     }
 
     // ---- Bearbeiten ----
@@ -1082,7 +1491,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             status.show(new StatusNote(EXPORT_NO_CASE, StatusNote.Tone.WARNING, null, null));
             return;
         }
-        start(List.of(TestProject.reference(shownSuite, shownEntry)), junitLaunch());
+        startChecked(List.of(TestProject.reference(shownSuite, shownEntry)), junitLaunch());
     }
 
     void writeExport(JUnitExport.Result result, Path target) {
@@ -1265,9 +1674,16 @@ public final class ProvingGroundWorkspace extends JPanel {
             fireTableDataChanged();
         }
 
+        private boolean readOnly;
+
+        /** Ein Java-Testfall: die Schritte sind nur Anzeige. */
+        void readOnly(boolean value) {
+            readOnly = value;
+        }
+
         @Override
         public boolean isCellEditable(int row, int column) {
-            return entry != null && column >= 1 && column <= 3;
+            return entry != null && !readOnly && column >= 1 && column <= 3;
         }
 
         @Override

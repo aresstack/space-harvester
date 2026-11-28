@@ -1,14 +1,13 @@
 package com.aresstack.spaceharvester.provingground.player;
 
+import com.aresstack.spaceharvester.provingground.compile.InMemoryCompiler;
 import com.aresstack.spaceharvester.provingground.model.TestCase;
 import com.aresstack.spaceharvester.provingground.model.TestStep;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.Page;
 
-import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -259,23 +258,7 @@ final class PlaywrightCode {
 
     /** Where Playwright Java is (and the rest of the class path), for the compiler. */
     static String classpath() {
-        Set<String> entries = new LinkedHashSet<>();
-        for (Class<?> type : ANCHORS) {
-            try {
-                entries.add(Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString());
-            } catch (Exception | LinkageError unknown) {
-                // nested JAR of the packaged app: LoaderClassPath reads it through the class loader
-            }
-        }
-        String own = System.getProperty("java.class.path");
-        if (own != null) {
-            for (String entry : own.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
-                if (LoaderClassPath.openable(entry)) {
-                    entries.add(entry);
-                }
-            }
-        }
-        return String.join(File.pathSeparator, entries);
+        return InMemoryCompiler.classpath(ANCHORS);
     }
 
     private static int count(CharSequence text) {
