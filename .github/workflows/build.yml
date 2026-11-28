@@ -68,8 +68,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # addons-blocked: wie ein Dienstrechner, auf dem der Nutzer keine Erweiterungen installieren darf
-        policy: [none, addons-blocked]
+        # addons-blocked: wie ein Dienstrechner, auf dem der Nutzer keine Erweiterungen installieren darf;
+        # addon-allowed: dieselbe Sperre, der Admin gibt nur die Kennungen der Add-ons frei
+        policy: [none, addons-blocked, addon-allowed]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -88,6 +89,7 @@ jobs:
           case "${{ matrix.policy }}" in
             none) exit 0 ;;
             addons-blocked) policy='{"policies":{"ExtensionSettings":{"*":{"installation_mode":"blocked"}}}}' ;;
+            addon-allowed) policy='{"policies":{"ExtensionSettings":{"*":{"installation_mode":"blocked"},"browser-runtime-test@example.org":{"installation_mode":"allowed"},"browser-runtime-report@example.org":{"installation_mode":"allowed"}}}}' ;;
           esac
           dir="$(dirname "${{ steps.firefox.outputs.path }}")/distribution"
           sudo mkdir -p "$dir" /etc/firefox/policies
@@ -95,6 +97,7 @@ jobs:
       - name: Browser-Laufzeit mit Firefox
         env:
           BROWSER_RUNTIME_TEST_CHANNEL: firefox
+          BROWSER_RUNTIME_TEST_POLICY: ${{ matrix.policy }}
         run: ./gradlew :browser-runtime:liveTest --console=plain
       - name: Kein Test übersprungen außer dem Chrome/Edge-Pfad
         working-directory: browser-runtime/build/test-results/liveTest

@@ -178,7 +178,9 @@ class BrowserRuntimeLiveTest {
     void theInstalledFirefoxLoadsTheAddon() throws Exception {
         assumeTrue(runtime.config().channel() == BrowserChannel.FIREFOX, "the BiDi add-on path is for Firefox");
         try (RunningBrowser browser = runtime.persistent("chat-addon", true, testExtension())) {
-            assertTrue(browser.addonLoaded(), "add-on not loaded: " + browser.addonFailure());
+            if (!addonAsThePolicyAllows(browser)) {
+                return;
+            }
             Page page = browser.context().pages().isEmpty() ? browser.context().newPage()
                     : browser.context().pages().get(0);
             page.navigate(base + "extension");
@@ -216,7 +218,9 @@ class BrowserRuntimeLiveTest {
             exchange.close();
         });
         try (RunningBrowser browser = runtime.persistent("report-addon", true, reportAddon(base + "report"))) {
-            assertTrue(browser.addonLoaded(), "add-on not loaded: " + browser.addonFailure());
+            if (!addonAsThePolicyAllows(browser)) {
+                return;
+            }
             String panelUrl = panel.get((long) NAVIGATION_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS);
             assertTrue(panelUrl.startsWith("moz-extension://"), panelUrl);
             Page site = browser.context().pages().isEmpty() ? browser.context().newPage()
@@ -224,17 +228,30 @@ class BrowserRuntimeLiveTest {
             site.navigate(base + "site");
             assertEquals(0, site.locator("button").count(), "the add-on put nothing into the visited page");
 
-            // The document the sidebar and the popup show; no one may navigate a tab to moz-extension://, the add-on
-            // opens it in a tab itself (report.json panelInTab).
-            browser.context().waitForCondition(() -> browser.context().pages().stream()
-                    .anyMatch(tab -> tab.url().equals(panelUrl)));
-            Page addonPanel = browser.context().pages().stream().filter(tab -> tab.url().equals(panelUrl))
-                    .findFirst().orElseThrow();
-            addonPanel.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
-                    new Page.GetByRoleOptions().setName("Nicht bestanden").setExact(true)).click();
+            // The panel document (what the sidebar and the popup show) clicks "Nicht bestanden" itself: Playwright
+            // can neither navigate to nor script an add-on page (report.json click).
             assertEquals("Nicht bestanden", verdict.get((long) NAVIGATION_MILLIS,
                     java.util.concurrent.TimeUnit.MILLISECONDS));
         }
+    }
+
+    /**
+     * The company policy of the CI job ({@code BROWSER_RUNTIME_TEST_POLICY}): under {@code addons-blocked}
+     * (ExtensionSettings "*" blocked) Firefox refuses even the temporary add-on of the remote session; the start then
+     * names Firefox's reason and the browser runs on without it. Otherwise (no policy, or the add-on's id allowed by
+     * the admin) the add-on must be loaded. Answers whether it is.
+     */
+    private boolean addonAsThePolicyAllows(RunningBrowser browser) {
+        if ("addons-blocked".equals(System.getenv("BROWSER_RUNTIME_TEST_POLICY"))) {
+            assertFalse(browser.addonLoaded(), "the policy blocks add-ons, yet one was loaded");
+            assertTrue(browser.addonFailure().contains("webExtension.install"), browser.addonFailure());
+            Page page = browser.context().newPage();
+            page.navigate(base + "without-addon");
+            assertEquals("without-addon", page.title(), "the browser runs on without its add-on");
+            return false;
+        }
+        assertTrue(browser.addonLoaded(), "add-on not loaded: " + browser.addonFailure());
+        return true;
     }
 
     /** The report add-on (test resources, test-addon-firefox-report) with the app's endpoint in its report.json. */
@@ -250,7 +267,7 @@ class BrowserRuntimeLiveTest {
                     }
                 }
                 Files.writeString(directory.resolve("report.json"),
-                        "{\"endpoint\":\"" + endpoint + "\",\"panelInTab\":true}");
+                        "{\"endpoint\":\"" + endpoint + "\",\"click\":\"Nicht bestanden\"}");
                 return directory;
             }
 

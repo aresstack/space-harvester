@@ -14,5 +14,8 @@ async function post(path, body) {
 
 browser.runtime.onMessage.addListener((message) => post('/verdict', message.verdict));
 post('/hello', browser.runtime.getURL('panel.html'));
-// A test cannot reach the sidebar (browser UI): on request the add-on also opens its panel document in a tab.
-config().then((c) => { if (c.panelInTab) browser.tabs.create({url: 'panel.html'}); });
+// A test cannot reach the sidebar (browser UI) nor script an add-on page: on request the add-on opens its panel
+// document in a tab and lets it click the named button.
+config().then((c) => {
+  if (c.click) browser.tabs.create({url: 'panel.html?click=' + encodeURIComponent(c.click)});
+});
