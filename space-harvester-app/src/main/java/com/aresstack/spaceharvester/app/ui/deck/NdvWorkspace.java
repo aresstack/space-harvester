@@ -58,8 +58,6 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
     private final ComposerToggleButton newPill;
     private final CardLayout centerCards = new CardLayout();
     private final JPanel center = new JPanel(centerCards);
-    private final CardLayout toolCards = new CardLayout();
-    private final JPanel tools = new JPanel(toolCards);
     private final CardLayout footCards = new CardLayout();
     private final JPanel foot = new JPanel(footCards);
     private final NdvConnectForm form;
@@ -149,13 +147,8 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
         DeckCredentials.menu(newPill, this::editCredentials);
         pillGroup.add(newPill);
         pills.add(newPill);
-        tools.setOpaque(false);
-        JPanel noTools = new JPanel();
-        noTools.setOpaque(false);
-        tools.add(noTools, NEW);
         JPanel east = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 2, 0));
         east.setOpaque(false);
-        east.add(tools);
         storedProgramSearch.setVisible(false);
         east.add(storedProgramSearch);
         east.add(DeckCredentials.button(this::editCredentials));
@@ -209,7 +202,6 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
         refreshAnalyses();
         String key = session.id();
         center.add(browser, key);
-        tools.add(browser.tools(), key);
         foot.add(browser.foot(), key);
         // Das ✕ im Reiter trennt und schließt in einem Schritt (Angelo 23.11.).
         ComposerToggleButton pill = new com.aresstack.spaceharvester.app.ui.controls.ClosableTab(dot(session.state()), session.label(), session.state().label(),
@@ -282,7 +274,6 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
         }
         String key = session == null ? NEW : session.id();
         centerCards.show(center, key);
-        toolCards.show(tools, key);
         footCards.show(foot, key);
         showStatus();
         if (session == null) {
@@ -420,7 +411,6 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
         if (browser != null) {
             browser.closeDocuments();
             center.remove(browser);
-            tools.remove(browser.tools());
             foot.remove(browser.foot());
         }
         ComposerToggleButton pill = pillOf.remove(session);
