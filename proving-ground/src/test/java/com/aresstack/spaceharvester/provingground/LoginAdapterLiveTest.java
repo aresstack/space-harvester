@@ -24,6 +24,7 @@ import com.aresstack.spaceharvester.provingground.site.FieldLogin;
 import com.aresstack.spaceharvester.provingground.site.LoginAdapters;
 import com.aresstack.spaceharvester.provingground.site.LoginDetection;
 import com.aresstack.spaceharvester.provingground.site.LoginFields;
+import com.aresstack.spaceharvester.provingground.site.LoginStrategy;
 import com.aresstack.spaceharvester.provingground.site.SiteLogin;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
@@ -202,6 +203,44 @@ class LoginAdapterLiveTest {
         ProjectRunResult result = run(project("sb", null), new SiteLogin(LoginDetection.DEFAULTS, null, recorded));
         assertTrue(result.passed(), result.render());
         assertEquals(1, logins.get(), result.render());
+    }
+
+    /**
+     * 2b C: the block while an adapter runs is per context. The page of the second role is sent to the login page
+     * exactly while the first role logs in; it is still logged in at its next step.
+     */
+    @Test
+    void aRedirectOfAnotherRoleDuringALoginIsNotLost() throws Exception {
+        LoginStrategy fields = new FieldLogin(LoginFields.DEFAULTS);
+        LoginStrategy meanwhile = (page, user) -> {
+            if ("sb".equals(user.role())) {
+                for (com.microsoft.playwright.BrowserContext other : page.context().browser().contexts()) {
+                    if (other != page.context() && !other.pages().isEmpty()) {
+                        other.pages().get(0).navigate(base + "konto");
+                    }
+                }
+            }
+            fields.performLogin(page, user);
+        };
+        Path directory = data.resolve("tests");
+        TestCase steps = new TestCase("Zwei", List.of(
+                step("page@2", "openPage", null, null, "Page page1 = context.newPage();\npage1.navigate(\"{{start}}login\");"),
+                step("page@1", "openPage", null, null, "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"),
+                step("page@2", "click", "body", null, "page1.locator(\"body\").click();"),
+                TestStep.assertText("page@2", "#status", "Angemeldet als pruefer.login", false).withCode(
+                        "assertThat(page1.locator(\"#status\")).hasText(\"Angemeldet als pruefer.login\");")));
+        TestCaseFile.write(steps, directory.resolve("zwei/zwei.jsonl"));
+        TestCaseEntry entry = TestCaseEntry.of("zwei", "Zwei", "zwei/zwei.jsonl")
+                .withBinding(steps.step(0).id(), StepBinding.NONE.withUser("pruefer"))
+                .withBinding(steps.step(2).id(), StepBinding.NONE.withUser("pruefer"))
+                .withBinding(steps.step(3).id(), StepBinding.NONE.withUser("pruefer"));
+        ProjectFile.write(new TestProject("Live", Scope.EMPTY.withBeforeAll(List.of(ScopeEntry.variable("start", base))),
+                List.of(), List.of(new TestUser("sb", "Test/SB", ""), new TestUser("pruefer", "Test/Pruefer", "")),
+                "sb", List.of(TestSuite.of("zwei", "Zwei", List.of(entry)))), directory);
+        ProjectRunResult result = run(ProjectFile.read(directory), new SiteLogin(LoginDetection.DEFAULTS, meanwhile,
+                null));
+        assertTrue(result.passed(), result.render());
+        assertEquals(2, logins.get(), result.render());
     }
 
     @Test

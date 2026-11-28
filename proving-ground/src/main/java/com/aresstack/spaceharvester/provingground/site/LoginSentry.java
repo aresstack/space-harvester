@@ -33,7 +33,6 @@ public final class LoginSentry {
     private final LoginStrategy strategy;
     private final boolean alsoWhenOpened;
     private final Map<BrowserContext, Watched> contexts = new IdentityHashMap<>();
-    private boolean loggingIn;
 
     private static final class Watched {
         final LoginUser user;
@@ -42,6 +41,8 @@ public final class LoginSentry {
         boolean hostKnown;
         final Set<Page> pending = Collections.newSetFromMap(new IdentityHashMap<>());
         final Set<Request> handled = Collections.newSetFromMap(new IdentityHashMap<>());
+        /** The adapter runs in this context: its own redirects are not marked (per context, 2b C). */
+        boolean loggingIn;
 
         Watched(LoginUser user, Supplier<String> hostOf) {
             this.user = user;
@@ -106,7 +107,7 @@ public final class LoginSentry {
     }
 
     private void seen(Watched watched, Response response) {
-        if (loggingIn) {
+        if (watched.loggingIn) {
             return;
         }
         try {
@@ -140,7 +141,7 @@ public final class LoginSentry {
         if (strategy == null) {
             return;
         }
-        loggingIn = true;
+        watched.loggingIn = true;
         try {
             strategy.performLogin(page, watched.user);
             page.waitForURL(url -> !detection.isLoginPage(url, watched.host()));
@@ -149,7 +150,7 @@ public final class LoginSentry {
                     + (detection.isLoginPage(safeUrl(page), watched.host())
                     ? "die Anmeldeseite " + path(safeUrl(page)) + " erscheint weiter" : firstLine(failed)), failed);
         } finally {
-            loggingIn = false;
+            watched.loggingIn = false;
         }
     }
 
