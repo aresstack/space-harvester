@@ -198,26 +198,35 @@ class BrowserRuntimeLiveTest {
     }
 
     /**
-     * The installed Firefox: an add-on reports back to the app. Its content script draws "Bestanden" and "Nicht
-     * bestanden" into the page; a click goes to the add-on's background page, which posts the verdict to the app's
-     * loopback endpoint (the way the research add-on talks to its bridge). Runs in CI also under the company policy
-     * that blocks add-ons.
+     * The installed Firefox: an add-on reports back to the app from its OWN surface, never from the visited page
+     * (Angelo 28.11.2026: no injection into the page, it can falsify a test). The add-on has no content script; its
+     * panel (sidebar and toolbar popup) shows "Bestanden" and "Nicht bestanden", a click goes to its background page,
+     * which posts the verdict to the app's loopback endpoint (the way the research add-on talks to its bridge). Runs
+     * in CI also under the company policy that blocks add-ons.
      */
     @Test
-    void theInstalledFirefoxsAddonReportsAClickToTheApp() throws Exception {
+    void theInstalledFirefoxsAddonReportsAClickInItsPanelToTheApp() throws Exception {
         assumeTrue(runtime.config().channel() == BrowserChannel.FIREFOX, "the BiDi add-on path is for Firefox");
+        java.util.concurrent.CompletableFuture<String> panel = new java.util.concurrent.CompletableFuture<>();
         java.util.concurrent.CompletableFuture<String> verdict = new java.util.concurrent.CompletableFuture<>();
-        server.createContext("/report", exchange -> {
-            verdict.complete(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        server.createContext("/report/", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            (exchange.getRequestURI().getPath().endsWith("/hello") ? panel : verdict).complete(body);
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
         try (RunningBrowser browser = runtime.persistent("report-addon", true, reportAddon(base + "report"))) {
             assertTrue(browser.addonLoaded(), "add-on not loaded: " + browser.addonFailure());
-            Page page = browser.context().pages().isEmpty() ? browser.context().newPage()
+            String panelUrl = panel.get((long) NAVIGATION_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertTrue(panelUrl.startsWith("moz-extension://"), panelUrl);
+            Page site = browser.context().pages().isEmpty() ? browser.context().newPage()
                     : browser.context().pages().get(0);
-            page.navigate(base + "verdict");
-            page.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+            site.navigate(base + "site");
+            assertEquals(0, site.locator("button").count(), "the add-on put nothing into the visited page");
+
+            Page addonPanel = browser.context().newPage(); // the document the sidebar and the popup show
+            addonPanel.navigate(panelUrl);
+            addonPanel.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
                     new Page.GetByRoleOptions().setName("Nicht bestanden").setExact(true)).click();
             assertEquals("Nicht bestanden", verdict.get((long) NAVIGATION_MILLIS,
                     java.util.concurrent.TimeUnit.MILLISECONDS));
@@ -231,7 +240,7 @@ class BrowserRuntimeLiveTest {
             public Path prepare(Path parent, boolean chromium) throws IOException {
                 String source = "test-addon-firefox-report";
                 Path directory = Files.createDirectories(parent.resolve(source));
-                for (String file : new String[]{"manifest.json", "buttons.js", "background.js"}) {
+                for (String file : new String[]{"manifest.json", "background.js", "panel.html", "panel.js"}) {
                     try (InputStream in = BrowserRuntimeLiveTest.class.getResourceAsStream("/" + source + "/" + file)) {
                         Files.copy(in, directory.resolve(file));
                     }
