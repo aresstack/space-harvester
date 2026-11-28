@@ -385,14 +385,26 @@ public final class PodcastWriter {
         }
         List<Topic> sorted = new ArrayList<>(withSteps);
         sorted.sort(java.util.Comparator.comparingInt(topic -> topic.stories().get(0)));
+        // Verschränkte Themen ([1,3] und [2,4]) zusammenlegen, damit die Schritte über alle Themen aufsteigend laufen
+        List<Topic> merged = new ArrayList<>();
+        for (Topic topic : sorted) {
+            Topic last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+            if (last != null && topic.stories().get(0) < last.stories().get(last.stories().size() - 1)) {
+                java.util.TreeSet<Integer> union = new java.util.TreeSet<>(last.stories());
+                union.addAll(topic.stories());
+                merged.set(merged.size() - 1, last.withStories(List.copyOf(union)));
+            } else {
+                merged.add(topic);
+            }
+        }
         List<Topic> result = new ArrayList<>();
         int next = 0;
-        boolean changed = false;
+        boolean changed = merged.size() != withSteps.size();
         for (Topic topic : topics) {
             if (topic.stories().isEmpty()) {
                 result.add(topic);
-            } else {
-                Topic placed = sorted.get(next++);
+            } else if (next < merged.size()) {
+                Topic placed = merged.get(next++);
                 changed |= !placed.equals(topic);
                 result.add(placed);
             }
@@ -410,11 +422,22 @@ public final class PodcastWriter {
     static List<Topic> withMissingSteps(List<Topic> topics, List<Integer> missing, List<View> views) {
         List<Topic> result = new ArrayList<>(topics);
         String fallback = views.isEmpty() ? null : views.get(0).name();
+        steps:
         for (int step : missing) {
             int at = result.size() >= 2 ? result.size() - 1 : result.size();
             for (int i = 0; i < result.size(); i++) {
                 List<Integer> stories = result.get(i).stories();
-                if (!stories.isEmpty() && stories.get(0) > step) {
+                if (stories.isEmpty()) {
+                    continue;
+                }
+                if (stories.get(0) < step && step < stories.get(stories.size() - 1)) {
+                    // mitten in einem Thema ([1,3] ohne 2): dort einreihen, sonst käme er nach Schritt 3
+                    java.util.TreeSet<Integer> with = new java.util.TreeSet<>(stories);
+                    with.add(step);
+                    result.set(i, result.get(i).withStories(List.copyOf(with)));
+                    continue steps;
+                }
+                if (stories.get(0) > step) {
                     at = i;
                     break;
                 }

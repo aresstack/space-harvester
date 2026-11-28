@@ -99,6 +99,9 @@ final class DiagramPodcast {
         control.summary(next);
     }
 
+    /** Zählt die Szenen-Anfragen; nur die jüngste wird gezeigt (auf dem EDT). */
+    private int sceneRequest;
+
     /** Das Thema wechselt: Ansicht zeigen, dann Schritte oder Knoten markieren. */
     private void topic(int topic) {
         Subject current = subject;
@@ -107,8 +110,10 @@ final class DiagramPodcast {
             return;
         }
         PagePodcasts.Program program = current.program().get();
+        int request = ++sceneRequest;
         Background.run(() -> port.scene(program, topic), scene -> {
-            if (subject == current) {
+            // eine überholte Antwort (inzwischen weitergesprungen) darf die Ansicht nicht zurückdrehen
+            if (subject == current && request == sceneRequest) {
                 scene.ifPresent(this::stage);
             }
         }, failure -> LOG.log(System.Logger.Level.INFO, "Podcast-Szene nicht gelesen ({0})",

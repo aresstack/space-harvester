@@ -94,16 +94,13 @@ final class ProgramMaterial {
         return steps;
     }
 
-    /** Der Zusammenhang in Sätzen: Sprache, Mindmap, Aufrufer und Aufgerufene. */
+    /** Der Zusammenhang in Sätzen: Sprache, Aufrufer und Aufgerufene, dann die Mindmap. */
     static String overview(String language, String mindmap, SourceRelations.Analysis relations) {
         StringBuilder text = new StringBuilder();
         if (language != null && !language.isBlank()) {
             text.append("Sprache: ").append(language).append(". ");
         }
-        List<String> map = mindmapLines(mindmap);
-        if (!map.isEmpty()) {
-            text.append("Die Mindmap zeigt: ").append(String.join("; ", map)).append(". ");
-        }
+        // Querverweise vor der Mindmap: eine lange Mindmap würde sie sonst aus dem gekürzten Material schieben
         if (relations != null) {
             List<String> callers = names(relations.callers().root().orElse(null));
             if (!callers.isEmpty()) {
@@ -115,6 +112,10 @@ final class ProgramMaterial {
             if (!callees.isEmpty()) {
                 text.append("Ruft selbst auf: ").append(String.join(", ", callees)).append(". ");
             }
+        }
+        List<String> map = mindmapLines(mindmap);
+        if (!map.isEmpty()) {
+            text.append("Die Mindmap zeigt: ").append(String.join("; ", map)).append(". ");
         }
         return text.toString().strip();
     }

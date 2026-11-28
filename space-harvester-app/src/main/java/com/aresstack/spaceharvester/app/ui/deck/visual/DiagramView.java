@@ -132,6 +132,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         podcastToggle.getAccessibleContext().setAccessibleName("Podcast-Ansicht");
         podcastToggle.setVisible(!mermaid);
         podcastToggle.addActionListener(e -> present(!presenting));
+        // Wird der Editor geschlossen, endet auch das Vorlesen und der Podcast (nicht nur beim Umschalten der Ansicht)
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED) != 0 && !isDisplayable()) {
+                readAloud.close();
+                if (presenting) {
+                    present(false);
+                }
+            }
+        });
         podcastTools.setOpaque(false);
         podcastTools.add(podcast.orb());
         podcastTools.add(podcast.transcriptCopy());

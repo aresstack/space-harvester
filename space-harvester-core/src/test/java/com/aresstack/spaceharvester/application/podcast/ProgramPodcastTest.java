@@ -70,6 +70,31 @@ class ProgramPodcastTest {
     }
 
     @Test
+    void interleavedTopicsAreMergedSoTheStepsRunInOrder() {
+        PodcastPlan plan = PodcastWriter.readOutline("{\"topics\":["
+                + "{\"title\":\"Einführung\",\"stories\":[]},"
+                + "{\"title\":\"A\",\"stories\":[1,3],\"view\":\"Ablauf\"},"
+                + "{\"title\":\"B\",\"stories\":[2,4],\"view\":\"Ablauf\"},"
+                + "{\"title\":\"Abschluss\",\"stories\":[]}]}", 4, PodcastWriter.Format.PROGRAM, VIEWS,
+                new ArrayList<>());
+
+        assertThat(plan.topics().stream().flatMap(topic -> topic.stories().stream()).toList())
+                .containsExactly(1, 2, 3, 4);
+    }
+
+    @Test
+    void aForgottenStepInsideATopicJoinsThatTopic() {
+        PodcastPlan plan = PodcastWriter.readOutline("{\"topics\":["
+                + "{\"title\":\"Einführung\",\"stories\":[]},"
+                + "{\"title\":\"A\",\"stories\":[1,3],\"view\":\"Ablauf\"},"
+                + "{\"title\":\"Abschluss\",\"stories\":[]}]}", 3, PodcastWriter.Format.PROGRAM, VIEWS,
+                new ArrayList<>());
+
+        assertThat(plan.topics().stream().flatMap(topic -> topic.stories().stream()).toList())
+                .containsExactly(1, 2, 3);
+    }
+
+    @Test
     void hasNoFixedLimitOfTopics() {
         StringBuilder topics = new StringBuilder("{\"title\":\"Einführung\",\"stories\":[]}");
         for (int i = 1; i <= 20; i++) {
