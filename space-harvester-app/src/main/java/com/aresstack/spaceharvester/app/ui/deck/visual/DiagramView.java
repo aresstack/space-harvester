@@ -538,11 +538,25 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                     text = null;
                 }
                 String problem = VisualAction.takeLabelProblem();
-                showDetail(detail, text != null && !text.isBlank() ? text.strip()
+                boolean explained = text != null && !text.isBlank();
+                showDetail(detail, explained ? text.strip()
                         : "Keine Erklärung" + (problem == null ? "" : " (" + problem + ")") + ".");
+                if (explained && explainedListener != null) {
+                    explainedListener.accept(text.strip());
+                }
             }
         }.execute();
         return true;
+    }
+
+    private java.util.function.Consumer<String> explainedListener;
+
+    /**
+     * Hört die fertige Erklärung eines angeklickten Blocks, nur den reinen Text ohne Überschrift und Quelltext (etwa
+     * zum Vorlesen); auf dem EDT. {@code null} meldet ab.
+     */
+    void onExplained(java.util.function.Consumer<String> listener) {
+        explainedListener = listener;
     }
 
     /** Schreibt einen Block in den Detailbereich: Schritt, Zeilen, Erklärung ({@code null} = keine), Quelltext. */
