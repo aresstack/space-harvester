@@ -3015,6 +3015,10 @@ public final class Explorer {
      * Baums sind dann ausgeblendet.
      */
     private void showView(String tab) {
+        if (!SOURCES_TAB.equals(tab) && !panes.containsKey(tab)) {
+            // Der Umschalter trägt als Knopfleiste des linken Rands auch Symbole, die nicht dem Explorer gehören.
+            return;
+        }
         shownTab = tab;
         boolean shown = ARTIFACTS_TAB.equals(tab);
         if (!shown) {

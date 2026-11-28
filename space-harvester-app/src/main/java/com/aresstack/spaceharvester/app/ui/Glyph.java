@@ -80,7 +80,9 @@ public enum Glyph implements Icon {
     /** Zeichenfläche: Füllfarbe (gefülltes Quadrat). */
     FILL,
     /** Zeichenfläche: Linienfarbe (Quadrat mit dickem Rand). */
-    STROKE;
+    STROKE,
+    /** Eine linke Seitenleiste: ein Rahmen mit abgeteilter linker Spalte; das Symbol der Leiste in der Perlenkette. */
+    SIDEBAR;
 
     private static final int SIZE = 16;
     /** Das Favoriten-Gelb des EAC ({@code ResearchUiPalette.FAVORITE_YELLOW}). */
@@ -316,6 +318,12 @@ public enum Glyph implements Icon {
                         g.draw(new Line2D.Double(k[0], k[1], k[0] + 4 * k[2], k[1]));
                         g.draw(new Line2D.Double(k[0], k[1], k[0], k[1] + 4 * k[3]));
                     }
+                }
+                case SIDEBAR -> {
+                    g.draw(new RoundRectangle2D.Double(2, 2.5, 12, 11, 2, 2));
+                    g.draw(new Line2D.Double(6.2, 2.5, 6.2, 13.5));
+                    g.draw(new Line2D.Double(3.6, 5.5, 4.6, 5.5));
+                    g.draw(new Line2D.Double(3.6, 8, 4.6, 8));
                 }
                 case TABLE -> {
                     g.draw(new RoundRectangle2D.Double(2, 2.5, 12, 11, 2, 2));

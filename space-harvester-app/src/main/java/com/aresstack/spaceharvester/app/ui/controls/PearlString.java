@@ -193,6 +193,43 @@ public final class PearlString {
         return this;
     }
 
+    /**
+     * Welche eigenen Werkzeuge die Knopfleiste gerade anbietet (etwa nur die der gezeigten Perspektive): Die anderen
+     * stehen nicht in ihr und lassen sich nicht als Kugel wiederherstellen. Vorher holt der Aufrufer alle Kugeln
+     * zurück ({@link #home}); ein Werkzeug, das noch Kugel ist, bleibt, wo es steht.
+     */
+    public void offer(java.util.function.Predicate<String> offered) {
+        String chosen = rail.selected();
+        int index = 0;
+        for (String name : tools.keySet()) {
+            boolean want = offered.test(name);
+            if (want) {
+                unoffered.remove(name);
+            } else {
+                unoffered.add(name);
+            }
+            if (pearl(name)) {
+                continue;
+            }
+            boolean in = rail.names().contains(name);
+            if (in && !want) {
+                rail.remove(name);
+            } else if (!in && want) {
+                rail.segment(name, tools.get(name).icon, index);
+                dress(rail, name);
+            }
+            if (want) {
+                index++;
+            }
+        }
+        if (chosen != null && rail.names().contains(chosen) && rail.selected() == null) {
+            rail.show(chosen);
+        }
+        column.rebuild();
+    }
+
+    private final Set<String> unoffered = new java.util.HashSet<>();
+
     /** Ob dieses Symbol der Leiste sie nicht verlassen kann: das letzte oder ein festes ({@link #keep}). */
     private boolean stays(String name) {
         return rail.names().size() == 1 || kept.contains(name);
@@ -614,7 +651,7 @@ public final class PearlString {
                 int number = Integer.parseInt(guest ? fields[0].substring(GUEST.length()) : fields[0]);
                 // Das letzte Symbol bleibt in der Leiste.
                 if (number < 0 || number >= names.size() || origin.pearl(names.get(number))
-                        || origin.stays(names.get(number))) {
+                        || origin.stays(names.get(number)) || origin.unoffered.contains(names.get(number))) {
                     continue;
                 }
                 origin.move(names.get(number), this, units.size());
