@@ -254,6 +254,10 @@ final class EditorSideBar extends JPanel implements SideViews {
             diagramHolder.removeAll();
             if (DIAGRAM.equals(tab)) {
                 select(beforeDiagram);
+                if (DIAGRAM.equals(tab)) {
+                    // Der Reiter von vorher steht inzwischen als Kugel für sich: Die Leiste zeigt den des Bereichs.
+                    select(home);
+                }
             }
         } else {
             place(diagramHolder, side);
