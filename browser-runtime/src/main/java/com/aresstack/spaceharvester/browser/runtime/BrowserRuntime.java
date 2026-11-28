@@ -478,8 +478,29 @@ public final class BrowserRuntime {
 
     static String firstLine(Throwable failure) {
         String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+        String playwright = playwrightMessage(message);
+        if (playwright != null) {
+            return playwright;
+        }
         int newline = message.indexOf('\n');
         return newline > 0 ? message.substring(0, newline) : message;
+    }
+
+    /**
+     * Playwright's errors start with {@code Error {} and carry the reason in {@code message='...'}, up to the
+     * {@code name='} line (a browser's reason may span two lines, e.g. "Protocol error (webExtension.install): ..."
+     * and "Message: ..."). That reason in one line, or null for any other message: its first line alone would only
+     * say "Error {".
+     */
+    static String playwrightMessage(String message) {
+        String start = "message='";
+        if (!message.startsWith("Error {") || !message.contains(start)) {
+            return null;
+        }
+        int from = message.indexOf(start) + start.length();
+        int to = message.indexOf("\n  name='", from);
+        String reason = to < 0 ? message.substring(from) : message.substring(from, to);
+        return reason.strip().replaceAll("\\s*\\n\\s*", " ");
     }
 
     private static long millisSince(long nanoTime) {

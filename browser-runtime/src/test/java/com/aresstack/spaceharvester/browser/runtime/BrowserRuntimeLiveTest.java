@@ -224,8 +224,12 @@ class BrowserRuntimeLiveTest {
             site.navigate(base + "site");
             assertEquals(0, site.locator("button").count(), "the add-on put nothing into the visited page");
 
-            Page addonPanel = browser.context().newPage(); // the document the sidebar and the popup show
-            addonPanel.navigate(panelUrl);
+            // The document the sidebar and the popup show; no one may navigate a tab to moz-extension://, the add-on
+            // opens it in a tab itself (report.json panelInTab).
+            browser.context().waitForCondition(() -> browser.context().pages().stream()
+                    .anyMatch(tab -> tab.url().equals(panelUrl)));
+            Page addonPanel = browser.context().pages().stream().filter(tab -> tab.url().equals(panelUrl))
+                    .findFirst().orElseThrow();
             addonPanel.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
                     new Page.GetByRoleOptions().setName("Nicht bestanden").setExact(true)).click();
             assertEquals("Nicht bestanden", verdict.get((long) NAVIGATION_MILLIS,
@@ -245,7 +249,8 @@ class BrowserRuntimeLiveTest {
                         Files.copy(in, directory.resolve(file));
                     }
                 }
-                Files.writeString(directory.resolve("report.json"), "{\"endpoint\":\"" + endpoint + "\"}");
+                Files.writeString(directory.resolve("report.json"),
+                        "{\"endpoint\":\"" + endpoint + "\",\"panelInTab\":true}");
                 return directory;
             }
 
