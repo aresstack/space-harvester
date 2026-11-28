@@ -1,6 +1,6 @@
 # Versuch 0b: Die KI wertet eine erfundene Testsitzung aus
 
-Stand 29.11.2026, 00:50 MEZ. Auftrag `proving-ground/auftraege/0b-versuch-ki-wertet-sitzung-aus.md`, ADR 0050 Abschnitt 2
+Stand 29.11.2026, 00:37 MEZ. Auftrag `proving-ground/auftraege/0b-versuch-ki-wertet-sitzung-aus.md`, ADR 0050 Abschnitt 2
 und 8. Versuchscode und Rohdaten: Zweig `claude/project-thread-2i7xi2` in aresstack/space-harvester (Testcode im Modul
 `proving-ground`, Paket `versuch`, Tag `live`, läuft nur mit gesetzten Umgebungsvariablen, also nicht in der CI).
 Kein Produktcode, kein PR; ob der Versuchscode gemergt wird, entscheidet der Architekt.
