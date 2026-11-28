@@ -266,6 +266,24 @@ class PearlStringTest {
             assertThat(dock.units()).containsExactly(PearlString.RAIL, CHAT, JOBS);
             assertThat(chat.getY() + chat.getHeight()).isLessThanOrEqualTo(jobs.getY());
             assertThat(rail.getY() + rail.getHeight()).isLessThanOrEqualTo(chat.getY());
+
+            // Liegt ein offener Bereich ganz oben, bleibt über seiner Kugel Platz für die Gruppen vor ihr: Nichts
+            // liegt übereinander.
+            areas.put(JOBS, new int[] {0, 30});
+            stretched.run();
+            assertThat(rail.getY()).isGreaterThanOrEqualTo(0);
+            assertThat(rail.getY() + rail.getHeight()).isLessThanOrEqualTo(chat.getY());
+            assertThat(chat.getY() + chat.getHeight()).isLessThanOrEqualTo(jobs.getY());
+
+            // Eine Kugel vom anderen Rand: Ihre Höhe ist gemerkt, sobald sie hier angekommen ist.
+            SegmentedToggle otherRail = new SegmentedToggle();
+            PearlString other = new PearlString(otherRail);
+            other.tool("Fern", Glyph.STAR, "").tool("Nah", Glyph.TABLE, "");
+            List<String> remembered = new ArrayList<>();
+            dock.onSeats(() -> remembered.add(dock.seats()));
+            dock.settle(other, "Fern", new Point(5, 590));
+            assertThat(remembered).isNotEmpty();
+            assertThat(remembered.get(remembered.size() - 1)).contains(PearlString.GUEST + "0=");
         });
     }
 
