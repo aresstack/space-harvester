@@ -32,6 +32,9 @@ class MindmapBranchesTest {
         assertThat(mindmap).contains("    4 externe Aufrufe\n")
                 .contains("      CALLNAT: 2\n        KUNDE01\n        KUNDE02\n")
                 .contains("      FETCH: 1\n        MENUE\n");
+        // Arten ohne Einträge erscheinen nicht: genau die beiden Gruppen, KUNDE01 nur einmal
+        assertThat(mindmap.lines().filter(line -> line.matches("\\s+[A-Z-]+: \\d+"))).hasSize(2);
+        assertThat(mindmap.lines().filter(line -> line.strip().equals("KUNDE01"))).hasSize(1);
     }
 
     @Test
