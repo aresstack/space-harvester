@@ -32,6 +32,9 @@ public final class BrowserSettingsPanel {
     static final String ALLOW_LABEL = "Standardmäßig erlauben — nur Websites aus der Blacklist werden blockiert.";
     static final String RULE_HINT = "Eine Regel je Zeile: example.org = genau dieser Host, *.example.org = "
             + "Subdomains; Blacklist gewinnt immer";
+    /** Hinweis an Whitelist und Blacklist eines Profils: es gilt nur die Liste des gewählten Modus. */
+    static final String LIST_HINT = "Eine Regel je Zeile: example.org = genau dieser Host, *.example.org = "
+            + "Subdomains. Es gilt nur die Liste des gewählten Modus; die andere bleibt gespeichert.";
     static final String ENGINES_HINT = "Der Chat sucht damit in Tabs seines Browsers, die danach wieder schließen; "
             + "Priorität 0 zuerst, Zeilen gleicher Priorität zusammen.";
     static final String INTERNAL_ENGINES_HINT = "Nur Suchseiten des Hauses (etwa das Unternehmensportal), keine "
@@ -40,7 +43,8 @@ public final class BrowserSettingsPanel {
     static final String SEARCH_WINDOW_HINT = "Nur Google sucht in einem eigenen Browser: zeigt dessen Fenster (etwa um "
             + "eine Sicherheitsabfrage zu lösen). Gilt ab seinem nächsten Start.";
     static final String NOTE = "Jeder Chat nutzt das Profil Extern oder Intern (Umschalter im Menü am Pfeil der "
-            + "Weltkugel, Standard Extern). Bei „Standardmäßig blockieren“ fragt der Chat bei unbekannten Websites "
+            + "Weltkugel, Standard Extern). Extern erlaubt standardmäßig, Intern blockiert standardmäßig; die beim Chat eingegebene "
+            + "interne Suchseite steht von selbst auf der Whitelist von Intern. Bei „Standardmäßig blockieren“ fragt der Chat bei unbekannten Websites "
             + "nach: Einmal erlauben, Immer erlauben, Immer verbieten oder Abbrechen. „Immer“ trägt den Host in das "
             + "aktive Profil ein. Auch das Ziel einer Weiterleitung wird geprüft.";
 
@@ -66,6 +70,9 @@ public final class BrowserSettingsPanel {
         final JRadioButton allowByDefault = radio(ALLOW_LABEL);
         final JTextArea whitelist = area();
         final JTextArea blacklist = area();
+        final JScrollPane whitelistField;
+        final JScrollPane blacklistField;
+        final SettingDialogs.Rows rows = new SettingDialogs.Rows();
         final SearchEngineTable engines;
         final JPanel panel = new JPanel(new BorderLayout(0, 6));
         /** Was zuletzt geladen oder gespeichert wurde. */
@@ -79,15 +86,21 @@ public final class BrowserSettingsPanel {
             group.add(blockByDefault);
             group.add(allowByDefault);
             blockByDefault.setSelected(true);
-            SettingDialogs.Rows rows = new SettingDialogs.Rows();
+            whitelistField = scroll(whitelist, "Whitelist " + profile.label());
+            blacklistField = scroll(blacklist, "Blacklist " + profile.label());
             rows.add("Modus", modes(), null);
-            rows.add("Whitelist", scroll(whitelist, "Whitelist " + profile.label()), RULE_HINT);
-            rows.add("Blacklist", scroll(blacklist, "Blacklist " + profile.label()), RULE_HINT);
+            rows.add("Whitelist", whitelistField, LIST_HINT);
+            rows.add("Blacklist", blacklistField, LIST_HINT);
+            showActiveList();
             rows.add("Suchmaschinen", engines, internalProfile ? INTERNAL_ENGINES_HINT : ENGINES_HINT);
             panel.setOpaque(false);
             panel.add(rows, BorderLayout.CENTER);
-            blockByDefault.addActionListener(e -> save(this));
-            allowByDefault.addActionListener(e -> save(this));
+            for (JRadioButton mode : new JRadioButton[] {blockByDefault, allowByDefault}) {
+                mode.addActionListener(e -> {
+                    showActiveList();
+                    save(this);
+                });
+            }
             engines.onChange(selection -> {
                 if (!loading) {
                     settings.saveEngines(profile, selection);
@@ -101,6 +114,14 @@ public final class BrowserSettingsPanel {
                     }
                 });
             }
+        }
+
+        /** Zeigt nur die Liste, die im gewählten Modus gilt (Angelo 28.11.2026); beide bleiben gespeichert. */
+        void showActiveList() {
+            rows.visible(whitelistField, blockByDefault.isSelected());
+            rows.visible(blacklistField, allowByDefault.isSelected());
+            rows.revalidate();
+            rows.repaint();
         }
 
         private JPanel modes() {
@@ -123,6 +144,7 @@ public final class BrowserSettingsPanel {
                 whitelist.setText(lines(config.allow()));
                 blacklist.setText(lines(config.block()));
                 engines.set(settings.engines(profile));
+                showActiveList();
             } finally {
                 loading = false;
             }

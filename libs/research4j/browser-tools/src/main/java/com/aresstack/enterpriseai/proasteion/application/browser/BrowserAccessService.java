@@ -64,13 +64,19 @@ public final class BrowserAccessService implements BrowserAccessGuard {
         this.timeoutMillis = timeoutMillis;
     }
 
-    /** The browser policy of a configuration snapshot. */
+    /**
+     * The browser policy of a configuration snapshot. Only the list of the chosen mode applies (Angelo 28.11.2026):
+     * allowing by default, the blacklist forbids; blocking by default, the whitelist allows and every other address is
+     * asked. The other list stays stored (switching back brings it back) but does not apply.
+     */
     public static BrowserAccessPolicy policyOf(BrowserAccessConfig config) {
         if (config == null) {
             return BrowserAccessPolicy.defaults();
         }
-        return new BrowserAccessPolicy(config.allowByDefault() ? BrowserAccessPolicy.Mode.ALLOW_BY_DEFAULT
-                : BrowserAccessPolicy.Mode.BLOCK_BY_DEFAULT, config.allow(), config.block());
+        java.util.List<String> none = java.util.Collections.<String>emptyList();
+        return config.allowByDefault()
+                ? new BrowserAccessPolicy(BrowserAccessPolicy.Mode.ALLOW_BY_DEFAULT, none, config.block())
+                : new BrowserAccessPolicy(BrowserAccessPolicy.Mode.BLOCK_BY_DEFAULT, config.allow(), none);
     }
 
     @Override

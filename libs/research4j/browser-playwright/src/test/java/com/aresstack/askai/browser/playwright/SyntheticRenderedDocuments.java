@@ -33,6 +33,15 @@ final class SyntheticRenderedDocuments {
 
     static RenderedPageDocument fromState(PlaywrightPageState state, DomainKeyResolver domainKeys,
                                           long generation) {
+        return fromState(state, domainKeys, generation, Collections.<String>emptySet());
+    }
+
+    /**
+     * @param ownSiteResults targets on the page's own site that are result blocks (a portal's documents); every other
+     *                       own-site link sits in the navigation
+     */
+    static RenderedPageDocument fromState(PlaywrightPageState state, DomainKeyResolver domainKeys,
+                                          long generation, java.util.Set<String> ownSiteResults) {
         DomainIdentity pageIdentity = domainKeys.resolve(state.url);
         List<RenderedContainerDescriptor> containers =
                 new ArrayList<RenderedContainerDescriptor>();
@@ -53,7 +62,7 @@ final class SyntheticRenderedDocuments {
                     ? resolution.getTargetUrl() : anchor.href;
             DomainClassification classification =
                     DomainClassification.classify(domainKeys.resolve(target), pageIdentity);
-            if (classification == DomainClassification.EXTERNAL_DOMAIN) {
+            if (classification == DomainClassification.EXTERNAL_DOMAIN || ownSiteResults.contains(target)) {
                 resultAnchors.add(new Object[]{anchor.text.trim(), anchor.href, target,
                         classification});
             } else {
