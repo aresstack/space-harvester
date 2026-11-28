@@ -144,8 +144,10 @@ public final class PodcastStore {
                 topic.path("points").forEach(point -> points.add(point.asString()));
                 List<Integer> stories = new ArrayList<>();
                 topic.path("stories").forEach(story -> stories.add(story.asInt()));
+                List<String> marks = new ArrayList<>();
+                topic.path("marks").forEach(mark -> marks.add(mark.asString()));
                 topics.add(new Topic(text(topic, "title"), text(topic, "angle"), topic.path("energy").asDouble(0.5),
-                        points, stories));
+                        points, stories, text(topic, "view"), marks));
             }
             List<String> repairs = new ArrayList<>();
             node.path("repairs").forEach(repair -> repairs.add(repair.asString()));
@@ -166,6 +168,13 @@ public final class PodcastStore {
             topic.points().forEach(points::add);
             ArrayNode stories = entry.putArray("stories");
             topic.stories().forEach(stories::add);
+            if (topic.view() != null) {
+                entry.put("view", topic.view());
+            }
+            if (!topic.marks().isEmpty()) {
+                ArrayNode marks = entry.putArray("marks");
+                topic.marks().forEach(marks::add);
+            }
         }
         ArrayNode repairs = node.putArray("repairs");
         plan.repairs().forEach(repairs::add);

@@ -1,0 +1,170 @@
+package com.aresstack.spaceharvester.app.ui.deck.visual;
+
+import com.aresstack.spaceharvester.application.podcast.PagePodcasts;
+import com.aresstack.spaceharvester.application.podcast.PodcastWriter;
+import com.aresstack.spaceharvester.mainframe.dependency.CallNode;
+import com.aresstack.spaceharvester.mainframe.dependency.SourceRelations;
+import com.aresstack.spaceharvester.mainframe.diagram.FlowLabels;
+import com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter.DiagramType;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Was der Diagramm-Podcast über ein Programm erfährt (Angelo 28.11.2026): die nummerierten Schritte des Ablaufs, die
+ * Mindmap als Einführung (externe Aufrufe, Unterprogramme, Datenbankzugriffe) und aus den Querverweisen, wo das
+ * Programm in der Kette steht. Rechnet nur, ohne Swing und ohne KI.
+ */
+final class ProgramMaterial {
+
+    private ProgramMaterial() {
+    }
+
+    /** Was man in jeder Ansicht sieht, für die Planung der Folge. */
+    static String describe(DiagramType type) {
+        return switch (type) {
+            case MINDMAP -> "Überblick in einem Bild: das Programm in der Mitte, rundherum seine externen Aufrufe, "
+                    + "Unterprogramme und Datenbankzugriffe; gut für die Einführung";
+            case STRUCTURE -> "der Aufbau des Programms: Abschnitte, Unterprogramme und wie sie ineinander stecken";
+            case SEQUENCE -> "wer wen in welcher Reihenfolge aufruft, als Sequenz von Aufrufen";
+            case ER_DIAGRAM -> "die Datenstruktur: Dateien bzw. Tabellen und ihre Felder";
+            case FLOWCHART -> "der Ablauf mit den nummerierten Schritten, Verzweigungen und Aufrufen; hier wird der "
+                    + "besprochene Schritt markiert";
+        };
+    }
+
+    /**
+     * Die Ansichten für die Planung; die Ansicht mit den Schritten (Ablauf) steht zuletzt, die Mindmap zuerst, denn
+     * ohne Antwort des Modells beginnt die Folge mit der ersten und erzählt die Schritte in der letzten.
+     */
+    static List<PodcastWriter.View> views(List<DiagramType> types) {
+        List<DiagramType> ordered = new ArrayList<>(types);
+        ordered.sort(Comparator.comparingInt(ProgramMaterial::rank));
+        List<PodcastWriter.View> views = new ArrayList<>();
+        for (DiagramType type : ordered) {
+            views.add(new PodcastWriter.View(type.getLabel(), describe(type)));
+        }
+        return views;
+    }
+
+    private static int rank(DiagramType type) {
+        return switch (type) {
+            case MINDMAP -> 0;
+            case STRUCTURE -> 1;
+            case SEQUENCE -> 2;
+            case ER_DIAGRAM -> 3;
+            case FLOWCHART -> 4;
+        };
+    }
+
+    /**
+     * Das Programm für den Podcast.
+     *
+     * @param details  was zu den Knoten des Ablaufs gehört; Knoten mit Nummer sind die Schritte
+     * @param mindmap  der Mermaid-Text der Mindmap, leer ohne
+     * @param language die Sprache, {@code null} unbekannt
+     */
+    static PagePodcasts.Program program(String id, String name, String language, Map<String, FlowLabels.Detail> details,
+                                        String mindmap, SourceRelations.Analysis relations,
+                                        List<PodcastWriter.View> views) {
+        return new PagePodcasts.Program(id, name, overview(language, mindmap, relations), steps(details), views);
+    }
+
+    /** Die Schritte in der Reihenfolge ihrer Nummern, je Nummer einmal. */
+    static List<PagePodcasts.Step> steps(Map<String, FlowLabels.Detail> details) {
+        List<FlowLabels.Detail> numbered = details.values().stream().filter(detail -> detail.number() > 0)
+                .sorted(Comparator.comparingInt(FlowLabels.Detail::number)).toList();
+        List<PagePodcasts.Step> steps = new ArrayList<>();
+        Set<Integer> seen = new LinkedHashSet<>();
+        for (FlowLabels.Detail detail : numbered) {
+            if (!seen.add(detail.number())) {
+                continue;
+            }
+            StringBuilder text = new StringBuilder();
+            if (detail.explanation() != null && !detail.explanation().isBlank()) {
+                text.append("Erklärung: ").append(detail.explanation().strip()).append('\n');
+            }
+            text.append("Code:\n").append(detail.code());
+            steps.add(new PagePodcasts.Step(detail.number(), detail.heading(), text.toString()));
+        }
+        return steps;
+    }
+
+    /** Der Zusammenhang in Sätzen: Sprache, Mindmap, Aufrufer und Aufgerufene. */
+    static String overview(String language, String mindmap, SourceRelations.Analysis relations) {
+        StringBuilder text = new StringBuilder();
+        if (language != null && !language.isBlank()) {
+            text.append("Sprache: ").append(language).append(". ");
+        }
+        List<String> map = mindmapLines(mindmap);
+        if (!map.isEmpty()) {
+            text.append("Die Mindmap zeigt: ").append(String.join("; ", map)).append(". ");
+        }
+        if (relations != null) {
+            List<String> callers = names(relations.callers().root().orElse(null));
+            if (!callers.isEmpty()) {
+                text.append("Aufgerufen von: ").append(String.join(", ", callers)).append(". ");
+            } else {
+                text.append("Aufrufer sind in den Querverweisen nicht bekannt. ");
+            }
+            List<String> callees = names(relations.callees().root().orElse(null));
+            if (!callees.isEmpty()) {
+                text.append("Ruft selbst auf: ").append(String.join(", ", callees)).append(". ");
+            }
+        }
+        return text.toString().strip();
+    }
+
+    /** Die Beschriftungen der Mindmap ohne Mermaid-Syntax, in ihrer Reihenfolge, je eine einmal. */
+    static List<String> mindmapLines(String mermaid) {
+        Set<String> lines = new LinkedHashSet<>();
+        if (mermaid == null) {
+            return List.of();
+        }
+        for (String raw : mermaid.split("\\R")) {
+            String line = raw.strip();
+            if (line.isEmpty() || line.equalsIgnoreCase("mindmap") || line.startsWith("%%")
+                    || line.startsWith("classDef") || line.startsWith(":::")) {
+                continue;
+            }
+            // Formen der Mindmap: id((Text)), id(Text), id[Text], id))Text((, id{{Text}}
+            String label = line.replaceAll("^[\\w-]*\\s*[\\(\\[\\{\\)]+", "").replaceAll("[\\)\\]\\}\\(]+$", "")
+                    .replaceAll(":::\\S+", "").replace("\"", "").strip();
+            if (!label.isEmpty()) {
+                lines.add(label);
+            }
+        }
+        return List.copyOf(lines);
+    }
+
+    /** Die Namen der ersten Ebene einer Hierarchie (ohne die Wurzel), je einer einmal, mit Art. */
+    static List<String> names(CallNode root) {
+        if (root == null) {
+            return List.of();
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (CallNode child : root.children()) {
+            collect(child, names);
+        }
+        return List.copyOf(names);
+    }
+
+    private static void collect(CallNode node, Set<String> names) {
+        if (node.target() == null && !node.children().isEmpty() && node.kind() == null) {
+            // Gruppenknoten (etwa eine Überschrift je Art): seine Einträge zählen
+            for (CallNode child : node.children()) {
+                collect(child, names);
+            }
+            return;
+        }
+        String label = node.label().replaceAll("\\s*\\[Zeile \\d+]", "").replaceAll("^[^\\p{L}\\p{N}]+", "").strip();
+        if (!label.isEmpty()) {
+            names.add(node.kind() == null || label.toUpperCase().contains(node.kind().toUpperCase()) ? label
+                    : label + " (" + node.kind() + ")");
+        }
+    }
+}

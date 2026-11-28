@@ -13,7 +13,7 @@ import java.util.function.Consumer;
  * selbst, nicht in den Einstellungen. Der Plan entsteht immer zuerst und allein; danach laufen Texte und Audio im
  * einen, die Bilder in einem eigenen Pool.
  */
-final class PodcastParallel {
+public final class PodcastParallel {
 
     static final String TEXTS = "Podcast: parallele Texte";
     static final String PICTURES = "Podcast: parallele Bilder";
@@ -45,7 +45,7 @@ final class PodcastParallel {
     }
 
     /** Gibt dem Core die Grenzen; sie gelten ab dem nächsten Lauf und werden dort jedes Mal frisch gelesen. */
-    static Workspace apply(Workspace workspace) {
+    public static Workspace apply(Workspace workspace) {
         workspace.podcastParallel(PodcastParallel::texts, PodcastParallel::pictures);
         return workspace;
     }

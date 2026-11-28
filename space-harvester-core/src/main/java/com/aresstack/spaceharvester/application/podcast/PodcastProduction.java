@@ -118,6 +118,14 @@ final class PodcastProduction {
 
     /** Der Stand eines Podcasts; leer, solange nichts erzeugt ist und kein Auftrag läuft. */
     Optional<Podcast> podcast(String key, boolean running) {
+        return podcast(key, running, true);
+    }
+
+    /**
+     * @param withPictures ob dieser Podcast Bilder je Thema bekommt ({@link PodcastWriter.Format#pictures()}); ohne
+     *                     steht kein Bild aus, der Podcast ist mit dem letzten Audio fertig
+     */
+    Optional<Podcast> podcast(String key, boolean running, boolean withPictures) {
         Optional<PodcastPlan> plan = store.plan(key);
         if (plan.isEmpty()) {
             return store.meta(key).isPresent() || running ? Optional.of(new Podcast(key, null, List.of(), running))
@@ -157,7 +165,7 @@ final class PodcastProduction {
         }
         // Fehlen noch Bilder, ist der Podcast nicht fertig: Ein neuer Lauf zeichnet nur sie (Audio bleibt).
         Pictures configured = pictures;
-        boolean picturesPending = pending && configured != null && configured.drawer().available();
+        boolean picturesPending = withPictures && pending && configured != null && configured.drawer().available();
         return Optional.of(new Podcast(key, plan.get().title(), parts, running, picturesPending));
     }
 
@@ -330,7 +338,7 @@ final class PodcastProduction {
             // Bilder je Thema erst, wenn der erste Abschnitt spricht, und hinter Text und Audio ihres Themas. Die
             // Wiedergabe wartet nie darauf.
             Pictures configured = pictures;
-            if (configured != null && topics > 0) {
+            if (configured != null && topics > 0 && material.format().pictures()) {
                 CompletableFuture<?> firstAudio = chapters.get(0).thenCompose(audio -> audio.isEmpty()
                         ? CompletableFuture.completedFuture(Boolean.FALSE) : audio.get(0));
                 // Eigener Pool für die Bilder, damit sie nicht hinter allen Texten warten (Angelo 24.11.2026).

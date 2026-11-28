@@ -1021,6 +1021,20 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         });
     }
 
+    /**
+     * Die Beziehungen des gezeigten Texts wie in der Ansicht „Beziehungen“ (Aufrufer und Aufgerufene aus den
+     * Querverweisen), für den Diagramm-Podcast. Fragt bei NDV-Quellen den Graphen der Bibliothek; nie auf dem EDT.
+     */
+    public com.aresstack.spaceharvester.mainframe.dependency.SourceRelations.Analysis relations(String text) {
+        String name = session.location() == null || session.location().isBlank() ? session.name()
+                : session.location();
+        try {
+            return DocumentEditors.relations().analyze(language(), text, name, library());
+        } catch (RuntimeException e) {
+            return com.aresstack.spaceharvester.mainframe.dependency.SourceRelations.Analysis.NONE;
+        }
+    }
+
     /** Natural-Bibliothek einer NDV-Quelle ({@code LIB/NAME.NSP}), sonst {@code null}. */
     private String library() {
         String location = session.location();

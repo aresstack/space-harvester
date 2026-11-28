@@ -45,7 +45,7 @@ import java.util.function.Supplier;
  *
  * Gespielt wird nur die gerade gezeigte Zusammenfassung; eine andere Wahl beendet die Wiedergabe.
  */
-final class PodcastControl<S> {
+public final class PodcastControl<S> {
 
     private static final System.Logger LOG = System.getLogger(PodcastControl.class.getName());
 
@@ -54,7 +54,7 @@ final class PodcastControl<S> {
      *
      * @param <S> wofür der Podcast entsteht: eine Update-Zusammenfassung oder eine Seite
      */
-    interface Source<S> {
+    public interface Source<S> {
 
         /** Chat-Modell und Sprachausgabe eingerichtet. */
         boolean available();
@@ -153,7 +153,7 @@ final class PodcastControl<S> {
     }
 
     /** Die Texte am Knopf, je nachdem, wofür der Podcast entsteht. */
-    record Labels(String listen, String missing, String name, boolean hideUnusable) {
+    public record Labels(String listen, String missing, String name, boolean hideUnusable) {
 
         /** Der Podcast der Update-Zusammenfassung. */
         static final Labels SUMMARY = new Labels("Die Zusammenfassung als Podcast hören",
@@ -164,6 +164,12 @@ final class PodcastControl<S> {
          */
         static final Labels PAGE = new Labels("Diese Seite und ihre Unterseiten als Podcast erklären lassen",
                 "Podcast: erst eine Seite öffnen", "page", true);
+        /**
+         * Der Podcast zu den Diagrammen eines Programms (Angelo 28.11.2026): die beiden gehen das Programm Schritt für
+         * Schritt durch; ohne Chat-Modell oder Sprachausgabe bleibt der Knopf weg.
+         */
+        public static final Labels PROGRAM = new Labels("Das Programm als Podcast erklären lassen: Schritt für "
+                + "Schritt am Diagramm", "Podcast: erst ein Diagramm öffnen", "program", true);
     }
 
     private final Supplier<Source<S>> sources;
@@ -256,7 +262,7 @@ final class PodcastControl<S> {
     }
 
     /** Was rechts in der Leiste unten steht: „Untertitel“ und „Minimieren | Aufklappen“. */
-    JComponent footTools() {
+    public JComponent footTools() {
         return com.aresstack.spaceharvester.app.ui.Comic.row(subtitleToggle, minimizeToggle);
     }
 
@@ -363,6 +369,8 @@ final class PodcastControl<S> {
     private Consumer<ApplicationEvent<?>> events = event -> { };
     /** Bekommt die Stellen des laufenden Themas, leer ohne Thema oder nach dem Abspielen (Angelo 22.11.2026). */
     private Consumer<List<Integer>> follower = statements -> { };
+    /** Bekommt das laufende Thema (ab 0), -1 ohne Thema oder nach dem Abspielen (Diagramm-Podcast). */
+    private java.util.function.IntConsumer topics = topic -> { };
     /** Bekommt, wovon der ganze Podcast erzählt; leer ohne Podcast (Angelo 27.11.2026: Lücken grau). */
     private Consumer<Optional<List<Integer>>> coverer = covered -> { };
     /** Die Themen, zu denen die Abdeckung zuletzt gelesen wurde; {@code null} = noch keine. */
@@ -398,6 +406,17 @@ final class PodcastControl<S> {
         this(sources, runner, Labels.SUMMARY);
     }
 
+    /** Eine Steuerung, die Dateien und Core im Hintergrund liest wie die der Seiten. */
+    public static <S> PodcastControl<S> inBackground(Supplier<Source<S>> sources, Labels labels) {
+        return new PodcastControl<>(sources, new SourceUpdatesView.Runner() {
+            @Override
+            public <T> void run(java.util.concurrent.Callable<T> work, Consumer<T> onSuccess,
+                                Consumer<Throwable> onFailure) {
+                com.aresstack.spaceharvester.app.ui.Background.run(work, onSuccess, onFailure);
+            }
+        }, labels);
+    }
+
     PodcastControl(Supplier<Source<S>> sources, SourceUpdatesView.Runner runner, Labels labels) {
         this.sources = Objects.requireNonNull(sources, "sources");
         this.labels = Objects.requireNonNull(labels, "labels");
@@ -427,11 +446,11 @@ final class PodcastControl<S> {
     }
 
     /** Wohin die Zeitleiste gemeldet wird (das Hauptfenster stellt sie über die Suchleiste). */
-    void events(Consumer<ApplicationEvent<?>> events) {
+    public void events(Consumer<ApplicationEvent<?>> events) {
         this.events = Objects.requireNonNull(events, "events");
     }
 
-    PodcastOrb orb() {
+    public PodcastOrb orb() {
         return orb;
     }
 
@@ -457,7 +476,7 @@ final class PodcastControl<S> {
     static final String COPY_TRANSCRIPT = "Transkript des Podcasts kopieren";
 
     /** Der Knopf „Transkript kopieren“ für die Leiste unten neben der Lupe. */
-    JComponent transcriptCopy() {
+    public JComponent transcriptCopy() {
         return transcriptCopy;
     }
 
@@ -588,8 +607,16 @@ final class PodcastControl<S> {
      * Wer der Wiedergabe folgt: Die Leseansicht rollt zur Stelle, von der das laufende Thema erzählt, und markiert sie
      * gelb wie die Suche (Angelo 22.11.2026: „dass einem dieser Podcast quasi den Bericht vorliest“).
      */
-    void follow(Consumer<List<Integer>> follower) {
+    public void follow(Consumer<List<Integer>> follower) {
         this.follower = Objects.requireNonNull(follower, "follower");
+    }
+
+    /**
+     * Wer dem laufenden Thema folgt (Angelo 28.11.2026, Diagramm-Podcast: Ansicht wechseln, Schritt markieren): das
+     * Thema ab 0, sobald es wechselt, -1 ohne Thema; auf dem EDT.
+     */
+    public void followTopic(java.util.function.IntConsumer topics) {
+        this.topics = Objects.requireNonNull(topics, "topics");
     }
 
     /**
@@ -642,6 +669,7 @@ final class PodcastControl<S> {
             return;
         }
         followedTopic = topic;
+        topics.accept(topic);
         if (topic < 0) {
             follower.accept(List.of());
             return;
@@ -721,7 +749,7 @@ final class PodcastControl<S> {
         return summary;
     }
 
-    void summary(S shown) {
+    public void summary(S shown) {
         Source<S> current = shown == null ? Source.none()
                 : Objects.requireNonNullElse(sources.get(), Source.<S>none());
         String shownKey = shown == null ? null : key(current, shown);

@@ -40,7 +40,8 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
  * und darunter die Gliederung (Auswahl zeigt das Element im Diagramm). Export über den Knopf oben rechts. Die Suche
  * unten im Editor sucht, solange das Diagramm sichtbar ist, darin nach Knoten.
  */
-final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, DocumentEditor.CenterTools {
+final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, DocumentEditor.CenterTools,
+        DiagramTools {
 
     static final String TYPE_KEY = "deck.visual.type";
     static final String DEPTH_KEY = "deck.visual.mindmap-depth";
@@ -64,6 +65,21 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private int mindmapDepth;
     private boolean collapsed;
     private long ticket;
+    /** Vorlesen der Erklärung eines angeklickten Blocks (Angelo 28.11.2026), wie Play im Chat. */
+    private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech);
+    /** Der Podcast zum Programm in der Podcast-Ansicht (Angelo 28.11.2026). */
+    private final DiagramPodcast podcast = new DiagramPodcast(this, VisualAction::podcasts);
+    /** Umschalter in die Podcast-Ansicht, eine Präsentationsumgebung: dort steht der Podcast. */
+    private final IconButton podcastToggle = new IconButton(
+            com.aresstack.spaceharvester.app.ui.content.PageTabIcons.text(), PODCAST_VIEW);
+    /** Die Knöpfe des Podcasts; nur in der Podcast-Ansicht sichtbar. */
+    private final JPanel podcastTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+    private boolean presenting;
+    /** Wartet darauf, dass die vom Podcast gewählte Ansicht gezeichnet ist; {@code null} = niemand. */
+    private Runnable whenShown;
+
+    static final String PODCAST_VIEW = "Podcast-Ansicht: das Programm Schritt für Schritt am Diagramm erklären lassen";
+    static final String DIAGRAM_VIEW = "Zurück zur Diagramm-Ansicht";
 
     DiagramView(DocumentEditor editor, EditorSessions editors) {
         super(new BorderLayout());
@@ -86,6 +102,13 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         });
         diagram.setNodeDoubleClickListener(this::openTarget);
         diagram.setNodeDetailHandler(this::explain);
+        diagram.setRenderedListener(() -> {
+            Runnable waiting = whenShown;
+            whenShown = null;
+            if (waiting != null) {
+                waiting.run();
+            }
+        });
 
         // Zoom, Einpassen, Neu zeichnen und Export als Symbolknöpfe vorn in der Werkzeugzeile des Editors, keine eigene
         // Zeile und nichts über dem Diagramm.
@@ -101,7 +124,18 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 action(Glyph.FIT, "Einpassen", diagram::fit),
                 action(Glyph.REFRESH, "Neu zeichnen in dieser Vergrößerung", diagram::reRender),
                 action(Glyph.EXPORT, "Diagramm exportieren (SVG oder PNG)", this::export),
-                action(Glyph.SPARKLE, ASK_IN_CHAT, this::askInChat)};
+                action(Glyph.SPARKLE, ASK_IN_CHAT, this::askInChat),
+                readAloud.orb(),
+                podcastToggle,
+                podcastTools};
+        podcastToggle.getAccessibleContext().setAccessibleName("Podcast-Ansicht");
+        podcastToggle.setVisible(!mermaid);
+        podcastToggle.addActionListener(e -> present(!presenting));
+        podcastTools.setOpaque(false);
+        podcastTools.add(podcast.orb());
+        podcastTools.add(podcast.transcriptCopy());
+        podcastTools.add(podcast.footTools());
+        podcastTools.setVisible(false);
         sideTools = buildSideTools();
 
         add(plate, BorderLayout.NORTH);
@@ -359,7 +393,148 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             editor.releaseOutlineView(registeredOutline);
             registeredOutline = null;
         }
+        readAloud.close();
+        podcast.close();
+        whenShown = null;
         ticket++;
+    }
+
+    // ---- Podcast-Ansicht -------------------------------------------------------------------------------------------
+
+    /**
+     * Schaltet in die Podcast-Ansicht oder zurück (Angelo 28.11.2026: „eher wie so eine Präsentationsumgebung, deswegen
+     * muss man da schon rein switchen“). Dort stehen der runde Knopf des Podcasts, das Transkript und die Schalter der
+     * Zeitleiste; erst Play liest das Programm und startet den Podcast. Zurück beendet die Wiedergabe.
+     */
+    void present(boolean on) {
+        presenting = on;
+        podcastToggle.marked(on);
+        podcastToggle.setToolTipText(on ? DIAGRAM_VIEW : PODCAST_VIEW);
+        podcastTools.setVisible(on);
+        if (on) {
+            readAloud.close();
+            podcast.show(new DiagramPodcast.Subject(programId(), this::program));
+        } else {
+            podcast.close();
+        }
+        revalidate();
+        repaint();
+    }
+
+    boolean presenting() {
+        return presenting;
+    }
+
+    /** Die Kennung des Programms für den Podcast: Ablage und Ort des Dokuments. */
+    private String programId() {
+        String location = editor.session().location();
+        return editor.session().store().id() + '\n' + (location == null || location.isBlank()
+                ? editor.session().name() : location);
+    }
+
+    /**
+     * Liest das Programm für den Podcast (blockiert, nie auf dem EDT): die nummerierten Schritte des Ablaufs mit ihrer
+     * KI-Beschriftung (dieselbe, die das Diagramm zeigt), was die Mindmap zeigt, und aus den Querverweisen, wer das
+     * Programm aufruft und was es aufruft.
+     */
+    com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program() {
+        String text = editor.text();
+        String name = editor.session().name();
+        Optional<SourceLanguage> language = editor.language();
+        var outline = editor.cobolDiagramOutline(text).get();
+        boolean ai = VisualAction.aiAvailable();
+        SourceDiagrams.Result flow = SourceDiagrams.generate(text, name, language, DiagramType.FLOWCHART,
+                mindmapDepth, collapsed, false, targets, outline, ai);
+        SourceDiagrams.Result mindmap = SourceDiagrams.generate(text, name, language, DiagramType.MINDMAP,
+                mindmapDepth, collapsed, false, targets, outline, false);
+        var relations = editor.relations(text);
+        return ProgramMaterial.program(programId(), name, language.map(Enum::name).orElse(null), flow.details(),
+                mindmap.mermaid().orElse(""), relations, views());
+    }
+
+    // ---- Werkzeuge (DiagramTools) ----------------------------------------------------------------------------------
+
+    @Override
+    public java.util.List<com.aresstack.spaceharvester.application.podcast.PodcastWriter.View> views() {
+        return ProgramMaterial.views(java.util.Arrays.stream(DiagramType.values())
+                .filter(each -> each != DiagramType.ER_DIAGRAM || type == DiagramType.ER_DIAGRAM).toList());
+    }
+
+    @Override
+    public String view() {
+        return type.getLabel();
+    }
+
+    @Override
+    public String stepView() {
+        return DiagramType.FLOWCHART.getLabel();
+    }
+
+    @Override
+    public boolean showView(String view, Runnable shown) {
+        DiagramType wanted = null;
+        for (DiagramType each : DiagramType.values()) {
+            if (each.getLabel().equalsIgnoreCase(view == null ? "" : view.strip())) {
+                wanted = each;
+            }
+        }
+        if (wanted == null || mermaid) {
+            return false;
+        }
+        if (wanted == type && diagram.hasDiagram()) {
+            whenShown = null;
+            shown.run();
+            return true;
+        }
+        // Gezeigt, nicht gemerkt: die eigene Wahl des Benutzers bleibt die Vorgabe für das nächste Öffnen.
+        type = wanted;
+        DiagramType chosen = wanted;
+        typeButtons.forEach((key, button) -> button.marked(key == chosen));
+        whenShown = shown;
+        generate();
+        return true;
+    }
+
+    @Override
+    public int markSteps(java.util.List<Integer> steps) {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (int step : steps) {
+            details.forEach((id, detail) -> {
+                if (detail.number() == step && !ids.contains(id)) {
+                    ids.add(id);
+                }
+            });
+        }
+        return diagram.markNodes(ids);
+    }
+
+    @Override
+    public int markNodes(java.util.List<String> names) {
+        var rendered = diagram.getDiagram();
+        if (rendered == null) {
+            return 0;
+        }
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (String name : names) {
+            String wanted = name == null ? "" : name.strip().toLowerCase(java.util.Locale.ROOT);
+            if (wanted.isEmpty()) {
+                continue;
+            }
+            for (var node : rendered.getNodes()) {
+                String label = node.getLabel() == null ? "" : node.getLabel().toLowerCase(java.util.Locale.ROOT);
+                String id = node.getId() == null ? "" : node.getId().toLowerCase(java.util.Locale.ROOT);
+                if ((label.contains(wanted) || id.equals(wanted)) && !ids.contains(node.getId())) {
+                    ids.add(node.getId());
+                }
+            }
+        }
+        return diagram.markNodes(ids);
+    }
+
+    @Override
+    public void fit() {
+        diagram.markNodes(java.util.List.of());
+        diagram.fit();
     }
 
     // ---- Erzeugen --------------------------------------------------------------------------------------------------
@@ -456,6 +631,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         var detail = details.get(nodeId);
         selected = detail;
         if (detail == null) {
+            readAloud.explained(null);
             return false;
         }
         javax.swing.JTextArea area = diagram.getDetailArea();
@@ -467,6 +643,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         text.append(detail.code());
         area.setText(text.toString());
         area.setCaretPosition(0);
+        readAloud.explained(detail.explanation());
         return true;
     }
 
