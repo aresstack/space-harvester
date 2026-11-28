@@ -4,11 +4,11 @@ import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
+import com.aresstack.spaceharvester.app.ui.controls.SideHead;
 import com.aresstack.spaceharvester.app.ui.controls.Tables;
 import com.aresstack.spaceharvester.provingground.model.TestUser;
 
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.DefaultCellEditor;
@@ -26,7 +26,10 @@ import javax.swing.table.AbstractTableModel;
  */
 public final class RolesEditor extends JPanel {
 
-    public static final String ADD_TIP = "Neue Rolle";
+    public static final String ADD_TIP = "Rolle hinzufügen";
+    public static final String HEADING = "Rollen";
+    /** So viele Zeilen zeigt die Tabelle mindestens, auch mit weniger Rollen. */
+    public static final int MIN_VISIBLE_ROWS = 3;
     public static final String DELETE_TIP = "Rolle löschen";
 
     private final Rows rows = new Rows();
@@ -67,12 +70,25 @@ public final class RolesEditor extends JPanel {
             }
             rows.remove(table.getSelectedRow());
         });
-        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        tools.setOpaque(false);
-        tools.add(add);
-        tools.add(delete);
-        add(tools, BorderLayout.NORTH);
-        add(Comic.scroll(table), BorderLayout.CENTER);
+        add(new SideHead(HEADING, null).actions(add, delete), BorderLayout.NORTH);
+        // So hoch wie die Rollen (mindestens MIN_VISIBLE_ROWS Zeilen), nicht die ganze Resthöhe (UX 28.11.2026).
+        JPanel sized = new JPanel(new BorderLayout()) {
+            @Override
+            public java.awt.Dimension getPreferredSize() {
+                java.awt.Dimension size = super.getPreferredSize();
+                java.awt.Insets insets = getInsets();
+                int header = table.getTableHeader() == null ? 0 : table.getTableHeader().getPreferredSize().height;
+                java.awt.Component scroll = getComponent(0);
+                java.awt.Insets frame = scroll instanceof javax.swing.JComponent framed ? framed.getInsets()
+                        : new java.awt.Insets(0, 0, 0, 0);
+                int lines = Math.max(MIN_VISIBLE_ROWS, rows.getRowCount());
+                return new java.awt.Dimension(size.width, insets.top + insets.bottom + frame.top + frame.bottom
+                        + header + lines * table.getRowHeight());
+            }
+        };
+        sized.setOpaque(false);
+        sized.add(Comic.scroll(table), BorderLayout.CENTER);
+        add(sized, BorderLayout.CENTER);
     }
 
     /**

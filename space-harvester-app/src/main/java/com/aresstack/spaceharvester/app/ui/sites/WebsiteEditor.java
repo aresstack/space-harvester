@@ -23,7 +23,6 @@ import java.awt.event.FocusEvent;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -41,12 +40,18 @@ import javax.swing.JTextField;
  */
 public final class WebsiteEditor extends JPanel {
 
-    public static final String ADD_TIP = "Neue Webseite";
+    public static final String ADD_TIP = "Webseite hinzufügen";
     public static final String RENAME_TIP = "Webseite umbenennen";
     public static final String DELETE_TIP = "Webseite löschen";
     public static final String JAVA_TIP = "Java des Anmelde-Adapters in der Mitte bearbeiten";
     public static final String NO_WEBSITE = "– keine –";
     static final String ADVANCED_KEY = "websites.advancedOpen";
+    /** Abstand über und unter jeder Formularzeile. */
+    static final int GAP = 2;
+    /** Abstand zwischen Beschriftung und Feld. */
+    static final int LABEL_GAP = 12;
+    /** Abstand über und unter der Rollentabelle. */
+    static final int SECTION_GAP = 8;
 
     /** Was das Steuerelement braucht: Speichern und Fragen übernimmt, wer es zeigt. */
     public interface Host {
@@ -95,9 +100,11 @@ public final class WebsiteEditor extends JPanel {
     private final JComboBox<Recorded> recorded = Comic.combo();
     private final IconButton java = new IconButton(codeIcon(), JAVA_TIP).compact();
     private final JPanel wayRow = new JPanel(new BorderLayout(8, 0));
+    private final JLabel wayLabel = Comic.formLabel(" ");
     private final JButton advanced = Comic.disclosure("Erweitert",
             "Felder des Anmeldeformulars, Erkennung der Anmeldeseite und was der Chat darf");
-    private final JPanel advancedContent = new JPanel(new GridBagLayout());
+    private final List<JComponent> advancedContent = new java.util.ArrayList<>();
+    private final JPanel form = new JPanel(new GridBagLayout());
     private final JTextField userField = Comic.field(18);
     private final JTextField passwordField = Comic.field(18);
     private final JTextField otpField = Comic.field(18);
@@ -182,35 +189,33 @@ public final class WebsiteEditor extends JPanel {
             }
         });
 
-        JPanel head = new JPanel(new BorderLayout(8, 0));
-        head.setOpaque(false);
-        head.add(Comic.text("Webseite"), BorderLayout.WEST);
-        head.add(websites, BorderLayout.CENTER);
+        // Ein Formular, eine Beschriftungsspalte, alle Felder in einer Flucht (UX 28.11.2026); die Rollen dazwischen
+        // nur so hoch wie ihre Zeilen, darunter gleich die Anmeldung.
+        form.setOpaque(false);
         JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         tools.setOpaque(false);
         tools.add(add);
         tools.add(rename);
         tools.add(delete);
-        head.add(tools, BorderLayout.EAST);
-        add(head, BorderLayout.NORTH);
-        add(roles, BorderLayout.CENTER);
-
-        JPanel login = new JPanel();
-        login.setLayout(new BoxLayout(login, BoxLayout.Y_AXIS));
-        login.setOpaque(false);
-        JPanel kindRow = new JPanel(new BorderLayout(8, 0));
-        kindRow.setOpaque(false);
-        kindRow.add(Comic.text("Anmeldung"), BorderLayout.WEST);
-        kindRow.add(kind, BorderLayout.CENTER);
-        kindRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        wayRow.setOpaque(false);
-        wayRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        login.add(kindRow);
-        login.add(wayRow);
-        advanced.setAlignmentX(Component.LEFT_ALIGNMENT);
-        advancedContent.setOpaque(false);
-        advancedContent.setAlignmentX(Component.LEFT_ALIGNMENT);
         int row = 0;
+        form.add(Comic.formLabel("Webseite"), labelAt(row));
+        form.add(websites, fieldAt(row, 1));
+        form.add(tools, new GridBagConstraints(2, row, 1, 1, 0, 0, GridBagConstraints.EAST,
+                GridBagConstraints.NONE, new Insets(GAP, GAP, GAP, 0), 0, 0));
+        row++;
+        form.add(roles, new GridBagConstraints(0, row, 3, 1, 1, 0, GridBagConstraints.WEST,
+                GridBagConstraints.HORIZONTAL, new Insets(SECTION_GAP, 0, SECTION_GAP, 0), 0, 0));
+        row++;
+        form.add(Comic.formLabel("Anmeldung"), labelAt(row));
+        form.add(kind, fieldAt(row, 2));
+        row++;
+        wayRow.setOpaque(false);
+        form.add(wayLabel, labelAt(row));
+        form.add(wayRow, fieldAt(row, 2));
+        row++;
+        form.add(advanced, new GridBagConstraints(0, row, 3, 1, 0, 0, GridBagConstraints.WEST,
+                GridBagConstraints.NONE, new Insets(GAP, 0, GAP, 0), 0, 0));
+        row++;
         row = line(row, "Feld Benutzername", userField, "Playwright-Selektor; Vorgabe " + LoginFields.DEFAULT_USERNAME);
         row = line(row, "Feld Passwort", passwordField, "Playwright-Selektor; Vorgabe " + LoginFields.DEFAULT_PASSWORD);
         row = line(row, "Feld Einmalcode", otpField, "Playwright-Selektor; leer = das Formular fragt keinen Code; "
@@ -220,38 +225,57 @@ public final class WebsiteEditor extends JPanel {
                 + "dem URL-Feld des KeePass-Eintrags; Vorgabe " + String.join(" ", LoginDetection.DEFAULT_PATH_PREFIXES));
         row = line(row, "Statuscodes der Weiterleitung", statusCodes, "Mit Leerzeichen getrennt; Vorgabe "
                 + LoginDetection.DEFAULTS.statusText());
-        GridBagConstraints checks = new GridBagConstraints(0, row, 2, 1, 1, 0, GridBagConstraints.WEST,
-                GridBagConstraints.NONE, new Insets(4, 0, 0, 0), 0, 0);
         JPanel boxes = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         boxes.setOpaque(false);
         boxes.add(chatMayLogin);
         boxes.add(recordingsToAi);
-        advancedContent.add(boxes, checks);
+        form.add(boxes, fieldAt(row, 2));
+        advancedContent.add(boxes);
+        row++;
+        // Die Beschriftungsspalte ist immer so breit wie ihre längste Beschriftung, auch mit zugeklapptem
+        // „Erweitert“: Die Felder springen beim Aufklappen nicht.
+        int widest = 0;
+        for (Component part : form.getComponents()) {
+            if (part instanceof JLabel label && form.getLayout() instanceof GridBagLayout grid
+                    && grid.getConstraints(label).gridx == 0 && grid.getConstraints(label).gridwidth == 1) {
+                widest = Math.max(widest, label.getPreferredSize().width);
+            }
+        }
+        form.add(javax.swing.Box.createHorizontalStrut(widest), new GridBagConstraints(0, row, 1, 1, 0, 0,
+                GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(0, 0, 0, LABEL_GAP), 0, 0));
         boolean open = AppState.shared().getBoolean(ADVANCED_KEY, false);
         Comic.disclose(advanced, open);
-        advancedContent.setVisible(open);
+        advancedContent.forEach(part -> part.setVisible(open));
         advanced.addActionListener(event -> {
             boolean now = !Comic.disclosed(advanced);
             Comic.disclose(advanced, now);
-            advancedContent.setVisible(now);
+            advancedContent.forEach(part -> part.setVisible(now));
             AppState.shared().put(ADVANCED_KEY, now);
             revalidate();
         });
-        login.add(advanced);
-        login.add(advancedContent);
-        add(login, BorderLayout.SOUTH);
+        add(form, BorderLayout.NORTH);
         fill(List.of(), null, List.of(), null);
     }
 
+    private static GridBagConstraints labelAt(int row) {
+        return new GridBagConstraints(0, row, 1, 1, 0, 0, GridBagConstraints.WEST, GridBagConstraints.NONE,
+                new Insets(GAP, 0, GAP, LABEL_GAP), 0, 0);
+    }
+
+    private static GridBagConstraints fieldAt(int row, int columns) {
+        return new GridBagConstraints(1, row, columns, 1, 1, 0, GridBagConstraints.WEST,
+                GridBagConstraints.HORIZONTAL, new Insets(GAP, 0, GAP, 0), 0, 0);
+    }
+
     private int line(int row, String label, JTextField field, String tip) {
-        JLabel caption = Comic.caption(label);
+        JLabel caption = Comic.formLabel(label);
         caption.setToolTipText(tip);
         field.setToolTipText(tip);
         field.getAccessibleContext().setAccessibleName(label);
-        advancedContent.add(caption, new GridBagConstraints(0, row, 1, 1, 0, 0, GridBagConstraints.WEST,
-                GridBagConstraints.NONE, new Insets(2, 0, 2, 8), 0, 0));
-        advancedContent.add(field, new GridBagConstraints(1, row, 1, 1, 1, 0, GridBagConstraints.WEST,
-                GridBagConstraints.HORIZONTAL, new Insets(2, 0, 2, 0), 0, 0));
+        form.add(caption, labelAt(row));
+        form.add(field, fieldAt(row, 2));
+        advancedContent.add(caption);
+        advancedContent.add(field);
         return row + 1;
     }
 
@@ -358,15 +382,17 @@ public final class WebsiteEditor extends JPanel {
         wayRow.removeAll();
         LoginAdapter.Kind chosen = shown == null ? LoginAdapter.Kind.NONE : shown.adapter().kind();
         if (chosen == LoginAdapter.Kind.RECORDED) {
-            wayRow.add(Comic.text("Testfall"), BorderLayout.WEST);
+            wayLabel.setText("Testfall");
             wayRow.add(recorded, BorderLayout.CENTER);
         } else if (chosen == LoginAdapter.Kind.JAVA) {
+            wayLabel.setText("Java");
             JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             left.setOpaque(false);
             left.add(java);
             wayRow.add(left, BorderLayout.WEST);
         }
         wayRow.setVisible(wayRow.getComponentCount() > 0);
+        wayLabel.setVisible(wayRow.isVisible());
         revalidate();
         repaint();
     }
