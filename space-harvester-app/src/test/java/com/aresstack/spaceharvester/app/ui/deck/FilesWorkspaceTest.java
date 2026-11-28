@@ -282,10 +282,34 @@ class FilesWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> workspace.detailsShown(true));
         assertThat(workspace.columnCount()).isEqualTo(3);
 
-        SwingUtilities.invokeAndWait(() -> workspace.toggleBookmark(root.toString()));
-        assertThat(workspace.bookmarks()).containsExactly(root.toString());
-        SwingUtilities.invokeAndWait(() -> workspace.toggleBookmark(root.toString()));
+        // Angelo 28.11.2026: Die Seitenleiste hat neben dem Baum den Reiter „Favoriten“ für die Knopfleiste auf dem
+        // Trenner; er lässt sich als Kugel herausziehen und zeigt die Lesezeichen des Sterns.
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(workspace.side().kind()).isEqualTo(FilesWorkspace.SIDE_TREE);
+            assertThat(workspace.side().views())
+                    .extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::name)
+                    .containsExactly(FilesWorkspace.SIDE_TREE, FilesWorkspace.SIDE_FAVORITES);
+            assertThat(workspace.side().views())
+                    .extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::fixed)
+                    .containsExactly(true, false);
+            assertThat(workspace.favorites().labels()).isEmpty();
+        });
+        Path reports = root.resolve("Berichte");
+        SwingUtilities.invokeAndWait(() -> workspace.toggleBookmark(reports.toString()));
+        assertThat(workspace.bookmarks()).containsExactly(reports.toString());
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(workspace.favorites().labels()).containsExactly(reports.toString());
+            workspace.side().standalone(FilesWorkspace.SIDE_FAVORITES, true);
+            assertThat(SwingUtilities.isDescendingFrom(workspace.favorites(),
+                    workspace.side().area(FilesWorkspace.SIDE_FAVORITES))).isTrue();
+            // Ein Klick auf den Favoriten öffnet den Ort.
+            workspace.favorites().open(0);
+        });
+        flush();
+        assertThat(workspace.browser().location()).contains(reports.toString());
+        SwingUtilities.invokeAndWait(() -> workspace.toggleBookmark(reports.toString()));
         assertThat(workspace.bookmarks()).isEmpty();
+        assertThat(workspace.favorites().labels()).isEmpty();
     }
 
     @Test

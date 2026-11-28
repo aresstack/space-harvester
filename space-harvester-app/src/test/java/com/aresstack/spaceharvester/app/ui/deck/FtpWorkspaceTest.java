@@ -309,6 +309,21 @@ class FtpWorkspaceTest {
             assertThat(onEdt(() -> datasets.navigationTree().pathFor("'KKR'"))).isNotNull();
             assertThat(onEdt(() -> datasets.navigationTree().pathFor("'KKR.SRC'"))).isNotNull();
             assertThat(onEdt(() -> datasets.navigationTree().pathFor("'KKR.JCL(BUILD)'"))).isNotNull();
+
+            // Angelo 28.11.2026: Favoriten-Perle auch bei FTP. Der Stern merkt den Pfad, der Reiter führt zurück.
+            assertThat(onEdt(() -> datasets.favorites().labels())).isEmpty();
+            SwingUtilities.invokeAndWait(() -> datasets.toggleFavorite(datasets.current()));
+            try {
+                assertThat(onEdt(() -> datasets.favorites().labels())).containsExactly("'KKR.JCL'");
+                SwingUtilities.invokeAndWait(() -> datasets.navigate("'KKR'", true));
+                waitFor(() -> onEdt(() -> datasets.current().equals("'KKR'")), until);
+                SwingUtilities.invokeAndWait(() -> datasets.favorites().open(0));
+                waitFor(() -> onEdt(() -> datasets.current().equals("'KKR.JCL'")
+                        && datasets.shown().size() == 2), until);
+            } finally {
+                SwingUtilities.invokeAndWait(() -> datasets.toggleFavorite("'KKR.JCL'"));
+            }
+            assertThat(onEdt(() -> datasets.favorites().labels())).isEmpty();
             SwingUtilities.invokeAndWait(() -> datasets.openRow(0));
             waitFor(() -> onEdt(() -> datasets.documentText().startsWith("//BUILD")), until);
             assertThat(onEdt(view::statusText)).contains("'KKR.JCL(BUILD)'");

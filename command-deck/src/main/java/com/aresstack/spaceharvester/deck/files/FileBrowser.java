@@ -379,6 +379,7 @@ public final class FileBrowser {
         List<FileEntry> read = null;
         String problem = null;
         try {
+            source.reconnect(folder);
             read = List.copyOf(source.list(folder));
         } catch (FileAccessException e) {
             problem = e.getMessage();

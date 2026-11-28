@@ -28,13 +28,22 @@ public final class LocalFileSource implements FileSource {
     private final FileSystem fileSystem;
     private final Path home;
     private final Supplier<List<Path>> shared;
+    private final DriveReconnect drives;
 
     /**
      * Lokales Dateisystem ab dem Benutzerordner; {@code shared} liefert die freigegebenen Ordner als Orte, jedes Mal
      * neu, damit Änderungen der Einstellungen ohne Neustart gelten.
      */
     public LocalFileSource(Supplier<List<Path>> shared) {
-        this(FileSystems.getDefault(), Path.of(System.getProperty("user.home")), shared);
+        this(shared, DriveReconnect.NONE);
+    }
+
+    /**
+     * Wie {@link #LocalFileSource(Supplier)}; {@code reconnect} stellt ein getrenntes Laufwerk wieder her, bevor
+     * „Ordner nicht gefunden“ gemeldet wird.
+     */
+    public LocalFileSource(Supplier<List<Path>> shared, DriveReconnect reconnect) {
+        this(FileSystems.getDefault(), Path.of(System.getProperty("user.home")), shared, reconnect);
     }
 
     /** Für Tests: beliebiges Dateisystem und Startordner. */
@@ -43,9 +52,14 @@ public final class LocalFileSource implements FileSource {
     }
 
     public LocalFileSource(FileSystem fileSystem, Path home, Supplier<List<Path>> shared) {
+        this(fileSystem, home, shared, DriveReconnect.NONE);
+    }
+
+    public LocalFileSource(FileSystem fileSystem, Path home, Supplier<List<Path>> shared, DriveReconnect reconnect) {
         this.fileSystem = fileSystem;
         this.home = home.toAbsolutePath().normalize();
         this.shared = shared;
+        this.drives = reconnect == null ? DriveReconnect.NONE : reconnect;
     }
 
     @Override
@@ -114,6 +128,23 @@ public final class LocalFileSource implements FileSource {
             throw new FileAccessException(LocalFiles.reason(e), e);
         }
         return entries;
+    }
+
+    /**
+     * Getrenntes Netzlaufwerk: Windows verbindet es nur im Explorer von selbst neu, nicht bei Dateizugriffen. Nur
+     * wenn es den Ordner nicht gibt; {@link #list} selbst verbindet nie (die Übersicht des Chats ruft es auf der
+     * Oberfläche auf).
+     */
+    @Override
+    public void reconnect(String folder) throws FileAccessException {
+        Path directory = fileSystem.getPath(folder);
+        if (Files.exists(directory)) {
+            return;
+        }
+        DriveReconnect.Outcome outcome = drives.reconnect(folder);
+        if (outcome.isFailed()) {
+            throw new FileAccessException(outcome.problem());
+        }
     }
 
     private static FileEntry entry(Path child) {

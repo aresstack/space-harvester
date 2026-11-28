@@ -120,6 +120,14 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
     static final String LOCATION_KEY = "deck.files.location";
     static final String SORT_KEY = "deck.files.sort";
     static final String BOOKMARKS_KEY = "deck.files.bookmarks";
+    /** Art der Seitenleiste für die Kette und ihr Reiter, der die Leiste selbst ist. */
+    static final String SIDE_TREE = "Dateien";
+    static final String SIDE_FAVORITES = "Favoriten";
+    private final com.aresstack.spaceharvester.app.ui.controls.SideCards side =
+            new com.aresstack.spaceharvester.app.ui.controls.SideCards(SIDE_TREE);
+    private final com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites =
+            new com.aresstack.spaceharvester.app.ui.controls.FavoritesList(
+                    "Noch keine Favoriten: mit dem Stern an der Adresszeile merken");
     static final String GROUP_KEY = "deck.files.group";
     static final String DETAILS_KEY = "deck.files.details";
     private static final String BROWSER = "browser";
@@ -305,15 +313,19 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
         reading.add(addressRow, BorderLayout.NORTH);
         reading.add(center, BorderLayout.CENTER);
 
-        JPanel side = new JPanel(new BorderLayout(0, 6));
-        side.setOpaque(false);
         JPanel sideHead = new JPanel(new BorderLayout(0, 4));
         sideHead.setOpaque(false);
         sideHead.add(new com.aresstack.spaceharvester.app.ui.controls.SideHead("Dateien", null), BorderLayout.NORTH);
         sideHead.add(filterFrame, BorderLayout.CENTER);
-        side.add(sideHead, BorderLayout.NORTH);
-        side.add(Comic.scroll(explorer), BorderLayout.CENTER);
-        side.add(new com.aresstack.spaceharvester.app.ui.controls.SideFoot(null, null, null), BorderLayout.SOUTH);
+        // Die Reiter der Seitenleiste stehen in der Knopfleiste auf ihrem Trenner (Angelo 28.11.2026): der Baum ist
+        // die Leiste selbst, die Favoriten (die Lesezeichen des Sterns) lassen sich als Kugel herausziehen.
+        side.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(SIDE_TREE, FilesIcons.folder(),
+                "Dateien: Ordner und Dateien", true), sideHead, Comic.scroll(explorer));
+        side.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(SIDE_FAVORITES, Glyph.STAR,
+                        "Favoriten: gemerkte Orte (Stern an der Adresszeile)", false),
+                new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_FAVORITES, null), favorites);
+        side.foot(new com.aresstack.spaceharvester.app.ui.controls.SideFoot(null, null, null));
+        showFavorites();
         add(head, BorderLayout.NORTH);
         add(new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
                 side, DeckBars.withFind(reading), 280).withDividerToggle(), BorderLayout.CENTER);
@@ -1191,6 +1203,25 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
         }
         AppState.shared().put(BOOKMARKS_KEY, String.join("\n", marks));
         render();
+        showFavorites();
+    }
+
+    /** Die Lesezeichen als Favoriten der Seitenleiste; ein Klick öffnet den Ort wie aus dem Menü der Orte. */
+    private void showFavorites() {
+        favorites.show(bookmarks().stream()
+                .map(mark -> new com.aresstack.spaceharvester.app.ui.controls.FavoritesList.Entry(mark, mark,
+                        () -> openBookmark(mark)))
+                .toList());
+    }
+
+    /** Die Reiter der Seitenleiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.SideCards side() {
+        return side;
+    }
+
+    /** Die Favoriten der Seitenleiste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites() {
+        return favorites;
     }
 
     private void openBookmark(String location) {
