@@ -79,7 +79,8 @@ import javax.swing.table.TableRowSorter;
  * Eine NDV-Sitzung im Command Deck, mit allen Funktionen des NDV-Reiters aus MainframeMate ({@code NdvConnectionTab}):
  * links die Bibliotheken, rechts oben Pfadleiste mit Zurück/Vorwärts und Lesezeichen, darunter die Objekte als Liste
  * oder nach Art gruppiert (Natural Navigator), unten der Quelltext im gemeinsamen Editor mit den Angaben des Servers.
- * Oben rechts ({@link #tools()}) Namensfilter, Arten, Namens-Ausdruck, Ansicht, Details und Neu laden; unten
+ * Rechts neben der Adresszeile Namensfilter, Arten und Namens-Ausdruck; oben rechts ({@link #tools()}) Ansicht,
+ * Details und Neu laden; unten
  * ({@link #foot()}) Zustand und Aktionen der Sitzung.
  *
  * <p>Auflisten und Öffnen schreiben nichts auf den Server. Der Quelltext erscheint unten im gemeinsamen Editor des
@@ -124,6 +125,8 @@ final class NdvBrowser extends JPanel {
     private final NdvObjectTree objectTree;
     private final CardLayout viewCards = new CardLayout();
     private final JPanel views = new JPanel(viewCards);
+    /** Breite des Felds „Objekt filtern“ rechts neben der Adresszeile. */
+    private static final int OBJECT_FILTER_WIDTH = 200;
     private final PlaceholderField objectFilter = new PlaceholderField(12, "Objekt filtern, * erlaubt");
     private final IconButton typeFilter = new IconButton(Glyph.FILTER, "Arten ein- und ausblenden");
     private final ComposerButton nameFilterButton = Comic.button(".*",
@@ -381,7 +384,13 @@ final class NdvBrowser extends JPanel {
         pathBar.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
         pathBar.add(backButton, BorderLayout.WEST);
         pathBar.add(pathFrame, BorderLayout.CENTER);
-        pathBar.add(Comic.row(bookmarkStar, bookmarkMenu), BorderLayout.EAST);
+        // Namensfilter, Arten und Namens-Ausdruck stehen rechts neben der Adresszeile, nicht in der Reiterleiste
+        // (Angelo 28.11.2026): Die Adresszeile ist breit genug und gibt den Platz dafür her.
+        Comic.style(objectFilter);
+        InputFrame filterFrame = InputFrame.search(objectFilter);
+        filterFrame.setPreferredSize(new Dimension(OBJECT_FILTER_WIDTH, filterFrame.getPreferredSize().height));
+        pathBar.add(Comic.row(bookmarkStar, bookmarkMenu, filterFrame, typeFilter, nameFilterButton),
+                BorderLayout.EAST);
         JPanel objectPanel = new JPanel(new BorderLayout());
         objectPanel.setOpaque(false);
         objectPanel.add(pathBar, BorderLayout.NORTH);
@@ -417,7 +426,6 @@ final class NdvBrowser extends JPanel {
         indexPanel.setVisible(indexVisible);
 
         // Kopfzeile rechts: Namensfilter (✕ im Feld), Arten, Namens-Ausdruck, Ansicht, Details, Verknüpfen, Neu laden.
-        Comic.style(objectFilter);
         objectFilter.getDocument().addDocumentListener(changes(this::filterObjects));
         typeFilter.addActionListener(e -> typeMenu().show(typeFilter, 0, typeFilter.getHeight()));
         nameFilterButton.addActionListener(e -> nameFilterMenu().show(nameFilterButton, 0,
@@ -475,11 +483,6 @@ final class NdvBrowser extends JPanel {
         IconButton refresh = new IconButton(Glyph.REFRESH, "Bibliotheken und Objekte neu vom Server laden");
         refresh.addActionListener(e -> refresh());
         tools.setOpaque(false);
-        InputFrame filterFrame = InputFrame.search(objectFilter);
-        filterFrame.setPreferredSize(new Dimension(200, filterFrame.getPreferredSize().height));
-        tools.add(filterFrame);
-        tools.add(typeFilter);
-        tools.add(nameFilterButton);
         tools.add(viewToggle);
         tools.add(expandAll);
         tools.add(collapseAll);

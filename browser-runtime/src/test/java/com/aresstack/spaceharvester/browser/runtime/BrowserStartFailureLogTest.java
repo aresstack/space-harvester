@@ -35,6 +35,21 @@ class BrowserStartFailureLogTest {
         assertTrue(log.contains("freePhysicalMb="));
     }
 
+    /** A Playwright error names its reason in message='...': that reason, not "Error {", is what the user reads. */
+    @Test
+    void theReasonOfAPlaywrightErrorIsItsMessageNotItsFirstLine() {
+        RuntimeException refused = new RuntimeException("Error {\n"
+                + "  message='Protocol error (webExtension.install): unsupported operation\n"
+                + "Message: Installing add-ons is not allowed by policy\n"
+                + "  name='Error\n"
+                + "  stack='Error: Protocol error\n"
+                + "}");
+
+        assertEquals("Protocol error (webExtension.install): unsupported operation Message: Installing add-ons is "
+                + "not allowed by policy", BrowserRuntime.firstLine(refused));
+        assertEquals("first", BrowserRuntime.firstLine(new RuntimeException("first\nsecond")));
+    }
+
     @Test
     void failuresAccumulateInOneFile() throws Exception {
         File dir = temp.toFile();
