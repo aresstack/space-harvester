@@ -215,8 +215,10 @@ Cucumber-JVM (Stand 8.1.0, `io.cucumber:cucumber-java`) kommt wie jede andere Fr
 aus Maven Central, eingetragen im Versionskatalog `gradle/libs.versions.toml`. `cucumber-java` zieht `cucumber-core`
 und dessen Module selbst nach. **Cucumber wird nicht nachgebaut und nicht selbst gebaut.**
 
-- Die App startet Cucumber direkt, so wie sie heute den JUnit-Export ohne JUnit-Laufzeit startet.
-  `cucumber-junit-platform-engine` brauchen nur die Entwickler im Export.
+- JUnit-Klassen laufen in der App über die echte JUnit-Laufzeit (`junit-platform-launcher` mit `junit-jupiter-engine`),
+  nicht über einen eigenen Ablauf: Eine von Hand geschriebene Klasse muss in der App laufen wie bei den Programmierern
+  (Nachtrag 1b vom 28.11.2026 nach dem Review von #1818). Ob Cucumber in der App über seine eigene Startklasse oder
+  über `cucumber-junit-platform-engine` auf derselben Laufzeit läuft, entscheidet Schritt 5 am Nachweis-Test.
 - Schritt 5 beginnt mit einem Nachweis-Test: ein deutsches `.feature` mit erfundenem Inhalt und eine zur Laufzeit
   übersetzte Schritt-Klasse (`@Angenommen`, `@Wenn`, `@Dann`); dazu eine Zeile ohne Schritt, die als „nicht
   umgesetzt“ erkennbar ist. Der Test zeigt auch, ob Cucumbers JSON-Modul mit der vorhandenen Jackson-Fassung läuft.
@@ -262,6 +264,10 @@ Diese Punkte sind nicht Angelos Wortlaut. Sie folgen aus seinen Vorgaben oder au
 7. Das Mikrofon läuft nur nach Klick; gespeichert wird nur Text.
 8. Die KI liefert nur Entwürfe und erfindet keine Prüfung.
 9. Ein Versuch (0b) steht vor dem großen Bau.
+10. JUnit-Klassen laufen über die echte JUnit-Laufzeit, nicht über einen eigenen Ablauf (Abschnitt 9).
+11. Ein Java-Testfall kann keine Vorbedingung sein, weil er als ganze Testklasse läuft. Ein aufgenommener Testfall,
+    den andere als Vorbedingung benutzen, wird beim Bearbeiten deshalb nicht umgestellt, sondern als Java-Testfall
+    kopiert. Ein aus einer Aufnahme entstandener Java-Testfall lässt sich auf seine Aufnahme zurückstellen.
 
 ## 12. Offene Punkte
 
