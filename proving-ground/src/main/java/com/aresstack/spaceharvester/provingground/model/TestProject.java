@@ -203,6 +203,28 @@ public record TestProject(String name, Scope scope, List<String> preconditions, 
         return List.copyOf(order);
     }
 
+    /**
+     * Who names {@code reference} as a precondition directly: "Projekt", "Suite &lt;name&gt;" or
+     * "&lt;suite&gt; › &lt;case&gt;", in project order (empty = nobody).
+     */
+    public List<String> usedAsPrecondition(String reference) {
+        List<String> users = new ArrayList<>();
+        if (preconditions.contains(reference)) {
+            users.add("Projekt");
+        }
+        for (TestSuite suite : suites) {
+            if (suite.preconditions().contains(reference)) {
+                users.add("Suite " + suite.name());
+            }
+            for (TestCaseEntry testCase : suite.cases()) {
+                if (testCase.preconditions().contains(reference)) {
+                    users.add(suite.name() + " › " + testCase.name());
+                }
+            }
+        }
+        return users;
+    }
+
     /** The own preconditions of a test case (not those of its suite and the project). */
     private List<String> direct(String reference) {
         TestCaseEntry testCase = testCase(reference);

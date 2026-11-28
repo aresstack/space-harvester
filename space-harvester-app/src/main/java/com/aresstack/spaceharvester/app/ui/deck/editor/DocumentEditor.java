@@ -1415,6 +1415,9 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
      * die Einrückung der Zeile, in der eingefügt wird.
      */
     public void insertAt(int offset, String text) {
+        if (!area.isEditable()) {
+            return; // a view only: nothing goes in
+        }
         int at = Math.max(0, Math.min(offset, area.getDocument().getLength()));
         String indent = "";
         try {

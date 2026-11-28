@@ -89,7 +89,8 @@ final class PreconditionsEditor extends JPanel {
         for (TestSuite suite : project.suites()) {
             for (TestCaseEntry testCase : suite.cases()) {
                 String reference = TestProject.reference(suite, testCase);
-                if (!reference.equals(self)) {
+                // a test case written in Java runs only as a whole class, never as a precondition (Nachtrag 1b, A2)
+                if (!reference.equals(self) && !testCase.java()) {
                     choices.addItem(new Item(reference, suite.name() + " › " + testCase.name()));
                 }
             }
