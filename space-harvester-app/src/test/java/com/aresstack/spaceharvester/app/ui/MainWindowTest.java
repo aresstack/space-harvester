@@ -978,6 +978,13 @@ class MainWindowTest {
                 layoutAll(shown[0]);
                 assertThat(panes[0].stack().shown()).containsExactly(sides[0], sides[0].area("Plan"));
                 assertThat(AppState.shared().get(key)).as("gemerkt je Art der Leiste").startsWith("L=R,2:1");
+                // Der Höhenanteil des Bereichs ist je Reiter gemerkt.
+                panes[0].stack().setSize(280, 600);
+                panes[0].stack().doLayout();
+                panes[0].stack().pull(1, 60);
+                double share = panes[0].stack().share(sides[0].area("Plan"));
+                assertThat(share).isLessThan(1.0);
+                assertThat(AppState.shared().get(MainWindow.VIEW_SHARES_KEY)).contains(plan + "=");
 
                 // Am rechten Rand steht der Bereich in der rechten Leiste.
                 left.move(parts, window.sidePearls(), 0);
@@ -998,11 +1005,21 @@ class MainWindowTest {
                 assertThat(sides[0].area("Teile").getParent()).isNull();
                 assertThat(sides[1].out).containsExactlyInAnyOrder("Plan", "Teile");
                 assertThat(panes[1].stack().shown()).containsExactly(sides[1], sides[1].area("Plan"));
+                assertThat(panes[1].stack().share(sides[1].area("Plan"))).as("mit dem gemerkten Höhenanteil")
+                        .isCloseTo(panes[0].stack().share(sides[0].area("Plan")),
+                                org.assertj.core.data.Offset.offset(0.01));
                 assertThat(window.sideStack().shown()).contains(sides[1].area("Teile"));
 
-                // Zurück in der Leiste zeigt sie den Reiter, dessen Bereich eben noch offen war.
+                // Zurück in der Leiste zeigt sie den Reiter, dessen Bereich eben noch offen war, auch wenn nur die
+                // Kugel die Leiste offen hielt.
+                window.explorer().view.button(stock).doClick();
+                layoutAll(shown[0]);
+                assertThat(panes[1].isLeftCollapsed()).isTrue();
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1].area("Plan"));
                 left.attach(plan, 2);
                 layoutAll(shown[0]);
+                assertThat(panes[1].isLeftCollapsed()).isFalse();
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1]);
                 assertThat(sides[1].out).containsExactly("Teile");
                 assertThat(sides[1].shown()).isEqualTo("Plan");
                 assertThat(window.explorer().view.selected()).isEqualTo(plan);
@@ -1036,6 +1053,7 @@ class MainWindowTest {
                 }
                 AppState.shared().put(key, (String) null);
                 AppState.shared().put(MainWindow.SEATS_KEY + "." + mission + ".Lager", (String) null);
+                AppState.shared().put(MainWindow.VIEW_SHARES_KEY, (String) null);
                 window.perspectives().select(harvester);
             });
         }
