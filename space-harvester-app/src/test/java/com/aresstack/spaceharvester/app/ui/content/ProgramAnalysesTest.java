@@ -56,6 +56,48 @@ class ProgramAnalysesTest {
     }
 
     @Test
+    void tablesHaveHeadersFullTextTooltipsAndOneClickJumps() throws Exception {
+        ProgramAnalyses analyses = onEdt(ProgramAnalyses::new);
+        List<Integer> jumps = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            analyses.program(new ProgramAnalyses.Program(new Object(), "LIB/RABATT",
+                    Optional.of(Outline.parse(SourceLanguage.NATURAL, NATURAL, "LIB/RABATT")), NATURAL, jumps::add));
+            analyses.shown(true);
+        });
+        awaitRows(analyses, ProgramAnalyses.DATA);
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JTable data = analyses.table(ProgramAnalyses.DATA);
+            // Der Kopf: Spaltennamen, und in der Scrollfläche als Kopfzeile eingehängt, sobald die Tabelle angezeigt wird.
+            assertThat(java.util.stream.IntStream.range(0, data.getColumnCount()).mapToObj(data::getColumnName))
+                    .containsExactly("Datenobjekt", "Format", "Gesetzt in Zeile", "Gelesen in Zeile");
+            data.addNotify();
+            javax.swing.JScrollPane scroll = (javax.swing.JScrollPane) SwingUtilities.getAncestorOfClass(
+                    javax.swing.JScrollPane.class, data);
+            assertThat(scroll.getColumnHeader().getView()).isSameAs(data.getTableHeader());
+
+            data.setSize(400, 200);
+            data.doLayout();
+            java.awt.Rectangle readCell = data.getCellRect(0, 3, true);
+            java.awt.Point inRead = new java.awt.Point(readCell.x + 2, readCell.y + 2);
+            // Der volle Text als Tooltip, auch wenn die Zelle ihn abschneidet.
+            assertThat(data.getToolTipText(mouse(data, inRead, 0))).isEqualTo("<html>5</html>");
+            // Ein Klick springt: „Gesetzt in“ von #RABATT zur ersten Schreibstelle.
+            java.awt.Rectangle writeCell = data.getCellRect(1, 2, true);
+            data.dispatchEvent(mouse(data, new java.awt.Point(writeCell.x + 2, writeCell.y + 2), 1));
+            java.awt.Rectangle nameCell = data.getCellRect(0, 0, true);
+            data.dispatchEvent(mouse(data, new java.awt.Point(nameCell.x + 2, nameCell.y + 2), 1));
+        });
+        assertThat(jumps).containsExactly(6, 2);
+    }
+
+    private static java.awt.event.MouseEvent mouse(java.awt.Component on, java.awt.Point at, int clicks) {
+        return new java.awt.event.MouseEvent(on, clicks == 0 ? java.awt.event.MouseEvent.MOUSE_MOVED
+                : java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+                clicks == 0 ? 0 : java.awt.event.InputEvent.BUTTON1_DOWN_MASK, at.x, at.y, clicks, false,
+                java.awt.event.MouseEvent.BUTTON1);
+    }
+
+    @Test
     void waitsForTheOutlineOfTheEditor() throws Exception {
         ProgramAnalyses analyses = onEdt(ProgramAnalyses::new);
         SwingUtilities.invokeAndWait(() -> {

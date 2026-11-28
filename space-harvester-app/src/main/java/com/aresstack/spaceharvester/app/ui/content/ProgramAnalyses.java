@@ -73,7 +73,7 @@ public final class ProgramAnalyses implements AnalysesSource {
 
     private final PillTabs tabs = new PillTabs();
     /** Spalten mit ihrem Anteil an der Breite (in Schriftgrößen): Namen und Regeln bekommen den Platz. */
-    private final View data = new View(new String[]{"Datenobjekt", "Format", "Gesetzt in", "Gelesen in"},
+    private final View data = new View(new String[]{"Datenobjekt", "Format", "Gesetzt in Zeile", "Gelesen in Zeile"},
             new int[]{4, 2, 2, 2});
     private final View identifiers = new View(new String[]{"Wort", "Vorkommen", "Bezeichner"}, new int[]{3, 2, 6});
     private final View rules = new View(new String[]{"Zeile", "Art", "Regel"}, new int[]{1, 3, 8});
@@ -91,6 +91,7 @@ public final class ProgramAnalyses implements AnalysesSource {
     private String readText;
 
     public ProgramAnalyses() {
+        rules.rowTipEverywhere = true;
         tabs.tab(DATA, data.panel).tab(IDENTIFIERS, identifiers.panel).tab(RULES, rules.panel);
         tabs.select(RULES);
         tabs.detachBar();
@@ -112,8 +113,6 @@ public final class ProgramAnalyses implements AnalysesSource {
         empty.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 12, 12, 12));
         content.add(empty, EMPTY_CARD);
         content.add(tabs, TABS_CARD);
-        data.onLine(index -> data.lines.get(index));
-        rules.onLine(index -> rules.lines.get(index));
         row.level(tabs);
         message(NO_PROGRAM);
     }
@@ -223,18 +222,21 @@ public final class ProgramAnalyses implements AnalysesSource {
     private void render(Program current, ProgramReading reading) {
         data.clear(current.name() + " · " + reading.dataObjects().size() + " Datenobjekte");
         for (ProgramReading.DataObject item : reading.dataObjects()) {
+            int declared = item.line();
+            // Ein Klick springt zur Stelle: Name und Format zur Deklaration, die Zeilenlisten zu ihrer ersten Zeile.
             data.add(new Object[]{item.name(), item.format(), lines(item.writes()), lines(item.reads())},
-                    item.line(), tooltip(item));
+                    new int[]{declared, declared, first(item.writes(), declared), first(item.reads(), declared)},
+                    tooltip(item));
         }
         identifiers.clear(current.name() + " · " + reading.words().size() + " Wörter aus den Bezeichnern");
         for (ProgramReading.Word word : reading.words()) {
             identifiers.add(new Object[]{word.word(), word.occurrences(), String.join(", ", word.identifiers())},
-                    0, "<html>" + escape(String.join(", ", word.identifiers())) + "</html>");
+                    new int[0], "<html>" + escape(String.join(", ", word.identifiers())) + "</html>");
         }
         rules.clear(current.name() + " · " + reading.rules().size() + " Stellen mit Fachlogik");
         for (ProgramReading.Rule rule : reading.rules()) {
             rules.add(new Object[]{rule.line() <= 0 ? "" : rule.line(), rule.kind().label(), rule.meaning()},
-                    rule.line(), "<html>" + escape(rule.meaning()) + (rule.objects().isEmpty() ? ""
+                    new int[]{rule.line(), rule.line(), rule.line()}, "<html>" + escape(rule.meaning()) + (rule.objects().isEmpty() ? ""
                             : "<br>Beteiligte Datenobjekte: " + escape(String.join(", ", rule.objects())))
                             + "</html>");
         }
@@ -253,6 +255,10 @@ public final class ProgramAnalyses implements AnalysesSource {
         if (!item.value().isEmpty()) parts.add("Wert " + item.value());
         parts.add(item.line() <= 0 ? "deklariert im Copybook" : "deklariert in Zeile " + item.line());
         return String.join(" · ", parts);
+    }
+
+    private static int first(List<Integer> lines, int otherwise) {
+        return lines.isEmpty() ? otherwise : lines.getFirst();
     }
 
     private static String lines(List<Integer> lines) {
@@ -276,6 +282,14 @@ public final class ProgramAnalyses implements AnalysesSource {
         };
     }
 
+    JTable table(String tab) {
+        return switch (tab) {
+            case DATA -> data.table;
+            case IDENTIFIERS -> identifiers.table;
+            default -> rules.table;
+        };
+    }
+
     String status(String tab) {
         return switch (tab) {
             case DATA -> data.status.getText();
@@ -293,10 +307,10 @@ public final class ProgramAnalyses implements AnalysesSource {
         final JPanel panel = new JPanel(new BorderLayout(0, 6));
         final JLabel status = Comic.muted(" ");
         final DefaultTableModel model;
-        final List<Integer> lines = new ArrayList<>();
+        /** Je Zeile und Spalte die Programmzeile, zu der ein Klick springt; {@code 0} springt nicht. */
+        final List<int[]> lines = new ArrayList<>();
         final List<String> tips = new ArrayList<>();
         final JTable table;
-        private java.util.function.IntUnaryOperator line = row -> -1;
 
         View(String[] columns, int[] shares) {
             model = new DefaultTableModel(columns, 0) {
@@ -312,8 +326,16 @@ public final class ProgramAnalyses implements AnalysesSource {
                     if (row < 0) {
                         return null;
                     }
+                    int column = columnAtPoint(event.getPoint());
                     String tip = tips.get(convertRowIndexToModel(row));
-                    return tip == null ? super.getToolTipText(event) : tip;
+                    // Die erste Spalte (bzw. jede, wenn es nur die Zeilenangabe gibt) erklärt die Zeile; die übrigen
+                    // zeigen ihren vollen Text, falls die Zelle ihn abschneidet.
+                    if (tip != null && (column <= 0 || rowTipEverywhere)) {
+                        return tip;
+                    }
+                    Object value = column < 0 ? null : getValueAt(row, column);
+                    String text = value == null ? "" : value.toString();
+                    return text.isBlank() ? null : "<html>" + escape(text) + "</html>";
                 }
             };
             Comic.table(table);
@@ -326,14 +348,16 @@ public final class ProgramAnalyses implements AnalysesSource {
             table.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent event) {
-                    if (event.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(event)) {
+                    // Ein Klick öffnet, wie überall: er springt im Editor zur Stelle.
+                    if (event.getClickCount() != 1 || !SwingUtilities.isLeftMouseButton(event)) {
                         return;
                     }
                     int row = table.rowAtPoint(event.getPoint());
-                    if (row < 0) {
+                    int column = table.columnAtPoint(event.getPoint());
+                    if (row < 0 || column < 0) {
                         return;
                     }
-                    int target = line.applyAsInt(table.convertRowIndexToModel(row));
+                    int target = lineAt(table.convertRowIndexToModel(row), table.convertColumnIndexToModel(column));
                     if (target > 0) {
                         dataGoTo.accept(target);
                     }
@@ -346,8 +370,12 @@ public final class ProgramAnalyses implements AnalysesSource {
             panel.add(Comic.scroll(table), BorderLayout.CENTER);
         }
 
-        void onLine(java.util.function.IntUnaryOperator target) {
-            line = target;
+        /** Ob der Tooltip der Zeile in jeder Spalte gilt (Fachregeln: die Regel mit ihren Datenobjekten). */
+        boolean rowTipEverywhere;
+
+        int lineAt(int modelRow, int modelColumn) {
+            int[] row = lines.get(modelRow);
+            return modelColumn < row.length ? row[modelColumn] : 0;
         }
 
         void clear(String message) {
@@ -357,7 +385,7 @@ public final class ProgramAnalyses implements AnalysesSource {
             status.setText(message);
         }
 
-        void add(Object[] values, int at, String tip) {
+        void add(Object[] values, int[] at, String tip) {
             model.addRow(values);
             lines.add(at);
             tips.add(tip);
