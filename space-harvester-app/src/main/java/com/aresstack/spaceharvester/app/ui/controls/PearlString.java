@@ -886,7 +886,6 @@ public final class PearlString {
             }
             int seat = (int) Math.round(point.y * (double) SEAT_SCALE / column.getHeight());
             seats.put(self != null ? self : name, Math.max(0, Math.min(SEAT_SCALE, seat)));
-            seatsChanged.run();
         }
         if (!here) {
             from.move(name, this, index);
@@ -895,6 +894,8 @@ public final class PearlString {
         } else {
             detach(name, index);
         }
+        // Erst jetzt melden: Eine Kugel vom anderen Rand ist erst nach dem Umzug hier bekannt und merkbar.
+        seatsChanged.run();
         column.revalidate();
     }
 
@@ -1137,11 +1138,14 @@ public final class PearlString {
             }
             // Erst die Teile mit offenem Bereich untereinander, dann jedes andere in die Lücke zwischen seinen
             // Nachbarn: So bleibt die Reihenfolge der Kette, ohne dass ein Teil von seinem Bereich wegrückt.
+            // Dabei bleibt über jedem Platz für die Teile ohne offenen Bereich, die vor ihm stehen.
             int free = 0;
             for (int index = 0; index < count; index++) {
                 if (beside[index]) {
                     tops[index] = Math.max(free, tops[index]);
                     free = tops[index] + heights[index] + GAP;
+                } else {
+                    free += heights[index] + GAP;
                 }
             }
             free = 0;
