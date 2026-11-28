@@ -28,7 +28,7 @@ public final class LocalFileSource implements FileSource {
     private final FileSystem fileSystem;
     private final Path home;
     private final Supplier<List<Path>> shared;
-    private final DriveReconnect reconnect;
+    private final DriveReconnect drives;
 
     /**
      * Lokales Dateisystem ab dem Benutzerordner; {@code shared} liefert die freigegebenen Ordner als Orte, jedes Mal
@@ -59,7 +59,7 @@ public final class LocalFileSource implements FileSource {
         this.fileSystem = fileSystem;
         this.home = home.toAbsolutePath().normalize();
         this.shared = shared;
-        this.reconnect = reconnect == null ? DriveReconnect.NONE : reconnect;
+        this.drives = reconnect == null ? DriveReconnect.NONE : reconnect;
     }
 
     @Override
@@ -116,13 +116,6 @@ public final class LocalFileSource implements FileSource {
     @Override
     public List<FileEntry> list(String folder) throws FileAccessException {
         Path directory = fileSystem.getPath(folder);
-        if (!Files.exists(directory)) {
-            // Getrenntes Netzlaufwerk: Windows verbindet es nur im Explorer von selbst neu, nicht bei Dateizugriffen.
-            DriveReconnect.Outcome outcome = reconnect.reconnect(folder);
-            if (outcome.isFailed()) {
-                throw new FileAccessException(outcome.problem());
-            }
-        }
         if (!Files.isDirectory(directory)) {
             throw new FileAccessException(Files.exists(directory) ? "Das ist kein Ordner." : "Ordner nicht gefunden.");
         }
@@ -135,6 +128,23 @@ public final class LocalFileSource implements FileSource {
             throw new FileAccessException(LocalFiles.reason(e), e);
         }
         return entries;
+    }
+
+    /**
+     * Getrenntes Netzlaufwerk: Windows verbindet es nur im Explorer von selbst neu, nicht bei Dateizugriffen. Nur
+     * wenn es den Ordner nicht gibt; {@link #list} selbst verbindet nie (die Übersicht des Chats ruft es auf der
+     * Oberfläche auf).
+     */
+    @Override
+    public void reconnect(String folder) throws FileAccessException {
+        Path directory = fileSystem.getPath(folder);
+        if (Files.exists(directory)) {
+            return;
+        }
+        DriveReconnect.Outcome outcome = drives.reconnect(folder);
+        if (outcome.isFailed()) {
+            throw new FileAccessException(outcome.problem());
+        }
     }
 
     private static FileEntry entry(Path child) {

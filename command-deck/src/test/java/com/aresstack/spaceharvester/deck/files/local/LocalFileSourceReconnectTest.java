@@ -17,7 +17,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Getrenntes Netzlaufwerk: Ohne Wiederherstellen meldet der Dateibrowser „Ordner nicht gefunden.“ (der Fehler aus dem
- * Bericht); mit Wiederherstellen ist der Ordner danach lesbar.
+ * Bericht); nach {@code reconnect} ist der Ordner lesbar. {@code list} selbst verbindet nie (läuft auch auf der
+ * Oberfläche, Übersicht des Chats).
  */
 class LocalFileSourceReconnectTest {
 
@@ -46,6 +47,8 @@ class LocalFileSourceReconnectTest {
             return DriveReconnect.Outcome.restored();
         });
 
+        assertThatThrownBy(() -> source.list(drive.toString())).hasMessage("Ordner nicht gefunden.");
+        source.reconnect(drive.toString());
         List<FileEntry> entries = source.list(drive.toString());
 
         assertThat(entries).extracting(FileEntry::name).containsExactly("liesmich.txt");
@@ -56,7 +59,7 @@ class LocalFileSourceReconnectTest {
         LocalFileSource source = new LocalFileSource(FileSystems.getDefault(), root, () -> List.of(),
                 location -> DriveReconnect.Outcome.failed("Netzlaufwerk X: ließ sich nicht wiederherstellen."));
 
-        assertThatThrownBy(() -> source.list(root.resolve("laufwerk").toString()))
+        assertThatThrownBy(() -> source.reconnect(root.resolve("laufwerk").toString()))
                 .hasMessage("Netzlaufwerk X: ließ sich nicht wiederherstellen.");
     }
 
@@ -66,6 +69,7 @@ class LocalFileSourceReconnectTest {
             throw new AssertionError("kein Wiederherstellen für vorhandene Ordner");
         });
 
+        source.reconnect(root.toString());
         assertThat(source.list(root.toString())).isEmpty();
     }
 }
