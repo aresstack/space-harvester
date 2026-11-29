@@ -150,10 +150,10 @@ class JUnitExportTest {
                 new JUnitExport.Launch(false, "chrome", "", 5000));
         String source = result.source();
         assertTrue(source.contains("user = \"pr\";\n      context = contexts.computeIfAbsent(String.valueOf(user), name -> "
-                + "newContext(browser, start));\n      context.setDefaultTimeout(5000);\n      Page page_2 = context.pages().isEmpty()"
+                + "newContext(browser, start, user));\n      context.setDefaultTimeout(5000);\n      Page page_2 = context.pages().isEmpty()"
                 + " ? context.newPage() : context.pages().get(0);\n      page_2.locator(\"#user\")"), source);
         assertTrue(source.contains("user = \"sb\";\n      context = contexts.computeIfAbsent(String.valueOf(user), name -> "
-                + "newContext(browser, start));\n      context.setDefaultTimeout(5000);\n      page.locator(\"#ok\").click();"),
+                + "newContext(browser, start, user));\n      context.setDefaultTimeout(5000);\n      page.locator(\"#ok\").click();"),
                 "back to the first user's page: " + source);
         assertTrue(source.contains("part(\"anmeldung/login\");"), source);
         assertTrue(source.contains("part(\"konto/zwei\");"), source);
@@ -172,9 +172,9 @@ class JUnitExportTest {
         String source = result.source();
         assertTrue(result.notExported().isEmpty(), result.notExported().toString());
         assertTrue(source.contains("user = \"sb\";\n      context = contexts.computeIfAbsent(String.valueOf(user),"
-                + " name -> newContext(browser, start));\n      Page page = context.newPage();"), source);
+                + " name -> newContext(browser, start, user));\n      Page page = context.newPage();"), source);
         assertTrue(source.contains("user = \"pr\";\n      context = contexts.computeIfAbsent(String.valueOf(user),"
-                + " name -> newContext(browser, start));\n      Page page1 = context.newPage();"), source);
+                + " name -> newContext(browser, start, user));\n      Page page1 = context.newPage();"), source);
         assertTrue(source.contains("page1.locator(\"#code\").fill(v(\"{{otp()}}\"));"), source);
         Map<String, byte[]> classes = new HashMap<>();
         assertEquals("", compile(result, classes), source);

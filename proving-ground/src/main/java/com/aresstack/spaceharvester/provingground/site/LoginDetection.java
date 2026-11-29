@@ -12,14 +12,26 @@ import java.util.stream.Collectors;
  * How a run sees that the website asks for a login (WD4J's {@code LoginConfig} and {@code LoginRedirectSentry}): the
  * main document is redirected (one of {@code statusCodes}) to a page whose path starts with one of
  * {@code pathPrefixes}. The prefixes are paths only; the host is the one of the role's KeePass entry (its URL field).
+ * With {@code otherServer} the login page may lie on another host (a central login server): it counts there only when
+ * the redirect chain began on the application's host (Nachtrag 2b, B). No address of that server is stored.
  */
-public record LoginDetection(List<String> pathPrefixes, Set<Integer> statusCodes) {
+public record LoginDetection(List<String> pathPrefixes, Set<Integer> statusCodes, boolean otherServer) {
 
     /** WD4J's defaults: general, no page of a real application. */
     public static final List<String> DEFAULT_PATH_PREFIXES = List.of("/login", "/signin");
     public static final Set<Integer> DEFAULT_STATUS_CODES = Set.of(301, 302, 303, 307, 308);
 
     public static final LoginDetection DEFAULTS = new LoginDetection(DEFAULT_PATH_PREFIXES, DEFAULT_STATUS_CODES);
+
+    /** Login page on the application's host only. */
+    public LoginDetection(List<String> pathPrefixes, Set<Integer> statusCodes) {
+        this(pathPrefixes, statusCodes, false);
+    }
+
+    /** This detection with or without a login page on another server. */
+    public LoginDetection withOtherServer(boolean allowed) {
+        return new LoginDetection(pathPrefixes, statusCodes, allowed);
+    }
 
     public LoginDetection {
         pathPrefixes = pathPrefixes == null ? DEFAULT_PATH_PREFIXES : pathPrefixes.stream()
@@ -58,6 +70,14 @@ public record LoginDetection(List<String> pathPrefixes, Set<Integer> statusCodes
      * KeePass entry), it is on that host.
      */
     public boolean isLoginPage(String url, String host) {
+        return isLoginPage(url, host, null);
+    }
+
+    /**
+     * As {@link #isLoginPage(String, String)}; with {@link #otherServer()} a page on another host counts as well when
+     * {@code chainStart}, the address of the redirect chain's first request, is on {@code host}.
+     */
+    public boolean isLoginPage(String url, String host, String chainStart) {
         if (url == null || url.isEmpty()) {
             return false;
         }
@@ -67,8 +87,8 @@ public record LoginDetection(List<String> pathPrefixes, Set<Integer> statusCodes
         } catch (IllegalArgumentException notAnAddress) {
             return false;
         }
-        if (host != null && !host.isEmpty() && uri.getHost() != null
-                && !uri.getHost().toLowerCase(Locale.ROOT).equals(host.toLowerCase(Locale.ROOT))) {
+        if (host != null && !host.isEmpty() && uri.getHost() != null && !sameHost(uri.getHost(), host)
+                && !(otherServer && sameHost(hostOf(chainStart), host))) {
             return false;
         }
         String path = uri.getPath() == null || uri.getPath().isEmpty() ? "/" : uri.getPath();
@@ -78,6 +98,10 @@ public record LoginDetection(List<String> pathPrefixes, Set<Integer> statusCodes
             }
         }
         return false;
+    }
+
+    private static boolean sameHost(String a, String b) {
+        return a != null && b != null && a.toLowerCase(Locale.ROOT).equals(b.toLowerCase(Locale.ROOT));
     }
 
     /** The host of an address from a KeePass URL field, or null when it has none. */
