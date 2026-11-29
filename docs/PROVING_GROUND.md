@@ -286,10 +286,12 @@ Offen: automatischer Passwortwechsel nicht gebaut (Auftrag 3b).
 
 ## 8. Testsitzung mit Daueraufnahme (ADR 0050, Schritt 3)
 
-Paket `session`. Eine Sitzung (`TestSession`) nimmt mit dem vorhandenen Recorder auf, kein zweiter. Sie beginnt
-pausiert. `ProjectRunner.logIn` öffnet im selben Browserkontext die Adresse aus dem KeePass-Eintrag der Rolle und
-meldet mit dem Adapter der Webseite an, wie ein Lauf es tut. Erst `record(page)` startet die eigentliche Aufnahme und
-schreibt als ersten Schritt `navigate` zur erreichten Seite.
+Paket `session`. Eine Sitzung (`TestSession`) nimmt mit dem vorhandenen Recorder auf, kein zweiter.
+`ProjectRunner.logIn` öffnet im selben Browserkontext die Adresse aus dem KeePass-Eintrag der Rolle und meldet mit
+dem Adapter der Webseite an, wie ein Lauf es tut. Erst danach startet `record(page)` den Recorder und schreibt als
+ersten Schritt `navigate` zur erreichten Seite. Während der Anmeldung ist kein Recorder in der Seite: Die Glasfläche
+seiner Werkzeugleiste (`x-pw-glass`, oben in der Mitte) fing in Firefox den Klick des Adapters auf „Anmelden“ ab
+(CI: „x-pw-glass intercepts pointer events“).
 
 Sitzungsprotokoll (`SessionLog`, Datei `*.session.jsonl`): eine JSON-Zeile je Eintrag, sofort auf die Platte
 geschrieben. Bricht die App ab, bleibt alles bis zur letzten ganzen Zeile lesbar; eine abgeschnittene letzte Zeile

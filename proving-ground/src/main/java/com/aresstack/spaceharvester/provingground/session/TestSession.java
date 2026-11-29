@@ -20,14 +20,20 @@ import java.util.function.Consumer;
  * half-typed value (the first digits of a one-time code) is no value of the role yet, so no placeholder would hide it.
  * The step waits until another step, a feedback, a remark or the end comes; its time is that of its last report.</p>
  *
- * <p>Start it before the first page opens (Playwright records the page opening too). It begins paused, so the login
- * by the website's adapter is not recorded; {@link #record()} starts the recording proper.</p>
+ * <p>Start it before the login; the recorder starts only with {@link #record}, after the website's adapter logged in.
+ * Its toolbar ({@code x-pw-overlay} with the glass {@code x-pw-glass}) lies over the top middle of every page and
+ * catches the pointer: on a login page whose button stands there, the adapter's click never arrives (seen in Firefox
+ * in CI: „x-pw-glass intercepts pointer events“). Without the recorder the login page stays as the application
+ * shows it.</p>
  */
 public final class TestSession implements AutoCloseable {
 
     private final SessionLog log;
     private final Clock clock;
-    private final Recorder recorder;
+    private final BrowserContext context;
+    /** The recorder, from {@link #record} on; null before. */
+    private Recorder recorder;
+    private Consumer<String> notices = notice -> { };
     private final Consumer<SessionEntry> written;
     private final Consumer<IOException> broken;
     private final Placeholders placeholders;
@@ -44,10 +50,7 @@ public final class TestSession implements AutoCloseable {
         this.placeholders = placeholders;
         this.written = written == null ? entry -> { } : written;
         this.broken = broken == null ? failure -> { } : broken;
-        this.recorder = Recorder.start(context, new TestCase("Sitzung"), RecorderOptions.defaults());
-        recorder.pause();
-        recorder.onStep(step -> reported(new SessionEntry.Action(clock.millis(), placeholders.apply(step),
-                recorder.pageUrl(step.pageGuid()))));
+        this.context = context;
     }
 
     /**
@@ -69,16 +72,34 @@ public final class TestSession implements AutoCloseable {
      * at its address, as a step {@code navigate} (a section cut from here opens that address first).
      */
     public void record(com.microsoft.playwright.Page page) {
+        if (recorder != null) {
+            return;
+        }
         if (page != null && !page.isClosed()) {
             String url = page.url();
             String guid = Recorder.pageGuid(page);
             write(new SessionEntry.Action(clock.millis(), TestStep.navigate(guid, url)
                     .withCode("page.navigate(" + TestStep.javaString(url) + ");"), url));
         }
-        recorder.resume();
+        Recorder started = Recorder.start(context, new TestCase("Sitzung"), RecorderOptions.defaults());
+        started.onNotice(notices);
+        started.onStep(step -> reported(new SessionEntry.Action(clock.millis(), placeholders.apply(step),
+                started.pageUrl(step.pageGuid()))));
+        recorder = started;
     }
 
-    /** The recorder, to wait in ({@link Recorder#pump}) or, in tests, to collect ({@link Recorder#processPending}). */
+    /** Hears what the recorder did not take over (a typed value without its text), from {@link #record} on. */
+    public void onNotice(Consumer<String> listener) {
+        notices = listener == null ? notice -> { } : listener;
+        if (recorder != null) {
+            recorder.onNotice(notices);
+        }
+    }
+
+    /**
+     * The recorder, to wait in ({@link Recorder#pump}) or, in tests, to collect ({@link Recorder#processPending}); null
+     * before {@link #record}.
+     */
     public Recorder recorder() {
         return recorder;
     }
@@ -108,7 +129,9 @@ public final class TestSession implements AutoCloseable {
         if (ended) {
             return;
         }
-        recorder.stop();
+        if (recorder != null) {
+            recorder.stop();
+        }
         ended = true;
         write(new SessionEntry.Ended(clock.millis()));
         placeholders.forget();

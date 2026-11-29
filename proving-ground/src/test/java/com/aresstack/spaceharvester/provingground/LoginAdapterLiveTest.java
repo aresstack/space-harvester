@@ -54,6 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -532,7 +533,9 @@ class LoginAdapterLiveTest {
             com.microsoft.playwright.Page page = new ProjectRunner().logIn(project, sb, context, vault,
                     RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
             assertEquals(1, logins.get(), "logged in by the adapter");
-            session.recorder().processPending();
+            // no recorder while the adapter logs in: the glass of its toolbar caught the click on the login button
+            // (Firefox in CI: „x-pw-glass intercepts pointer events“)
+            assertNull(session.recorder(), "the recorder starts with record()");
             session.record(page);
             page.getByText("Formular").click();
             page.waitForURL("**/formular");
