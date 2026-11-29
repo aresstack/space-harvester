@@ -285,12 +285,14 @@ public final class BrowserMcpTools {
 
     private static McpToolContribution search(McpToolHandler handler) {
         return McpToolContribution.of(SEARCH,
-                "Search the web with the search engines of this chat (in a search browser of its own; your tabs "
-                        + "stay as they are) and return the hits: id: title — address, then the snippet. Open hits with "
+                "Search the web with the search engines of this chat (in tabs of this browser that close again; "
+                        + "your tabs stay as they are) and return the hits: id: title — address, then the snippet. "
+                        + "Search for exactly what the user asked: never add words of your own (no organisation, place "
+                        + "or guessed context). Open hits with "
                         + NAVIGATE + " or several at once with " + OPEN_MANY + ". For a search inside one website "
                         + "use that site's own search field (" + CONTROLS + ", " + ACT + ").",
                 handler,
-                McpToolParameter.string(PARAM_QUERY, true, "The search terms."),
+                McpToolParameter.string(PARAM_QUERY, true, "The search terms: the user's own words, nothing added."),
                 McpToolParameter.stringArray(PARAM_ENGINES, false, "Search engine ids for this search only; "
                         + "default the configured engines."));
     }

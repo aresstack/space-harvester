@@ -1,22 +1,15 @@
 package com.aresstack.spaceharvester.deck.files.sharepoint.windows;
 
 import com.aresstack.spaceharvester.deck.files.sharepoint.WebDavLogin;
+import com.aresstack.spaceharvester.deck.files.windows.WindowsCommand;
 
 import java.time.Duration;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Anmeldung an SharePoint über den Windows-Dienst „WebClient“ wie {@code SharePointAuthenticator} in MainframeMate:
@@ -38,7 +31,7 @@ public final class NetUseLogin implements WebDavLogin {
 
     /** @param timeout Frist für „net use“, bei jedem Aufruf neu gelesen */
     public NetUseLogin(java.util.function.Supplier<Duration> timeout) {
-        this(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win"), timeout);
+        this(WindowsCommand.isWindows(), timeout);
     }
 
     NetUseLogin(boolean windows) {
@@ -58,7 +51,7 @@ public final class NetUseLogin implements WebDavLogin {
         if (!windows) {
             return Outcome.failed("SharePoint über WebDAV geht nur unter Windows (Dienst „WebClient“).");
         }
-        Run run = netUse(List.of("net", "use", root(uncPath)), null, timeout.get());
+        WindowsCommand.Result run = WindowsCommand.run(List.of("net", "use", root(uncPath)), null, timeout.get());
         if (run.ok() || exists(uncPath)) {
             return Outcome.ok();
         }
@@ -77,7 +70,7 @@ public final class NetUseLogin implements WebDavLogin {
             return Outcome.credentialsNeeded("Bitte einen Benutzer angeben.");
         }
         List<String> command = new ArrayList<>(List.of("net", "use", root(uncPath), "*", "/user:" + user.strip()));
-        Run run = netUse(command, password, timeout.get());
+        WindowsCommand.Result run = WindowsCommand.run(command, password, timeout.get());
         if (run.ok() || exists(uncPath)) {
             return Outcome.ok();
         }
@@ -112,61 +105,6 @@ public final class NetUseLogin implements WebDavLogin {
             return Files.exists(Path.of(uncPath));
         } catch (InvalidPathException | SecurityException e) {
             return false;
-        }
-    }
-
-    private record Run(int exit, String output) {
-
-        boolean ok() {
-            return exit == 0;
-        }
-
-        String reason(String fallback) {
-            String text = output == null ? "" : output.strip();
-            if (text.isEmpty()) {
-                return fallback + ".";
-            }
-            String first = text.lines().filter(l -> !l.isBlank()).findFirst().orElse(text);
-            return fallback + ": " + first.strip();
-        }
-    }
-
-    private static Run netUse(List<String> command, char[] password, Duration timeout) {
-        try {
-            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-            try (OutputStream in = process.getOutputStream()) {
-                if (password != null) {
-                    byte[] bytes = new String(password).getBytes(Charset.defaultCharset());
-                    in.write(bytes);
-                    in.write(System.lineSeparator().getBytes(Charset.defaultCharset()));
-                    java.util.Arrays.fill(bytes, (byte) 0);
-                }
-            }
-            // Ausgabe nebenher lesen: Hängt „net use“ mit offener Ausgabe, greift trotzdem die Zeitgrenze.
-            CompletableFuture<byte[]> output = new CompletableFuture<>();
-            Thread.ofVirtual().name("net-use-output").start(() -> {
-                try (InputStream out = process.getInputStream()) {
-                    output.complete(out.readAllBytes());
-                } catch (IOException e) {
-                    output.complete(new byte[0]);
-                }
-            });
-            if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
-                return new Run(-1, "keine Antwort von „net use“");
-            }
-            byte[] text;
-            try {
-                text = output.get(5, TimeUnit.SECONDS);
-            } catch (ExecutionException | TimeoutException e) {
-                text = new byte[0];
-            }
-            return new Run(process.exitValue(), new String(text, Charset.defaultCharset()));
-        } catch (IOException e) {
-            return new Run(-1, "„net use“ ließ sich nicht starten (" + e.getClass().getSimpleName() + ")");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new Run(-1, "abgebrochen");
         }
     }
 }

@@ -58,15 +58,55 @@ class JUnitExportTest {
         assertTrue(source.contains("page.navigate(v(\"{{start}}login\"));"), source);
         assertTrue(source.contains(".fill(v(\"{{secret.Passwort}}\"));"), source);
         assertTrue(source.contains("Page page1 = page.waitForPopup(() -> {"), source);
-        assertFalse(source.contains("screenshots."), source);
+        // the screenshot comparison stays (Nachtrag 1b, C): through the field Space Harvester sets, else a comment says
+        assertTrue(source.contains(JUnitExport.SCREENSHOT_NOTE + "\n      if (screenshots != null) {\n        "
+                + JUnitExport.CLASS_SCREENSHOT + "\"start\""), source);
+        assertTrue(source.contains("private static final String BROWSER = \"firefox\";"), source);
         assertFalse(source.contains("com.aresstack"), "ohne Proving Ground lauffähig: " + source);
         assertTrue(source.contains(".fill(v(\"{{otp()}}\"));"), source);
         assertTrue(source.contains("new GoogleAuthenticator("), "Einmalcodes mit googleauth: " + source);
         assertFalse(source.contains("Mac.getInstance"), "keine eigene TOTP-Rechnung: " + source);
-        assertEquals(1, result.notExported().size(), result.notExported().toString());
-        assertTrue(result.notExported().get(0).contains("Bildvergleich"));
+        assertTrue(result.notExported().isEmpty(), result.notExported().toString());
 
         assertEquals("", compile(result), source);
+    }
+
+    /** Recording into a Java class: a screenshot comparison goes in only when the class can take it. */
+    @Test
+    void aScreenshotStepGoesIntoAClassWithTheFieldAndIsNamedNotTakenOverWithout() {
+        List<TestStep> steps = List.of(TestStep.assertScreenshot("p", null, "start"));
+        String without = JUnitExport.snippet(steps, "public class A { }");
+        assertTrue(without.contains("Bildvergleich (die Klasse hat kein Feld screenshots)"), without);
+        String with = JUnitExport.snippet(steps, "public class A {\n  public static java.util.function.Function<String,"
+                + " java.util.function.BiConsumer<String, java.util.function.Supplier<byte[]>>> screenshots;\n"
+                + "  private static final String BROWSER = \"chromium\";\n}");
+        assertTrue(with.contains("if (screenshots != null) {\n  " + JUnitExport.CLASS_SCREENSHOT + "\"start\""), with);
+    }
+
+    @Test
+    void eachStepKnowsTheLineItsCodeStartsOn() {
+        TestCase joined = new TestCase("Zeilen", List.of(
+                step("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}\");"),
+                step("click", "page.locator(\"#eins\").click();"),
+                step("click", "page.locator(\"#zwei\").click();")));
+        JUnitExport.Result result = JUnitExport.export(joined, List.of("sb", "sb", "pr"),
+                new JUnitExport.Launch(false, "chrome", ""));
+        String[] lines = result.source().split("\n", -1);
+        assertEquals(3, result.stepLines().size());
+        assertTrue(lines[result.stepLines().get(0) - 1].contains("Page page = context.newPage();"), result.source());
+        assertTrue(lines[result.stepLines().get(1) - 1].contains("#eins"), result.source());
+        assertTrue(lines[result.stepLines().get(2) - 1].contains("#zwei"), result.source());
+        assertFalse(result.source().contains("\u0001"), "no marks are left");
+    }
+
+    @Test
+    void recordedStepsGoIntoJavaWithAFreshPageNameWhenThePageExists() {
+        String existing = "Page page = context.newPage();\npage.navigate(v(\"{{start}}\"));\n";
+        String snippet = JUnitExport.snippet(List.of(
+                step("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}neu\");"),
+                step("click", "page.locator(\"#ok\").click();")), existing);
+        assertEquals("Page page_2 = context.newPage();\npage_2.navigate(v(\"{{start}}neu\"));\n"
+                + "page_2.locator(\"#ok\").click();\n", snippet);
     }
 
     @Test

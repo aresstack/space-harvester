@@ -39,7 +39,7 @@ public final class FlowLabels {
      *
      * @param length       Höchstlänge der Beschriftung im Knoten in Zeichen (Überschrift eines Blocks, Frage, Zweig,
      *                     Zweck eines Aufrufs)
-     * @param detailLength Höchstlänge einer Erklärung in der Erklärbox neben dem Diagramm (wenige Sätze)
+     * @param detailLength Höchstlänge einer Erklärung im Textfeld „Erklärungen“ unter dem Diagramm (wenige Sätze)
      * @param lineWidth    so viele Zeichen höchstens je Zeile im Knoten, danach wird am Wortende umbrochen
      */
     public record Layout(int length, int detailLength, int lineWidth) {
@@ -67,7 +67,7 @@ public final class FlowLabels {
     static final String BLOCK_TITLE_PURPOSE = "Abschnitt eines Großrechner-Programms. Gib eine kurze Überschrift in "
             + "einfachem Deutsch, wozu dieser Abschnitt da ist (z. B. \"Zugang prüfen\" oder \"Sendung "
             + "vorbereiten\"). " + EXPLAIN_RULE;
-    /** Erklärung eines Blocks (Erklärbox neben dem Diagramm). */
+    /** Erklärung eines Blocks (Textfeld „Erklärungen“ unter dem Diagramm). */
     static final String BLOCK_PURPOSE = "Abschnitt eines Großrechner-Programms. Erkläre einem Einsteiger, der diese "
             + "Sprache nicht kennt, in wenigen einfachen Sätzen, wozu dieser Abschnitt da ist und was er im Ablauf "
             + "erreicht. " + EXPLAIN_RULE;
@@ -91,16 +91,17 @@ public final class FlowLabels {
             + "Stelle aufgerufen wird und was dadurch im Ablauf erreicht wird. " + EXPLAIN_RULE;
 
     /**
-     * Was zu einem Knoten gehört: eine Überschrift, die Quelltextzeilen und mit KI die Erklärung, die auch in der
-     * Erklärbox steht. Beim Klick auf den Knoten erscheint das im Detailbereich.
+     * Was zu einem Knoten gehört: eine Überschrift, die Quelltextzeilen und mit KI der kurze Titel samt Nummer. Die
+     * Erklärung steht nicht im Diagramm, sondern im eigenen Textfeld „Erklärungen“ unter derselben Nummer (Angelo
+     * 28.11.2026); sie wird erst nach dem Zeichnen erfragt.
      *
-     * @param heading     Überschrift (etwa „Zeilen 12–30“ oder „SATZSW – aufgerufen mit …“)
-     * @param code        Quelltext, den der Knoten zusammenfasst
-     * @param purpose     Zweck der Erklärung (für eine Nachfrage im Chat)
-     * @param number      Nummer der Erklärung in der Erklärbox, 0 ohne Erklärung
-     * @param explanation Erklärung der KI, {@code null} ohne
+     * @param heading Überschrift (etwa „Zeilen 12–30“ oder „SATZSW – aufgerufen mit …“)
+     * @param code    Quelltext, den der Knoten zusammenfasst
+     * @param purpose Zweck der Erklärung
+     * @param number  Nummer des Schritts (im Knoten vor dem Titel), 0 ohne KI-Titel
+     * @param title   kurzer Titel der KI, {@code null} ohne
      */
-    public record Detail(String heading, String code, String purpose, int number, String explanation) {
+    public record Detail(String heading, String code, String purpose, int number, String title) {
     }
 
     private static final Pattern BRANCH = Pattern.compile(
@@ -204,73 +205,23 @@ public final class FlowLabels {
             return null;
         }
         String title = ask(code, titlePurpose, false);
-        // Beide Fragen immer stellen, auch wenn die Überschrift ausbleibt: In der Sammelrunde für parallele Anfragen
-        // (ParallelLabels) antwortet noch keine, gestellt werden müssen trotzdem beide.
-        String explanation = detailPurpose == null ? null : explain(code, detailPurpose);
         int number = 0;
-        if (title != null && explanation != null) {
+        String plain = title;
+        if (title != null) {
             Detail known = id == null ? null : details.get(id);
             number = known != null && known.number() > 0 ? known.number()
                     : details.values().stream().mapToInt(Detail::number).max().orElse(0) + 1;
             title = mark(number) + " " + title;
         }
         if (id != null) {
-            details.put(id, new Detail(heading, code.strip(), detailPurpose, number,
-                    number == 0 ? null : explanation));
+            details.put(id, new Detail(heading, code.strip(), detailPurpose, number, plain));
         }
         return title;
     }
 
-    /** Die Erklärung der KI zum Zweck {@code purpose} in höchstens {@link Layout#detailLength()} Zeichen. */
-    private String explain(String code, String purpose) {
-        if (!ai()) {
-            return null;
-        }
-        try {
-            String answer = ai.describe(code, layout.detailLength(), purpose);
-            return answer == null || answer.isBlank() ? null : answer.trim();
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
-    /** Nummer einer Erklärung: ① bis ⑳, danach (21), (22) … */
+    /** Nummer eines Schritts: ① bis ⑳, danach (21), (22) … */
     public static String mark(int number) {
         return number >= 1 && number <= 20 ? String.valueOf((char) ('\u2460' + number - 1)) : "(" + number + ")";
-    }
-
-    /**
-     * Die Erklärbox (Angelo 28.11.2026): eine freistehende gelbe Box neben dem Diagramm, ohne Linien zu den Knoten.
-     * Jede Erklärung trägt die Nummer, die auch vor dem Titel ihres Knotens steht. Leer, wenn es keine Erklärung gibt
-     * (ohne KI oder wenn die KI nicht antwortete).
-     */
-    public String notes() {
-        List<Detail> explained = details.values().stream().filter(d -> d.number() > 0)
-                .sorted(java.util.Comparator.comparingInt(Detail::number)).toList();
-        if (explained.isEmpty()) {
-            return "";
-        }
-        StringBuilder out = new StringBuilder();
-        out.append("  classDef erklaerung fill:#fff8c4,stroke:#c9b458,color:#333\n");
-        out.append("  subgraph erklaerungen [\"Erklärungen\"]\n");
-        out.append("    direction TB\n");
-        for (Detail d : explained) {
-            out.append("    erklaerung_").append(d.number()).append("[\"")
-                    .append(noteText(mark(d.number()) + " " + d.explanation())).append("\"]:::erklaerung\n");
-        }
-        // Unsichtbare Verbindungen nur innerhalb der Box: hält die Erklärungen in ihrer Reihenfolge untereinander
-        for (int i = 1; i < explained.size(); i++) {
-            out.append("    erklaerung_").append(explained.get(i - 1).number()).append(" ~~~ erklaerung_")
-                    .append(explained.get(i).number()).append('\n');
-        }
-        out.append("  end\n");
-        return out.toString();
-    }
-
-    private static String noteText(String text) {
-        return text.replace("#", "＃").replace("\"", "＂").replace("&", "＆").replace("<", "＜").replace(">", "＞")
-                .replace("|", "｜").replace("`", "｀").replace("\\", "＼").replace("[", "［").replace("]", "］")
-                .replaceAll("\\s+", " ").trim();
     }
 
     /** Was beim Klick auf einen Knoten im Detailbereich steht, je Mermaid-ID des Knotens. */

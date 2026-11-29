@@ -17,6 +17,8 @@ public final class VisualAction {
     private final DocumentEditor editor;
     private final EditorSessions editors;
     private final IconButton button;
+    private final IconButton options;
+    static final String OPTIONS = "Weitere Einstellungen des Diagramms (Mindmap-Tiefe, Neu zeichnen)";
     private DiagramView view;
     private boolean active;
 
@@ -25,6 +27,14 @@ public final class VisualAction {
         this.editors = editors;
         this.button = editor.addAction(SHOW, VisualIcons.eye(), e -> toggle());
         button.getAccessibleContext().setAccessibleName("Visuell");
+        // Pfeil neben dem Auge: selten gebrauchte Einstellungen der Diagramm-Ansicht, nur solange sie offen ist
+        this.options = editor.addAction(OPTIONS, com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.chevronDown(),
+                e -> {
+                    if (view != null) {
+                        view.showOptions(optionsButton());
+                    }
+                });
+        options.getAccessibleContext().setAccessibleName("Weitere Einstellungen des Diagramms");
         refresh();
         editor.onLanguageChanged(this::refresh);
     }
@@ -90,6 +100,65 @@ public final class VisualAction {
         return current != null && current.ask(question, excerpt, reference);
     }
 
+    /**
+     * Was der Diagramm-Podcast vom Space Harvester braucht (Angelo 28.11.2026); das Hauptfenster schließt es an. Alles
+     * außer {@link #available()}, {@link #key} und {@link #publish} liest Dateien oder fragt den Core, nie auf dem EDT.
+     */
+    public interface ProgramPodcasts {
+
+        /** Chat-Modell und Sprachausgabe eingerichtet. */
+        boolean available();
+
+        String key(String programId);
+
+        java.util.Optional<com.aresstack.spaceharvester.application.podcast.Podcast> podcast(
+                com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program);
+
+        com.aresstack.spaceharvester.application.jobs.JobStatus start(
+                com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program);
+
+        java.util.Optional<String> transcript(
+                com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program);
+
+        java.util.Optional<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Scene> scene(
+                com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program, int topic);
+
+        com.aresstack.spaceharvester.application.observe.Subscription subscribe(String key, Runnable listener);
+
+        com.aresstack.spaceharvester.application.observe.Subscription subscribeJobs(
+                com.aresstack.spaceharvester.application.jobs.JobListener listener);
+
+        /** Meldet ein Ereignis der App (die Zeitleiste über der Suchleiste). */
+        void publish(com.aresstack.spaceharvester.app.event.ApplicationEvent<?> event);
+    }
+
+    private static volatile ProgramPodcasts podcasts;
+
+    /** Schließt den Diagramm-Podcast an (beim Start des Hauptfensters); {@code null} = kein Podcast. */
+    public static void podcasts(ProgramPodcasts port) {
+        podcasts = port;
+    }
+
+    static ProgramPodcasts podcasts() {
+        return podcasts;
+    }
+
+    private static volatile java.util.function.Supplier<com.aresstack.spaceharvester.app.speech.ReadAloudBinding>
+            speech = () -> null;
+
+    /**
+     * Schließt die Sprachausgabe der App an (dieselbe wie Lesebereich und Chat, damit immer nur eine Stimme spricht)
+     * für das Vorlesen der Erklärung eines angeklickten Blocks.
+     */
+    public static void speech(
+            java.util.function.Supplier<com.aresstack.spaceharvester.app.speech.ReadAloudBinding> bindings) {
+        speech = bindings == null ? () -> null : bindings;
+    }
+
+    static com.aresstack.spaceharvester.app.speech.ReadAloudBinding speech() {
+        return speech.get();
+    }
+
     /** Hängt den Knopf an einen Editor (auch für Tests). */
     public static VisualAction attach(DocumentEditor editor, EditorSessions editors) {
         return new VisualAction(editor, editors);
@@ -97,6 +166,7 @@ public final class VisualAction {
 
     private void refresh() {
         button.setVisible(active || DiagramView.applies(editor));
+        options.setVisible(active);
     }
 
     void toggle() {
@@ -125,6 +195,7 @@ public final class VisualAction {
             }
         });
         editor.showInCenter(view);
+        refresh();
         view.generate();
     }
 
@@ -140,5 +211,9 @@ public final class VisualAction {
 
     IconButton button() {
         return button;
+    }
+
+    IconButton optionsButton() {
+        return options;
     }
 }

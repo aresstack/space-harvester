@@ -124,6 +124,12 @@ public final class MainWindow implements AppContext.Navigator {
     private static final java.util.List<String> SIDE_MODES = java.util.List.of(SIDE_CHAT, SIDE_JOBS, SIDE_ANALYSES);
     static final String ANALYSES_TOOLTIP = "Analysen zur Auswahl links ein- oder ausklappen";
     private com.aresstack.spaceharvester.app.ui.content.AnalysesSidebar analysesSidebar;
+    /** Die Analysen im Command Deck: die Programmanalyse des gezeigten Editors (Angelo 28.11.2026). */
+    private final com.aresstack.spaceharvester.app.ui.content.ProgramAnalyses programAnalyses =
+            new com.aresstack.spaceharvester.app.ui.content.ProgramAnalyses();
+    /** Die Analysen der Perspektiven ohne offene Datei. */
+    private final com.aresstack.spaceharvester.app.ui.content.NoAnalyses noAnalyses =
+            new com.aresstack.spaceharvester.app.ui.content.NoAnalyses();
 
     /** Die rechte Seitenleiste zeigt entweder den Chat oder die Aufträge (Angelo 22.11.2026). */
     private final java.awt.CardLayout sideModes = new java.awt.CardLayout();
@@ -415,6 +421,8 @@ public final class MainWindow implements AppContext.Navigator {
             return new com.aresstack.spaceharvester.app.ui.deck.visual.DiagramLabels.Target(
                     runtime.workspace().aiChat(use), model, null, budget, null, settings.ai().parallel());
         });
+        // Diagramm-Podcast (Angelo 28.11.2026): derselbe Erklär-Podcast wie bei den Seiten, mit dem Programm als Stoff.
+        com.aresstack.spaceharvester.app.ui.deck.visual.VisualAction.podcasts(new ProgramPodcastPort(context));
         statusView = new StatusView(context);
         sources = new SourcesView(context);
         content = new ContentView(context);
@@ -573,7 +581,7 @@ public final class MainWindow implements AppContext.Navigator {
 
             @Override
             public void windowClosing(WindowEvent event) {
-                if (confirmUnsaved(frame) && confirmClose(frame)) {
+                if (confirmExit(frame)) {
                     WindowPlacement.remember(frame);
                     programShortcut.close();
                     programSearch.cancel();
@@ -667,7 +675,9 @@ public final class MainWindow implements AppContext.Navigator {
         east.add(toolsSlot);
         east.add(trailing);
         east.add(administration);
-        east.add(Dialogs.closeButton(new ComicWindowHoldCloseButton(Comic.PALETTE, minimize, close, 24)));
+        // Kurzer Druck minimiert, Gedrückthalten fragt „wirklich beenden?“; die Haltezeit ist einstellbar (HoldTimes).
+        east.add(Dialogs.closeButton(new ComicWindowHoldCloseButton(Comic.PALETTE, minimize, close, 24,
+                () -> HoldTimes.shared().get(HoldTimes.Value.CLOSE))));
         top.setOpaque(false);
         top.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Comic.LINE),
                 BorderFactory.createEmptyBorder(8, 16, 8, 10)));
@@ -777,6 +787,11 @@ public final class MainWindow implements AppContext.Navigator {
             }
         });
         analysesSidebar.enlargeButton().addActionListener(e -> chatLarge(!chatLarge));
+        // Die Analysen beziehen sich immer auf die Datei der aktiven Perspektive: im Command Deck auf den gezeigten
+        // Editor, nie auf die Seite, die im Space Harvester offen ist (Angelo 28.11.2026).
+        if (commandDeck != null) {
+            com.aresstack.spaceharvester.app.ui.deck.DeckProgramAnalyses.bind(commandDeck, programAnalyses);
+        }
         sideDeck.setBackground(Comic.SURFACE);
         sideDeck.add(chatSidebar, SIDE_CHAT);
         sideDeck.add(activities.component(), SIDE_JOBS);
@@ -840,10 +855,10 @@ public final class MainWindow implements AppContext.Navigator {
         rightRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(chatSplit, sideSwitch, edges,
                 edges.right()).spanning();
         // Leiste und Kugeln sitzen auf dem Trenner je auf Höhe ihres eigenen Bereichs.
-        sidePearls.centres(tool -> {
+        sidePearls.spans(tool -> {
             JComponent area = sidePearls.pearl(tool) ? pearlArea(tool) : sideDeck;
             return sideShown() && sideStack.shown().contains(area) && (sidePearls.pearl(tool) || chatOpen)
-                    ? area.getY() + area.getHeight() / 2 : null;
+                    ? new int[] {area.getY(), area.getY() + area.getHeight()} : null;
         });
         sidePearls.onLayout(() -> rightRail.rests());
         sideStack.onLayout(() -> {
@@ -913,18 +928,31 @@ public final class MainWindow implements AppContext.Navigator {
             // Dieselben Ränder wie der Explorer, damit die Fußleisten untereinander in einer Flucht stehen.
             explorer.area(tab).setBorder(side.getBorder());
         }
-        leftPearls.centres(tool -> {
+        leftPearls.spans(tool -> {
             com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane host = leftHost();
             java.awt.Component own = primaryOf(host);
             java.awt.Component area = leftPearls.pearl(tool) ? pearlArea(tool) : own;
             return area != null && host.stack().shown().contains(area) && host.getDividerSize() > 0
-                    && (area != own || !host.isLeftCollapsed()) ? area.getY() + area.getHeight() / 2 : null;
+                    && (area != own || !host.isLeftCollapsed())
+                    ? new int[] {area.getY(), area.getY() + area.getHeight()} : null;
         });
         // Jede Perspektive mit eigener linker Leiste hat in der Knopfleiste ihr Symbol; es klappt sie auf und zu.
         leftPearls.tool(PANE_TOOL, Glyph.SIDEBAR, PANE_TIP);
         stage.putClientProperty(com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.HOST,
                 (Runnable) this::refreshDrawerToggle);
         leftPearls.onLayout(() -> leftRail.rests());
+        // Zurück in der Leiste zeigt sie den Reiter, dessen Bereich eben noch offen war.
+        leftPearls.onAttach((tool, wasOpen) -> {
+            if (wasOpen && viewNames.containsKey(tool) && seatedViews != null) {
+                // Hielt nur diese Kugel die Leiste offen, klappt sie für den zurückgekehrten Reiter wieder auf.
+                if (leftHost().isLeftCollapsed()) {
+                    leftHost().openLeft();
+                }
+                seatedViews.show(viewNames.get(tool));
+                placeLeft();
+                placeExplorerSwitch();
+            }
+        });
         split.onPrimary(this::placeLeft);
         arrange(perspectives.current() == null ? null : perspectives.current().id());
         // Die wiederhergestellte Anordnung gilt auch für die Bereiche: Jeder steht in der Leiste seines Rands.
@@ -936,6 +964,18 @@ public final class MainWindow implements AppContext.Navigator {
         leftPearls.onChange(this::sideChanged);
         sidePearls.onSeats(this::rememberSeats);
         leftPearls.onSeats(this::rememberSeats);
+        // Eine mit der Knopfleiste gefügte Kugel öffnet ihren Bereich: Der Bereich der Leiste geht dafür zu, denn
+        // in einer Leiste ist höchstens einer offen (Angelo 28.11.2026).
+        sidePearls.onRailYield(() -> {
+            if (chatOpen && !sidePearls.pearl(switchOf(sideMode))) {
+                sideOpen(false, sideMode);
+            }
+        });
+        leftPearls.onRailYield(() -> {
+            if (!leftHost().isLeftCollapsed()) {
+                toggleDrawer();
+            }
+        });
         if (WindowSizes.recallInt(LEFT_OPEN_KEY, 1) == 0) {
             collapseDrawer();
         }
@@ -985,7 +1025,11 @@ public final class MainWindow implements AppContext.Navigator {
         // den linken Fensterrand, und ein Klick dort klappt sie wieder auf (Angelo 27.11.2026).
         explorer.view.onAgain(name -> toggleDrawer());
         explorer.view.onSelect(name -> {
-            if (leftHost().isLeftCollapsed() && (explorerDrawer() || PANE_TOOL.equals(name))) {
+            if (viewNames.containsKey(name) && seatedViews != null) {
+                seatedViews.show(viewNames.get(name));
+            }
+            if (leftHost().isLeftCollapsed()
+                    && (explorerDrawer() || PANE_TOOL.equals(name) || viewNames.containsKey(name))) {
                 toggleDrawer();
             }
         });
@@ -1168,9 +1212,117 @@ public final class MainWindow implements AppContext.Navigator {
                 : SIDE_ANALYSES.equals(mode) ? analysesSidebar : chatSidebar;
     }
 
-    /** Der Bereich, den eine Kugel öffnet, gleich von welcher Leiste ihr Werkzeug stammt. */
+    /** Der Bereich, den eine Kugel öffnet, gleich von welcher Leiste ihr Werkzeug stammt; ohne Bereich {@code null}. */
     private JComponent pearlArea(String tool) {
-        return sideTool(tool) ? sideArea(sideModeOf(tool)) : explorer.area(tool);
+        if (sideTool(tool)) {
+            return sideArea(sideModeOf(tool));
+        }
+        String view = viewNames.get(tool);
+        if (view == null) {
+            return explorer.area(tool);
+        }
+        // Während die Kugeln einer verlassenen Leiste heimkehren, hat ihr Reiter keinen Bereich mehr.
+        return seatedViews == null ? null : seatedViews.area(view);
+    }
+
+    /** Trennt die Art einer Leiste vom Namen ihres Reiters im Namen des Werkzeugs, etwa „Datasets · Gliederung“. */
+    private static final String VIEW_SEPARATOR = " · ";
+
+    /** Je Werkzeug eines Reiters ({@link SideViews}) dessen Name in seiner Leiste. */
+    private final java.util.Map<String, String> viewNames = new java.util.HashMap<>();
+    /** Je Werkzeug eines Reiters die Art seiner Leiste. */
+    private final java.util.Map<String, String> viewKinds = new java.util.HashMap<>();
+    /** Die Reiter, deren herausgezogene Bereiche gerade an den Rändern stehen; ohne solche Leiste {@code null}. */
+    private com.aresstack.spaceharvester.app.ui.controls.SideViews seatedViews;
+
+    /** Die Reiter der linken Leiste, die gerade gilt; {@code null}, wenn sie keine für die Knopfleiste hat. */
+    private com.aresstack.spaceharvester.app.ui.controls.SideViews leftViews() {
+        if (split == null || perspectives == null || explorerDrawer()) {
+            return null;
+        }
+        var host = leftHost();
+        return host == split ? null : host.views();
+    }
+
+    private static String viewTool(com.aresstack.spaceharvester.app.ui.controls.SideViews views, String name) {
+        return views.kind() + VIEW_SEPARATOR + name;
+    }
+
+    /** Meldet die Reiter einer Art von Leiste einmal als Werkzeuge der linken Kette an. */
+    private void knowViews(com.aresstack.spaceharvester.app.ui.controls.SideViews views) {
+        if (views == null || viewKinds.containsValue(views.kind())) {
+            return;
+        }
+        for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : views.views()) {
+            String tool = viewTool(views, view.name());
+            viewNames.put(tool, view.name());
+            viewKinds.put(tool, views.kind());
+            leftPearls.tool(tool, view.icon(), view.tip());
+            if (view.fixed()) {
+                leftPearls.keep(tool);
+            }
+        }
+    }
+
+    /**
+     * Die Reiter der Leiste, die gerade gilt, stehen dort, wo ihr Werkzeug steht: als Kugel in ihrem eigenen Bereich
+     * am Rand der Kugel, sonst in der Leiste. Gilt eine andere Leiste (anderer Bereich, andere Sitzung), kehren die
+     * Reiter der alten in sie zurück.
+     */
+    private void seatViews() {
+        com.aresstack.spaceharvester.app.ui.controls.SideViews views = leftViews();
+        if (seatedViews != null && seatedViews != views) {
+            com.aresstack.spaceharvester.app.ui.controls.SideViews old = seatedViews;
+            old.onViews(null);
+            for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : old.views()) {
+                if (!view.fixed()) {
+                    JComponent area = old.area(view.name());
+                    if (area.getParent() != null) {
+                        area.getParent().remove(area);
+                    }
+                    old.standalone(view.name(), false);
+                }
+            }
+        }
+        seatedViews = views;
+        if (views == null) {
+            return;
+        }
+        views.onViews(() -> {
+            if (!seating) {
+                refreshDrawerToggle();
+            }
+        });
+        seating = true;
+        try {
+            seatActive(views);
+        } finally {
+            seating = false;
+        }
+    }
+
+    /** Solange die Reiter gestellt werden, melden sie ihren Wechsel nicht zurück. */
+    private boolean seating;
+
+    private void seatActive(com.aresstack.spaceharvester.app.ui.controls.SideViews views) {
+        for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : views.views()) {
+            String tool = viewTool(views, view.name());
+            boolean out = leftPearls.pearl(tool);
+            views.standalone(view.name(), out);
+            if (out) {
+                JComponent area = views.area(view.name());
+                com.aresstack.spaceharvester.app.ui.controls.AreaStack home =
+                        leftPearls.host(tool) == leftPearls ? leftHostStack() : sideStack;
+                if (area.getParent() != home) {
+                    seat(area, home);
+                    // Neu an diesem Rand: mit dem Höhenanteil, den der Reiter zuletzt hatte.
+                    Integer share = viewShares().get(tool);
+                    if (share != null) {
+                        home.share(area, share / (double) SHARE_SCALE);
+                    }
+                }
+            }
+        }
     }
 
     /** Stellt einen Bereich in den Stapel seines Rands. */
@@ -1222,6 +1374,7 @@ public final class MainWindow implements AppContext.Navigator {
         }
         // Die herausgezogenen Hälften des Explorers stehen ebenso am Rand ihrer Kugel, sonst in seinem Stapel.
         if (leftPearls != null) {
+            seatViews();
             for (String tab : explorer.standaloneTabs()) {
                 if (leftPearls.pearl(tab)) {
                     seat(explorer.area(tab), leftPearls.host(tab) == leftPearls ? leftHostStack() : sideStack);
@@ -1243,7 +1396,7 @@ public final class MainWindow implements AppContext.Navigator {
                 if (chatOpen || sidePearls.openPearls().isEmpty()) {
                     areas.add(sideDeck);
                 }
-            } else if (sidePearls.open(unit)) {
+            } else if (sidePearls.open(unit) && pearlArea(unit) != null) {
                 areas.add(pearlArea(unit));
             }
         }
@@ -1276,7 +1429,7 @@ public final class MainWindow implements AppContext.Navigator {
                 if (own != null && (!any || !host.isLeftCollapsed())) {
                     areas.add(own);
                 }
-            } else if (leftPearls.open(unit)) {
+            } else if (leftPearls.open(unit) && pearlArea(unit) != null) {
                 areas.add(pearlArea(unit));
             }
         }
@@ -1467,6 +1620,52 @@ public final class MainWindow implements AppContext.Navigator {
             text.append(text.length() > 0 ? "," : "").append(Math.round(stack.share(area) * SHARE_SCALE));
         }
         AppState.shared().put(key, text.toString());
+        rememberViewShares(stack);
+    }
+
+    /** Je Werkzeug eines Reiters ({@link #viewNames}) sein Höhenanteil als Kugel, etwa {@code "Datasets · Gliederung=1250"}. */
+    static final String VIEW_SHARES_KEY = "sidebar.views.shares";
+    private static final String VIEW_SHARES_SEPARATOR = ";";
+    private java.util.Map<String, Integer> viewShares;
+
+    /** Die gemerkten Höhenanteile der Reiter, die als Kugel stehen; Unlesbares entfällt. */
+    private java.util.Map<String, Integer> viewShares() {
+        if (viewShares == null) {
+            viewShares = new java.util.LinkedHashMap<>();
+            String text = AppState.shared().get(VIEW_SHARES_KEY);
+            for (String part : text == null ? new String[0] : text.split(VIEW_SHARES_SEPARATOR)) {
+                int at = part.lastIndexOf('=');
+                try {
+                    if (at > 0) {
+                        viewShares.put(part.substring(0, at), Integer.parseInt(part.substring(at + 1).trim()));
+                    }
+                } catch (NumberFormatException unreadable) {
+                    // Ein unlesbarer Anteil bleibt gleich groß wie die anderen.
+                }
+            }
+        }
+        return viewShares;
+    }
+
+    /** Merkt die Höhenanteile der Reiter, die als Kugel in {@code stack} stehen. */
+    private void rememberViewShares(com.aresstack.spaceharvester.app.ui.controls.AreaStack stack) {
+        if (seatedViews == null) {
+            return;
+        }
+        boolean any = false;
+        for (com.aresstack.spaceharvester.app.ui.controls.SideViews.View view : seatedViews.views()) {
+            String tool = viewTool(seatedViews, view.name());
+            if (!view.fixed() && leftPearls.pearl(tool) && seatedViews.area(view.name()).getParent() == stack) {
+                viewShares().put(tool, (int) Math.round(stack.share(seatedViews.area(view.name())) * SHARE_SCALE));
+                any = true;
+            }
+        }
+        if (any) {
+            StringBuilder text = new StringBuilder();
+            viewShares().forEach((tool, share) -> text.append(text.length() > 0 ? VIEW_SHARES_SEPARATOR : "")
+                    .append(tool).append('=').append(share));
+            AppState.shared().put(VIEW_SHARES_KEY, text.toString());
+        }
     }
 
     private void recallShares(com.aresstack.spaceharvester.app.ui.controls.AreaStack stack, JComponent own,
@@ -1560,7 +1759,26 @@ public final class MainWindow implements AppContext.Navigator {
     private void offerLeft() {
         boolean drawer = explorerDrawer();
         boolean own = !drawer && leftHost() != split;
-        leftPearls.offer(tool -> PANE_TOOL.equals(tool) ? own : drawer);
+        com.aresstack.spaceharvester.app.ui.controls.SideViews views = leftViews();
+        knowViews(views);
+        leftPearls.offer(tool -> {
+            String kind = viewKinds.get(tool);
+            if (kind != null) {
+                return views != null && kind.equals(views.kind()) && views.offered(viewNames.get(tool));
+            }
+            // Eine Leiste mit eigenen Reitern braucht das eine Symbol „Seitenleiste“ nicht.
+            return PANE_TOOL.equals(tool) ? own && views == null : drawer;
+        });
+    }
+
+    /**
+     * Wofür die Anordnung der Kugeln gemerkt wird: je Perspektive und, wo die linke Leiste eigene Reiter hat, je Art
+     * dieser Leiste (ihre Reiter gibt es nur dort).
+     */
+    private String arrangeKey() {
+        com.aresstack.spaceharvester.app.ui.controls.SideViews views = leftViews();
+        String perspective = perspectives.current().id();
+        return views == null ? perspective : perspective + "." + views.kind();
     }
 
     /**
@@ -1573,12 +1791,14 @@ public final class MainWindow implements AppContext.Navigator {
         boolean own = !drawer && host != split;
         offerLeft();
         if (own) {
-            // Die Leiste einer anderen Perspektive: ihr eines Symbol zeigt, ob sie offen ist.
+            // Die Leiste einer anderen Perspektive: Ihr Symbol zeigt, ob sie offen ist, und mit eigenen Reitern,
+            // welchen sie zeigt.
+            com.aresstack.spaceharvester.app.ui.controls.SideViews views = host.views();
             explorer.view.vertical(true);
             if (host.isLeftCollapsed()) {
                 explorer.view.clear();
             } else {
-                explorer.view.show(PANE_TOOL);
+                explorer.view.show(views == null ? PANE_TOOL : viewTool(views, views.shown()));
             }
         } else if (drawer && split.isLeftCollapsed()) {
             explorer.switchAway();
@@ -1771,6 +1991,12 @@ public final class MainWindow implements AppContext.Navigator {
         if (switcher == null || split == null || perspectives == null) {
             return;
         }
+        if (leftPearls != null && perspectives.current() != null && !arranging
+                && !arrangeKey().equals(arrangedFor)) {
+            // Eine Leiste anderer Art gilt (anderer Bereich des Command Deck): Ihre Reiter haben ihre eigene Anordnung.
+            arrange(arrangeKey());
+            sideChanged();
+        }
         placeExplorerSwitch();
         if (explorerDrawer()) {
             switcher.sidebarElsewhere();
@@ -1825,6 +2051,9 @@ public final class MainWindow implements AppContext.Navigator {
             chatSidebar.chat().toolScope(deck ? commandDeck::chatScope : null, deck ? commandDeck::chatHints : null);
         }
         stageCards.show(stage, next.id());
+        if (analysesSidebar != null) {
+            analysesSidebar.use(analysesOf(next));
+        }
         if (!harvester) {
             // Stand und Aktionen der Bereiche gehören zum Space Harvester; Aufträge und Copyright bleiben.
             // Eine Perspektive mit eigenem Stand zeigt ihn an derselben Stelle.
@@ -1856,6 +2085,24 @@ public final class MainWindow implements AppContext.Navigator {
         refreshDrawerToggle();
         top.revalidate();
         top.repaint();
+    }
+
+    /** Worauf sich die Analysen rechts in dieser Perspektive beziehen. */
+    private com.aresstack.spaceharvester.app.ui.content.AnalysesSource analysesOf(Perspective perspective) {
+        if (Perspectives.HARVESTER.equals(perspective.id())) {
+            return analysesSidebar.harvester();
+        }
+        return Perspectives.COMMAND_DECK.equals(perspective.id()) ? programAnalyses : noAnalyses;
+    }
+
+    /** Für Tests: die Programmanalyse des Command Deck. */
+    com.aresstack.spaceharvester.app.ui.content.ProgramAnalyses programAnalyses() {
+        return programAnalyses;
+    }
+
+    /** Für Tests: die Analysen-Leiste rechts. */
+    com.aresstack.spaceharvester.app.ui.content.AnalysesSidebar analysesSidebar() {
+        return analysesSidebar;
     }
 
     /** Die Perspektiven (für Tests und künftige Aufrufer). */
@@ -2483,10 +2730,27 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     /** Fragt nach, wenn Dokumente im Editor des Command Deck ungespeicherte Änderungen haben. */
-    private boolean confirmUnsaved(JFrame frame) {
+    static final String EXIT_TITLE = "Space Harvester beenden?";
+    static final String EXIT_QUESTION = "Space Harvester wirklich beenden?";
+
+    /**
+     * Jedes Beenden fragt nach (✕ gedrückt halten, Alt+F4, Taskleiste; Angelo 28.11.2026): Wer das ✕ gedrückt hält,
+     * muss die Maustaste loslassen und neu klicken, statt dass das Loslassen ein Fenster dahinter (etwa Firefox) trifft.
+     * Ungespeicherte Dokumente und laufende Aufträge nennt ihre eigene Rückfrage; gibt es keine, kommt die schlichte.
+     */
+    private boolean confirmExit(JFrame frame) {
+        Boolean unsaved = confirmUnsaved(frame);
+        if (unsaved != null) {
+            return unsaved && confirmClose(frame, false);
+        }
+        return confirmClose(frame, true);
+    }
+
+    /** Rückfrage zu ungespeicherten Dokumenten; {@code null}, wenn es keine gibt. */
+    private Boolean confirmUnsaved(JFrame frame) {
         java.util.List<String> unsaved = commandDeck.unsavedDocuments();
         if (unsaved.isEmpty()) {
-            return true;
+            return null;
         }
         String names = String.join(", ", unsaved.subList(0, Math.min(unsaved.size(), 5)))
                 + (unsaved.size() > 5 ? " …" : "");
@@ -2495,18 +2759,24 @@ public final class MainWindow implements AppContext.Navigator {
                 + " ungespeicherte Änderungen. Space Harvester wirklich beenden und die Änderungen verwerfen?");
     }
 
-    private boolean confirmClose(JFrame frame) {
+    /**
+     * Rückfrage zu laufenden Aufträgen; ohne laufende Aufträge nur die schlichte Frage, wenn {@code always}, sonst
+     * {@code true} (es wurde schon gefragt).
+     */
+    private boolean confirmClose(JFrame frame, boolean always) {
         AppRuntime runtime = context.runtime();
-        if (runtime == null) {
-            return true;
+        long running = 0;
+        if (runtime != null) {
+            try {
+                running = runtime.workspace().jobs().stream().filter(j -> !j.state().terminal()).count();
+            } catch (RuntimeException e) {
+                running = 0;
+            }
         }
-        long running;
-        try {
-            running = runtime.workspace().jobs().stream().filter(j -> !j.state().terminal()).count();
-        } catch (RuntimeException e) {
-            running = 0;
+        if (running == 0) {
+            return !always || Dialogs.confirm(frame, EXIT_TITLE, EXIT_QUESTION);
         }
-        return running == 0 || Dialogs.confirm(frame, "Space Harvester beenden?", "Space Harvester wirklich beenden? "
+        return Dialogs.confirm(frame, EXIT_TITLE, EXIT_QUESTION + " "
                 + Texts.count(running, "Auftrag läuft", "Aufträge laufen")
                 + " noch. Beim Beenden werden sie unterbrochen: Hintergrundaufträge setzen beim nächsten Start "
                 + "fort, die übrigen werden abgebrochen und ihr Ergebnis bleibt unbestätigt.");

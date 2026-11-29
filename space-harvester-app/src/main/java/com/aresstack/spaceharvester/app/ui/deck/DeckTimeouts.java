@@ -4,6 +4,7 @@ import com.aresstack.spaceharvester.app.settings.NumberSetting;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.deck.betaview.http.HttpBetaViewServer;
 import com.aresstack.spaceharvester.deck.files.sharepoint.windows.NetUseLogin;
+import com.aresstack.spaceharvester.deck.files.windows.MappedDriveReconnect;
 
 import java.time.Duration;
 import java.util.Map;
@@ -31,7 +32,11 @@ public final class DeckTimeouts {
                 HttpBetaViewServer.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400),
         SHAREPOINT_LOGIN("sharepoint-login-seconds", "SharePoint-Anmeldung über „net use“ (Sekunden)",
                 "So lange darf die Anmeldung an einer SharePoint-Bibliothek über WebDAV dauern",
-                NetUseLogin.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400);
+                NetUseLogin.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400),
+        NETWORK_DRIVE("network-drive-seconds", "Netzlaufwerk wiederherstellen über „net use“ (Sekunden)",
+                "So lange darf das Wiederherstellen eines getrennten Netzlaufwerks im Bereich Dateien je Schritt "
+                        + "dauern (gespeicherten Pfad lesen, neu verbinden)",
+                MappedDriveReconnect.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400);
 
         private final String key;
         private final String label;

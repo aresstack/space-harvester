@@ -4,6 +4,7 @@ import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
+import com.aresstack.spaceharvester.app.ui.controls.Tables;
 import com.aresstack.spaceharvester.provingground.model.Check;
 import com.aresstack.spaceharvester.provingground.model.Scope;
 import com.aresstack.spaceharvester.provingground.model.ScopeEntry;

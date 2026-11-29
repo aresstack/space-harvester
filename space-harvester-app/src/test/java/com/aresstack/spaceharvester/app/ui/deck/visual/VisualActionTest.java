@@ -110,7 +110,7 @@ class VisualActionTest {
                 assertThat(javax.swing.SwingUtilities.isDescendingFrom(tool, view)).isFalse();
             }
             assertThat(java.util.Arrays.stream(view.barTools())
-                    .filter(c -> c instanceof com.aresstack.spaceharvester.app.ui.IconButton)).hasSize(6);
+                    .filter(c -> c instanceof com.aresstack.spaceharvester.app.ui.IconButton)).hasSize(7); // + Podcast-Ansicht
             fixture.action.toggle();
             return null;
         });

@@ -77,6 +77,17 @@ class NdvWorkspaceTest {
         NdvAnalysisSettings.forgetAnalyses();
     }
 
+    private static void collectTips(java.awt.Component component, java.util.List<String> tips) {
+        if (component instanceof javax.swing.AbstractButton button && button.getToolTipText() != null) {
+            tips.add(button.getToolTipText());
+        }
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                collectTips(child, tips);
+            }
+        }
+    }
+
     private static void flush() throws Exception {
         SwingUtilities.invokeAndWait(() -> { });
         SwingUtilities.invokeAndWait(() -> { });
@@ -155,6 +166,54 @@ class NdvWorkspaceTest {
         assertThat(browser.objectsLoading()).isFalse();
         assertThat(AppState.shared().get(NdvBrowser.LIBRARY_KEY)).isEqualTo("LAGER");
 
+        // Angelo 28.11.2026: Das Feld „Objekt filtern“ steht mit Trichter und Namens-Ausdruck rechts neben der
+        // Adresszeile in deren Zeile, nicht mehr oben in der Reiterleiste.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.Container bar = browser.pathField().getParent().getParent();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), bar)).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), browser.tools())).isFalse();
+            java.util.List<String> beside = new java.util.ArrayList<>();
+            collectTips(bar, beside);
+            assertThat(beside).anyMatch(tip -> tip.contains("Arten")).anyMatch(tip -> tip.contains("Ausdruck"));
+            java.util.List<String> above = new java.util.ArrayList<>();
+            collectTips(browser.tools(), above);
+            assertThat(above).noneMatch(beside::contains);
+        });
+        // Angelo 29.11.2026: Die Navigation steht links, die Mitte gehört dem Lesen. Die Objekte liegen in der
+        // Seitenleiste unter der aufklappbaren Zeile der Bibliothek, die Werkzeuge im Fuß der Leiste.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.Container side = SwingUtilities.getAncestorOfClass(
+                    EditorSideBar.class, browser.navigation());
+            assertThat(side).isNotNull();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.tools(), side)).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.pathField(), side)).isFalse();
+            // Das Tippen im Filter oben hat die Liste aufgeklappt; zugeklappt bleiben die Objekte allein.
+            assertThat(browser.librariesOpen()).isTrue();
+            browser.librariesOpen(false);
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isFalse();
+            browser.librariesOpen(true);
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
+            browser.librariesOpen(false);
+        });
+        // Review zu #1829: Mit den Pfeiltasten gewählt, bleibt die Liste der Bibliotheken stehen (sonst verlöre sie
+        // den Fokus), und der Fuß ist in beiden Ansichten gleich breit, weil Gruppen auf/zu in der Kopfzeile stehen.
+        SwingUtilities.invokeAndWait(() -> {
+            java.awt.event.KeyEvent down = new java.awt.event.KeyEvent(browser.libraryFilter(),
+                    java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
+                    java.awt.event.KeyEvent.VK_DOWN, java.awt.event.KeyEvent.CHAR_UNDEFINED);
+            for (java.awt.event.KeyListener listener : browser.libraryFilter().getKeyListeners()) {
+                listener.keyPressed(down);
+            }
+            assertThat(browser.librariesOpen()).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
+            browser.librariesOpen(false);
+            int width = browser.tools().getPreferredSize().width;
+            browser.viewToggle().select("Nach Art");
+            assertThat(browser.tools().getPreferredSize().width).isEqualTo(width);
+            browser.viewToggle().select("Liste");
+        });
         SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("*N0"));
         assertThat(browser.visibleObjects()).containsExactly("LAGERN01");
         SwingUtilities.invokeAndWait(() -> {
@@ -605,6 +664,19 @@ class NdvWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> browser.bookmarkStar().doClick());
         assertThat(new NdvNavigatorState().bookmarks("10.0.0.7"))
                 .containsExactly(new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("SYSTEM", ""));
+        // Angelo 28.11.2026: Die Lesezeichen stehen auch als Reiter „Favoriten“ in der Seitenleiste (als Kugel
+        // herausziehbar); ein Klick öffnet die Bibliothek.
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(browser.favorites().labels()).containsExactly("SYSTEM");
+            browser.selectSide(NdvBrowser.SIDE_FAVORITES);
+            assertThat(browser.sideTab()).isEqualTo(NdvBrowser.SIDE_FAVORITES);
+            browser.openLibrary("LAGER");
+        });
+        flush();
+        SwingUtilities.invokeAndWait(() -> browser.favorites().open(0));
+        flush();
+        assertThat(browser.visibleObjects()).containsExactly("MENU");
+        SwingUtilities.invokeAndWait(() -> browser.selectSide(NdvBrowser.SIDE_LIBRARIES));
         SwingUtilities.invokeAndWait(() -> browser.openBookmark(
                 new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("KASSE", "KASSE001.NSP")));
         flush();

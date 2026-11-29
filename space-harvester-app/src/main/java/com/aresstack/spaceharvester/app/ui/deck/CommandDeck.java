@@ -45,6 +45,7 @@ public final class CommandDeck {
     private final TerminalSessions sessions;
     private final CardLayout cards = new CardLayout();
     private final JPanel workspace = new JPanel(cards);
+    private final ShownEditor shownEditor = new ShownEditor(workspace);
     /**
      * Die Fußleiste wie im Space Harvester: links die Lupe (Strg+F), mittig die Bedienelemente des Bereichs. Jeder
      * Bereich hat seine eigene Leiste mit eigenem Suchtext (Angelo 24.11.2026: gemeinsame Klasse, nie gemeinsame
@@ -159,7 +160,9 @@ public final class CommandDeck {
                 () -> DeckTimeouts.shared().get(DeckTimeouts.Value.BETAVIEW)),
                 connecting), accounts);
         files = new FilesWorkspace(new com.aresstack.spaceharvester.deck.files.FileBrowser(
-                new com.aresstack.spaceharvester.deck.files.local.LocalFileSource(() -> sharedFolders.get()),
+                new com.aresstack.spaceharvester.deck.files.local.LocalFileSource(() -> sharedFolders.get(),
+                        new com.aresstack.spaceharvester.deck.files.windows.MappedDriveReconnect(
+                                () -> DeckTimeouts.shared().get(DeckTimeouts.Value.NETWORK_DRIVE))),
                 connecting), editors, new com.aresstack.spaceharvester.deck.files.local.LocalDocumentStore(),
                 new com.aresstack.spaceharvester.app.deck.DocumentPreviewStore(),
                 new com.aresstack.spaceharvester.deck.files.sharepoint.SharePointAccess(
@@ -408,6 +411,11 @@ public final class CommandDeck {
                 key += "/" + folder;
             }
         }
+        if (sent == DeckArea.NDV || sent == DeckArea.FTP || sent == DeckArea.FILES) {
+            // Die Programmanalyse des gezeigten Editors, dieselbe wie in der Analysen-Leiste rechts.
+            extra = new com.aresstack.spaceharvester.app.chat.ProgramReadingChatTools(extra,
+                    () -> DeckProgramAnalyses.shownProgram(this));
+        }
         JComponent activeView = shown;
         com.aresstack.spaceharvester.app.chat.DeckChatTools tools =
                 new com.aresstack.spaceharvester.app.chat.DeckChatTools(() -> activeView, stillShown, extra);
@@ -506,6 +514,16 @@ public final class CommandDeck {
 
     public com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane activeSidebar() {
         return com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.activeIn(workspace);
+    }
+
+    /** Der Editor, der im Command Deck gerade zu sehen ist (Dateien, FTP, NDV); leer, wenn keiner. */
+    public java.util.Optional<com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor> shownEditor() {
+        return shownEditor.current();
+    }
+
+    /** Meldet, wenn ein anderer Editor zu sehen ist oder keiner mehr. */
+    public void onShownEditor(Runnable observer) {
+        shownEditor.onChange(observer);
     }
 
     public void onSidebarChanged(Runnable observer) {

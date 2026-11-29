@@ -194,6 +194,238 @@ class PearlStringTest {
         });
     }
 
+    /**
+     * Angelo 28.11.2026: Keine vorgegebene Höhe. Eine Kugel bleibt, wo sie losgelassen wird; die Plätze tauschen erst,
+     * wenn sie eine andere überspringt; ihr offener Bereich schiebt sie mit, und sie bleibt, wenn er zurückgeht. Die
+     * Kugeln stehen immer in der Reihenfolge ihrer Bereiche, nie überkreuzt.
+     */
+    @Test
+    void ballsStayWhereTheyAreDroppedAndOnlyTheirOrderCounts() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            threeTools();
+            dock.detach(CHAT, 1);
+            dock.detach(JOBS, 2);
+            java.util.Map<String, int[]> areas = new java.util.HashMap<>();
+            dock.spans(areas::get);
+            int width = dock.column().getPreferredSize().width;
+            Runnable stretched = () -> {
+                dock.column().setSize(width, 600);
+                layoutAll(dock.column());
+            };
+            stretched.run();
+            Component chat = dock.button(CHAT).getParent();
+            Component jobs = dock.button(JOBS).getParent();
+            int half = chat.getHeight() / 2;
+            assertThat(chat.getY()).isLessThan(jobs.getY());
+
+            // Über der anderen Kugel losgelassen: nichts tauscht, die Kugel bleibt auf der Höhe des Loslassens.
+            int above = jobs.getY() - 30;
+            dock.drop(CHAT, new Point(5, above));
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL, CHAT, JOBS);
+            assertThat(chat.getY() + half).isCloseTo(above, org.assertj.core.data.Offset.offset(1));
+            int dropped = chat.getY();
+            stretched.run();
+            assertThat(chat.getY()).as("sie springt nicht").isEqualTo(dropped);
+
+            // Unter der anderen losgelassen: Sie überspringt sie, die Plätze tauschen; die andere bleibt, wo sie war.
+            int jobsAt = jobs.getY();
+            dock.drop(CHAT, new Point(5, 570));
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL, JOBS, CHAT);
+            assertThat(chat.getY() + half).isCloseTo(570, org.assertj.core.data.Offset.offset(1));
+            assertThat(jobs.getY()).isEqualTo(jobsAt);
+
+            // Offene Bereiche: Jede Kugel steht neben ihrem; wer schon daneben steht, rührt sich nicht.
+            dock.open(JOBS, true);
+            dock.open(CHAT, true);
+            areas.put(JOBS, new int[] {200, 400});
+            areas.put(CHAT, new int[] {400, 600});
+            stretched.run();
+            assertThat(jobs.getY() + jobs.getHeight()).as("an den unteren Rand ihres Bereichs geschoben")
+                    .isEqualTo(400);
+            assertThat(chat.getY() + half).isCloseTo(570, org.assertj.core.data.Offset.offset(1));
+            // Der Trenner geht hoch und nimmt die Kugel mit; geht er zurück, bleibt sie.
+            areas.put(JOBS, new int[] {200, 300});
+            areas.put(CHAT, new int[] {300, 600});
+            stretched.run();
+            assertThat(jobs.getY() + jobs.getHeight()).isEqualTo(300);
+            areas.put(JOBS, new int[] {200, 400});
+            areas.put(CHAT, new int[] {400, 600});
+            stretched.run();
+            assertThat(jobs.getY() + jobs.getHeight()).as("sie bleibt, wo der Trenner sie hingeschoben hat")
+                    .isEqualTo(300);
+            assertThat(chat.getY() + half).isCloseTo(570, org.assertj.core.data.Offset.offset(1));
+
+            // Nie überkreuzt: Eine geschlossene Kugel, deren Platz weiter unten war, steht nach dem Umordnen über
+            // der, die in der Reihenfolge nach ihr kommt.
+            dock.open(CHAT, false);
+            areas.remove(CHAT);
+            dock.order(CHAT, 1);
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL, CHAT, JOBS);
+            assertThat(chat.getY() + chat.getHeight()).isLessThanOrEqualTo(jobs.getY());
+            assertThat(rail.getY() + rail.getHeight()).isLessThanOrEqualTo(chat.getY());
+
+            // Liegt ein offener Bereich ganz oben, bleibt über seiner Kugel Platz für die Gruppen vor ihr: Nichts
+            // liegt übereinander.
+            areas.put(JOBS, new int[] {0, 30});
+            stretched.run();
+            assertThat(rail.getY()).isGreaterThanOrEqualTo(0);
+            assertThat(rail.getY() + rail.getHeight()).isLessThanOrEqualTo(chat.getY());
+            assertThat(chat.getY() + chat.getHeight()).isLessThanOrEqualTo(jobs.getY());
+
+            // Eine Kugel vom anderen Rand: Ihre Höhe ist gemerkt, sobald sie hier angekommen ist.
+            SegmentedToggle otherRail = new SegmentedToggle();
+            PearlString other = new PearlString(otherRail);
+            other.tool("Fern", Glyph.STAR, "").tool("Nah", Glyph.TABLE, "");
+            List<String> remembered = new ArrayList<>();
+            dock.onSeats(() -> remembered.add(dock.seats()));
+            dock.settle(other, "Fern", new Point(5, 590));
+            assertThat(remembered).isNotEmpty();
+            assertThat(remembered.get(remembered.size() - 1)).contains(PearlString.GUEST + "0=");
+        });
+    }
+
+    /**
+     * Angelo 28.11.2026: Eine Kugel auf einer anderen abgelegt fügt beide zu einer Leiste, in der höchstens ein Bereich
+     * offen ist (waren beide offen, bleibt der obere). Das gilt auch für die Knopfleiste und eine Kugel vom anderen
+     * Rand, die nicht in sie hineingehört. Herausgezogen ist ein Symbol wieder eine eigene Kugel.
+     */
+    @Test
+    void aBallDroppedOnAnotherJoinsItToOneRailWithAtMostOneOpenArea() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            threeTools();
+            dock.detach(CHAT, 1);
+            dock.detach(JOBS, 2);
+            dock.open(CHAT, true);
+            dock.open(JOBS, true);
+            int width = dock.column().getPreferredSize().width;
+            Runnable stretched = () -> {
+                dock.column().setSize(width, 600);
+                layoutAll(dock.column());
+            };
+            stretched.run();
+            SegmentedToggle chat = (SegmentedToggle) dock.button(CHAT).getParent();
+            SegmentedToggle jobs = (SegmentedToggle) dock.button(JOBS).getParent();
+
+            // Die untere Kugel auf der unteren Hälfte der oberen abgelegt: eine Leiste, die obere bleibt offen.
+            dock.drop(JOBS, new Point(5, chat.getY() + chat.getHeight() - 2));
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL, CHAT, JOBS);
+            assertThat(dock.run(JOBS)).containsExactly(CHAT, JOBS);
+            assertThat(dock.open(CHAT)).isTrue();
+            assertThat(dock.open(JOBS)).as("in einer Leiste ist höchstens ein Bereich offen").isFalse();
+            assertThat(jobs.getY()).as("ohne Abstand untereinander").isEqualTo(chat.getY() + chat.getHeight());
+            assertThat(chat.joinedBelow()).isTrue();
+            assertThat(jobs.joinedAbove()).isTrue();
+            assertThat(dock.placement()).isEqualTo("R,0:1,+2:0");
+
+            // Umschalten: Die eine geht auf, die andere zu.
+            dock.button(JOBS).doClick();
+            assertThat(dock.open(JOBS)).isTrue();
+            assertThat(dock.open(CHAT)).isFalse();
+
+            // Ein neues Fenster stellt die gefügte Leiste wieder her.
+            SegmentedToggle otherRail = new SegmentedToggle();
+            PearlString other = new PearlString(otherRail);
+            other.tool(CHAT, Glyph.STAR, "").tool(ANALYSES, Glyph.TABLE, "").tool(JOBS, Glyph.CROSSHAIR, "");
+            other.restore(dock.placement());
+            assertThat(other.run(CHAT)).containsExactly(CHAT, JOBS);
+            assertThat(other.open(JOBS)).isTrue();
+
+            // Herausgezogen und daneben losgelassen: wieder zwei Kugeln.
+            dock.drop(JOBS, new Point(5, 560));
+            stretched.run();
+            assertThat(dock.run(JOBS)).containsExactly(JOBS);
+            assertThat(dock.run(CHAT)).containsExactly(CHAT);
+            assertThat(chat.joinedBelow()).isFalse();
+            assertThat(dock.placement()).isEqualTo("R,0:0,2:1");
+
+            // Eine Kugel vom anderen Rand, auf der Knopfleiste abgelegt, fügt sich mit ihr: Öffnet sie ihren
+            // Bereich, gibt die Leiste ihre Wahl ab, und wählt die Leiste, geht der Bereich der Kugel zu.
+            SegmentedToggle leftRail = new SegmentedToggle();
+            PearlString left = new PearlString(leftRail);
+            left.tool("Leiste", Glyph.SIDEBAR, "Leiste zeigen");
+            leftRail.vertical(true);
+            List<String> yielded = new ArrayList<>();
+            left.onRailYield(() -> {
+                yielded.add("zu");
+                leftRail.clear();
+            });
+            int leftWidth = left.column().getPreferredSize().width;
+            left.column().setSize(leftWidth, 600);
+            layoutAll(left.column());
+            leftRail.show("Leiste");
+            left.settle(dock, JOBS, new Point(5, leftRail.getY() + leftRail.getHeight() - 2));
+            left.column().setSize(leftWidth, 600);
+            layoutAll(left.column());
+            assertThat(left.run(JOBS)).containsExactly(PearlString.RAIL, JOBS);
+            assertThat(left.placement()).isEqualTo("R,+*2:0");
+            assertThat(left.open(JOBS)).as("die Leiste steht oben und bleibt gewählt").isFalse();
+            assertThat(yielded).isEmpty();
+            left.open(JOBS, true);
+            assertThat(yielded).containsExactly("zu");
+            leftRail.select("Leiste");
+            assertThat(left.open(JOBS)).isFalse();
+        });
+    }
+
+    /**
+     * Review zu #1827: Gefügt wird nur, wer auf der anderen Gruppe losgelassen wird, nicht daneben im Arbeitsbereich;
+     * ein Symbol aus der Mitte einer Leiste, daneben losgelassen, steht wieder für sich; und eine wiederhergestellte
+     * Leiste hat höchstens einen offenen Bereich.
+     */
+    @Test
+    void onlyADropOnTheGroupJoinsAndAPulledOutMiddleStandsAlone() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            threeTools();
+            dock.detach(CHAT, 1);
+            dock.detach(JOBS, 2);
+            dock.open(CHAT, true);
+            dock.open(JOBS, true);
+            int width = dock.column().getPreferredSize().width;
+            Runnable stretched = () -> {
+                dock.column().setSize(width, 600);
+                layoutAll(dock.column());
+            };
+            stretched.run();
+            SegmentedToggle chat = (SegmentedToggle) dock.button(CHAT).getParent();
+            SegmentedToggle jobs = (SegmentedToggle) dock.button(JOBS).getParent();
+
+            // Auf der Höhe der anderen Kugel, aber weit daneben: zwei Kugeln bleiben zwei.
+            dock.drop(JOBS, new Point(300, chat.getY() + chat.getHeight() - 2));
+            stretched.run();
+            assertThat(dock.run(JOBS)).containsExactly(JOBS);
+            assertThat(dock.open(JOBS)).isTrue();
+
+            // Drei Gruppen in einer Leiste; die mittlere daneben losgelassen, steht für sich, die anderen bleiben.
+            dock.join(JOBS, CHAT, true);
+            dock.join(PearlString.RAIL, JOBS, true);
+            stretched.run();
+            assertThat(dock.run(JOBS)).containsExactly(CHAT, JOBS, PearlString.RAIL);
+            dock.drop(JOBS, new Point(300, jobs.getY() + jobs.getHeight() / 2));
+            stretched.run();
+            assertThat(dock.run(JOBS)).containsExactly(JOBS);
+            assertThat(dock.run(CHAT)).containsExactly(CHAT, PearlString.RAIL);
+
+            // Wiederherstellen: Die Kugel über der Leiste ist offen, die Leiste bringt eine Wahl mit.
+            SegmentedToggle otherRail = new SegmentedToggle();
+            PearlString other = new PearlString(otherRail);
+            other.tool(CHAT, Glyph.STAR, "").tool(ANALYSES, Glyph.TABLE, "").tool(JOBS, Glyph.CROSSHAIR, "");
+            List<String> yielded = new ArrayList<>();
+            other.onRailYield(() -> {
+                yielded.add("zu");
+                otherRail.clear();
+            });
+            otherRail.show(ANALYSES);
+            other.restore("0:1,+R");
+            assertThat(other.run(CHAT)).containsExactly(CHAT, PearlString.RAIL);
+            assertThat(other.open(CHAT)).isTrue();
+            assertThat(yielded).as("die Leiste gibt ihre Wahl ab").containsExactly("zu");
+        });
+    }
+
     @Test
     void aBallMovesToTheStringOfTheOtherEdgeAndBack() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

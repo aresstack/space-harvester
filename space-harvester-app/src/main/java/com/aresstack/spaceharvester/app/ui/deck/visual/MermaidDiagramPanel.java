@@ -289,11 +289,19 @@ public class MermaidDiagramPanel extends JPanel {
      * Call this <em>before</em> starting any long-running generation work
      * so the user gets immediate visual feedback.
      */
+    /** Neuer Text des Wartehinweises, solange geladen wird (etwa der Fortschritt der KI-Beschriftung). */
+    public void setLoadingMessage(String message) {
+        if (loading && image == null) {
+            this.loadingMessage = message;
+            imagePanel.repaint();
+        }
+    }
+
     public void setLoading() {
         this.loading = true;
         this.image = null;
         this.renderError = false;
-        this.loadingMessage = "\u23F3 Initialisierung\u2026";
+        this.loadingMessage = "Initialisierung\u2026";
         imagePanel.repaint();
         statusLabel.setText("Wird geladen\u2026");
     }
@@ -325,7 +333,7 @@ public class MermaidDiagramPanel extends JPanel {
         this.image = null;
         this.tiledRenderer = null;
         this.tiledMode = false;
-        this.loadingMessage = "\u23F3 SVG wird erzeugt (Mermaid-Engine)\u2026";
+        this.loadingMessage = "SVG wird erzeugt (Mermaid-Engine)\u2026";
         imagePanel.repaint();
         statusLabel.setText("Rendering\u2026");
 
@@ -344,20 +352,20 @@ public class MermaidDiagramPanel extends JPanel {
 
                     // ── Phase 1: ensure the JS engine is warm ──
                     if (!renderer.isEngineWarm()) {
-                        publish("\u23F3 JS-Engine wird aufgew\u00E4rmt\u2026");
+                        publish("JS-Engine wird aufgew\u00E4rmt\u2026");
                         renderer.ensureWarm();
                     }
 
                     // ── Phase 2: actual Mermaid render (fast with warm engine) ──
-                    publish("\u23F3 Mermaid rendert Diagramm\u2026");
+                    publish("Mermaid rendert Diagramm\u2026");
                     String svgResult = renderer.renderToSvg(source);
                     if (svgResult == null || !svgResult.contains("<svg")) {
                         error = true;
                         return null;
                     }
-                    publish("\u23F3 Diagramm-Layout wird extrahiert\u2026");
+                    publish("Diagramm-Layout wird extrahiert\u2026");
                     renderedDiagram = DiagramLayoutExtractor.extract(svgResult);
-                    publish("\u23F3 SVG wird f\u00FCr Darstellung aufbereitet\u2026");
+                    publish("SVG wird f\u00FCr Darstellung aufbereitet\u2026");
                     renderedSvg = MermaidSvgFixup.fixForBatik(svgResult, source);
 
                     // ── Decide: tiled or single-image rendering ──
@@ -365,7 +373,7 @@ public class MermaidDiagramPanel extends JPanel {
                     double vbH = renderedDiagram.getViewBoxHeight();
                     if (vbW > TILED_THRESHOLD || vbH > TILED_THRESHOLD) {
                         // Large diagram → use tiled rendering
-                        publish("\u23F3 Kachel-Raster wird berechnet\u2026");
+                        publish("Kachel-Raster wird berechnet\u2026");
                         String dId = UUID.randomUUID().toString();
                         tiled = new TiledDiagramRenderer(renderedSvg, dId);
                         useTiled = true;
@@ -374,13 +382,13 @@ public class MermaidDiagramPanel extends JPanel {
                         int preRender = Math.min(all.size(), 6);
                         for (int i = 0; i < preRender; i++) {
                             DiagramTile t = all.get(i);
-                            publish("\u23F3 Vorschau-Kachel " + (i + 1) + "/" + preRender + " wird gerendert\u2026");
+                            publish("Vorschau-Kachel " + (i + 1) + "/" + preRender + " wird gerendert\u2026");
                             BufferedImage img = tiled.renderTile(t, 1, tileCache);
                             t.setImage(img, 1);
                         }
                     } else {
                         // Small diagram → render as single image (legacy path)
-                        publish("\u23F3 Bild wird gerastert\u2026");
+                        publish("Bild wird gerastert\u2026");
                         renderedImage = SvgRenderer.renderToBufferedImage(
                                 renderedSvg.getBytes("UTF-8"));
                         if (renderedImage == null) error = true;
@@ -446,7 +454,7 @@ public class MermaidDiagramPanel extends JPanel {
                 imagePanel.repaint();
                 updateZoomLabel();
                 if (error) {
-                    statusLabel.setText("\u26A0 Rendering fehlgeschlagen");
+                    statusLabel.setText("Rendering fehlgeschlagen");
                 } else {
                     int nodes = diagram != null ? diagram.getNodes().size() : 0;
                     int edges = diagram != null ? diagram.getEdges().size() : 0;
@@ -455,16 +463,77 @@ public class MermaidDiagramPanel extends JPanel {
                             : "";
                     statusLabel.setText(nodes + " Knoten, " + edges + " Kanten" + tileInfo
                             + (editable ? " \u2014 Rechtsklick: Verbindung ziehen" : "")
-                            + " \u2014 Mausrad: bl\u00E4ttern, Strg+Rad: Zoom, Ziehen: verschieben");
+                            + ". Mausrad: bl\u00E4ttern, Strg+Rad: Zoom, Ziehen: verschieben");
                 }
 
                 // In tiled mode, trigger async loading of visible tiles at current LOD
                 if (tiledMode) {
                     scheduleVisibleTileRefresh();
                 }
+                Runnable rendered = renderedListener;
+                if (!error && rendered != null) {
+                    rendered.run();
+                }
             }
         };
         worker.execute();
+    }
+
+    /** Wird nach jedem gelungenen Zeichnen gerufen (auf dem EDT); {@code null} = niemand. */
+    private Runnable renderedListener;
+
+    /**
+     * Wer erfährt, dass ein Diagramm fertig gezeichnet ist (etwa der Diagramm-Podcast, der danach einen Schritt
+     * markiert).
+     */
+    public void setRenderedListener(Runnable listener) {
+        this.renderedListener = listener;
+    }
+
+    /**
+     * Markiert die Knoten mit diesen IDs wie Suchtreffer: der erste ist gewählt (sein Detail erscheint wie nach einem
+     * Klick), die übrigen hell hinterlegt; das Diagramm rollt zum ersten, ohne die Vergrößerung zu ändern, außer er
+     * läge außerhalb. Leer hebt die Markierung auf.
+     *
+     * @return wie viele der Knoten es gibt
+     */
+    public int markNodes(List<String> ids) {
+        clearSearch();
+        if (diagram == null || ids == null || ids.isEmpty()) {
+            selectedNode = null;
+            imagePanel.repaint();
+            return 0;
+        }
+        List<DiagramNode> found = new ArrayList<DiagramNode>();
+        for (String id : ids) {
+            for (DiagramNode n : diagram.getNodes()) {
+                if (n instanceof SequenceFragment) continue;
+                if (id != null && id.equalsIgnoreCase(n.getId()) && !found.contains(n)) {
+                    found.add(n);
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            selectedNode = null;
+            imagePanel.repaint();
+            return 0;
+        }
+        DiagramNode first = found.get(0);
+        lastSearchResults = found;
+        lastSearchIndex = 0;
+        searchZoomDone = true;
+        selectedNode = first;
+        selectedEdge = null;
+        updateDetailArea();
+        updateEditPanel();
+        if (isNodeVisibleInViewport(first)) {
+            panToNode(first);
+        } else {
+            zoomToNode(first);
+        }
+        imagePanel.repaint();
+        if (nodeSelectionListener != null) nodeSelectionListener.onNodeSelected(first);
+        return found.size();
     }
 
     public String getMermaidSource() {
@@ -676,14 +745,14 @@ public class MermaidDiagramPanel extends JPanel {
 
             @Override
             protected void process(List<DiagramTile> chunks) {
-                statusLabel.setText("\u23F3 Kachel " + rendered.get() + "/" + totalToRender
+                statusLabel.setText("Kachel " + rendered.get() + "/" + totalToRender
                         + " gerendert (LOD " + lod + ")\u2026");
                 imagePanel.repaint();
             }
 
             @Override
             protected void done() {
-                statusLabel.setText("\u2713 " + totalToRender + " Kacheln geladen (LOD " + lod + ")");
+                statusLabel.setText("" + totalToRender + " Kacheln geladen (LOD " + lod + ")");
                 imagePanel.repaint();
             }
         };
@@ -793,11 +862,11 @@ public class MermaidDiagramPanel extends JPanel {
             return;
         }
         if (svg == null || svg.isEmpty()) {
-            statusLabel.setText("\u26A0 Kein SVG zum Neu-Rendern vorhanden");
+            statusLabel.setText("Kein SVG zum Neu-Rendern vorhanden");
             return;
         }
         statusLabel.setText("Neu rendern\u2026");
-        loadingMessage = "\u23F3 Bild wird in h\u00F6herer Aufl\u00F6sung gerastert\u2026";
+        loadingMessage = "Bild wird in h\u00F6herer Aufl\u00F6sung gerastert\u2026";
 
         final String currentSvg = this.svg;
         final double currentZoom = this.zoom;
@@ -839,12 +908,12 @@ public class MermaidDiagramPanel extends JPanel {
                         lastRefreshZoom = zoom;
                         updateZoomLabel();
                         imagePanel.repaint();
-                        statusLabel.setText("\u2713 Neu gerendert (" + baseW + "\u00D7" + baseH + " px)");
+                        statusLabel.setText("Neu gerendert (" + baseW + "\u00D7" + baseH + " px)");
                     } else {
-                        statusLabel.setText("\u26A0 Neu-Rendern fehlgeschlagen");
+                        statusLabel.setText("Neu-Rendern fehlgeschlagen");
                     }
                 } catch (Exception e) {
-                    statusLabel.setText("\u26A0 Neu-Rendern fehlgeschlagen");
+                    statusLabel.setText("Neu-Rendern fehlgeschlagen");
                 }
             }
         };
@@ -859,11 +928,11 @@ public class MermaidDiagramPanel extends JPanel {
         if (!tiledMode && image == null) {
             String msg;
             if (renderError) {
-                msg = "\u26A0 Rendering fehlgeschlagen";
+                msg = "Rendering fehlgeschlagen";
             } else if (loading) {
                 msg = (loadingMessage != null && !loadingMessage.isEmpty())
                         ? loadingMessage
-                        : "\u23F3 Diagramm wird geladen\u2026";
+                        : "Diagramm wird geladen\u2026";
             } else {
                 msg = "";
             }
@@ -883,7 +952,7 @@ public class MermaidDiagramPanel extends JPanel {
                 g.setColor(AppColors.of("app.MermaidDiagramPanel.mutedText"));
                 String msg2 = (loadingMessage != null && !loadingMessage.isEmpty())
                         ? loadingMessage
-                        : "\u23F3 Diagramm wird geladen\u2026";
+                        : "Diagramm wird geladen\u2026";
                 FontMetrics fm = g.getFontMetrics();
                 int x = Math.max(0, (imagePanel.getWidth() - fm.stringWidth(msg2)) / 2);
                 int y = (imagePanel.getHeight() + fm.getAscent()) / 2;
@@ -1013,7 +1082,7 @@ public class MermaidDiagramPanel extends JPanel {
                 if (tile.isRendering()) {
                     g2.setColor(AppColors.of("app.MermaidDiagramPanel.tileLoadingText"));
                     g2.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 11));
-                    String msg = "\u23F3";
+                    String msg = "\u2026";
                     FontMetrics fm = g2.getFontMetrics();
                     g2.drawString(msg, sx + (sw - fm.stringWidth(msg)) / 2,
                             sy + (sh + fm.getAscent()) / 2);
@@ -1459,8 +1528,8 @@ public class MermaidDiagramPanel extends JPanel {
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * Füllt den Detailbereich für einen angeklickten Knoten selbst (ID des Knotens); {@code true}, wenn er es getan
-     * hat, sonst zeigt das Panel die technischen Angaben des Knotens.
+     * Füllt den Detailbereich für einen angeklickten Knoten selbst (ID des Knotens, {@code null} bei einer Kante oder
+     * ohne Auswahl); {@code true}, wenn er es getan hat, sonst zeigt das Panel die technischen Angaben.
      */
     public void setNodeDetailHandler(java.util.function.Predicate<String> handler) {
         this.nodeDetailHandler = handler;
@@ -1469,7 +1538,9 @@ public class MermaidDiagramPanel extends JPanel {
     private java.util.function.Predicate<String> nodeDetailHandler;
 
     private void updateDetailArea() {
-        if (selectedNode != null && nodeDetailHandler != null && nodeDetailHandler.test(selectedNode.getId())) {
+        // Auch ohne gewählten Knoten (Kante, leere Auswahl) fragen: der Handler gibt dann seine Anzeige auf
+        if (nodeDetailHandler != null && nodeDetailHandler.test(selectedNode == null ? null : selectedNode.getId())
+                && selectedNode != null) {
             if (detailChangeListener != null) detailChangeListener.onDetailChanged();
             return;
         }

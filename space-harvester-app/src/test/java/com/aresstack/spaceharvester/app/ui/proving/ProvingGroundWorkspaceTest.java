@@ -7,6 +7,7 @@ import com.aresstack.spaceharvester.provingground.model.TestCaseEntry;
 import com.aresstack.spaceharvester.provingground.model.TestProject;
 import com.aresstack.spaceharvester.provingground.model.TestStep;
 import com.aresstack.spaceharvester.provingground.model.TestSuite;
+import com.aresstack.spaceharvester.provingground.run.ProjectRunner;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
 import org.junit.jupiter.api.Test;
@@ -92,7 +93,9 @@ class ProvingGroundWorkspaceTest {
         assertThat(exported.get().className()).isEqualTo("AnmeldenTest");
         assertThat(exported.get().source()).contains("try (Playwright playwright = Playwright.create())")
                 .doesNotContain("com.aresstack");
-        assertThat(exported.get().notExported()).anyMatch(note -> note.contains("Bildvergleich"));
+        // der Bildvergleich geht mit (Nachtrag 1b, C1), nur Schritte ohne Playwright-Code werden genannt
+        assertThat(exported.get().source()).contains("screenshots.apply(BROWSER).accept(\"Startseite\"");
+        assertThat(exported.get().notExported()).noneMatch(note -> note.contains("Bildvergleich"));
         Path target = directory.resolve("export/AnmeldenTest.java");
         Files.createDirectories(target.getParent());
         SwingUtilities.invokeAndWait(() -> workspace.get().writeExport(exported.get(), target));
@@ -310,11 +313,305 @@ class ProvingGroundWorkspaceTest {
             assertThat(workspace.get().shownCard()).isEqualTo(ProvingGroundWorkspace.PRECONDITIONS);
             tree.setSelectionRow(0);
         });
-        await(() -> workspace.get().viewTabs().tabs().names().contains(ProvingGroundWorkspace.USERS));
+        await(() -> workspace.get().viewTabs().tabs().names().contains(ProvingGroundWorkspace.WEBSITE));
         SwingUtilities.invokeAndWait(() -> assertThat(workspace.get().viewTabs().tabs().names()).containsExactly(
-                ProvingGroundWorkspace.HOOKS, ProvingGroundWorkspace.PRECONDITIONS, ProvingGroundWorkspace.USERS));
-        assertThat(ProvingGroundWorkspace.HELP_USERS).contains("Zusatzfeld „otp“").contains("„PIN“");
+                ProvingGroundWorkspace.HOOKS, ProvingGroundWorkspace.PRECONDITIONS, ProvingGroundWorkspace.WEBSITE));
+        assertThat(ProvingGroundWorkspace.HELP_WEBSITE).contains("Zusatzfeld „otp“").contains("„PIN“");
         assertThat(ProvingGroundWorkspace.HELP_PRECONDITIONS).contains("Vorbedingungen");
+    }
+
+    /**
+     * Angelo 28.11.2026 (ADR 0050, Schritt 1): Der Java-Code des gewählten Testfalls steht immer sichtbar in der Mitte;
+     * die erste Änderung macht ihn zum Java-Testfall mit eigener .java-Datei, Aufnahmen gehen an die Schreibmarke,
+     * Übersetzungsfehler stehen an ihrer Zeile.
+     */
+    @Test
+    void theJavaCodeOfTheChosenTestCaseIsShownAndItsFirstEditMakesItAJavaTestCase() throws Exception {
+        TestCase recorded = new TestCase("Anmelden", List.of(
+                coded("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}\");"),
+                coded("assertText", "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet\");")));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/login.jsonl"));
+        TestCase other = new TestCase("Abmelden", List.of(coded("openPage",
+                "Page page = context.newPage();\npage.navigate(\"{{start}}abmelden\");")));
+        TestCaseFile.write(other, directory.resolve("anmeldung/logout.jsonl"));
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("anmeldung", "Anmeldung", List.of(
+                        TestCaseEntry.of("login", "Anmelden", "anmeldung/login.jsonl"),
+                        TestCaseEntry.of("logout", "Abmelden", "anmeldung/logout.jsonl"))))), directory);
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 4);
+        CaseCode code = workspace.get().code();
+
+        // Die Anzeige folgt der Auswahl: ohne Testfall kein Code, mit Testfall sein JUnit-Export.
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(1));
+        await(() -> ProvingGroundWorkspace.HOOKS.equals(workspace.get().shownCard()));
+        assertThat(code.shown()).isFalse();
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> code.shown() && code.text().contains("public class AnmeldenTest"));
+        assertThat(code.text()).contains("page.navigate(v(\"{{start}}\"));");
+        assertThat(code.java()).isFalse();
+        assertThat(workspace.get().javaPlate().sentence()).isEmpty();
+        // Ein „?“: seine Hilfe erklärt den Java-Code und den gezeigten Reiter (UX 28.11.2026).
+        assertThat(workspace.get().shownHelp().popup().bodyText()).contains("Java-Code links")
+                .contains("{{secret.PIN}}");
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JTable table = workspace.get().stepsTable();
+            java.awt.Component cell = table.prepareRenderer(table.getCellRenderer(1, 3), 1, 3);
+            assertThat(((javax.swing.JComponent) cell).getToolTipText()).contains("#status");
+        });
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(3));
+        await(() -> code.text().contains("public class AbmeldenTest"));
+
+        // Ein Klick auf einen Schritt springt zu seiner Codezeile.
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> code.text().contains("public class AnmeldenTest") && workspace.get().steps().getRowCount() == 2);
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JTable table = workspace.get().stepsTable();
+            table.setRowSelectionInterval(1, 1);
+            javax.swing.text.JTextComponent area = textArea(code.editor());
+            String line = lineAt(area, area.getCaretPosition());
+            assertThat(line).contains("#status");
+        });
+
+        // Erste Änderung: der Testfall wird ein Java-Testfall, die Tabelle zeigt nur noch an.
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.text.JTextComponent area = textArea(code.editor());
+            area.setCaretPosition(area.getText().indexOf("page.navigate"));
+            area.replaceSelection("// von Hand\n      ");
+        });
+        workspace.get().flush();
+        await(() -> Files.exists(directory.resolve("anmeldung/AnmeldenTest.java")));
+        workspace.get().flush();
+        TestCaseEntry java = ProjectFile.read(directory).testCase("anmeldung/login");
+        assertThat(java.java()).isTrue();
+        assertThat(java.javaFile()).isEqualTo("anmeldung/AnmeldenTest.java");
+        assertThat(Files.readString(directory.resolve(java.javaFile()))).contains("// von Hand");
+        assertThat(workspace.get().steps().isCellEditable(0, 3)).isFalse();
+        assertThat(workspace.get().javaPlate().sentence()).isEqualTo(ProvingGroundWorkspace.JAVA_NOTE);
+        assertThat(SwingUtilities.isDescendingFrom(code, workspace.get().javaPlate().getParent()))
+                .as("die Meldung steht über Code und Schritten").isTrue();
+        assertThat(workspace.get().stepsTable().getToolTipText()).isEqualTo(ProvingGroundWorkspace.JAVA_NOTE);
+        assertThat(TestCaseFile.read(directory.resolve("anmeldung/login.jsonl")).size())
+                .as("die aufgenommenen Schritte bleiben zum Ansehen").isEqualTo(2);
+
+        // Aufnehmen fügt an der Schreibmarke ein.
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.text.JTextComponent area = textArea(code.editor());
+            area.setCaretPosition(area.getText().indexOf("// von Hand"));
+            workspace.get().rememberRecordingPlace();
+            workspace.get().insertRecorded(java, new TestCase("Anmelden", List.of(
+                    coded("assertVisible", "assertThat(page.locator(\"#neu\")).isVisible();"))));
+        });
+        workspace.get().flush();
+        assertThat(code.text()).containsSubsequence("assertThat(page.locator(\"#neu\")).isVisible();", "// von Hand");
+        await(() -> {
+            try {
+                return Files.readString(directory.resolve(java.javaFile())).contains("#neu");
+            } catch (java.io.IOException notYet) {
+                return false;
+            }
+        });
+
+        // Übersetzungsfehler stehen an ihrer Zeile im Editor, statt dass ein Lauf startet.
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.text.JTextComponent area = textArea(code.editor());
+            area.setCaretPosition(area.getText().indexOf("// von Hand"));
+            area.replaceSelection("int kaputt = \"kein int\";\n      ");
+            workspace.get().runShownCaseAsJUnit();
+        });
+        await(() -> !code.editor().lineProblems().isEmpty());
+        int line = code.editor().lineProblems().get(0).line();
+        assertThat(code.text().split("\n", -1)[line - 1]).contains("int kaputt");
+
+        // Ein neuer, leerer Java-Testfall: gleich als Java-Klasse im Projekt.
+        SwingUtilities.invokeAndWait(() -> workspace.get().createJavaCase("Von Hand"));
+        workspace.get().flush();
+        await(() -> {
+            try {
+                TestCaseEntry made = ProjectFile.read(directory).suite("anmeldung").testCase("von-hand");
+                return made != null && made.java() && Files.exists(directory.resolve(made.javaFile()));
+            } catch (java.io.IOException notYet) {
+                return false;
+            }
+        });
+        await(() -> code.shown() && code.java() && code.text().contains("public class VonHandTest"));
+    }
+
+    /**
+     * Nachtrag 1b, A: Ein aufgenommener Testfall, den ein anderer als Vorbedingung benutzt, wird durch Tippen nicht
+     * zum Java-Testfall (der abhängige liefe sonst nicht mehr); er lässt sich als Java-Testfall kopieren, die Auswahl
+     * der Vorbedingungen bietet keine Java-Testfälle an, und ein Java-Testfall aus einer Aufnahme geht zurück.
+     */
+    @Test
+    void aPreconditionOthersUseStaysRecordedAndCanBeCopiedAsJavaWhichCanGoBackToItsRecording() throws Exception {
+        TestCase recorded = new TestCase("Anmelden", List.of(
+                coded("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}\");"),
+                coded("assertText", "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet\");")));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/login.jsonl"));
+        TestCaseFile.write(new TestCase("Konto", List.of(coded("openPage",
+                "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"))),
+                directory.resolve("anmeldung/konto.jsonl"));
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("anmeldung", "Anmeldung", List.of(
+                        TestCaseEntry.of("login", "Anmelden", "anmeldung/login.jsonl"),
+                        TestCaseEntry.of("konto", "Konto", "anmeldung/konto.jsonl")
+                                .withPreconditions(List.of("anmeldung/login")))))), directory);
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 4);
+        CaseCode code = workspace.get().code();
+
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> code.shown() && code.text().contains("public class AnmeldenTest"));
+        await(() -> workspace.get().javaPlate().sentence().contains("Vorbedingung von Anmeldung › Konto"));
+        SwingUtilities.invokeAndWait(() -> assertThat(textArea(code.editor()))
+                .as("benutzte Vorbedingung: kein bearbeitbarer Code").isNull());
+        SwingUtilities.invokeAndWait(() -> code.insert(0, "// von Hand\n"));
+        workspace.get().flush();
+        TestProject read = ProjectFile.read(directory);
+        assertThat(read.testCase("anmeldung/login").java()).as("bleibt eine Aufnahme").isFalse();
+        assertThat(code.java()).isFalse();
+        // der abhängige Testfall läuft weiter: seine Vorbedingung ist abspielbar
+        assertThat(ProjectRunner.export(read, ProjectRunner.files(directory), "anmeldung/konto",
+                new com.aresstack.spaceharvester.provingground.player.JUnitExport.Launch(true, "", "", 0)).export()
+                .source()).contains("{{start}}konto");
+
+        // Kopieren: ein neuer Java-Testfall mit eigener Aufnahme und eigener .java-Datei; das Original bleibt.
+        SwingUtilities.invokeAndWait(() -> workspace.get().javaPlate().clickAction());
+        workspace.get().flush();
+        await(() -> {
+            try {
+                return ProjectFile.read(directory).suite("anmeldung").cases().size() == 3;
+            } catch (java.io.IOException notYet) {
+                return false;
+            }
+        });
+        read = ProjectFile.read(directory);
+        TestCaseEntry copy = read.suite("anmeldung").cases().get(2);
+        assertThat(copy.name()).isEqualTo("Anmelden (Java)");
+        assertThat(copy.java()).isTrue();
+        assertThat(Files.readString(directory.resolve(copy.javaFile()))).contains("public class AnmeldenTest");
+        assertThat(TestCaseFile.read(directory.resolve(copy.file())).size()).isEqualTo(2);
+        assertThat(read.testCase("anmeldung/login").java()).isFalse();
+
+        // Die Auswahl der Vorbedingungen bietet den Java-Testfall nicht an.
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(3));
+        await(() -> workspace.get().shownCard() != null);
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JComboBox<PreconditionsEditor.Item> choices = workspace.get().preconditions().choices();
+            List<String> offered = new java.util.ArrayList<>();
+            for (int i = 0; i < choices.getItemCount(); i++) {
+                offered.add(choices.getItemAt(i).reference());
+            }
+            assertThat(offered).contains("anmeldung/login").doesNotContain("anmeldung/" + copy.id());
+        });
+
+        // Zurückstellen: der Java-Testfall aus einer Aufnahme spielt wieder seine Schritte, die Datei bleibt liegen.
+        int copyRow = 4;
+        await(() -> tree.getRowCount() == 5);
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(copyRow));
+        await(() -> code.java() && workspace.get().javaPlate().sentence().equals(ProvingGroundWorkspace.JAVA_NOTE));
+        SwingUtilities.invokeAndWait(() -> workspace.get().backToRecording(false));
+        workspace.get().flush();
+        await(() -> {
+            try {
+                return !ProjectFile.read(directory).testCase("anmeldung/" + copy.id()).java();
+            } catch (java.io.IOException notYet) {
+                return false;
+            }
+        });
+        assertThat(Files.exists(directory.resolve(copy.javaFile()))).as("die Java-Datei bleibt liegen").isTrue();
+    }
+
+    /**
+     * Nachtrag 1b, C2 and C3: the copy as Java takes the original's reference images along (its first run compares
+     * instead of writing new ones), and steps that stay only a comment are named at once, on copying as on becoming
+     * Java by typing.
+     */
+    @Test
+    void goingToJavaKeepsTheReferenceImagesAndNamesWhatIsNotTakenOver() throws Exception {
+        TestCase recorded = new TestCase("Anmelden", List.of(
+                coded("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}\");"),
+                TestStep.assertScreenshot("p", null, "start"),
+                coded("fill", "page.locator(\"#name\").fill(\"{{text('#alt')}}\");")));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/login.jsonl"));
+        Path reference = directory.resolve("anmeldung/login-snapshots/start-chromium-linux.png");
+        Files.createDirectories(reference.getParent());
+        Files.write(reference, new byte[] {1, 2, 3});
+        TestCaseFile.write(new TestCase("Konto", List.of(coded("openPage",
+                "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"))),
+                directory.resolve("anmeldung/konto.jsonl"));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/frei.jsonl"));
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("anmeldung", "Anmeldung", List.of(
+                        TestCaseEntry.of("login", "Anmelden", "anmeldung/login.jsonl"),
+                        TestCaseEntry.of("konto", "Konto", "anmeldung/konto.jsonl")
+                                .withPreconditions(List.of("anmeldung/login")),
+                        TestCaseEntry.of("frei", "Frei", "anmeldung/frei.jsonl"))))), directory);
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 5);
+        CaseCode code = workspace.get().code();
+        com.aresstack.spaceharvester.app.ui.controls.StatusLabel status =
+                (com.aresstack.spaceharvester.app.ui.controls.StatusLabel) workspace.get().statusLine();
+
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> code.shown() && workspace.get().javaPlate().sentence().contains("Vorbedingung von"));
+        SwingUtilities.invokeAndWait(() -> workspace.get().javaPlate().clickAction());
+        workspace.get().flush();
+        await(() -> status.note() != null && status.note().text().startsWith("Java-Testfall angelegt"));
+        assertThat(status.note().text()).contains(ProvingGroundWorkspace.NOT_TAKEN.strip()).contains("3. ")
+                .doesNotContain("Bildvergleich");
+        assertThat(status.note().tone()).isEqualTo(com.aresstack.spaceharvester.app.ui.controls.StatusNote.Tone.WARNING);
+        TestCaseEntry copy = ProjectFile.read(directory).suite("anmeldung").cases().get(3);
+        Path copied = ProjectFile.screenshotReferences(directory, copy).resolve("start-chromium-linux.png");
+        assertThat(copied).as("die Referenzbilder gehen mit").exists();
+        assertThat(Files.readAllBytes(copied)).containsExactly(1, 2, 3);
+        assertThat(reference).as("das Original bleibt").exists();
+
+        // becoming Java by typing names the same at once
+        await(() -> tree.getRowCount() == 6);
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(4));
+        await(() -> code.shown() && code.text().contains("public class FreiTest"));
+        SwingUtilities.invokeAndWait(() -> code.insert(0, "// von Hand\n"));
+        workspace.get().flush();
+        await(() -> status.note() != null && status.note().text().startsWith("Java-Testfall angelegt: anmeldung/Frei"));
+        assertThat(status.note().text()).contains(ProvingGroundWorkspace.NOT_TAKEN.strip()).contains("3. ");
+    }
+
+    private static TestStep coded(String name, String code) {
+        com.google.gson.JsonObject action = new com.google.gson.JsonObject();
+        action.addProperty("name", name);
+        return TestStep.action("p", action).withCode(code);
+    }
+
+    private static javax.swing.text.JTextComponent textArea(java.awt.Container root) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (child instanceof org.fife.ui.rsyntaxtextarea.RSyntaxTextArea area && area.isEditable()) {
+                return area;
+            }
+            if (child instanceof java.awt.Container container) {
+                javax.swing.text.JTextComponent found = textArea(container);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String lineAt(javax.swing.text.JTextComponent area, int offset) {
+        String text = area.getText();
+        int start = text.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
+        int end = text.indexOf('\n', offset);
+        return text.substring(start, end < 0 ? text.length() : end);
     }
 
     private static void await(BooleanSupplier condition) throws Exception {

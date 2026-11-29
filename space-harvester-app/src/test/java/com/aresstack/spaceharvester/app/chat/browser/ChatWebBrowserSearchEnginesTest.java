@@ -63,6 +63,30 @@ class ChatWebBrowserSearchEnginesTest {
         assertThat(asked).as("eingetragen: keine zweite Frage").hasSize(1);
     }
 
+    /**
+     * Angelo 28.11.2026: Intern blockiert standardmäßig, jede fremde Seite wird erfragt; nur die Startadresse, die der
+     * Benutzer eingibt, steht danach auf der Whitelist.
+     */
+    @Test
+    void theEnteredSearchPageIsOnTheWhitelistOfInternEverythingElseIsAsked() {
+        browser.profile("chat-1", true);
+        browser.searchPageQuestion(() -> "intranet.example/suche");
+
+        browser.engines(new ChatConversationId("chat-1"));
+
+        var intern = settings.load().profile(BrowserProfile.INTERNAL);
+        assertThat(intern.allowByDefault()).as("Intern blockiert standardmäßig").isFalse();
+        assertThat(intern.allow()).containsExactly("intranet.example");
+        assertThat(settings.load().profile(BrowserProfile.EXTERNAL).allow()).as("nur Intern").isEmpty();
+    }
+
+    /** Ohne gespeicherten Modus erlaubt Extern alles außer der Blacklist, Intern nur die Whitelist. */
+    @Test
+    void externAllowsByDefaultInternBlocksByDefault() {
+        assertThat(settings.load().profile(BrowserProfile.EXTERNAL).allowByDefault()).isTrue();
+        assertThat(settings.load().profile(BrowserProfile.INTERNAL).allowByDefault()).isFalse();
+    }
+
     @Test
     void cancellingTheQuestionSearchesNothingAndStoresNothing() {
         browser.profile("chat-1", true);

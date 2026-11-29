@@ -178,7 +178,9 @@ class BrowserRuntimeLiveTest {
     void theInstalledFirefoxLoadsTheAddon() throws Exception {
         assumeTrue(runtime.config().channel() == BrowserChannel.FIREFOX, "the BiDi add-on path is for Firefox");
         try (RunningBrowser browser = runtime.persistent("chat-addon", true, testExtension())) {
-            assertTrue(browser.addonLoaded(), "add-on not loaded: " + browser.addonFailure());
+            if (!addonAsThePolicyAllows(browser)) {
+                return;
+            }
             Page page = browser.context().pages().isEmpty() ? browser.context().newPage()
                     : browser.context().pages().get(0);
             page.navigate(base + "extension");
@@ -195,6 +197,85 @@ class BrowserRuntimeLiveTest {
                 context.close();
             }
         }
+    }
+
+    /**
+     * The installed Firefox: an add-on reports back to the app from its OWN surface, never from the visited page
+     * (Angelo 28.11.2026: no injection into the page, it can falsify a test). The add-on has no content script; its
+     * panel (sidebar and toolbar popup) shows "Bestanden" and "Nicht bestanden", a click goes to its background page,
+     * which posts the verdict to the app's loopback endpoint (the way the research add-on talks to its bridge). Runs
+     * in CI also under the company policy that blocks add-ons.
+     */
+    @Test
+    void theInstalledFirefoxsAddonReportsAClickInItsPanelToTheApp() throws Exception {
+        assumeTrue(runtime.config().channel() == BrowserChannel.FIREFOX, "the BiDi add-on path is for Firefox");
+        java.util.concurrent.CompletableFuture<String> panel = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<String> verdict = new java.util.concurrent.CompletableFuture<>();
+        server.createContext("/report/", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            (exchange.getRequestURI().getPath().endsWith("/hello") ? panel : verdict).complete(body);
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        try (RunningBrowser browser = runtime.persistent("report-addon", true, reportAddon(base + "report"))) {
+            if (!addonAsThePolicyAllows(browser)) {
+                return;
+            }
+            String panelUrl = panel.get((long) NAVIGATION_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertTrue(panelUrl.startsWith("moz-extension://"), panelUrl);
+            Page site = browser.context().pages().isEmpty() ? browser.context().newPage()
+                    : browser.context().pages().get(0);
+            site.navigate(base + "site");
+            assertEquals(0, site.locator("button").count(), "the add-on put nothing into the visited page");
+
+            // The panel document (what the sidebar and the popup show) clicks "Nicht bestanden" itself: Playwright
+            // can neither navigate to nor script an add-on page (report.json click).
+            assertEquals("Nicht bestanden", verdict.get((long) NAVIGATION_MILLIS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS));
+        }
+    }
+
+    /**
+     * The company policy of the CI job ({@code BROWSER_RUNTIME_TEST_POLICY}): under {@code addons-blocked}
+     * (ExtensionSettings "*" blocked) Firefox refuses even the temporary add-on of the remote session; the start then
+     * names Firefox's reason and the browser runs on without it. Otherwise (no policy, or the add-on's id allowed by
+     * the admin) the add-on must be loaded. Answers whether it is.
+     */
+    private boolean addonAsThePolicyAllows(RunningBrowser browser) {
+        if ("addons-blocked".equals(System.getenv("BROWSER_RUNTIME_TEST_POLICY"))) {
+            assertFalse(browser.addonLoaded(), "the policy blocks add-ons, yet one was loaded");
+            assertTrue(browser.addonFailure().contains("webExtension.install"), browser.addonFailure());
+            Page page = browser.context().newPage();
+            page.navigate(base + "without-addon");
+            assertEquals("without-addon", page.title(), "the browser runs on without its add-on");
+            return false;
+        }
+        assertTrue(browser.addonLoaded(), "add-on not loaded: " + browser.addonFailure());
+        return true;
+    }
+
+    /** The report add-on (test resources, test-addon-firefox-report) with the app's endpoint in its report.json. */
+    private static BrowserAddon reportAddon(String endpoint) {
+        return new BrowserAddon() {
+            @Override
+            public Path prepare(Path parent, boolean chromium) throws IOException {
+                String source = "test-addon-firefox-report";
+                Path directory = Files.createDirectories(parent.resolve(source));
+                for (String file : new String[]{"manifest.json", "background.js", "panel.html", "panel.js"}) {
+                    try (InputStream in = BrowserRuntimeLiveTest.class.getResourceAsStream("/" + source + "/" + file)) {
+                        Files.copy(in, directory.resolve(file));
+                    }
+                }
+                Files.writeString(directory.resolve("report.json"),
+                        "{\"endpoint\":\"" + endpoint + "\",\"click\":\"Nicht bestanden\"}");
+                return directory;
+            }
+
+            @Override
+            public String chromiumExtensionId() {
+                return null;
+            }
+        };
     }
 
     /** An add-on that cannot be loaded is reported, never dropped silently; the browser still runs. */

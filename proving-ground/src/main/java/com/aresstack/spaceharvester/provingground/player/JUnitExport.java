@@ -37,18 +37,38 @@ public final class JUnitExport {
     /**
      * What the one running the exported test hands in: {@code values} ({{...}}-text and user → value), {@code parts}
      * (told which test case the following steps come from: a precondition or the case itself; may be null) and
-     * {@code started} (gets the test's Playwright as soon as it runs, to close it when the run is stopped; may be null).
+     * {@code started} (gets the test's Playwright as soon as it runs, to close it when the run is stopped; may be null)
+     * and {@code screenshots} (browser → the comparison of a screenshot with its reference image; null = none).
      */
     public record Hooks(java.util.function.BiFunction<String, String, String> values,
                         java.util.function.Consumer<String> parts,
-                        java.util.function.Consumer<AutoCloseable> started) {
+                        java.util.function.Consumer<AutoCloseable> started,
+                        java.util.function.Function<String, java.util.function.BiConsumer<String,
+                                java.util.function.Supplier<byte[]>>> screenshots) {
+
+        /** Without screenshot comparison. */
+        public Hooks(java.util.function.BiFunction<String, String, String> values,
+                     java.util.function.Consumer<String> parts, java.util.function.Consumer<AutoCloseable> started) {
+            this(values, parts, started, null);
+        }
     }
 
-    /** The exported class and what it could not take over. */
-    public record Result(String className, String source, List<String> notExported) {
+    /**
+     * The exported class and what it could not take over.
+     *
+     * @param stepLines the line (from 1) in {@code source} where each step's code starts, by step index
+     */
+    public record Result(String className, String source, List<String> notExported, List<Integer> stepLines) {
+
+        public Result {
+            stepLines = stepLines == null ? List.of() : List.copyOf(stepLines);
+        }
     }
 
-    static final String NOT_EXPORTED = "// nicht exportiert (braucht Proving Ground): ";
+    /** Marks where a step starts while the source is built; the line is removed again ({@link #lines}). */
+    private static final char STEP_MARK = '\u0001';
+
+    public static final String NOT_EXPORTED = "// nicht exportiert (braucht Proving Ground): ";
     static final String EXECUTABLE_PROPERTY = "playwright.executable";
 
     private JUnitExport() {
@@ -108,10 +128,9 @@ public final class JUnitExport {
             current = user;
             first = false;
             String code = step.code();
-            String why = code == null || code.isBlank() ? "kein Playwright-Code"
-                    : code.contains("screenshots.") ? "Bildvergleich"
-                    : OTHER_FUNCTION.matcher(code).find() ? "Ausdruck mit Seitenfunktion (js, text, url, title)" : null;
+            String why = notExportable(code, true);
             if (why != null) {
+                body.append(STEP_MARK).append(i).append('\n');
                 String note = (i + 1) + ". " + step.describe() + " – " + why;
                 notExported.add(note);
                 body.append(NOT_EXPORTED).append(note.replace('\n', ' ')).append('\n');
@@ -153,7 +172,8 @@ public final class JUnitExport {
                     renames.put(alias, mine);
                 }
             }
-            body.append(PlaywrightCode.withVariables(renamed(code.strip(), renames), "v")).append('\n');
+            body.append(STEP_MARK).append(i).append('\n')
+                    .append(guarded(PlaywrightCode.withVariables(renamed(code.strip(), renames), "v"))).append('\n');
         }
         String steps = body.toString();
         StringBuilder pages = new StringBuilder();
@@ -171,9 +191,88 @@ public final class JUnitExport {
             start = (firstUser == null ? "" : "user = " + TestStep.javaString(firstUser) + ";\n")
                     + "BrowserContext context = newContext(browser, start);\n" + timeout + pages;
         }
-        String source = TEMPLATE.formatted(testCase.name().replace("*/", "* /"), className,
-                launch.firefox() ? "firefox" : "chromium", launchOptions(launch), indent(start + steps, "      "));
-        return new Result(className, source, notExported);
+        String browserType = launch.firefox() ? "firefox" : "chromium";
+        String source = TEMPLATE.formatted(testCase.name().replace("*/", "* /"), className, browserType,
+                launchOptions(launch), indent(start + steps, "      "), browserType);
+        List<Integer> stepLines = new ArrayList<>(java.util.Collections.nCopies(testCase.size(), 0));
+        return new Result(className, lines(source, stepLines), notExported, stepLines);
+    }
+
+    /** Removes the step marks from {@code source} and notes the line each step starts on. */
+    private static String lines(String source, List<Integer> stepLines) {
+        List<String> kept = new ArrayList<>();
+        for (String each : source.split("\n", -1)) {
+            String stripped = each.strip();
+            if (!stripped.isEmpty() && stripped.charAt(0) == STEP_MARK) {
+                stepLines.set(Integer.parseInt(stripped.substring(1)), kept.size() + 1);
+            } else {
+                kept.add(each);
+            }
+        }
+        return String.join("\n", kept);
+    }
+
+    /**
+     * The code of recorded {@code steps} to insert into a test class written in Java (recording into a Java test case):
+     * each step as the export writes it, with values through {@code v(...)}; a page variable the class already declares
+     * gets a fresh name. Steps the export cannot take over come as a comment.
+     */
+    public static String snippet(List<TestStep> steps, String existing) {
+        java.util.Set<String> declared = new java.util.HashSet<>(PlaywrightCode.declaredPages(existing));
+        java.util.Map<String, String> renames = new java.util.HashMap<>();
+        StringBuilder code = new StringBuilder();
+        for (int i = 0; i < steps.size(); i++) {
+            TestStep step = steps.get(i);
+            String own = step.code();
+            String why = notExportable(own, comparesScreenshots(existing));
+            if (why != null) {
+                code.append(NOT_EXPORTED).append(((i + 1) + ". " + step.describe() + " – " + why).replace('\n', ' '))
+                        .append('\n');
+                continue;
+            }
+            for (String alias : PlaywrightCode.declaredPages(own)) {
+                if (declared.contains(alias)) {
+                    renames.put(alias, fresh(alias, declared, renames));
+                }
+                declared.add(renames.getOrDefault(alias, alias));
+            }
+            code.append(guarded(PlaywrightCode.withVariables(renamed(own.strip(), renames), "v"))).append('\n');
+        }
+        return code.toString();
+    }
+
+    /** What a step of a screenshot comparison calls in Proving Ground's own playback. */
+    private static final String PLAYBACK_SCREENSHOT = "screenshots.expect(";
+    /** The same in a JUnit class: the comparison Space Harvester hands in through the field {@code screenshots}. */
+    static final String CLASS_SCREENSHOT = "screenshots.apply(BROWSER).accept(";
+    /** Above a screenshot comparison in a JUnit class. */
+    static final String SCREENSHOT_NOTE = "// Bildvergleich: läuft nur, wenn Space Harvester das Feld screenshots setzt "
+            + "(Referenzbilder aus dem Ordner <Testfall>-snapshots)";
+
+    /**
+     * Why a step's code cannot go into a JUnit test, or null if it can.
+     *
+     * @param screenshots whether the class has the field {@code screenshots} and the constant {@code BROWSER}
+     */
+    private static String notExportable(String code, boolean screenshots) {
+        return code == null || code.isBlank() ? "kein Playwright-Code"
+                : code.contains("screenshots.") && !screenshots ? "Bildvergleich (die Klasse hat kein Feld screenshots)"
+                : OTHER_FUNCTION.matcher(code).find() ? "Ausdruck mit Seitenfunktion (js, text, url, title)" : null;
+    }
+
+    /** Whether a class (written in Java) can take a screenshot comparison: it has the field and the browser name. */
+    static boolean comparesScreenshots(String source) {
+        return source != null && java.util.regex.Pattern.compile("\\bscreenshots\\s*;").matcher(source).find()
+                && java.util.regex.Pattern.compile("\\bString\\s+BROWSER\\b").matcher(source).find();
+    }
+
+    /** A screenshot comparison as the class runs it: only when Space Harvester set the field; else a comment says so. */
+    static String guarded(String code) {
+        if (!code.contains(PLAYBACK_SCREENSHOT)) {
+            return code;
+        }
+        String call = code.replace(PLAYBACK_SCREENSHOT, CLASS_SCREENSHOT);
+        return SCREENSHOT_NOTE + "\nif (screenshots != null) {\n" + indent(call, "  ").stripTrailing() + "\n}";
     }
 
     /** A page variable name not used yet ({@code page_2}, {@code page_3}, …; never matched as a recorded page). */
@@ -184,12 +283,6 @@ public final class JUnitExport {
         }
         return fresh;
     }
-
-    /** What the exported code uses directly; their JARs make the compiler's class path. */
-    private static final List<Class<?>> ANCHORS = List.of(com.microsoft.playwright.Page.class,
-            com.microsoft.playwright.assertions.PlaywrightAssertions.class,
-            com.microsoft.playwright.options.AriaRole.class, org.junit.jupiter.api.Test.class,
-            com.warrenstrange.googleauth.GoogleAuthenticator.class);
 
     /**
      * Runs the exported test as JUnit would call it, with the values from {@code values} ({{...}}-text and user →
@@ -206,23 +299,10 @@ public final class JUnitExport {
         if (!result.notExported().isEmpty()) {
             throw new IllegalStateException("nicht als JUnit-Test ausführbar: " + String.join(" · ", result.notExported()));
         }
-        InMemoryCompiler.Compiled compiled = InMemoryCompiler.compile(result.className(), result.source(),
-                JUnitExport.class.getClassLoader(), PlaywrightCode.classpath(), ANCHORS);
-        if (compiled.type() == null) {
-            throw new IllegalStateException("JUnit-Test nicht übersetzbar: " + (compiled.failure() != null
-                    ? compiled.failure() : compiled.errors().stream().map(e -> "Zeile " + e.line() + ": " + e.message())
-                    .collect(java.util.stream.Collectors.joining(" · "))));
-        }
-        Class<?> type = compiled.type();
-        type.getField("values").set(null, hooks.values());
-        type.getField("parts").set(null, hooks.parts());
-        type.getField("started").set(null, hooks.started());
-        java.lang.reflect.Method test = type.getDeclaredMethod("test");
-        test.setAccessible(true);
-        try {
-            test.invoke(type.getDeclaredConstructor().newInstance());
-        } catch (java.lang.reflect.InvocationTargetException failed) {
-            throw failed.getCause();
+        for (JavaTestClass.Outcome outcome : JavaTestClass.run(result.source(), hooks)) {
+            if (outcome.result() == JavaTestClass.Result.FAILED) {
+                throw outcome.failure();
+            }
         }
     }
 
@@ -342,6 +422,17 @@ public final class JUnitExport {
 
               /** Erhält Playwright beim Start, um den Lauf abbrechen zu können; darf fehlen. */
               public static java.util.function.Consumer<AutoCloseable> started;
+
+              /**
+               * Vergleicht Bildschirmfotos mit ihren Referenzbildern: Browser → (Name, Bild). Space Harvester setzt das,
+               * wenn es den Test ausführt (Referenzbilder aus dem Ordner <Testfall>-snapshots); ohne läuft kein
+               * Bildvergleich. Nur JDK-Typen, damit die Klasse auch ohne Space Harvester übersetzt.
+               */
+              public static java.util.function.Function<String, java.util.function.BiConsumer<String,
+                  java.util.function.Supplier<byte[]>>> screenshots;
+
+              /** Der Browser des Tests, für die Namen der Referenzbilder (wie Playwright: name-browser-plattform.png). */
+              private static final String BROWSER = "%s";
 
               private static void part(String name) {
                 if (parts != null) {

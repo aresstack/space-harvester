@@ -828,10 +828,17 @@ class MainWindowTest {
                         assertThat(window.explorer().view.names()).as(area.name()).isEmpty();
                     } else {
                         assertThat(window.leftRail().target()).as(area.name()).isSameAs(pane);
+                        // Eine Leiste mit eigenen Reitern (z. B. Dateien: Dateien, Favoriten) stellt diese in die
+                        // Knopfleiste, jede andere ihr eines Symbol.
+                        var views = pane.views();
+                        List<String> tools = views == null ? List.of(MainWindow.PANE_TOOL)
+                                : views.views().stream().filter(view -> views.offered(view.name()))
+                                        .map(view -> views.kind() + " · " + view.name()).toList();
+                        String chosen = views == null ? MainWindow.PANE_TOOL : views.kind() + " · " + views.shown();
                         assertThat(window.explorer().view.names()).as(area.name())
-                                .containsExactly(MainWindow.PANE_TOOL);
+                                .containsExactlyElementsOf(tools);
                         assertThat(window.explorer().view.selected()).as(area.name())
-                                .isEqualTo(pane.isLeftCollapsed() ? null : MainWindow.PANE_TOOL);
+                                .isEqualTo(pane.isLeftCollapsed() ? null : chosen);
                         assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.grip(pane))
                                 .as(area.name()).isFalse();
                         assertThat(pane.stack().shown()).as(area.name()).contains(pane.primary());
@@ -852,6 +859,220 @@ class MainWindowTest {
                 window.chatOpen(false);
             });
         }
+    }
+
+    /** Eine Seitenleiste mit drei Reitern, wie NDV oder FTP sie haben: der erste ist die Leiste selbst. */
+    private static final class TabbedSide extends JPanel
+            implements com.aresstack.spaceharvester.app.ui.controls.SideViews {
+        private final java.util.Map<String, JPanel> areas = new java.util.LinkedHashMap<>();
+        private final java.util.Set<String> out = new java.util.HashSet<>();
+        private String shown = "Bestand";
+        private Runnable changed = () -> { };
+
+        @Override
+        public String kind() {
+            return "Lager";
+        }
+
+        @Override
+        public List<View> views() {
+            return List.of(new View("Bestand", Glyph.TABLE, "Bestand", true),
+                    new View("Teile", Glyph.STAR, "Teile", false), new View("Plan", Glyph.SIDEBAR, "Plan", false));
+        }
+
+        @Override
+        public String shown() {
+            return shown;
+        }
+
+        @Override
+        public void show(String name) {
+            if (!out.contains(name)) {
+                shown = name;
+            }
+        }
+
+        @Override
+        public JComponent area(String name) {
+            return areas.computeIfAbsent(name, key -> new JPanel());
+        }
+
+        @Override
+        public void standalone(String name, boolean standalone) {
+            if (standalone) {
+                out.add(name);
+                if (name.equals(shown)) {
+                    shown = "Bestand";
+                }
+            } else {
+                out.remove(name);
+            }
+        }
+
+        @Override
+        public void onViews(Runnable listener) {
+            changed = listener == null ? () -> { } : listener;
+        }
+    }
+
+    /**
+     * Angelo 28.11.2026: Die Umschalter der Seitenleisten (Bibliotheken, Ressourcen, Aufrufe, Gliederung …) werden
+     * Perlen. Hat die linke Leiste einer Perspektive eigene Reiter, stehen sie statt des einen Symbols in der
+     * Knopfleiste auf ihrem Trenner; ein Klick zeigt den Reiter, herausgezogen steht er als Kugel mit eigenem Bereich
+     * in der Leiste oder am rechten Rand, und die Anordnung ist je Art der Leiste gemerkt.
+     */
+    @Test
+    void theTabsOfASidebarStandInTheRailOnItsDividerAndLeaveItAsBallsWithTheirOwnArea() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                """.formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        MainWindow[] made = new MainWindow[1];
+        JPanel[] shown = new JPanel[1];
+        TabbedSide[] sides = new TabbedSide[2];
+        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane[] panes =
+                new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane[2];
+        String mission = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.MISSION_CONTROL;
+        String harvester = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.HARVESTER;
+        String key = MainWindow.PEARLS_KEY + "." + mission + ".Lager";
+        String stock = "Lager · Bestand";
+        String parts = "Lager · Teile";
+        String plan = "Lager · Plan";
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                made[0] = new MainWindow(context);
+                shown[0] = made[0].content(() -> { }, () -> { });
+                shown[0].setSize(1400, 820);
+                made[0].perspectives().select(mission);
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                layoutAll(shown[0]);
+                assertThat(window.explorer().view.names()).as("ohne Leiste keine Knopfleiste").isEmpty();
+                // Die Perspektive bekommt eine linke Leiste mit Reitern.
+                Container card = visibleCard(window.stage());
+                for (int index = 0; index < 2; index++) {
+                    sides[index] = new TabbedSide();
+                    panes[index] = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(sides[index],
+                            new JPanel(), 280);
+                    panes[index].setVisible(index == 0);
+                    card.add(panes[index], 0);
+                }
+                ((Runnable) window.stage().getClientProperty(
+                        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.HOST)).run();
+                layoutAll(shown[0]);
+
+                com.aresstack.spaceharvester.app.ui.controls.PearlString left = window.leftPearls();
+                assertThat(window.explorer().view.names()).containsExactly(stock, parts, plan);
+                assertThat(window.explorer().view.selected()).isEqualTo(stock);
+                assertThat(window.leftRail().target()).isSameAs(panes[0]);
+
+                // Ein Klick zeigt den Reiter in der Leiste.
+                window.explorer().view.button(plan).doClick();
+                assertThat(sides[0].shown()).isEqualTo("Plan");
+
+                // Der Reiter der Leiste selbst bleibt in ihr; die anderen werden Kugeln mit eigenem Bereich.
+                left.detach(plan, 1);
+                layoutAll(shown[0]);
+                assertThat(left.pearls()).containsExactly(plan);
+                assertThat(sides[0].out).containsExactly("Plan");
+                assertThat(sides[0].shown()).as("die Leiste zeigt wieder ihren ersten Reiter").isEqualTo("Bestand");
+                assertThat(window.explorer().view.names()).containsExactly(stock, parts);
+                assertThat(window.explorer().view.selected()).isEqualTo(stock);
+                left.open(plan, true);
+                layoutAll(shown[0]);
+                assertThat(panes[0].stack().shown()).containsExactly(sides[0], sides[0].area("Plan"));
+                assertThat(AppState.shared().get(key)).as("gemerkt je Art der Leiste").startsWith("L=R,2:1");
+                // Der Höhenanteil des Bereichs ist je Reiter gemerkt.
+                panes[0].stack().setSize(280, 600);
+                panes[0].stack().doLayout();
+                panes[0].stack().pull(1, 60);
+                double share = panes[0].stack().share(sides[0].area("Plan"));
+                assertThat(share).isLessThan(1.0);
+                assertThat(AppState.shared().get(MainWindow.VIEW_SHARES_KEY)).contains(plan + "=");
+
+                // Am rechten Rand steht der Bereich in der rechten Leiste.
+                left.move(parts, window.sidePearls(), 0);
+                window.sidePearls().open(parts, true);
+                layoutAll(shown[0]);
+                assertThat(sides[0].area("Teile").getParent()).isSameAs(window.sideStack());
+                assertThat(window.sideStack().shown()).contains(sides[0].area("Teile"));
+
+                // Eine zweite Leiste derselben Art (andere Sitzung) übernimmt die Anordnung; die erste hat ihre
+                // Reiter wieder bei sich.
+                panes[0].setVisible(false);
+                panes[1].setVisible(true);
+                ((Runnable) window.stage().getClientProperty(
+                        com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane.HOST)).run();
+                layoutAll(shown[0]);
+                assertThat(sides[0].out).isEmpty();
+                assertThat(sides[0].area("Plan").getParent()).isNull();
+                assertThat(sides[0].area("Teile").getParent()).isNull();
+                assertThat(sides[1].out).containsExactlyInAnyOrder("Plan", "Teile");
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1], sides[1].area("Plan"));
+                assertThat(panes[1].stack().share(sides[1].area("Plan"))).as("mit dem gemerkten Höhenanteil")
+                        .isCloseTo(panes[0].stack().share(sides[0].area("Plan")),
+                                org.assertj.core.data.Offset.offset(0.01));
+                assertThat(window.sideStack().shown()).contains(sides[1].area("Teile"));
+
+                // Zurück in der Leiste zeigt sie den Reiter, dessen Bereich eben noch offen war, auch wenn nur die
+                // Kugel die Leiste offen hielt.
+                window.explorer().view.button(stock).doClick();
+                layoutAll(shown[0]);
+                assertThat(panes[1].isLeftCollapsed()).isTrue();
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1].area("Plan"));
+                left.attach(plan, 2);
+                layoutAll(shown[0]);
+                assertThat(panes[1].isLeftCollapsed()).isFalse();
+                assertThat(panes[1].stack().shown()).containsExactly(sides[1]);
+                assertThat(sides[1].out).containsExactly("Teile");
+                assertThat(sides[1].shown()).isEqualTo("Plan");
+                assertThat(window.explorer().view.selected()).isEqualTo(plan);
+
+                // Im Space Harvester gibt es diese Reiter nicht, auch nicht als Kugel am rechten Rand.
+                window.perspectives().select(harvester);
+                layoutAll(shown[0]);
+                assertThat(window.explorer().view.names()).containsExactly(Explorer.SOURCES_TAB,
+                        Explorer.FAVORITES_TAB, Explorer.ARTIFACTS_TAB);
+                assertThat(window.sidePearls().pearls()).doesNotContain(parts);
+                assertThat(sides[1].out).isEmpty();
+                assertThat(sides[1].area("Teile").getParent()).isNull();
+
+                // Wieder dort steht alles wie verlassen.
+                window.perspectives().select(mission);
+            });
+            SwingUtilities.invokeAndWait(() -> { });
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                layoutAll(shown[0]);
+                assertThat(window.explorer().view.names()).containsExactly(stock, plan);
+                assertThat(window.sidePearls().pearls()).contains(parts);
+                assertThat(sides[1].out).containsExactly("Teile");
+                assertThat(sides[1].area("Teile").getParent()).isSameAs(window.sideStack());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                MainWindow window = made[0];
+                for (String tool : window.leftPearls().tools()) {
+                    window.leftPearls().home(tool);
+                }
+                AppState.shared().put(key, (String) null);
+                AppState.shared().put(MainWindow.SEATS_KEY + "." + mission + ".Lager", (String) null);
+                AppState.shared().put(MainWindow.VIEW_SHARES_KEY, (String) null);
+                window.perspectives().select(harvester);
+            });
+        }
+    }
+
+    private static Container visibleCard(Container stage) {
+        for (Component child : stage.getComponents()) {
+            if (child.isVisible() && child instanceof Container card) {
+                return card;
+            }
+        }
+        throw new AssertionError("keine sichtbare Karte");
     }
 
     @Test
@@ -1011,6 +1232,81 @@ class MainWindowTest {
         });
     }
 
+    /**
+     * Angelo 28.11.2026: Die Kugel des Chats, am linken Rand auf der Knopfleiste abgelegt, fügt sich mit ihr zu einer
+     * Leiste zum Umschalten. Von beiden Bereichen ist höchstens einer offen; waren beide offen, bleibt der obere.
+     */
+    @Test
+    void aBallDroppedOnTheLeftRailJoinsItAndTheirAreasSwitch() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                """.formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        SwingUtilities.invokeAndWait(() -> {
+            MainWindow window = new MainWindow(context);
+            JPanel surface = window.content(() -> { }, () -> { });
+            String harvester = com.aresstack.spaceharvester.app.ui.perspective.Perspectives.HARVESTER;
+            try {
+                surface.setSize(1400, 820);
+                window.chatOpen(true);
+                layoutAll(surface);
+                com.aresstack.spaceharvester.app.ui.controls.PearlString right = window.sidePearls();
+                com.aresstack.spaceharvester.app.ui.controls.PearlString left = window.leftPearls();
+                String chat = com.aresstack.spaceharvester.app.ui.content.ChatSidebar.TITLE;
+                Component chatArea = find(surface,
+                        com.aresstack.spaceharvester.app.ui.content.ChatSidebar.class).get(0);
+                right.move(chat, left, 1);
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(window.leftStack().shown()).hasSize(2);
+
+                // Auf der Leiste abgelegt: eine Leiste, der Explorer (oben) bleibt offen, der Chat geht zu.
+                left.join(chat, com.aresstack.spaceharvester.app.ui.controls.PearlString.RAIL, true);
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(left.run(chat)).containsExactly(
+                        com.aresstack.spaceharvester.app.ui.controls.PearlString.RAIL, chat);
+                assertThat(window.chatOpen()).isFalse();
+                assertThat(window.split().isLeftCollapsed()).isFalse();
+                assertThat(window.leftStack().shown()).hasSize(1);
+                Component ballView = window.chatToggle().getParent();
+                Component rail = window.explorer().view;
+                assertThat(SwingUtilities.convertPoint(ballView.getParent(), ballView.getLocation(), surface).y)
+                        .as("ohne Abstand unter der Leiste")
+                        .isEqualTo(SwingUtilities.convertPoint(rail.getParent(), rail.getLocation(), surface).y
+                                + rail.getHeight());
+
+                // Umschalten: Der Chat geht auf, der Explorer zu; die Leiste bleibt mit dem Chat offen.
+                window.chatToggle().doClick();
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(window.chatOpen()).isTrue();
+                assertThat(window.explorer().view.selected()).isNull();
+                assertThat(window.leftStack().shown()).containsExactly(chatArea);
+                assertThat(chatArea.getHeight()).isPositive();
+
+                // Und zurück: Ein Symbol der Leiste gewählt, geht der Chat zu.
+                window.explorer().view.button(window.explorer().view.names().get(0)).doClick();
+                layoutAll(surface);
+                layoutAll(surface);
+                assertThat(window.chatOpen()).isFalse();
+                assertThat(window.split().isLeftCollapsed()).isFalse();
+                assertThat(window.leftStack().shown()).hasSize(1).doesNotContain(chatArea);
+            } finally {
+                window.perspectives().select(harvester);
+                for (String tool : window.sidePearls().tools()) {
+                    window.sidePearls().home(tool);
+                }
+                window.split().openLeft();
+                window.chatOpen(true);
+                window.chatOpen(false);
+                AppState.shared().put(MainWindow.SEATS_KEY + "." + harvester, (String) null);
+            }
+        });
+    }
+
     @Test
     void aBallMovedToTheLeftEdgeShowsItsAreaInTheLeftSidebarAndEachPerspectiveKeepsItsOwnArrangement()
             throws Exception {
@@ -1056,7 +1352,7 @@ class MainWindowTest {
                         com.aresstack.spaceharvester.app.ui.content.ChatSidebar.MIN_WIDTH);
                 assertThat(window.leftStack().getMinimumSize().width).isEqualTo(
                         com.aresstack.spaceharvester.app.ui.content.ChatSidebar.MIN_WIDTH);
-                // Die Kugel sitzt auf dem linken Trenner, auf Höhe ihres Bereichs.
+                // Die Kugel sitzt auf dem linken Trenner, neben ihrem Bereich.
                 Component ballView = window.chatToggle().getParent();
                 java.awt.Rectangle ballAt = SwingUtilities.convertRectangle(ballView.getParent(),
                         ballView.getBounds(), surface);
@@ -1065,8 +1361,7 @@ class MainWindowTest {
                 Component line = ((javax.swing.plaf.basic.BasicSplitPaneUI) window.split().getUI()).getDivider();
                 java.awt.Rectangle lineAt = SwingUtilities.convertRectangle(line.getParent(), line.getBounds(),
                         surface);
-                assertThat(ballAt.y + ballAt.height / 2).isCloseTo(lower.y + lower.height / 2,
-                        org.assertj.core.data.Offset.offset(1));
+                assertBeside(ballAt, lower);
                 assertThat(ballAt.x + ballAt.width / 2).isEqualTo(lineAt.x + lineAt.width / 2);
 
                 // Groß wird nur die rechte Leiste: Am linken Rand bietet der Bereich das nicht an.
@@ -1182,8 +1477,9 @@ class MainWindowTest {
                         org.assertj.core.data.Offset.offset(1));
                 assertThat(shown.get(0).getHeight() + shown.get(1).getHeight()
                         + com.aresstack.spaceharvester.app.ui.controls.AreaStack.GAP).isEqualTo(full);
-                // Jede Gruppe sitzt auf dem Trenner auf Höhe ihres eigenen Bereichs: die verschmolzene Leiste (Analysen
+                // Jede Gruppe sitzt auf dem Trenner neben ihrem eigenen Bereich: die verschmolzene Leiste (Analysen
                 // und Aufträge) am oberen, die Kugel des Chats am unteren. Zwei Gruppen, zwei Bereiche, ein Trenner.
+                // Eine feste Höhe gibt es nicht (Angelo 28.11.2026): Nur die Reihenfolge zählt.
                 layoutAll(surface);
                 layoutAll(surface);
                 java.awt.Rectangle railAt = SwingUtilities.convertRectangle(window.sideSwitch().getParent(),
@@ -1195,10 +1491,8 @@ class MainWindowTest {
                         shown.get(0).getBounds(), surface);
                 java.awt.Rectangle lower = SwingUtilities.convertRectangle(window.sideStack(),
                         shown.get(1).getBounds(), surface);
-                assertThat(railAt.y + railAt.height / 2).isCloseTo(upper.y + upper.height / 2,
-                        org.assertj.core.data.Offset.offset(1));
-                assertThat(ballAt.y + ballAt.height / 2).isCloseTo(lower.y + lower.height / 2,
-                        org.assertj.core.data.Offset.offset(1));
+                assertBeside(railAt, upper);
+                assertBeside(ballAt, lower);
                 assertThat(((com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle) window.sideSwitch())
                         .names()).as("die übrigen Symbole bleiben eine verschmolzene Leiste").hasSize(2);
                 Component line = ((javax.swing.plaf.basic.BasicSplitPaneUI) window.chatSplit().getUI()).getDivider();
@@ -1217,27 +1511,37 @@ class MainWindowTest {
                 assertThat(chatArea.getY()).isZero();
                 ballView = window.chatToggle().getParent();
                 ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
-                assertThat(ballAt.y + ballAt.height / 2).as("die Kugel sitzt jetzt oben, auf Höhe ihres Bereichs")
-                        .isCloseTo(upper.y + upper.height / 2, org.assertj.core.data.Offset.offset(1));
+                // Die Kugel sitzt jetzt oben, neben ihrem Bereich.
+                assertBeside(ballAt, upper);
                 dock.order(chat, 1);
                 layoutAll(surface);
 
-                // Am waagerechten Trenner gezogen: Die Höhen ändern sich, Leiste und Kugel wandern mit ihrem Bereich,
-                // und die Anteile sind gemerkt.
-                window.sideStack().pull(1, 120);
+                // Am waagerechten Trenner gezogen: Die Höhen ändern sich, der Trenner schiebt die Kugel wie einen
+                // Schieber mit, und die Anteile sind gemerkt.
+                ballView = window.chatToggle().getParent();
+                ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
+                lower = SwingUtilities.convertRectangle(window.sideStack(),
+                        window.sideStack().shown().get(1).getBounds(), surface);
+                // So weit, dass der Trenner an der Kugel vorbeigeht.
+                int past = ballAt.y + ballAt.height - lower.y + 40;
+                window.sideStack().pull(1, past);
                 layoutAll(surface);
                 layoutAll(surface);
                 shown = window.sideStack().shown();
-                assertThat(shown.get(0).getHeight() - shown.get(1).getHeight()).isCloseTo(240,
+                assertThat(shown.get(0).getHeight() - shown.get(1).getHeight()).isCloseTo(2 * past,
                         org.assertj.core.data.Offset.offset(1));
                 ballView = window.chatToggle().getParent();
                 ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
                 lower = SwingUtilities.convertRectangle(window.sideStack(), shown.get(1).getBounds(), surface);
-                assertThat(ballAt.y + ballAt.height / 2).as("die Kugel wandert mit ihrem Bereich")
-                        .isCloseTo(lower.y + lower.height / 2, org.assertj.core.data.Offset.offset(1));
+                assertThat(ballAt.y).as("der Trenner hat die Kugel mitgenommen: Sie klebt an ihm")
+                        .isCloseTo(lower.y, org.assertj.core.data.Offset.offset(1));
                 assertThat(AppState.shared().get(MainWindow.SIDE_SHARES_KEY)).isNotBlank();
-                window.sideStack().pull(1, -120);
+                int pushed = ballAt.y;
+                window.sideStack().pull(1, -past);
                 layoutAll(surface);
+                layoutAll(surface);
+                ballAt = SwingUtilities.convertRectangle(ballView.getParent(), ballView.getBounds(), surface);
+                assertThat(ballAt.y).as("geht der Trenner zurück, bleibt die Kugel, wo sie ist").isEqualTo(pushed);
                 window.analysesToggle().doClick();
                 window.jobsToggle().doClick();
                 layoutAll(surface);
@@ -2176,6 +2480,12 @@ class MainWindowTest {
             assertThat(search.status.getWidth()).isLessThan(search.status.getPreferredSize().width);
             assertThat(search.status.getToolTipText()).isEqualTo(hint);
         });
+    }
+
+    /** Eine Gruppe der Perlenkette steht neben ihrem Bereich: irgendwo auf seiner Höhe. */
+    private static void assertBeside(java.awt.Rectangle group, java.awt.Rectangle area) {
+        assertThat(group.y).isGreaterThanOrEqualTo(area.y - 1);
+        assertThat(group.y + group.height).isLessThanOrEqualTo(area.y + area.height + 1);
     }
 
     private static void layoutAll(Component component) {

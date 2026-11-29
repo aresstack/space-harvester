@@ -26,8 +26,16 @@ final class UserSessions implements AutoCloseable {
     private final String title;
     private final Map<String, BrowserContext> contexts = new LinkedHashMap<>();
     private final List<Path> traces = new ArrayList<>();
+    private final java.util.function.BiConsumer<TestUser, BrowserContext> opened;
 
     UserSessions(ContextFactory factory, Duration actionTimeout, Path traceDirectory, String title) {
+        this(factory, actionTimeout, traceDirectory, title, (user, context) -> { });
+    }
+
+    /** {@code opened} learns each context when it was opened (the run watches it for the login page). */
+    UserSessions(ContextFactory factory, Duration actionTimeout, Path traceDirectory, String title,
+                 java.util.function.BiConsumer<TestUser, BrowserContext> opened) {
+        this.opened = opened;
         this.factory = factory;
         this.timeoutMillis = actionTimeout.toMillis();
         this.traceDirectory = traceDirectory;
@@ -47,6 +55,7 @@ final class UserSessions implements AutoCloseable {
                         .setTitle(title + " · " + key));
             }
             contexts.put(key, context);
+            opened.accept(user, context);
         }
         return context;
     }

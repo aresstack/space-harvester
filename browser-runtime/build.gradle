@@ -83,4 +83,8 @@ tasks.register('liveTest', Test) {
         systemProperty 'playwright4j.driver.classpath', driverJars.files.join(File.pathSeparator)
     }
     outputs.upToDateWhen { false }
+    // Im CI-Log steht so der Grund eines Fehlschlags (z. B. warum Firefox ein Add-on ablehnt), nicht nur die Zeile.
+    testLogging {
+        exceptionFormat = 'full'
+    }
 }

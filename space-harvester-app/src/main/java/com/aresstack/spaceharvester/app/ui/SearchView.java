@@ -580,7 +580,6 @@ public final class SearchView implements View {
                 }
             }
         });
-        table.setToolTipText(ROW_TIP);
         // Nur filtern, nie sortieren: die Rangfolge kommt aus dem Core.
         for (int column = 0; column < model.getColumnCount(); column++) {
             sorter.setSortable(column, false);
@@ -617,7 +616,7 @@ public final class SearchView implements View {
                 // Bei einem Nachbarn nennt der Tooltip der Marke die Ausgangsseite (UX-Manager 21.11.2026).
                 String tip = mark ? model.rows.get(table.convertRowIndexToModel(table.rowAtPoint(e.getPoint())))
                         .markTip() : onStar(e) ? GroupMenu.STAR_TIP : null;
-                table.setToolTipText(tip != null ? tip : ROW_TIP);
+                table.setToolTipText(tip);
             }
         });
 
@@ -2645,9 +2644,6 @@ public final class SearchView implements View {
         status.setText((text.isEmpty() ? note : text + synonymNote));
         status.setForeground(Comic.ORANGE);
     }
-
-    /** Tooltip der Trefferliste. */
-    static final String ROW_TIP = "Doppelklick öffnet die Seite unter Inhalte, beim Absatz des Auszugs";
 
     /** Ein Satz (UX-Manager 21.11.2026). */
     static final String NEIGHBORS_TIP = "Nimmt Eltern-, Unter- und verlinkte Seiten der besten Treffer dazu, wenn sie "

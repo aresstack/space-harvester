@@ -1,4 +1,4 @@
-# upstream https://github.com/aresstack/enterprise-ai-client.git a14fd96800d546af1b06dab43e0f75981056e13f
+# upstream https://github.com/aresstack/enterprise-ai-client.git fb025f2f24949b0b38d1b64af0809dda408ecc63
 51b332c97f18977459a53e680970e822e6ea8cfbb12b5fd63ea88ad65eb9c2d4  LICENSE
 765d09baf95be1883d2d4adf2dd0ae431c8570ef29bb0d39a67252d3c5ce66c1  src/main/java/com/aresstack/enterpriseai/ui/comic/border/ComicBorder.java
 27f9434d0a518aa63b3f45f610ff949d996d240ee98001a792f68402161abbd2  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/AgentActivityBubblePanel.java
@@ -32,7 +32,7 @@ aa52af8fe6320af9934ab415ab575ad15c870031c1021f4e9ce896b02bf0f853  src/main/java/
 13145b30310fdf5915fc9f85180c4f184648eed4dfb80b13aff024fe46517bae  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicToggleButton.java
 5cda16ac7cdcd61b12445d7658f011bc5606a65633bd8c6211c2f3149c94b299  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowCloseButton.java
 11c4c3479158526a14615cf692f187e2b060e8ba27b2a1b2206dbc72ad92db9e  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowDragger.java
-ed95d7cbe51ebcea616cfab23107c6f533d27c4e598e355b4bb18c92f7db9cc1  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowHoldCloseButton.java
+684bcd657cb6fbca6dceac1e348a6c01b8d7af3edec4dbe905a14776e7eaa9e1  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowHoldCloseButton.java
 b2b60099a9c450c48cc26f3c2354688b3d07c2b3e47d642113c78da91f129c36  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowResizer.java
 89831e4f95813d15a0afb2089d8348984b10d9fd375192b52fca2c6308d8b810  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowShape.java
 bf779c86b667aa1a709b352bb3b855024a9d09c1dd6f1c1b09225bde711a0cbd  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComposerButton.java
@@ -75,7 +75,7 @@ c9942dcf889bc7be286c920d8344bfd575cf3090aa7d0f4f0836d5ed65f7f7f4  src/test/java/
 5ec046a1dcde37a1d2d49e9bde819cb87f6ae15b56912423fa3ae2209a18c639  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComicSplitPaneTest.java
 ceb7ee68bb89fbf26c2c18f07d062d02ca4515b1e7ff1e9dc934d98442b1421e  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowCloseButtonTest.java
 d85664758dc42539168f3689a0b54710e6bfe28639a87e16f5d8788f2717d420  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowDraggerTest.java
-bab0bc13b9f3f97974a731e8d3d890300fa2814404bc60dfb94b6f11318e2f9e  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowHoldCloseButtonTest.java
+96b40a4a34eb2f0e7d27a3e5229d745fcd25817dc76d91412a2a85005d109f34  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowHoldCloseButtonTest.java
 1c66d2f4d3b5dd8b5ed028c79b0005de42a4a113c2d3c58ec5953c1fd5bf27c2  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowResizerTest.java
 7c5986665f3b1e096ffdc114178658f463b1660680f74d659286d1aa27a7e9d2  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowShapeTest.java
 aa0095fc8e785e762c20d0510bafce99556575d2ae14b316f9e1823ab1354dbd  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComposerButtonTest.java

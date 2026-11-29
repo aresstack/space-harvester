@@ -166,4 +166,15 @@ class DiagramLabelsTest {
 
         assertThat(requests).singleElement().satisfies(r -> assertThat(r.maxTokens()).isEqualTo(2048));
     }
+
+    @Test
+    void theDetailTextIsMarkdownWithTheStepAsHeadingAndNoCircledNumber() {
+        var detail = new com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail("Zeilen 199–207",
+                "ON ERROR\n  ESCAPE ROUTINE\nEND-ERROR", "Zweck", 3, "Fehler abfangen");
+
+        String text = DiagramView.detailText(detail, "Der Abschnitt fängt Fehler ab.");
+
+        assertThat(text).startsWith("### Schritt 3: Fehler abfangen\n\n*Zeilen 199–207*\n\n")
+                .contains("Der Abschnitt fängt Fehler ab.").contains("```\nON ERROR").doesNotContain("③");
+    }
 }

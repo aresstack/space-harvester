@@ -16,11 +16,20 @@ import java.util.List;
  * @param checks        the after checks (test case, suite, project)
  * @param traces        the Playwright traces, one per user
  * @param error         why it could not run (file missing ...), or null
+ * @param secretChecks  the checks of the page state in the saved test case that hold a password the run typed
+ *                      (numbers from 1, {@link StoredSecrets}); the run itself goes on as before
  */
 public record CaseRunResult(String reference, String name, List<CheckResult> setup, List<RunResult> preconditions,
-                            RunResult steps, List<CheckResult> checks, List<Path> traces, String error) {
+                            RunResult steps, List<CheckResult> checks, List<Path> traces, String error,
+                            List<Integer> secretChecks) {
+
+    public CaseRunResult(String reference, String name, List<CheckResult> setup, List<RunResult> preconditions,
+                         RunResult steps, List<CheckResult> checks, List<Path> traces, String error) {
+        this(reference, name, setup, preconditions, steps, checks, traces, error, List.of());
+    }
 
     public CaseRunResult {
+        secretChecks = secretChecks == null ? List.of() : List.copyOf(secretChecks);
         setup = List.copyOf(setup);
         preconditions = List.copyOf(preconditions);
         checks = List.copyOf(checks);
@@ -48,6 +57,9 @@ public record CaseRunResult(String reference, String name, List<CheckResult> set
         }
         checks.forEach(check -> text.append("  ").append(check.render()).append('\n'));
         traces.forEach(trace -> text.append("  Trace: ").append(trace).append('\n'));
+        if (!secretChecks.isEmpty()) {
+            text.append("  ").append(StoredSecrets.notice(name, secretChecks)).append('\n');
+        }
         return text.toString();
     }
 }

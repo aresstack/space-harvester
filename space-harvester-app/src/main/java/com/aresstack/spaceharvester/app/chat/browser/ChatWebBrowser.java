@@ -174,7 +174,8 @@ public final class ChatWebBrowser {
 
     /**
      * Die Suchmaschinen des Chats nach seinem Profil. Hat Intern noch keine aktive Suchseite, fragt die erste interne
-     * Suche nach ihrer Adresse und trägt sie ein; ohne Antwort sucht sie nichts.
+     * Suche nach ihrer Adresse, trägt sie ein und setzt ihren Host auf die Whitelist von Intern; ohne Antwort sucht
+     * sie nichts.
      */
     BrowserSearchEngineSelection engines(ChatConversationId chat) {
         BrowserProfile profile = profile(chat);
@@ -187,6 +188,10 @@ public final class ChatWebBrowser {
             return engines;
         }
         settings.addSearchPage(BrowserProfile.INTERNAL, address);
+        // Intern blockiert standardmäßig und fragt bei jeder anderen Seite; die eingegebene Startadresse ist erlaubt
+        // (Angelo 28.11.2026).
+        settings.allow(BrowserProfile.INTERNAL,
+                com.aresstack.enterpriseai.browser.api.BrowserAccessPolicy.hostOf(address));
         return settings.engines(BrowserProfile.INTERNAL);
     }
 
