@@ -326,9 +326,11 @@ public final class Dialogs {
      * „Bemerkung“ in einer Testsitzung). Strg+Eingabe übernimmt.
      *
      * @param required ob „Übernehmen“ erst mit Text geht; sonst ist ein leeres Feld eine gültige Antwort ("")
+     * @param current  Text, der schon im Feld steht (etwa ein nicht gespeicherter von vorhin), oder null
      * @return der Text oder {@code null}, wenn abgebrochen wurde
      */
-    public static String askNote(Component parent, String title, String placeholder, boolean required) {
+    public static String askNote(Component parent, String title, String placeholder, boolean required,
+                                 String current) {
         String[] result = {null};
         JDialog dialog = dialog(parent, title);
         com.aresstack.enterpriseai.ui.comic.control.PlaceholderTextArea field =
@@ -337,6 +339,9 @@ public final class Dialogs {
         field.setWrapStyleWord(true);
         Comic.style(field);
         field.getAccessibleContext().setAccessibleName(placeholder);
+        if (current != null) {
+            field.setText(current);
+        }
         ComposerButton ok = Comic.primary("Übernehmen", null);
         ComposerButton cancel = Comic.button("Abbrechen", null);
         Runnable check = () -> ok.setEnabled(accepts(field.getText(), !required));

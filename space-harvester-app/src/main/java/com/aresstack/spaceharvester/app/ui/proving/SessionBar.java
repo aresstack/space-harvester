@@ -62,6 +62,12 @@ final class SessionBar {
     private Speech speech;
     /** Die ausgeschaltete Aufnahme, deren Erkennung noch läuft; sonst null. */
     private Speech recognizing;
+    /**
+     * Getippter Text, den die endende Sitzung nicht mehr angenommen hat; er steht beim nächsten Öffnen des Felds wieder
+     * drin, damit nichts Geschriebenes verloren geht (UX-Manager 29.11.2026). Sonst null.
+     */
+    private String unsavedFailed;
+    private String unsavedRemark;
 
     SessionBar(Component owner, Consumer<StatusNote> status, Supplier<DictationControl> dictations) {
         this.owner = owner;
@@ -127,9 +133,11 @@ final class SessionBar {
         }
         ProvingGroundRuns.Session asked = session;
         long clicked = asked.now(); // die Rückmeldung gilt dem Klick, nicht dem Ende des Tippens
-        String expected = Dialogs.askNote(owner, FAILED_TITLE, EXPECTED, false);
+        String expected = Dialogs.askNote(owner, FAILED_TITLE, EXPECTED, false, unsavedFailed);
         if (expected != null) {
-            written(asked.failed(clicked, expected), "Im Protokoll: nicht bestanden");
+            boolean accepted = asked.failed(clicked, expected);
+            unsavedFailed = accepted || expected.isBlank() ? null : expected;
+            written(accepted, "Im Protokoll: nicht bestanden");
         }
     }
 
@@ -139,9 +147,11 @@ final class SessionBar {
         }
         ProvingGroundRuns.Session asked = session;
         long clicked = asked.now();
-        String text = Dialogs.askNote(owner, REMARK_TITLE, REMARK_PLACEHOLDER, true);
+        String text = Dialogs.askNote(owner, REMARK_TITLE, REMARK_PLACEHOLDER, true, unsavedRemark);
         if (text != null && !text.isBlank()) {
-            written(asked.remark(clicked, text), "Im Protokoll: Bemerkung");
+            boolean accepted = asked.remark(clicked, text);
+            unsavedRemark = accepted ? null : text;
+            written(accepted, "Im Protokoll: Bemerkung");
         }
     }
 
@@ -247,7 +257,7 @@ final class SessionBar {
     static final String MIC_BUSY_TIP = "Bemerkung wird erkannt. Danach kannst du wieder sprechen.";
 
     /** Statuszeile, wenn ein Eintrag nicht mehr angenommen wurde, weil die Sitzung schon endet. */
-    static final String SESSION_ENDED = "Die Sitzung ist schon beendet. Das steht nicht im Protokoll.";
+    static final String SESSION_ENDED = "Die Sitzung ist schon beendet. Deine Eingabe steht nicht im Protokoll.";
 
     /** Meldet {@code done}, wenn der Eintrag angenommen wurde, sonst dass die Sitzung beendet ist. */
     private void written(boolean accepted, String done) {

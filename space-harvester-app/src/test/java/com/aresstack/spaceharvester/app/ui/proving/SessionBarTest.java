@@ -260,10 +260,10 @@ class SessionBarTest {
             session.accepting = false;
             microphone.result.segment(1_000, 2_000, "zu spät");
             assertThat(notes.get(notes.size() - 1).text())
-                    .isEqualTo("Die Sitzung ist schon beendet. Das steht nicht im Protokoll.");
+                    .isEqualTo("Die Sitzung ist schon beendet. Deine Eingabe steht nicht im Protokoll.");
             bar.passed.doClick();
             assertThat(notes.get(notes.size() - 1).text())
-                    .isEqualTo("Die Sitzung ist schon beendet. Das steht nicht im Protokoll.");
+                    .isEqualTo("Die Sitzung ist schon beendet. Deine Eingabe steht nicht im Protokoll.");
         });
     }
 }
