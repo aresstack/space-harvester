@@ -258,6 +258,15 @@ die Anmeldung tippt und klickt, ruft Playwright auf der Seite keinen Handler auf
 der Meldung des Wächters. Ist `opened` nicht gesetzt (Klasse läuft anderswo, ältere Klasse), meldet niemand an; das
 sagen ein Kommentar in der Klasse und „nicht übernommen“ beim Export.
 
+Grenzen der Anmeldung über den Adapter:
+- Der Handler läuft nur dort, wo Playwright vor einer Aktion oder einer Prüfung an einem Locator nachsieht. Aufrufe
+  ohne Locator direkt nach einer Umleitung (`page.url()`, `page.title()`, `assertThat(page).hasURL(...)`,
+  `page.evaluate(...)`) sehen noch die Anmeldeseite. Der Recorder erzeugt solche Schritte nicht als erste nach einer
+  Navigation; eine von Hand geschriebene Klasse kann es.
+- Erkannt wird nur die Weiterleitung mit Statuscode (wie in WD4J). Schickt eine Anwendung per JavaScript zur Anmeldung
+  (bei zentraler Anmeldung häufig), sieht der Wächter das nicht; „Anmeldung testen“ mit direkt geöffneter Anmeldeseite
+  hilft nur auf dem Host der Anwendung. Offener Punkt zu ADR 0050.
+
 Alte Projekte: Beim Öffnen werden Benutzer und Standardbenutzer still zu einer Webseite (eine gleiche wird
 wiederverwendet, sonst entsteht eine mit dem Projektnamen). `projekt.json` behält die Benutzer als Spiegel der
 Rollen, damit ältere Fassungen die Datei weiter lesen; gelöscht wird nichts.
