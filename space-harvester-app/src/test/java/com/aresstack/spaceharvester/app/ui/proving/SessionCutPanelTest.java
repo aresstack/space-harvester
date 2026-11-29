@@ -54,7 +54,7 @@ class SessionCutPanelTest {
         assertThat(logs).containsExactly(newer, older);
 
         SwingUtilities.invokeAndWait(() -> {
-            SessionCutPanel panel = new SessionCutPanel(logs, null, ZoneOffset.UTC);
+            SessionCutPanel panel = new SessionCutPanel(logs, null, ZoneOffset.UTC, Runnable::run);
             javax.swing.JButton accept = new javax.swing.JButton(SessionCutPanel.ACCEPT);
             panel.accept(accept);
             assertThat(accept.isEnabled()).as("erst mit Abschnitt und Name").isFalse();

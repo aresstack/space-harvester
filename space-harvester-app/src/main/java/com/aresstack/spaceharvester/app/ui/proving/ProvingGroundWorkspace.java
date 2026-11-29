@@ -1896,6 +1896,7 @@ public final class ProvingGroundWorkspace extends JPanel {
                     notice -> SwingUtilities.invokeLater(() -> status.show(new StatusNote(notice,
                             StatusNote.Tone.WARNING, null, null))),
                     () -> SwingUtilities.invokeLater(this::sessionRecording),
+                    () -> SwingUtilities.invokeLater(sessionBar::stopping),
                     file -> SwingUtilities.invokeLater(() -> sessionEnded(file)),
                     problem -> SwingUtilities.invokeLater(() -> {
                         finishedRun();
@@ -1952,12 +1953,23 @@ public final class ProvingGroundWorkspace extends JPanel {
         if (project == null || directory == null) {
             return;
         }
-        List<Path> files;
-        try {
-            files = SessionCutPanel.logs(directory.resolve(SessionCutPanel.FOLDER));
-        } catch (IOException broken) {
-            status.show(new StatusNote("Sitzungsprotokolle nicht lesbar: " + broken.getMessage(),
-                    StatusNote.Tone.ERROR, null, null));
+        Path folder = directory.resolve(SessionCutPanel.FOLDER);
+        // Ordner und Protokoll werden im Hintergrund gelesen, nie auf dem Swing-Thread
+        io.execute(() -> {
+            List<Path> files;
+            try {
+                files = SessionCutPanel.logs(folder);
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Sitzungsprotokolle nicht lesbar: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+                return;
+            }
+            SwingUtilities.invokeLater(() -> cutFrom(files));
+        });
+    }
+
+    private void cutFrom(List<Path> files) {
+        if (project == null || directory == null) {
             return;
         }
         if (files.isEmpty()) {
@@ -1965,7 +1977,7 @@ public final class ProvingGroundWorkspace extends JPanel {
                     + "Testsitzung.", StatusNote.Tone.WARNING, null, null));
             return;
         }
-        SessionCutPanel panel = new SessionCutPanel(files, lastSessionLog, java.time.ZoneId.systemDefault());
+        SessionCutPanel panel = new SessionCutPanel(files, lastSessionLog, java.time.ZoneId.systemDefault(), io);
         if (Dialogs.formOverlaySized(this, SessionBar.CUT_TIP, panel, SessionCutPanel.ACCEPT, CUT_SIZE_KEY,
                 CUT_SHARE, panel::accept)) {
             TestCase cut = panel.testCase();

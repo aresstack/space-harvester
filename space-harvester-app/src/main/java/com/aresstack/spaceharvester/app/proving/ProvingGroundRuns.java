@@ -247,6 +247,8 @@ public final class ProvingGroundRuns implements AutoCloseable {
     public static class Session {
         private volatile boolean stopRequested;
         private volatile TestSession session;
+        private final Object speech = new Object();
+        private int hearing;
         private final ExecutorService writer = Executors.newSingleThreadExecutor(runnable -> {
             Thread worker = new Thread(runnable, "proving-ground-session");
             worker.setDaemon(true);
@@ -263,14 +265,41 @@ public final class ProvingGroundRuns implements AutoCloseable {
             later(session -> session.feedback(true, null));
         }
 
-        /** „nicht bestanden“ jetzt, mit dem, was der Tester erwartet hätte. */
-        public void failed(String expected) {
-            later(session -> session.feedback(false, expected));
+        /** „nicht bestanden“, geklickt um {@code at} (Uhr der Sitzung), mit dem, was der Tester erwartet hätte. */
+        public void failed(long at, String expected) {
+            later(session -> session.feedback(at, false, expected));
         }
 
-        /** Eine getippte Bemerkung jetzt. */
-        public void remark(String text) {
-            later(session -> session.remark(text));
+        /** Eine Bemerkung, begonnen um {@code at} (Klick auf den Knopf, Uhr der Sitzung), danach getippt. */
+        public void remark(long at, String text) {
+            later(session -> session.remark(at, text));
+        }
+
+        /**
+         * Das Mikrofon läuft oder seine Erkennung ist noch nicht fertig: Die Sitzung endet erst, wenn {@link #heard()}
+         * gekommen ist, damit nichts Gesprochenes verloren geht. Ohne Zeitgrenze.
+         */
+        public void hearing() {
+            synchronized (speech) {
+                hearing++;
+            }
+        }
+
+        /** Die Erkennung nach {@link #hearing()} ist fertig (geschrieben oder gescheitert). */
+        public void heard() {
+            synchronized (speech) {
+                hearing = Math.max(0, hearing - 1);
+                speech.notifyAll();
+            }
+        }
+
+        /** Wartet im Lauf-Thread, bis alles Gesprochene erkannt ist. */
+        private void awaitSpeech() throws InterruptedException {
+            synchronized (speech) {
+                while (hearing > 0) {
+                    speech.wait();
+                }
+            }
         }
 
         /** Eine gesprochene Bemerkung, Anfang und Ende schon auf der Uhr der Sitzung. */
@@ -304,6 +333,7 @@ public final class ProvingGroundRuns implements AutoCloseable {
      * {@code logFile}; {@code written} hört jeden Eintrag, {@code large} einmal ab {@code warnAt} Bytes,
      * {@code recording}, sobald angemeldet ist und aufgenommen wird (erst ab dann kommen Rückmeldungen an),
      * {@code notices} Hinweise des Recorders und fehlgeschlagene Schreibvorgänge (die Sitzung läuft weiter),
+     * {@code stopping}, sobald die Aufnahme endet (das Mikrofon schließt; die Sitzung wartet auf {@link Session#heard()}),
      * {@code done} die Datei am Ende, {@code failed} einen Fehler, mit dem die Sitzung endet (alles im Lauf- oder
      * Schreib-Thread).
      *
@@ -315,7 +345,7 @@ public final class ProvingGroundRuns implements AutoCloseable {
                            Supplier<Credentials> credentials, java.util.concurrent.Callable<SiteLogin> login,
                            java.util.Collection<String> secretFields, int otpWindows, long warnAt,
                            Consumer<SessionEntry> written, java.util.function.LongConsumer large,
-                           Consumer<String> notices, Runnable recording, Consumer<Path> done,
+                           Consumer<String> notices, Runnable recording, Runnable stopping, Consumer<Path> done,
                            Consumer<String> failed) {
         Session handle = new Session();
         if (busy) {
@@ -351,6 +381,10 @@ public final class ProvingGroundRuns implements AutoCloseable {
                             // der Tester hat den Browser geschlossen: das Protokoll bis dahin bleibt
                         }
                     } finally {
+                        if (handle.session != null) {
+                            stopping.run();
+                            handle.awaitSpeech(); // was gesprochen wurde, steht vor dem Ende im Protokoll
+                        }
                         handle.session = null;
                         handle.writer.close(); // was der Tester noch geschickt hat, steht vor dem Ende
                         session.end();

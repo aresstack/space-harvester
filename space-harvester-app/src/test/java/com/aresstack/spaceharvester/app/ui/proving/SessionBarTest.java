@@ -23,6 +23,7 @@ class SessionBarTest {
     private static final class Written extends ProvingGroundRuns.Session {
         final AtomicLong clock = new AtomicLong(1_000);
         final List<String> entries = new ArrayList<>();
+        int hearing;
 
         @Override
         public void passed() {
@@ -38,6 +39,16 @@ class SessionBarTest {
         public long now() {
             return clock.get();
         }
+
+        @Override
+        public void hearing() {
+            hearing++;
+        }
+
+        @Override
+        public void heard() {
+            hearing--;
+        }
     }
 
     /** Ein Mikrofon, dessen Ergebnis der Test liefert. */
@@ -45,15 +56,16 @@ class SessionBarTest {
         Result result;
         boolean finished;
         boolean cancelled;
+        boolean available = true;
 
         @Override
         public boolean isAvailable() {
-            return true;
+            return available;
         }
 
         @Override
         public String description() {
-            return "Test";
+            return "Kein Modell geladen";
         }
 
         @Override
@@ -136,28 +148,96 @@ class SessionBarTest {
             bar.mic.doClick();
             assertThat(microphone.finished).isTrue();
             assertThat(bar.mic.isSelected()).isFalse();
-            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung sprechen: Mikrofon einschalten");
 
-            // die Erkennung braucht noch: das Ende bleibt das Ausschalten
+            // die Erkennung braucht noch (eine Spracheingabe ohne Abschnitte): das Ende bleibt das Ausschalten
             session.clock.set(9_000);
             microphone.result.recognized(" Die Summe stimmt nicht ");
             assertThat(session.entries).containsExactly("1000-4000 Die Summe stimmt nicht");
+            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung sprechen: Mikrofon einschalten");
         });
     }
 
     @Test
-    void whenTheSessionEndsWithTheMicrophoneOnNothingIsWrittenLater() throws Exception {
+    void eachRecognizedSegmentIsWrittenAtOnceWithItsTimeWhileTheMicrophoneStaysOn() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             Microphone microphone = new Microphone();
             SessionBar bar = new SessionBar(null, note -> { }, () -> microphone);
             Written session = new Written();
             bar.recording(session);
             bar.mic.doClick();
-            bar.recording(null);
-            assertThat(microphone.cancelled).isTrue();
+            assertThat(session.hearing).as("die Sitzung wartet auf das Gesprochene").isEqualTo(1);
+
+            microphone.result.segment(500, 1_500, "Der Knopf fehlt");
+            microphone.result.segment(60_000, 62_000, "Jetzt ist er da");
+            assertThat(bar.mic.isSelected()).as("läuft weiter").isTrue();
+            assertThat(session.entries).containsExactly("1500-2500 Der Knopf fehlt", "61000-63000 Jetzt ist er da");
+
+            session.clock.set(70_000);
+            bar.mic.doClick();
+            microphone.result.recognized("Der Knopf fehlt Jetzt ist er da");
+            assertThat(session.entries).as("der ganze Text kommt nicht noch einmal").hasSize(2);
+            assertThat(session.hearing).isZero();
+        });
+    }
+
+    @Test
+    void whenTheSessionEndsWithTheMicrophoneOnTheRestIsStillWrittenBeforeItEnds() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Microphone microphone = new Microphone();
+            List<StatusNote> notes = new ArrayList<>();
+            SessionBar bar = new SessionBar(null, notes::add, () -> microphone);
+            Written session = new Written();
+            bar.recording(session);
+            bar.mic.doClick();
+            session.clock.set(5_000);
+
+            bar.stopping();
+            assertThat(microphone.finished).as("das Mikrofon schließt, nichts wird verworfen").isTrue();
+            assertThat(microphone.cancelled).isFalse();
             assertThat(bar.mic.isSelected()).isFalse();
-            microphone.result.recognized("zu spät");
-            assertThat(session.entries).isEmpty();
+            assertThat(notes).extracting(StatusNote::text)
+                    .contains("Gesprochenes wird noch erkannt. Die Sitzung endet danach.");
+            assertThat(session.hearing).as("die Sitzung wartet noch").isEqualTo(1);
+
+            microphone.result.segment(1_000, 3_000, "Zum Schluss");
+            microphone.result.recognized("Zum Schluss");
+            assertThat(session.entries).containsExactly("2000-4000 Zum Schluss");
+            assertThat(session.hearing).isZero();
+            bar.recording(null);
+            assertThat(bar.mic.isEnabled()).isFalse();
+        });
+    }
+
+    @Test
+    void whileTheLastRecordingIsRecognizedTheMicrophoneWaits() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Microphone microphone = new Microphone();
+            SessionBar bar = new SessionBar(null, note -> { }, () -> microphone);
+            Written session = new Written();
+            bar.recording(session);
+            bar.mic.doClick();
+            bar.mic.doClick();
+            assertThat(bar.mic.isEnabled()).isFalse();
+            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung wird erkannt. Danach kannst du wieder sprechen");
+
+            microphone.result.failed("Erkennung abgebrochen");
+            assertThat(microphone.cancelled).as("die Aufnahme wird nicht aufbewahrt").isTrue();
+            assertThat(session.hearing).isZero();
+            assertThat(bar.mic.isEnabled()).isTrue();
+            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung sprechen: Mikrofon einschalten");
+        });
+    }
+
+    @Test
+    void withoutSpeechRecognitionTheMicrophoneIsOffAndSaysWhy() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Microphone microphone = new Microphone();
+            microphone.available = false;
+            SessionBar bar = new SessionBar(null, note -> { }, () -> microphone);
+            bar.recording(new Written());
+            assertThat(bar.mic.isEnabled()).isFalse();
+            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung sprechen: nicht verfügbar. Kein Modell geladen");
+            assertThat(bar.passed.isEnabled()).as("der Rest geht trotzdem").isTrue();
         });
     }
 }

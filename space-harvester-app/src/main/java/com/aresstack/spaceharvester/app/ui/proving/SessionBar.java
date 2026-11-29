@@ -7,6 +7,7 @@ import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.content.DictationControl;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
+import com.aresstack.spaceharvester.provingground.session.SpeechTime;
 
 import java.awt.Component;
 import java.util.List;
@@ -19,9 +20,11 @@ import java.util.function.Supplier;
  * sprechen und einen Abschnitt als Testfall übernehmen. Bestanden, nicht bestanden, Bemerkung und Mikrofon sind nur
  * bedienbar, solange eine Sitzung aufnimmt; sonst ausgegraut, nicht ausgeblendet.
  *
- * <p>Das Mikrofon läuft nur nach ausdrücklichem Klick und zeigt das gefüllt wie ein gewählter Knopf. Gespeichert wird
- * nur der erkannte Text, mit der Zeit des Einschaltens als Anfang und der des Ausschaltens als Ende, beide auf der Uhr
- * der Sitzung (dieselbe wie die der Aktionen). Alles hier läuft auf dem EDT.</p>
+ * <p>Das Mikrofon läuft nur nach ausdrücklichem Klick und zeigt das gefüllt wie ein gewählter Knopf; es darf die ganze
+ * Sitzung anbleiben. Jeder fertig erkannte Abschnitt wird sofort eine Bemerkung mit seinem Anfang und Ende auf der Uhr
+ * der Sitzung (dieselbe wie die der Aktionen). Gespeichert wird nur der Text, kein Ton. Endet die Sitzung bei laufendem
+ * Mikrofon, wird der Rest noch erkannt und geschrieben, bevor sie endet. Ohne Spracheingabe ist das Mikrofon aus und
+ * nennt den Grund. Alles hier läuft auf dem EDT.</p>
  */
 final class SessionBar {
 
@@ -57,6 +60,8 @@ final class SessionBar {
     private ProvingGroundRuns.Session session;
     /** Die Aufnahme, solange das Mikrofon läuft; sonst null. */
     private Speech speech;
+    /** Die ausgeschaltete Aufnahme, deren Erkennung noch läuft; sonst null. */
+    private Speech recognizing;
 
     SessionBar(Component owner, Consumer<StatusNote> status, Supplier<DictationControl> dictations) {
         this.owner = owner;
@@ -85,14 +90,24 @@ final class SessionBar {
     /** Die Sitzung, die jetzt aufnimmt, oder null: schaltet bestanden, nicht bestanden, Bemerkung und Mikrofon. */
     void recording(ProvingGroundRuns.Session running) {
         if (running == null && speech != null) {
-            speech = null; // ohne Ende: die Erkennung schreibt nichts mehr
-            dictation().cancel();
+            closeMic(); // der Rest wird noch erkannt und geschrieben
         }
         session = running;
-        for (javax.swing.AbstractButton each : List.<javax.swing.AbstractButton>of(passed, failed, remark, mic)) {
+        for (javax.swing.AbstractButton each : List.<javax.swing.AbstractButton>of(passed, failed, remark)) {
             each.setEnabled(running != null);
         }
         showMic();
+    }
+
+    /**
+     * Die Aufnahme endet (■ oder Browser geschlossen): Ein laufendes Mikrofon schließt, der Rest wird erkannt und
+     * geschrieben; die Sitzung wartet darauf ({@link ProvingGroundRuns.Session#hearing()}).
+     */
+    void stopping() {
+        if (speech != null) {
+            closeMic();
+            status.accept(StatusNote.plain(SPEECH_PENDING));
+        }
     }
 
     /** Ob gerade eine Sitzung aufnimmt. */
@@ -112,10 +127,10 @@ final class SessionBar {
             return;
         }
         ProvingGroundRuns.Session asked = session;
+        long clicked = asked.now(); // die Rückmeldung gilt dem Klick, nicht dem Ende des Tippens
         String expected = Dialogs.askNote(owner, FAILED_TITLE, EXPECTED, false);
         if (expected != null) {
-            // die Rückmeldung gilt dem Schritt, der beim Klick zuletzt kam; das Protokoll setzt sie hinter ihn
-            asked.failed(expected);
+            asked.failed(clicked, expected);
             status.accept(StatusNote.plain("Im Protokoll: nicht bestanden"));
         }
     }
@@ -125,77 +140,123 @@ final class SessionBar {
             return;
         }
         ProvingGroundRuns.Session asked = session;
+        long clicked = asked.now();
         String text = Dialogs.askNote(owner, REMARK_TITLE, REMARK_PLACEHOLDER, true);
         if (text != null && !text.isBlank()) {
-            asked.remark(text);
+            asked.remark(clicked, text);
             status.accept(StatusNote.plain("Im Protokoll: Bemerkung"));
         }
     }
 
     private void toggleMic() {
-        if (session == null) {
-            return;
-        }
         if (speech != null) {
             closeMic();
+            status.accept(StatusNote.plain("Bemerkung wird erkannt …"));
+            return;
+        }
+        if (session == null || recognizing != null) {
+            showMic();
             return;
         }
         speech = new Speech(session, session.now());
+        session.hearing();
         showMic();
-        dictation().start(speech);
+        dictation().startSegments(speech);
     }
 
     private void closeMic() {
+        recognizing = speech;
         speech.closed = speech.session.now();
         speech = null;
         showMic();
         dictation().finish();
-        status.accept(StatusNote.plain("Bemerkung wird erkannt …"));
     }
 
     /**
-     * Eine Aufnahme des Mikrofons: eine Bemerkung von Ein bis Aus. Die Erkennung kann nach dem Ausschalten noch dauern;
-     * Anfang und Ende stehen dann schon fest.
+     * Eine Aufnahme des Mikrofons. Jeder Abschnitt, den die Erkennung fertig meldet, wird sofort eine eigene Bemerkung
+     * mit seinem Anfang und Ende, umgerechnet auf die Uhr der Sitzung ({@link SpeechTime} ab dem Einschalten). Ohne
+     * Abschnitte (eine Spracheingabe ohne Zeiten) wird der ganze Text eine Bemerkung von Ein bis Aus. Danach darf die
+     * Sitzung enden ({@link ProvingGroundRuns.Session#heard()}).
      */
     private final class Speech implements DictationControl.Result {
         private final ProvingGroundRuns.Session session;
+        private final SpeechTime time;
         private final long opened;
-        /** Wann ausgeschaltet wurde; -1, solange das Mikrofon läuft oder die Aufnahme verworfen ist. */
+        /** Wann ausgeschaltet wurde; -1, solange das Mikrofon läuft. */
         private long closed = -1;
+        private int segments;
+        private boolean done;
 
         private Speech(ProvingGroundRuns.Session session, long opened) {
             this.session = session;
             this.opened = opened;
+            this.time = new SpeechTime(opened);
+        }
+
+        @Override
+        public void segment(long startMillis, long endMillis, String text) {
+            if (done) {
+                return;
+            }
+            segments++;
+            session.spoken(time.at(startMillis), time.at(endMillis), text);
+            status.accept(StatusNote.plain("Im Protokoll: gesprochene Bemerkung"));
         }
 
         @Override
         public void recognized(String text) {
-            if (closed < 0) {
-                return; // verworfen (Sitzung zu Ende), bevor ausgeschaltet wurde
+            if (done) {
+                return;
             }
-            if (text != null && !text.isBlank()) {
-                session.spoken(opened, closed, text.strip());
-                status.accept(StatusNote.plain("Im Protokoll: gesprochene Bemerkung"));
-            } else {
-                status.accept(StatusNote.plain("Keine Sprache erkannt"));
+            if (segments == 0 && text != null && !text.isBlank()) {
+                session.spoken(opened, closed >= 0 ? closed : session.now(), text.strip());
+                segments++;
             }
+            status.accept(StatusNote.plain(segments == 0 ? "Keine Sprache erkannt"
+                    : "Im Protokoll: gesprochene Bemerkung"));
+            finished();
         }
 
         @Override
         public void failed(String message) {
+            if (done) {
+                return;
+            }
             if (speech == this) {
                 speech = null;
-                showMic();
             }
             status.accept(new StatusNote("Mikrofon: " + message, StatusNote.Tone.ERROR, null, null));
+            finished();
+            // die Aufnahme zum Wiederholen der Erkennung wird nicht aufbewahrt: ihre Dateien weg
+            dictation().cancel();
+        }
+
+        private void finished() {
+            done = true;
+            if (recognizing == this) {
+                recognizing = null;
+            }
+            session.heard();
+            showMic();
         }
     }
 
+    /** Text auf dem Mikrofon, solange es nicht bedienbar ist, weil die Spracheingabe fehlt (danach ihr Grund). */
+    static final String MIC_UNAVAILABLE = "Bemerkung sprechen: nicht verfügbar. ";
+    /** Statuszeile, solange der Rest des Gesprochenen nach dem Ende erkannt wird. */
+    static final String SPEECH_PENDING = "Gesprochenes wird noch erkannt. Die Sitzung endet danach.";
+    /** Tooltip, solange die letzte Aufnahme erkannt wird. */
+    static final String MIC_BUSY_TIP = "Bemerkung wird erkannt. Danach kannst du wieder sprechen";
+
     private void showMic() {
         boolean on = speech != null;
+        boolean available = session == null || dictation().isAvailable();
+        String tip = on ? MIC_ON_TIP : !available ? MIC_UNAVAILABLE + dictation().description()
+                : recognizing != null && session != null ? MIC_BUSY_TIP : MIC_OFF_TIP;
+        mic.setEnabled(on || session != null && available && recognizing == null);
         mic.setSelected(on);
-        mic.setToolTipText(on ? MIC_ON_TIP : MIC_OFF_TIP);
-        mic.getAccessibleContext().setAccessibleName(on ? MIC_ON_TIP : MIC_OFF_TIP);
+        mic.setToolTipText(tip);
+        mic.getAccessibleContext().setAccessibleName(tip);
         mic.repaint();
     }
 

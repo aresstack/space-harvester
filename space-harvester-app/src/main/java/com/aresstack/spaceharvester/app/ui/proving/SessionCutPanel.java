@@ -51,12 +51,21 @@ final class SessionCutPanel extends JPanel {
     private final JTextField name = Comic.field(28);
     private final JTextArea notes = Comic.note(" ");
     private final ZoneId zone;
+    private final java.util.concurrent.Executor io;
+    /** Das Protokoll, das zuletzt zu lesen begonnen wurde; ein älteres Ergebnis kommt nicht mehr an. */
+    private Path loading;
+    static final String LOADING = "Protokoll wird geladen …";
     private List<SessionEntry> entries = List.of();
     private String problem;
 
-    SessionCutPanel(List<Path> files, Path chosen, ZoneId zone) {
+    /**
+     * @param io liest das gewählte Protokoll im Hintergrund (ein Protokoll kann groß sein); das Ergebnis kommt auf dem
+     *           Swing-Thread an
+     */
+    SessionCutPanel(List<Path> files, Path chosen, ZoneId zone, java.util.concurrent.Executor io) {
         super(new BorderLayout(0, 8));
         this.zone = zone;
+        this.io = io;
         setOpaque(false);
         files.forEach(logs::addItem);
         list.setSelectionMode(ListSelectionModel.SINGLE_INTERVAL_SELECTION);
@@ -201,17 +210,48 @@ final class SessionCutPanel extends JPanel {
         model.clear();
         entries = List.of();
         Path file = (Path) logs.getSelectedItem();
+        loading = file;
         if (file == null) {
             notes.setText("Noch kein Sitzungsprotokoll in diesem Projekt");
+            check();
             return;
         }
-        try {
-            entries = SessionLog.read(file);
-            entries.forEach(model::addElement);
+        notes.setText(LOADING);
+        check();
+        io.execute(() -> {
+            List<SessionEntry> read;
+            String failure = null;
+            try {
+                read = SessionLog.read(file);
+            } catch (IOException broken) {
+                read = List.of();
+                failure = "Protokoll nicht lesbar: " + broken.getMessage();
+            }
+            List<SessionEntry> result = read;
+            String problemText = failure;
+            onEdt(() -> loaded(file, result, problemText));
+        });
+    }
+
+    private void loaded(Path file, List<SessionEntry> read, String failure) {
+        if (!file.equals(loading)) {
+            return; // inzwischen ein anderes Protokoll gewählt
+        }
+        entries = read;
+        read.forEach(model::addElement);
+        if (failure != null) {
+            notes.setText(failure);
+        } else {
             showNotes();
-            check();
-        } catch (IOException broken) {
-            notes.setText("Protokoll nicht lesbar: " + broken.getMessage());
+        }
+        check();
+    }
+
+    private static void onEdt(Runnable action) {
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            action.run();
+        } else {
+            javax.swing.SwingUtilities.invokeLater(action);
         }
     }
 

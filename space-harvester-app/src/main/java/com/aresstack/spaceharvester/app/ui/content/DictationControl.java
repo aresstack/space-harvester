@@ -34,6 +34,13 @@ public interface DictationControl {
         default void liveDone(String text) {
         }
 
+        /**
+         * Ein fertig erkannter Abschnitt mit Anfang und Ende in Millisekunden ab dem Beginn der Aufnahme; nur nach
+         * {@link #startSegments}, sobald er feststeht. {@link #recognized} bringt danach trotzdem den ganzen Text.
+         */
+        default void segment(long startMillis, long endMillis, String text) {
+        }
+
         void recognized(String text);
 
         void failed(String message);
@@ -51,6 +58,15 @@ public interface DictationControl {
 
     /** Öffnet das Mikrofon und nimmt auf; Fehler (kein Mikrofon) kommen über {@link Result#failed}. */
     void start(Result result);
+
+    /**
+     * Wie {@link #start}, aber jeder fertig erkannte Abschnitt kommt einzeln mit seinen Zeiten über
+     * {@link Result#segment} (Testsitzung, Auftrag 3). Ohne Segmente (Vorgabe) bringt nur {@link Result#recognized}
+     * den Text.
+     */
+    default void startSegments(Result result) {
+        start(result);
+    }
 
     /** Beendet die Aufnahme und erkennt sie im Hintergrund; das Ergebnis kommt über {@link Result}. */
     void finish();
