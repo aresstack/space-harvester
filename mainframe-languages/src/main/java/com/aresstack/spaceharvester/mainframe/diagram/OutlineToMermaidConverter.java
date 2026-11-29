@@ -2263,12 +2263,107 @@ public final class OutlineToMermaidConverter {
         List<JclElement> dbOps = model.getNaturalDbOps();
         List<JclElement> paras = model.getParagraphs();
         if (!subs.isEmpty()) sb.append("    ").append(subs.size()).append(" Unterprogramme\n");
-        if (!calls.isEmpty()) sb.append("    ").append(calls.size()).append(" externe Aufrufe\n");
+        if (!calls.isEmpty()) {
+            sb.append("    ").append(calls.size()).append(" externe Aufrufe\n");
+            appendGroupedCalls(sb, calls, 6);
+        }
         if (!dbOps.isEmpty()) sb.append("    ").append(dbOps.size()).append(" DB-Operationen\n");
         if (!paras.isEmpty()) sb.append("    ").append(paras.size()).append(" Paragraphen\n");
         List<JclElement> steps = model.getSteps();
         if (!steps.isEmpty()) sb.append("    ").append(steps.size()).append(" Steps\n");
         return sb.toString();
+    }
+
+    /**
+     * Die externen Aufrufe unter ihrem Zweig, nach Art gruppiert (UX-Manager 28.11.2026): je Art ein Knoten mit der
+     * Zahl ihrer Ziele (etwa „CALLNAT: 9“), darunter die Ziele in der Reihenfolge des Quelltexts, jedes einmal. Arten
+     * ohne Ziel erscheinen nicht.
+     */
+    static void appendGroupedCalls(StringBuilder sb, List<JclElement> calls, int indent) {
+        java.util.Map<String, java.util.LinkedHashSet<String>> groups = new java.util.LinkedHashMap<>();
+        for (JclElement call : calls) {
+            String target = call.getParameter("TARGET");
+            if (target == null || target.isBlank()) target = call.getName();
+            if (target == null || target.isBlank()) continue;
+            String kind = call.getType() == null ? "Aufruf" : call.getType().getDisplayName();
+            groups.computeIfAbsent(kind, k -> new java.util.LinkedHashSet<>()).add(target.trim());
+        }
+        appendGroups(sb, groups, indent);
+    }
+
+    /** Je Gruppe „Art: Zahl“, darunter die Namen (doppelte Namen nur einmal, ohne Groß-/Kleinunterschied). */
+    static void appendGroups(StringBuilder sb, java.util.Map<String, ? extends java.util.Collection<String>> groups,
+                             int indent) {
+        for (java.util.Map.Entry<String, ? extends java.util.Collection<String>> group : groups.entrySet()) {
+            java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+            List<String> names = new ArrayList<>();
+            for (String name : group.getValue()) {
+                if (seen.add(name.toUpperCase(java.util.Locale.ROOT))) names.add(name);
+            }
+            if (names.isEmpty()) continue;
+            sb.append(spaces(indent)).append(escMm(group.getKey())).append(": ").append(names.size()).append('\n');
+            for (String name : names) {
+                sb.append(spaces(indent + 2)).append(escMm(name)).append('\n');
+            }
+        }
+    }
+
+    /**
+     * Hängt an eine Mindmap den Zweig „Aufgerufen von“ (UX-Manager 28.11.2026): die Aufrufer aus den Querverweisen,
+     * die schon vorliegen, nach Art gruppiert wie die externen Aufrufe; ohne Aufrufer bleibt die Mindmap, wie sie ist.
+     * Die Mindmap-Tiefe regelt, wie weit die Aufrufer der Aufrufer aufgeklappt werden (0 = nur die direkten).
+     *
+     * @param callers die Aufrufer-Hierarchie (Wurzel = das Programm selbst), {@code null} ohne
+     */
+    public static String withCallers(String mindmap, com.aresstack.spaceharvester.mainframe.dependency.CallNode callers,
+                                     int depth) {
+        if (mindmap == null || callers == null || callers.children().isEmpty()
+                || !mindmap.stripLeading().startsWith("mindmap")) {
+            return mindmap;
+        }
+        java.util.Map<String, List<com.aresstack.spaceharvester.mainframe.dependency.CallNode>> groups =
+                new java.util.LinkedHashMap<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (com.aresstack.spaceharvester.mainframe.dependency.CallNode caller : callers.children()) {
+            String name = callerName(caller);
+            if (name.isEmpty() || !seen.add(name.toUpperCase(java.util.Locale.ROOT))) continue;
+            groups.computeIfAbsent(caller.kind() == null ? "Aufruf" : caller.kind(), k -> new ArrayList<>())
+                    .add(caller);
+        }
+        if (groups.isEmpty()) return mindmap;
+        StringBuilder sb = new StringBuilder(mindmap.endsWith("\n") ? mindmap : mindmap + "\n");
+        sb.append("    ").append(seen.size()).append(" Aufgerufen von\n");
+        for (java.util.Map.Entry<String, List<com.aresstack.spaceharvester.mainframe.dependency.CallNode>> group
+                : groups.entrySet()) {
+            sb.append("      ").append(escMm(group.getKey())).append(": ").append(group.getValue().size())
+                    .append('\n');
+            for (com.aresstack.spaceharvester.mainframe.dependency.CallNode caller : group.getValue()) {
+                appendCaller(sb, caller, 8, depth);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static void appendCaller(StringBuilder sb, com.aresstack.spaceharvester.mainframe.dependency.CallNode node,
+                                     int indent, int depth) {
+        sb.append(spaces(indent)).append(escMm(callerName(node))).append(node.recursive() ? " \uD83D\uDD04" : "")
+                .append('\n');
+        if (depth <= 0 || node.recursive()) return;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (com.aresstack.spaceharvester.mainframe.dependency.CallNode child : node.children()) {
+            if (seen.add(callerName(child).toUpperCase(java.util.Locale.ROOT))) {
+                appendCaller(sb, child, indent + 2, depth - 1);
+            }
+        }
+    }
+
+    /** Der Name eines Aufrufers: aus dem Ziel ({@code ndv://LIB/OBJEKT}), sonst aus der Beschriftung. */
+    static String callerName(com.aresstack.spaceharvester.mainframe.dependency.CallNode node) {
+        String target = node.target();
+        if (target != null && target.contains("/")) {
+            return target.substring(target.lastIndexOf('/') + 1).trim();
+        }
+        return node.label().replaceAll("\\s*\\[Zeile \\d+]", "").replaceAll("^[^\\p{L}\\p{N}$#@]+", "").trim();
     }
 
     /**

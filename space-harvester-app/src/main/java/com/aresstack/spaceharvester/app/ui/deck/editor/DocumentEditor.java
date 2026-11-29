@@ -1061,6 +1061,15 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         });
     }
 
+    /**
+     * Die Beziehungen, die die Ansicht „Beziehungen“ gerade zeigt (Aufrufer und Aufgerufene aus den Querverweisen),
+     * für Mindmap und Diagramm-Podcast; nichts wird dafür nachgeladen (UX-Manager 28.11.2026). Ohne Auswertung
+     * {@code Analysis.NONE}.
+     */
+    public com.aresstack.spaceharvester.mainframe.dependency.SourceRelations.Analysis shownRelations() {
+        return relationsPanel.shown();
+    }
+
     /** Natural-Bibliothek einer NDV-Quelle ({@code LIB/NAME.NSP}), sonst {@code null}. */
     private String library() {
         String location = session.location();

@@ -57,18 +57,33 @@ public record PodcastPlan(String title, List<Topic> topics, List<String> repairs
      * @param energy Energie 0 (ruhig, einordnend) bis 1 (lebhaft), wie die Intensität im Audio-Studio
      * @param points  die Kernpunkte aus der Zusammenfassung, die das Thema tragen
      * @param stories die Meldungen des Materials, die das Thema erzählt (ab 1); leer bei Einstieg und Abschluss
+     * @param view    welche Ansicht während des Themas zu sehen ist (Programm-Podcast: Mindmap, Ablauf …, Angelo
+     *                28.11.2026: die KI plant je Programm die passende Visualisierung); {@code null} ohne
+     * @param marks   was in dieser Ansicht markiert wird, wenn es keine Schritte sind (Namen von Knoten); leer ohne
      */
-    public record Topic(String title, String angle, double energy, List<String> points, List<Integer> stories) {
+    public record Topic(String title, String angle, double energy, List<String> points, List<Integer> stories,
+                        String view, List<String> marks) {
         public Topic {
             title = title == null || title.isBlank() ? "Thema" : title.strip();
             angle = angle == null ? "" : angle.strip();
             energy = Double.isFinite(energy) ? Math.max(0, Math.min(1, energy)) : 0.5;
             points = List.copyOf(points);
             stories = stories == null ? List.of() : List.copyOf(stories);
+            view = view == null || view.isBlank() ? null : view.strip();
+            marks = marks == null ? List.of() : List.copyOf(marks);
+        }
+
+        public Topic(String title, String angle, double energy, List<String> points, List<Integer> stories) {
+            this(title, angle, energy, points, stories, null, List.of());
         }
 
         public Topic(String title, String angle, double energy, List<String> points) {
             this(title, angle, energy, points, List.of());
+        }
+
+        /** Dasselbe Thema mit anderen Meldungen (Ansicht und Markierungen bleiben). */
+        public Topic withStories(List<Integer> stories) {
+            return new Topic(title, angle, energy, points, stories, view, marks);
         }
     }
 
