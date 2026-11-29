@@ -227,6 +227,8 @@ public final class ChatPanel extends JPanel {
     static final String SWITCH_WRITE = "chat.switch.write";
     static final String SWITCH_APP_SEARCH = "chat.switch.appSearch";
     static final String SWITCH_WEB = "chat.switch.web";
+    /** Wie eine Rückfrage endet, die ohne Klick schließt (Stopp, Chat verlassen). */
+    static final String CONSENT_ENDED = "abgebrochen, nicht ausgeführt";
     static final String APPROVE_TEXT = "Bestätigen";
     static final String REJECT_TEXT = "Abbrechen";
     static final String APPROVE_ONCE_TEXT = "Einmal erlauben";
@@ -2113,6 +2115,16 @@ public final class ChatPanel extends JPanel {
     com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle showApproval(String title,
             String description, boolean offersAlways,
             java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
+        return showApproval(title, description, offersAlways, APPROVE_TEXT, REJECT_TEXT, answer);
+    }
+
+    /**
+     * Wie oben, ohne gemerkte Antworten mit eigener Beschriftung der zwei Knöpfe, etwa „Indexieren“ / „Nicht jetzt“
+     * (Angelo 28.11.2026). Nur auf dem EDT.
+     */
+    com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle showApproval(String title,
+            String description, boolean offersAlways, String approveText, String rejectText,
+            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
         if (listening != null) {
             listening.behindActivity();
         }
@@ -2130,7 +2142,7 @@ public final class ChatPanel extends JPanel {
         // Knöpfe im App-Stil (Angelo 24.11.2026): erlauben als Hauptaktion, „Immer verbieten“ rot, Rest flach.
         java.util.Map<javax.swing.JButton, com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> outcomes =
                 new java.util.LinkedHashMap<>();
-        outcomes.put(Comic.primary(offersAlways ? APPROVE_ONCE_TEXT : APPROVE_TEXT, null),
+        outcomes.put(Comic.primary(offersAlways ? APPROVE_ONCE_TEXT : approveText, null),
                 com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.APPROVED);
         if (offersAlways) {
             outcomes.put(Comic.button(APPROVE_ALWAYS_TEXT, null),
@@ -2138,7 +2150,7 @@ public final class ChatPanel extends JPanel {
             outcomes.put(Comic.danger(REJECT_ALWAYS_TEXT, null),
                     com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.REJECTED_ALWAYS);
         }
-        outcomes.put(Comic.button(REJECT_TEXT, null),
+        outcomes.put(Comic.button(offersAlways ? REJECT_TEXT : rejectText, null),
                 com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.REJECTED);
         JPanel buttons = buttonPanel();
         boolean[] answered = {false};
@@ -3135,6 +3147,45 @@ public final class ChatPanel extends JPanel {
             }
             approvals.add(answer);
             return showApproval(title, description, offersAlways, answer);
+        }
+
+        /**
+         * Die Rückfrage „Indexieren / Nicht jetzt“ der Analyse-Werkzeuge (Angelo 28.11.2026): dieselbe gelbe Blase wie
+         * bei der Websuche, aber nur zwei Knöpfe; endet sie ohne Klick (Stopp, Chat verlassen), kommt {@code null}.
+         */
+        @Override
+        public void askConsent(String title, String description, String approve, String reject,
+                               java.util.function.Consumer<Boolean> answer) {
+            if (approvalsEnded || detached) {
+                answer.accept(null);
+                return;
+            }
+            com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle[] shown = {null};
+            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> clicked =
+                    new java.util.function.Consumer<>() {
+                        private boolean answered;
+
+                        @Override
+                        public void accept(com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome outcome) {
+                            if (answered) {
+                                return;
+                            }
+                            answered = true;
+                            approvals.remove(this);
+                            Boolean index = switch (outcome) {
+                                case APPROVED -> Boolean.TRUE;
+                                case REJECTED -> Boolean.FALSE;
+                                default -> null;
+                            };
+                            if (shown[0] != null) {
+                                shown[0].close(Boolean.TRUE.equals(index), index == null ? CONSENT_ENDED
+                                        : index ? approve : reject);
+                            }
+                            answer.accept(index);
+                        }
+                    };
+            approvals.add(clicked);
+            shown[0] = showApproval(title, description, false, approve, reject, clicked);
         }
 
         /** Beendet alle offenen Rückfragen als abgebrochen; neue gibt es nicht mehr. Nur auf dem EDT. */

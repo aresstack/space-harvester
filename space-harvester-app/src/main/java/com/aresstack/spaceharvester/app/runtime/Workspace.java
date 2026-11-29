@@ -3824,6 +3824,16 @@ public final class Workspace {
     }
 
     /**
+     * Wie weit die Seiten {@code pages} Aussagen-Analysen des eingestellten Analysators haben (aktuell, fehlend, erst
+     * zu laden, bewusst ausgelassen); nur aus Bestand und Cache, rechnet nie. Für die Chat-Werkzeuge der Analysen,
+     * die vor dem Lesen fragen, ob indexiert werden soll. Nie auf dem EDT.
+     */
+    public StatementAnalysisJobs.Coverage statementCoverage(
+            com.aresstack.spaceharvester.application.snapshot.PageSet pages) {
+        return harvester.statementAnalysisJobs().coverage(caller, pages, harvester.statementAnalysisJobs().selected());
+    }
+
+    /**
      * Die Status-quo-Sicht der Auswahl links (ADR 0032, FL6): alle Aussagen mit Stand, fertig sortiert und gezählt.
      * Reine Auswertung im Core; trotzdem nie auf dem EDT rufen. {@code cancelled} bricht mit
      * {@link java.util.concurrent.CancellationException} ab.

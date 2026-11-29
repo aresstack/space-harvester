@@ -160,6 +160,17 @@ public final class ChatTurn {
         }
 
         /**
+         * Eine Rückfrage im Verlauf mit genau zwei Knöpfen, {@code approve} und {@code reject} (Angelo 28.11.2026:
+         * „Indexieren“ / „Nicht jetzt“, kein „Immer erlauben“). {@code answer} bekommt den ersten Klick als
+         * {@code true}/{@code false}, oder {@code null}, wenn die Frage ohne Antwort endet (Stopp, Chat verlassen).
+         * Ohne Fläche endet sie sofort ohne Antwort.
+         */
+        default void askConsent(String title, String description, String approve, String reject,
+                                java.util.function.Consumer<Boolean> answer) {
+            answer.accept(null);
+        }
+
+        /**
          * Fortschritt der Arbeit vor der Antwort, für den Balken der Gedankenblase: {@code done} gelesene Seiten von
          * {@code total} gefundenen und gelesenen Seiten dieses Turns; beide wachsen, keine feste Höchstzahl.
          */
@@ -426,6 +437,7 @@ public final class ChatTurn {
      * keine Wissensquellen vor).
      */
     public ChatTurn area(List<com.aresstack.spaceharvester.application.holdings.Selection.Root> roots) {
+        this.areaRoots = List.copyOf(roots);
         this.liveRoots = LiveArea.complementing(scope, roots);
         if (scope == null && !liveRoots.isEmpty()) {
             scope = new PageSelection(com.aresstack.spaceharvester.application.snapshot.PageSet.EMPTY,
@@ -435,6 +447,10 @@ public final class ChatTurn {
     }
 
     private List<com.aresstack.spaceharvester.application.holdings.Selection.Root> liveRoots = List.of();
+    /** Alle Wurzeln der Auswahl, für die Analyse-Werkzeuge ({@link AreaAnalysisChatTools}). */
+    private List<com.aresstack.spaceharvester.application.holdings.Selection.Root> areaRoots = List.of();
+    /** Der Thread, der gerade auf die Rückfrage „Indexieren / Nicht jetzt“ wartet; Stopp weckt ihn. */
+    private volatile Thread consenting;
     private LiveArea.Navigation navigation;
 
     /** Für Tests: eine andere Navigation für {@link #area}. */
@@ -612,6 +628,10 @@ public final class ChatTurn {
     /** Bricht Suche oder Antwort ab; die Abbruchmeldung kommt über den Listener. */
     public void cancel() {
         cancelRequested = true;
+        Thread asking = consenting;
+        if (asking != null) {
+            asking.interrupt();
+        }
         ChatToolset using = toolset;
         if (using != null) {
             using.cancel();
@@ -809,7 +829,7 @@ public final class ChatTurn {
                 running.cancel();
             }
         };
-        toolset = withWriting(withModelTools(withWebSearch(withSubAgents(toolset))));
+        toolset = withWriting(withModelTools(withWebSearch(withSubAgents(withAreaAnalyses(toolset, running)))));
         String openRef = null;
         ChatKnowledge.Excerpt open = null;
         int shown = 0;
@@ -1608,6 +1628,138 @@ public final class ChatTurn {
                     pageId);
         } catch (RuntimeException notLocal) {
             return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ Analysen des Bereichs (Angelo 28.11.2026)
+
+    /** Die Werkzeuge {@code base} samt Status quo und Leseempfehlung des Bereichs, wenn einer gewählt ist. */
+    private ChatToolset withAreaAnalyses(ChatToolset base, ChatTools running) {
+        if (scope == null || areaRoots.isEmpty()) {
+            return base;
+        }
+        return new AreaAnalysisChatTools(base, new WorkspaceArea(workspace, scope, areaRoots, running),
+                this::consent);
+    }
+
+    /**
+     * Die Rückfrage „Indexieren / Nicht jetzt“ im Verlauf dieser Antwort; wartet auf den Klick. Stopp oder ein
+     * geschlossener Chat beenden sie ohne Antwort ({@link CancellationException}).
+     */
+    private boolean consent(String title, String description) {
+        if (cancelRequested) {
+            throw new CancellationException();
+        }
+        java.util.concurrent.CompletableFuture<Boolean> answer = new java.util.concurrent.CompletableFuture<>();
+        consenting = Thread.currentThread();
+        try {
+            ui.execute(() -> {
+                try {
+                    listener.askConsent(title, description, AreaAnalysisChatTools.INDEX,
+                            AreaAnalysisChatTools.NOT_NOW, answer::complete);
+                } catch (RuntimeException e) {
+                    answer.complete(null);
+                }
+            });
+            Boolean index = answer.get();
+            if (index == null || cancelRequested) {
+                throw new CancellationException();
+            }
+            return index;
+        } catch (InterruptedException e) {
+            throw new CancellationException();
+        } catch (ExecutionException e) {
+            throw new CancellationException();
+        } finally {
+            consenting = null;
+            // Die Unterbrechung galt nur der offenen Rückfrage; Stopp zählt über cancelRequested.
+            Thread.interrupted();
+        }
+    }
+
+    /** Der gewählte Bereich mit seinen Analysen aus dem Arbeitsbereich. */
+    private record WorkspaceArea(Workspace workspace, PageSelection scope,
+                                 List<com.aresstack.spaceharvester.application.holdings.Selection.Root> roots,
+                                 ChatTools running) implements AreaAnalysisChatTools.Area {
+
+        @Override
+        public String key() {
+            return roots.toString();
+        }
+
+        @Override
+        public String label() {
+            List<String> parts = new ArrayList<>();
+            for (var root : roots) {
+                parts.add(root.pageId() != null ? "Seite " + root.pageId() + " samt Unterseiten im Space "
+                        + root.spaceKey() : root.spaceKey() != null ? "Space " + root.spaceKey() + " der Quelle "
+                        + root.sourceId() : "Quelle " + root.sourceId());
+            }
+            return String.join(", ", parts);
+        }
+
+        @Override
+        public com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.Coverage coverage() {
+            return workspace.statementCoverage(scope.pages());
+        }
+
+        @Override
+        public boolean indexing() {
+            for (com.aresstack.spaceharvester.application.jobs.JobStatus job : workspace.jobs()) {
+                if (!com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.isAnalysis(job)
+                        || job.state().terminal()) {
+                    continue;
+                }
+                for (var root : roots) {
+                    if (root.sourceId().equals(job.sourceId()) && (root.spaceKey() == null
+                            || job.partitionKey() == null || root.spaceKey().equals(job.partitionKey()))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public void index() {
+            for (var root : roots) {
+                com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.Scope analysis =
+                        root.pageId() != null
+                                ? new com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.Scope
+                                .Subtree(root.sourceId(), root.spaceKey(), root.pageId())
+                                : root.spaceKey() != null
+                                ? new com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.Scope
+                                .Space(root.sourceId(), root.spaceKey())
+                                : new com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.Scope
+                                .Source(root.sourceId());
+                // Der Benutzer hat mit „Indexieren“ den ganzen Bereich bestätigt: ohne Sicherheitsgrenze, mit dem
+                // eingestellten Analysator, wie „Alle analysieren“ im Baum.
+                workspace.startStatementAnalysis(analysis,
+                        com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.Options.DEFAULT);
+            }
+        }
+
+        @Override
+        public com.aresstack.spaceharvester.application.standing.StatusQuoView statusQuo(
+                java.util.function.BooleanSupplier cancelled) {
+            return workspace.statusQuo(scope, cancelled);
+        }
+
+        @Override
+        public com.aresstack.spaceharvester.application.standing.ReadingList readingList(String topic,
+                java.util.function.BooleanSupplier cancelled) {
+            return workspace.readingList(scope, topic, cancelled);
+        }
+
+        @Override
+        public Map<String, com.aresstack.spaceharvester.application.standing.SentenceText> sentences(
+                List<com.aresstack.spaceharvester.application.standing.StatusQuoEntry> entries) {
+            return workspace.standingSentences(entries);
+        }
+
+        @Override
+        public java.util.Optional<String> deliver(PageKey page) {
+            return running.deliver(page);
         }
     }
 

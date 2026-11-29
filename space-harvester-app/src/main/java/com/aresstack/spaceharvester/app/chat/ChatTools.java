@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
@@ -550,6 +551,27 @@ public final class ChatTools {
             throw new ReleaseFailed(new IllegalStateException("Seite ohne Space"));
         }
         release(spaceKey, key);
+    }
+
+    /**
+     * Gibt eine Seite des Bereichs für die KI frei, bevor etwas aus ihrer Analyse an das Modell geht, und nennt ihren
+     * Titel; leer, wenn sie nicht im Bereich oder nicht lokal liegt oder sich nicht freigeben lässt.
+     */
+    Optional<String> deliver(PageKey key) {
+        if (!inArea(key)) {
+            return Optional.empty();
+        }
+        Page page = localPage(workspace, key);
+        if (page == null) {
+            return Optional.empty();
+        }
+        try {
+            release(key, page);
+        } catch (ReleaseFailed failed) {
+            diagnosis.accept("Chat-Analyse: Freigabe gescheitert: " + failed.reason());
+            return Optional.empty();
+        }
+        return Optional.of(page.title());
     }
 
     // ------------------------------------------------------------------ Auswertungsmodelle (27.11.2026)
