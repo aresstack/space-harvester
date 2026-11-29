@@ -291,7 +291,11 @@ Paket `session`. Eine Sitzung (`TestSession`) nimmt mit dem vorhandenen Recorder
 dem Adapter der Webseite an, wie ein Lauf es tut. Erst danach startet `record(page)` den Recorder und schreibt als
 ersten Schritt `navigate` zur erreichten Seite. Während der Anmeldung ist kein Recorder in der Seite: Die Glasfläche
 seiner Werkzeugleiste (`x-pw-glass`, oben in der Mitte) fing in Firefox den Klick des Adapters auf „Anmelden“ ab
-(CI: „x-pw-glass intercepts pointer events“).
+(CI: „x-pw-glass intercepts pointer events“). Playwright meldet für die schon offene Seite kein `openPage`; der
+Live-Test prüft, dass vor dem ersten Klick genau ein Schritt die Seite öffnet. Nach der Anmeldung zu Beginn meldet
+in der Sitzung niemand mehr von selbst an: Schickt die Anwendung mitten in der Sitzung zur Anmeldeseite, meldet sich
+der Tester von Hand an, und seine Werte werden Platzhalter. Das ist gewollt, denn unter der Glasfläche kann der
+Adapter nicht klicken.
 
 Sitzungsprotokoll (`SessionLog`, Datei `*.session.jsonl`): eine JSON-Zeile je Eintrag, sofort auf die Platte
 geschrieben. Bricht die App ab, bleibt alles bis zur letzten ganzen Zeile lesbar; eine abgeschnittene letzte Zeile
@@ -340,6 +344,9 @@ Hinweis zum Test: Playwrights Recorder setzt seine Werkzeugleiste (`x-pw-overlay
 über alles und mit Zeiger-Ereignissen. Ein Feld genau dort ist erst klickbar, wenn die Leiste weggezogen ist. Der
 Tester zieht sie zur Seite, ein Test kann das nicht; die erfundene Testseite stellt ihre Felder deshalb unter eine
 Überschrift.
+
+Offen (zu klären beim Schneiden in der Oberfläche): Ein Abschnitt mit einer solchen Anmeldung von Hand spielt später
+gegen den Wächter ab, der dann selbst anmeldet.
 
 Noch offen in Auftrag 3: Knöpfe in der Leiste, Start, Mikrofon und Schneiden in der Oberfläche, der Browser-Teil
 der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im App-Paket.

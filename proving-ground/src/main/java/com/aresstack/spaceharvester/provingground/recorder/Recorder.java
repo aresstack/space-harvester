@@ -59,8 +59,9 @@ public final class Recorder implements AutoCloseable {
     }
 
     /**
-     * Starts recording into {@code target} (steps are appended). Start it before the first page is opened, so that
-     * Playwright records the page opening as well.
+     * Starts recording into {@code target} (steps are appended). Started before the first page is opened, Playwright
+     * records the page opening as a step too ({@code openPage}); started on a context whose page is already open (the
+     * test session, after the login), it records from the next action on and the caller notes where it begins.
      */
     public static Recorder start(BrowserContext context, TestCase target, RecorderOptions options) {
         Objects.requireNonNull(context, "context");

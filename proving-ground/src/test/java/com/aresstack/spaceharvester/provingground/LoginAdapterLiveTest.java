@@ -581,6 +581,23 @@ class LoginAdapterLiveTest {
         assertEquals(2, entries.stream().filter(entry -> entry
                 instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Remark).count());
 
+        // the recorder started on the open page (after the login): exactly one step opens it before the first click
+        List<String> beforeClick = new java.util.ArrayList<>();
+        for (var entry : entries.subList(1, entries.size())) {
+            if (entry instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Action action) {
+                if ("click".equals(action.step().name())) {
+                    break;
+                }
+                beforeClick.add(action.step().name());
+            }
+        }
+        assertEquals(List.of("navigate"), beforeClick, "one step opens the page: " + stored);
+        // a section from the first entry after „start“ plays with one page and one login
+        TestCase whole = com.aresstack.spaceharvester.provingground.session.SessionCut.testCase("Alles", entries, 1,
+                entries.size() - 1);
+        assertEquals(1, whole.steps().stream().map(TestStep::pageGuid).distinct().count(), "one page: " + stored);
+        assertEquals(1, play(whole, "alles", vault), "one login for the whole section");
+
         // the section from the click on „Formular“ to the end plays as a test case, logged in by the adapter
         int from = -1;
         for (int i = 0; i < entries.size(); i++) {
@@ -596,11 +613,16 @@ class LoginAdapterLiveTest {
         cut = new TestCase("Formular", new java.util.ArrayList<>(cut.steps()));
         cut.add(TestStep.assertText(cut.step(1).pageGuid(), "#ok", "Gespeichert", false)
                 .withCode("assertThat(page.locator(\"#ok\")).hasText(\"Gespeichert\");"));
-        Path directory = data.resolve("schnitt");
-        TestCaseFile.write(cut, directory.resolve("formular/formular.jsonl"));
+        assertEquals(1, play(cut, "formular", vault), "logged in once by the adapter");
+    }
+
+    /** Plays {@code cut} as the only case of a project as role sb; passes or fails the test, gives the logins. */
+    private int play(TestCase cut, String id, Credentials vault) throws Exception {
+        Path directory = data.resolve("schnitt-" + id);
+        TestCaseFile.write(cut, directory.resolve(id + "/" + id + ".jsonl"));
         ProjectFile.write(new TestProject("Live", Scope.EMPTY, List.of(), List.of(new TestUser("sb", "Test/SB", "")),
-                "sb", List.of(TestSuite.of("formular", "Formular", List.of(TestCaseEntry.of("formular", "Formular",
-                        "formular/formular.jsonl"))))), directory);
+                "sb", List.of(TestSuite.of(id, cut.name(), List.of(TestCaseEntry.of(id, cut.name(),
+                        id + "/" + id + ".jsonl"))))), directory);
         logins.set(0);
         ProjectRunResult played;
         try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
@@ -610,7 +632,7 @@ class LoginAdapterLiveTest {
         }
         System.out.println(played.render());
         assertTrue(played.passed(), played.render());
-        assertEquals(1, logins.get(), played.render());
+        return logins.get();
     }
 
     /** Clicks the field labelled {@code label} and types {@code text}, as a tester does. */
