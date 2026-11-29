@@ -30,6 +30,7 @@ public final class TestSession implements AutoCloseable {
     private final Recorder recorder;
     private final Consumer<SessionEntry> written;
     private final Consumer<IOException> broken;
+    private final Placeholders placeholders;
     private boolean ended;
     /** The step Playwright may still merge into, with the time of its last report; not on disk yet. */
     private SessionEntry.Action open;
@@ -38,6 +39,7 @@ public final class TestSession implements AutoCloseable {
                         Consumer<SessionEntry> written, Consumer<IOException> broken) {
         this.log = log;
         this.clock = clock;
+        this.placeholders = placeholders;
         this.written = written == null ? entry -> { } : written;
         this.broken = broken == null ? failure -> { } : broken;
         this.recorder = Recorder.start(context, new TestCase("Sitzung"), RecorderOptions.defaults());
@@ -107,6 +109,7 @@ public final class TestSession implements AutoCloseable {
         recorder.stop();
         ended = true;
         write(new SessionEntry.Ended(clock.millis()));
+        placeholders.forget();
         try {
             log.close();
         } catch (IOException failed) {

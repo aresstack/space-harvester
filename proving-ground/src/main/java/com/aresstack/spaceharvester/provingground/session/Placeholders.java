@@ -26,7 +26,10 @@ import java.util.List;
  *   <li>locator, address and the rest of the code are never changed.</li>
  * </ul>
  *
- * <p>The values compared with are asked from the vault on each use and never kept, stored or logged.</p>
+ * <p>The role's values are read from the vault once, when the session starts (review of #1845: every key typed is a
+ * step, the vault must not be asked for each), held in memory for the session only and dropped by {@link #forget()};
+ * never stored or logged. A typed text recognized as a one-time code is remembered the same way: a page may still
+ * show it after its period, and there it is replaced as well.</p>
  */
 public final class Placeholders {
 
@@ -37,21 +40,42 @@ public final class Placeholders {
     /** The variable of the entry's password. */
     public static final String PASSWORD_FIELD = "Passwort";
 
-    private final UserCredentials access;
-    private final Collection<String> fields;
     private final Clock clock;
     private final int windows;
+    private String login;
+    /** The secret values read at the start, with their variables (password, fields). */
+    private List<AriaSecrets.Secret> fixed;
+    private String otpSecret;
+    /** Codes typed in this session, kept for later page states. */
+    private final List<String> typedCodes = new ArrayList<>();
 
     /**
+     * Reads the role's values once; fails with a clear message when the vault does not answer (then the session does
+     * not start).
+     *
      * @param access  the role's entry in the vault; null = nothing to compare with
      * @param fields  names of further secret fields of the entry the project uses ({@code {{secret.<field>}}})
      * @param windows periods of the one-time code before and after the current one that count (0 = only the current)
      */
     public Placeholders(UserCredentials access, Collection<String> fields, Clock clock, int windows) {
-        this.access = access;
-        this.fields = fields == null ? List.of() : List.copyOf(fields);
         this.clock = clock;
         this.windows = Math.max(0, windows);
+        List<AriaSecrets.Secret> read = new ArrayList<>();
+        if (access != null) {
+            try {
+                login = access.login();
+                for (String field : fields == null ? List.<String>of() : fields) {
+                    add(read, access.fields().apply(field), "{{secret." + field + "}}");
+                }
+                add(read, access.password().get(), "{{secret." + PASSWORD_FIELD + "}}");
+                otpSecret = access.otpSecret().get();
+            } catch (RuntimeException unreadable) {
+                throw new IllegalStateException("Die Werte der Rolle sind in KeePass nicht lesbar: "
+                        + (unreadable.getMessage() == null ? unreadable.toString() : unreadable.getMessage()),
+                        unreadable);
+            }
+        }
+        fixed = read;
     }
 
     /** No values to compare with: steps stay as they are. */
@@ -59,14 +83,28 @@ public final class Placeholders {
         return new Placeholders(null, List.of(), clock, 0);
     }
 
+    /** Drops the values read and the codes remembered (the end of the session); steps stay as they are from now. */
+    public synchronized void forget() {
+        login = null;
+        fixed = List.of();
+        otpSecret = null;
+        typedCodes.clear();
+    }
+
     /** The step with the role's values replaced. */
-    public TestStep apply(TestStep step) {
-        if (access == null) {
+    public synchronized TestStep apply(TestStep step) {
+        List<String> codes = codes();
+        List<AriaSecrets.Secret> secrets = new ArrayList<>(fixed);
+        for (String code : codes) {
+            add(secrets, code, OTP);
+        }
+        for (String code : typedCodes) {
+            add(secrets, code, OTP);
+        }
+        if (secrets.isEmpty() && (login == null || login.isEmpty())) {
             return step;
         }
-        List<AriaSecrets.Secret> secrets = secrets();
         List<AriaSecrets.Secret> all = new ArrayList<>(secrets);
-        String login = access.login();
         if (login != null && !login.isEmpty()) {
             all.add(new AriaSecrets.Secret(login, LOGIN));
         }
@@ -75,6 +113,9 @@ public final class Placeholders {
         for (AriaSecrets.Secret value : all) {
             if (value.typed().equals(result.text())) {
                 String typed = result.text();
+                if (OTP.equals(value.variable()) && !typedCodes.contains(typed)) {
+                    typedCodes.add(typed);
+                }
                 result = result.withText(value.variable());
                 if (result.code() != null && result.code().contains(TestStep.javaString(typed))) {
                     result = result.withCode(null);
@@ -104,19 +145,6 @@ public final class Placeholders {
         return result;
     }
 
-    /** The secret values of the role now: password, named fields, the valid one-time codes. */
-    private List<AriaSecrets.Secret> secrets() {
-        List<AriaSecrets.Secret> secrets = new ArrayList<>();
-        for (String field : fields) {
-            add(secrets, access.fields().apply(field), "{{secret." + field + "}}");
-        }
-        add(secrets, access.password().get(), "{{secret." + PASSWORD_FIELD + "}}");
-        for (String code : codes()) {
-            add(secrets, code, OTP);
-        }
-        return secrets;
-    }
-
     private static void add(List<AriaSecrets.Secret> secrets, String value, String variable) {
         if (value != null && !value.isEmpty() && secrets.stream().noneMatch(s -> s.typed().equals(value))) {
             secrets.add(new AriaSecrets.Secret(value, variable));
@@ -125,7 +153,7 @@ public final class Placeholders {
 
     /** The one-time codes valid now and in the periods around it; empty without a secret. */
     private List<String> codes() {
-        String secret = access.otpSecret().get();
+        String secret = otpSecret;
         List<String> codes = new ArrayList<>();
         if (secret == null || secret.isBlank()) {
             return codes;

@@ -98,6 +98,71 @@ class PlaceholdersTest {
         assertEquals("internal:role=button[name=\"Weiter\"i]", step.selector(), "the locator is never changed");
     }
 
+    /** Review of #1845: the vault is read once at the start, not for every key typed. */
+    @Test
+    void theVaultIsReadOnceNotForEveryStep() {
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        UserCredentials counted = new UserCredentials(LOGIN, () -> {
+            reads.incrementAndGet();
+            return PASSWORD;
+        }, () -> {
+            reads.incrementAndGet();
+            return OTP_SECRET;
+        }, field -> {
+            reads.incrementAndGet();
+            return PIN;
+        });
+        Placeholders once = new Placeholders(counted, List.of("PIN"), CLOCK, Placeholders.DEFAULT_OTP_WINDOWS);
+        int atStart = reads.get();
+        for (int key = 1; key <= PASSWORD.length(); key++) {
+            once.apply(fill("#feld", PASSWORD.substring(0, key), "- textbox: " + PASSWORD.substring(0, key)));
+        }
+        assertEquals("{{secret.Passwort}}", once.apply(fill("#feld", PASSWORD, null)).text());
+        assertEquals(atStart, reads.get(), "no read after the start");
+    }
+
+    @Test
+    void anUnreadableVaultFailsTheStartWithAClearMessage() {
+        UserCredentials broken = new UserCredentials(LOGIN, () -> {
+            throw new IllegalStateException("KeePass gesperrt");
+        }, () -> null);
+        IllegalStateException failed = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> new Placeholders(broken, List.of(), CLOCK, 0));
+        assertTrue(failed.getMessage().contains("KeePass gesperrt"), failed.getMessage());
+    }
+
+    /** Review of #1845: a typed code still shown by the page after its periods is replaced there too. */
+    @Test
+    void aTypedCodeIsReplacedInLaterPageStatesAfterItsPeriod() {
+        Clock now = Clock.fixed(CLOCK.instant(), ZoneOffset.UTC);
+        java.util.concurrent.atomic.AtomicReference<Instant> time = new java.util.concurrent.atomic.AtomicReference<>(
+                CLOCK.instant());
+        Clock moving = new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return time.get();
+            }
+        };
+        Placeholders session = new Placeholders(ACCESS, List.of(), moving, Placeholders.DEFAULT_OTP_WINDOWS);
+        String typed = code(0);
+        assertEquals(Placeholders.OTP, session.apply(fill("#code", typed, null)).text());
+        time.set(now.instant().plusSeconds(120));
+        String later = session.apply(click("- text: Ihr Code " + typed + " wurde angenommen")).ariaSnapshot();
+        assertFalse(later.contains(typed), later);
+        session.forget();
+        assertEquals(typed, session.apply(fill("#code", typed, null)).text(), "forgotten at the end of the session");
+    }
+
     @Test
     void withoutAnEntryNothingChanges() {
         TestStep step = fill("#feld", PASSWORD, "- textbox: " + PASSWORD);

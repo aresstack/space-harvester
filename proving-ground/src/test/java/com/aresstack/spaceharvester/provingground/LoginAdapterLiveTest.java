@@ -79,13 +79,18 @@ class LoginAdapterLiveTest {
             </form></body></html>
             """;
 
-    /** Task 3: user name, one-time code and password typed into the application again, then a note. */
+    /**
+     * Task 3: user name, one-time code and password typed into the application again, then a note. The fields stand
+     * below a heading: the top middle of a page is under Playwright's recorder toolbar ({@code x-pw-overlay}, top 0,
+     * centred, above everything, catching the pointer), which the tester drags aside, a test cannot.
+     */
     private static final String FORM = """
             <!doctype html><html lang="de"><head><meta charset="utf-8"><title>Formular</title></head><body>
-            <label>Benutzer <input name="kennung"></label>
-            <label>Code <input name="code"></label>
-            <label>Passwort <input name="kennwort" type="password"></label>
-            <label>Notiz <input name="notiz"></label>
+            <h1>Formular</h1>
+            <p><label>Benutzer <input name="kennung"></label></p>
+            <p><label>Code <input name="code"></label></p>
+            <p><label>Passwort <input name="kennwort" type="password"></label></p>
+            <p><label>Notiz <input name="notiz"></label></p>
             <button type="button" onclick="document.getElementById('ok').textContent='Gespeichert'">Speichern</button>
             <p id="ok"></p></body></html>
             """;
@@ -532,15 +537,11 @@ class LoginAdapterLiveTest {
             page.getByText("Formular").click();
             page.waitForURL("**/formular");
             session.recorder().processPending();
-            // from field to field with Tab: a click of this test into a field right after typing waits for
-            // Playwright's recorder (seen with the plain recorder too; whether the tester's own mouse does is not
-            // checked yet)
-            page.getByLabel("Benutzer").click();
-            type(session, page, "sb.login");
+            type(session, page, "Benutzer", "sb.login");
             code = Totp.code(SB_SECRET, clock.instant());
-            type(session, page, code);
-            type(session, page, "pw-sb");
-            type(session, page, "Zweiter Versuch");
+            type(session, page, "Code", code);
+            type(session, page, "Passwort", "pw-sb");
+            type(session, page, "Notiz", "Zweiter Versuch");
             page.getByText("Speichern").click();
             session.recorder().processPending();
             session.feedback(true, null);
@@ -603,12 +604,11 @@ class LoginAdapterLiveTest {
         assertEquals(1, logins.get(), played.render());
     }
 
-    /** Types {@code text} into the focused field and goes on to the next one, as a tester does. */
+    /** Clicks the field labelled {@code label} and types {@code text}, as a tester does. */
     private static void type(com.aresstack.spaceharvester.provingground.session.TestSession session,
-                             com.microsoft.playwright.Page page, String text) {
+                             com.microsoft.playwright.Page page, String label, String text) {
+        page.getByLabel(label).click();
         page.keyboard().type(text);
-        session.recorder().processPending();
-        page.keyboard().press("Tab");
         session.recorder().processPending();
     }
 

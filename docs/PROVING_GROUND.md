@@ -314,7 +314,11 @@ Platzhalter ohne KI (`Placeholders`), angewandt, bevor ein Eintrag geschrieben w
   behält dann keinen Seitenzustand.
 - Im Seitenzustand werden alle Werte ersetzt. Bleibt danach ein geheimer Wert stehen, entfällt der Seitenzustand.
 - Locator und Adresse bleiben unverändert.
-- Die Vergleichswerte werden bei jeder Anwendung neu gelesen und nie gespeichert.
+- Die Werte der Rolle werden einmal beim Start der Sitzung aus KeePass gelesen (nicht bei jedem Tastendruck), nur für
+  die Dauer der Sitzung im Speicher gehalten und beim Ende verworfen, nie gespeichert. Ist der Eintrag nicht lesbar,
+  startet die Sitzung nicht, mit Meldung. Die Einmalcodes rechnet die Sitzung daraus selbst.
+- Ein als Einmalcode erkannter getippter Text wird für die Sitzung gemerkt und auch in späteren Seitenzuständen
+  ersetzt, wenn sein Zeitfenster schon vorbei ist.
 
 Schneiden (`SessionCut`): Ein Abschnitt des Protokolls wird ein Testfall im heutigen Format. Meldet Playwright einen
 Schritt mehrmals, zählt die letzte Meldung an der Stelle der ersten. Beginnt der Abschnitt nicht mit dem Öffnen einer
@@ -330,9 +334,10 @@ Nachweis:
   getippte und eine gesprochene Bemerkung. Geprüft wird: kein Wert der Rolle in der Datei, die Zeitstempel in
   Reihenfolge, das Protokoll schon während der Sitzung lesbar, und der geschnittene Abschnitt spielt mit Anmeldung ab.
 
-Hinweis zum Test: Klickt der Test, über dieselbe Verbindung wie der Recorder, direkt nach dem Tippen in ein anderes
-Feld, wartet der Klick auf den Recorder. Der Test wechselt deshalb mit Tab ins nächste Feld. Ob das auch mit der eigenen
-Maus des Testers auftritt, ist nicht geprüft; das zeigt der Durchgang im App-Paket.
+Hinweis zum Test: Playwrights Recorder setzt seine Werkzeugleiste (`x-pw-overlay`) oben in die Mitte jeder Seite,
+über alles und mit Zeiger-Ereignissen. Ein Feld genau dort ist erst klickbar, wenn die Leiste weggezogen ist. Der
+Tester zieht sie zur Seite, ein Test kann das nicht; die erfundene Testseite stellt ihre Felder deshalb unter eine
+Überschrift.
 
 Noch offen in Auftrag 3: Knöpfe in der Leiste, Start, Mikrofon und Schneiden in der Oberfläche, der Browser-Teil
 der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im App-Paket.
