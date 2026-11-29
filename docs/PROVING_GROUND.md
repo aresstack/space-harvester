@@ -230,7 +230,7 @@ Webseite benutzt, für die Rückfrage beim Löschen). `projekt.json` nennt nur d
 | Feld | Bedeutung |
 |---|---|
 | Rollen | Name, KeePass-Eintrag, Beschreibung; eine Rolle ist Standard (früher Benutzer und Standardbenutzer) |
-| Erkennung | Pfade der Anmeldeseite (Vorgabe `/login /signin`) und Statuscodes der Weiterleitung (Vorgabe `301 302 303 307 308`); der Rechner kommt aus dem URL-Feld des KeePass-Eintrags der Rolle (`{{user.url}}`) |
+| Erkennung | Pfade der Anmeldeseite (Vorgabe `/login /signin`) und Statuscodes der Weiterleitung (Vorgabe `301 302 303 307 308`); der Rechner kommt aus dem URL-Feld des KeePass-Eintrags der Rolle (`{{user.url}}`); Häkchen „Anmeldeseite darf auf einem anderen Server liegen“ (Vorgabe aus) |
 | Adapter | Keiner, Über Felder (vier Playwright-Selektoren, Vorgaben in `LoginFields`), Aufgenommener Testfall (Projekt und Testfall), Eigenes Java (`LoginStrategy`, zur Laufzeit übersetzt) |
 | Freigaben | Chat darf sich anmelden; Aufzeichnungen dürfen an die KI |
 
@@ -239,11 +239,33 @@ der Hauptseite. Leitet ein Seitenaufruf mit einem der Statuscodes auf eine Anmel
 die Seite einmal je Weiterleitungskette markiert. Nach dem Schritt meldet der Adapter die Rolle an (Werte aus KeePass,
 nie aus Dateien), währenddessen ignoriert der Wächter Antworten, danach wartet er, bis die Anmeldeseite verlassen ist.
 Bleibt sie, schlägt der Schritt mit „Anmeldung als Rolle X fehlgeschlagen“ fehl. Geheime Werte erscheinen nirgends.
+Mit dem Häkchen „Anmeldeseite darf auf einem anderen Server liegen“ (zentraler Anmeldeserver) zählt eine Anmeldeseite
+auf einem anderen Rechner nur, wenn die Weiterleitungskette beim Rechner der Anwendung begann (erste Anfrage der
+Kette); eine solche Seite, die nicht über die Anwendung erreicht wurde, wird nie angemeldet. Keine Adresse des
+Anmeldeservers wird gespeichert. Warten und Fehlermeldung folgen derselben Regel. Die Sperre während der Anmeldung
+gilt je Rolle (Kontext): Eine Weiterleitung einer anderen Rolle in der Zeit geht nicht verloren.
 
 Ein eigener Adapter implementiert `LoginStrategy.performLogin(Page, LoginUser)`; `LoginUser` gibt Login, Passwort,
 Einmalcode und weitere Felder des Eintrags erst auf Anfrage heraus. Übersetzungsfehler nennen die Zeile
 („Anmelde-Adapter nicht übersetzbar: Zeile N: …“). Ein aufgenommener Adapter wird mit demselben Abspieler auf der
 Anmeldeseite gespielt.
+
+JUnit-Modus und Java-Testfälle (Nachtrag 2b A): Die Klasse gibt jeden neuen Browserkontext mit seiner Rolle an ihr
+statisches Feld `opened` (nur JDK-Typen). Space Harvester setzt es beim Ausführen und hängt denselben Wächter und
+Adapter an; angemeldet wird über `Page.addLocatorHandler` auf `body`, den Playwright vor jeder Aktion und jeder
+wartenden Prüfung aufruft. Ohne anstehende Anmeldung tut der Handler nichts (kein zusätzlicher Seitenaufruf); während
+die Anmeldung tippt und klickt, ruft Playwright auf der Seite keinen Handler auf. Schlägt sie fehl, endet der Test mit
+der Meldung des Wächters. Ist `opened` nicht gesetzt (Klasse läuft anderswo, ältere Klasse), meldet niemand an; das
+sagen ein Kommentar in der Klasse und „nicht übernommen“ beim Export.
+
+Grenzen der Anmeldung über den Adapter:
+- Der Handler läuft nur dort, wo Playwright vor einer Aktion oder einer Prüfung an einem Locator nachsieht. Aufrufe
+  ohne Locator direkt nach einer Umleitung (`page.url()`, `page.title()`, `assertThat(page).hasURL(...)`,
+  `page.evaluate(...)`) sehen noch die Anmeldeseite. Der Recorder erzeugt solche Schritte nicht als erste nach einer
+  Navigation; eine von Hand geschriebene Klasse kann es.
+- Erkannt wird nur die Weiterleitung mit Statuscode (wie in WD4J). Schickt eine Anwendung per JavaScript zur Anmeldung
+  (bei zentraler Anmeldung häufig), sieht der Wächter das nicht; „Anmeldung testen“ mit direkt geöffneter Anmeldeseite
+  hilft nur auf dem Host der Anwendung. Offener Punkt zu ADR 0050.
 
 Alte Projekte: Beim Öffnen werden Benutzer und Standardbenutzer still zu einer Webseite (eine gleiche wird
 wiederverwendet, sonst entsteht eine mit dem Projektnamen). `projekt.json` behält die Benutzer als Spiegel der
@@ -254,7 +276,9 @@ testen“ (Schlüssel oben neben Start/Stopp) öffnet die Adresse der Standardro
 Seite /pfad“.
 
 Nachweis: `LoginAdapterLiveTest` (erfundene Anmeldeseite: Felder mit zwei Rollen und Standardrolle, eigenes Java,
-aufgenommener Testfall, falsches Passwort, ohne Adapter, Anmeldung testen), `LoginAdaptersTest`,
+aufgenommener Testfall, falsches Passwort, ohne Adapter, Anmeldung testen, Weiterleitung einer anderen Rolle während
+einer Anmeldung, Anmeldeserver auf anderem Rechner mit und ohne Häkchen, fremde Anmeldeseite nicht über die Anwendung; JUnit-Modus mit zwei Rollen in einer Klasse, als Java-Testfall,
+Klasse ohne das Feld, fehlgeschlagene Anmeldung im JUnit-Modus), `LoginAdaptersTest`,
 `WebsiteLibraryTest` (Migration, Wiederverwendung, alte Datei bleibt lesbar), `ProvingGroundWebsiteTest`.
 
 Offen: Java-Testfälle und der JUnit-Modus laufen noch ohne Wächter; automatischer Passwortwechsel nicht gebaut.

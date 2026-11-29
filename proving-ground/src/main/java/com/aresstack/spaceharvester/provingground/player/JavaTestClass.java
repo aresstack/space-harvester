@@ -101,6 +101,7 @@ public final class JavaTestClass {
         hand(type, "parts", hooks.parts());
         hand(type, "started", hooks.started());
         hand(type, "screenshots", hooks.screenshots());
+        hand(type, "opened", hooks.opened());
         Launcher launcher = LauncherFactory.create(LauncherConfig.builder()
                 .enableTestEngineAutoRegistration(false)
                 .enableTestExecutionListenerAutoRegistration(false)

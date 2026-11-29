@@ -32,7 +32,7 @@ class WebsiteLibraryTest {
         Website website = Website.named("fachverfahren", "Fachverfahren")
                 .withRoles(List.of(new TestUser("sachbearbeiter", "Fachverfahren/Test-SB", "bearbeitet Anträge"),
                         new TestUser("pruefer", "Fachverfahren/Test-PR", "")), "sachbearbeiter")
-                .withDetection(new LoginDetection(List.of("/anmeldung"), Set.of(302)))
+                .withDetection(new LoginDetection(List.of("/anmeldung"), Set.of(302), true))
                 .withAdapter(new LoginAdapter(LoginAdapter.Kind.JAVA, new LoginFields("#u", "#p", "", "#los"),
                         null, null, null))
                 .withChatMayLogin(true);

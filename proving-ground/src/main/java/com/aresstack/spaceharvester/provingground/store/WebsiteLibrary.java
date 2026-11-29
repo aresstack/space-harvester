@@ -37,7 +37,8 @@ import static com.aresstack.spaceharvester.provingground.store.ProjectFile.strin
  * <pre>
  * {"websites":1,"entries":[{"id":"fachverfahren","name":"Fachverfahren","defaultRole":"sachbearbeiter",
  *   "roles":[{"name":"sachbearbeiter","vaultEntry":"Fachverfahren/Test-SB"}],
- *   "detection":{"pathPrefixes":["/login","/signin"],"statusCodes":[301,302,303,307,308]},
+ *   "detection":{"pathPrefixes":["/login","/signin"],"statusCodes":[301,302,303,307,308],
+ *     "otherServer":true},
  *   "adapter":{"kind":"FIELDS","fields":{"username":"input[name='username']", …}},
  *   "chatMayLogin":false,"recordingsToAi":false}]}
  * </pre>
@@ -229,6 +230,9 @@ public final class WebsiteLibrary {
         JsonArray codes = new JsonArray();
         website.detection().statusCodes().stream().sorted().forEach(codes::add);
         detection.add("statusCodes", codes);
+        if (website.detection().otherServer()) {
+            detection.addProperty("otherServer", true);
+        }
         json.add("detection", detection);
         LoginAdapter adapter = website.adapter();
         JsonObject login = new JsonObject();
@@ -269,7 +273,8 @@ public final class WebsiteLibrary {
                     codes.add(code.getAsInt());
                 }
             }
-            detection = new LoginDetection(d.has("pathPrefixes") ? strings(d, "pathPrefixes") : null, codes);
+            detection = new LoginDetection(d.has("pathPrefixes") ? strings(d, "pathPrefixes") : null, codes,
+                    d.has("otherServer") && d.get("otherServer").getAsBoolean());
         }
         LoginAdapter adapter = null;
         if (json.has("adapter") && json.get("adapter").isJsonObject()) {

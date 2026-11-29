@@ -47,6 +47,16 @@ class LoginAdaptersTest {
         assertFalse(detection.isLoginPage("https://andere.example.test/login", "app.example.test"));
         assertFalse(detection.isLoginPage("https://app.example.test/konto", "app.example.test"));
         assertEquals("app.example.test", LoginDetection.hostOf("https://app.example.test/start"));
+        // 2b B: another server only when allowed, and only when the chain began on the application
+        String app = "https://app.example.test/konto";
+        String central = "https://anmeldung.example.test/login?next=x";
+        assertFalse(detection.isLoginPage(central, "app.example.test", app));
+        LoginDetection elsewhere = detection.withOtherServer(true);
+        assertTrue(elsewhere.isLoginPage(central, "app.example.test", app));
+        assertFalse(elsewhere.isLoginPage(central, "app.example.test", "https://anmeldung.example.test/weiter"));
+        assertFalse(elsewhere.isLoginPage(central, "app.example.test", null));
+        assertFalse(elsewhere.isLoginPage("https://anmeldung.example.test/konto", "app.example.test", app));
+        assertTrue(elsewhere.isLoginPage("https://app.example.test/login", "app.example.test", null));
         assertNull(LoginDetection.hostOf(""));
         assertEquals("https://app.example.test/login?next=/konto",
                 LoginSentry.target("https://app.example.test/konto", "/login?next=/konto"));
