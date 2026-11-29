@@ -540,7 +540,14 @@ class LoginAdapterLiveTest {
             page.getByText("Formular").click();
             page.waitForURL("**/formular");
             session.recorder().processPending();
-            type(session, page, "Benutzer", "sb.login");
+            // a spoken section comes while the user name is half typed: it writes only itself and finishes no step
+            // (review of #1847, F), so the half value is nowhere in the file
+            page.getByLabel("Benutzer").click();
+            page.keyboard().type("sb.lo");
+            session.recorder().processPending();
+            session.spoken(clock.millis(), clock.millis(), "Ich tippe gerade den Namen");
+            page.keyboard().type("gin");
+            session.recorder().processPending();
             code = Totp.code(SB_SECRET, clock.instant());
             type(session, page, "Code", code);
             type(session, page, "Passwort", "pw-sb");
@@ -566,6 +573,7 @@ class LoginAdapterLiveTest {
         System.out.println(stored);
         assertFalse(stored.contains("pw-sb") || stored.contains(code) || stored.contains("sb.login"),
                 "no value of the role in the file");
+        assertFalse(stored.contains("sb.lo"), "no half typed value in the file: " + stored);
         assertTrue(stored.contains("{{user.login}}") && stored.contains("{{otp()}}")
                 && stored.contains("{{secret.Passwort}}"), stored);
         var entries = com.aresstack.spaceharvester.provingground.session.SessionLog.read(file);
@@ -578,8 +586,12 @@ class LoginAdapterLiveTest {
         }
         assertEquals(2, entries.stream().filter(entry -> entry
                 instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Feedback).count());
-        assertEquals(2, entries.stream().filter(entry -> entry
+        assertEquals(3, entries.stream().filter(entry -> entry
                 instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Remark).count());
+        assertEquals(1, entries.stream().filter(entry -> entry
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Action action
+                && "fill".equals(action.step().name()) && "{{user.login}}".equals(action.step().text())).count(),
+                "the user name step exactly once, as a placeholder: " + stored);
 
         // the recorder started on the open page (after the login): exactly one step opens it before the first click
         List<String> beforeClick = new java.util.ArrayList<>();

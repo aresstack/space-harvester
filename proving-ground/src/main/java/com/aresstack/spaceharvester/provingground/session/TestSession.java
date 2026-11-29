@@ -127,9 +127,16 @@ public final class TestSession implements AutoCloseable {
         write(new SessionEntry.Remark(at, at, text, false));
     }
 
-    /** A spoken remark, recognized: its start and end already on the session's clock ({@link SpeechTime}). */
-    public void spoken(long start, long end, String text) {
-        write(new SessionEntry.Remark(start, end, text, true));
+    /**
+     * A spoken remark, recognized: its start and end already on the session's clock ({@link SpeechTime}). It writes
+     * only itself and finishes no step: it may come in the middle of typing, and a half typed value (the first digits
+     * of a one-time code) is no value of the role and must not reach the file. Its place comes from its time when the
+     * log is read ({@link SessionLog#read}).
+     */
+    public synchronized void spoken(long start, long end, String text) {
+        if (!ended) {
+            append(new SessionEntry.Remark(start, end, text, true));
+        }
     }
 
     public Clock clock() {

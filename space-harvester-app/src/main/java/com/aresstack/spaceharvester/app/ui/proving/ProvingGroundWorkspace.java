@@ -902,6 +902,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         run.setEnabled(false);
         record.setEnabled(false);
         loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
         stop.setEnabled(true);
         siteBusy.setText("Anmeldung als Rolle " + role.name() + " wird getestet …");
         siteBusy.setBusy(true);
@@ -1503,6 +1504,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         run.setEnabled(false);
         record.setEnabled(false);
         loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
         stop.setEnabled(true);
         offer.offer(false);
         status.show(StatusNote.plain("Test läuft …"));
@@ -1874,6 +1876,9 @@ public final class ProvingGroundWorkspace extends JPanel {
         if (project == null || directory == null || current == null || role == null) {
             return;
         }
+        if (runs.busy()) {
+            return; // ein Test, eine Aufnahme oder eine Sitzung läuft; deren Knöpfe bleiben, wie sie sind
+        }
         TestProject running = project;
         Path base = directory;
         Path log = SessionCutPanel.newLog(base.resolve(SessionCutPanel.FOLDER), LocalDateTime.now());
@@ -2067,6 +2072,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         run.setEnabled(false);
         record.setEnabled(false);
         loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
         stop.setEnabled(true);
         pause.setEnabled(true);
         title.setText(entry.name() + " · Aufnahme");

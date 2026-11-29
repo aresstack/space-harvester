@@ -260,19 +260,19 @@ public final class ProvingGroundRuns implements AutoCloseable {
             return session != null;
         }
 
-        /** „bestanden“ jetzt. */
-        public void passed() {
-            later(session -> session.feedback(true, null));
+        /** „bestanden“ jetzt; false, wenn die Sitzung schon endet und nichts mehr annimmt. */
+        public boolean passed() {
+            return later(session -> session.feedback(true, null));
         }
 
         /** „nicht bestanden“, geklickt um {@code at} (Uhr der Sitzung), mit dem, was der Tester erwartet hätte. */
-        public void failed(long at, String expected) {
-            later(session -> session.feedback(at, false, expected));
+        public boolean failed(long at, String expected) {
+            return later(session -> session.feedback(at, false, expected));
         }
 
         /** Eine Bemerkung, begonnen um {@code at} (Klick auf den Knopf, Uhr der Sitzung), danach getippt. */
-        public void remark(long at, String text) {
-            later(session -> session.remark(at, text));
+        public boolean remark(long at, String text) {
+            return later(session -> session.remark(at, text));
         }
 
         /**
@@ -303,8 +303,8 @@ public final class ProvingGroundRuns implements AutoCloseable {
         }
 
         /** Eine gesprochene Bemerkung, Anfang und Ende schon auf der Uhr der Sitzung. */
-        public void spoken(long start, long end, String text) {
-            later(session -> session.spoken(start, end, text));
+        public boolean spoken(long start, long end, String text) {
+            return later(session -> session.spoken(start, end, text));
         }
 
         /** Die Uhrzeit der Sitzung jetzt (für das Mikrofon: wann es geöffnet wurde). */
@@ -318,10 +318,17 @@ public final class ProvingGroundRuns implements AutoCloseable {
             stopRequested = true;
         }
 
-        private void later(Consumer<TestSession> write) {
+        /** Gibt {@code write} an den Schreib-Thread; false, wenn die Sitzung schon endet (nichts angenommen). */
+        private boolean later(Consumer<TestSession> write) {
             TestSession current = session;
-            if (current != null) {
+            if (current == null) {
+                return false;
+            }
+            try {
                 writer.execute(() -> write.accept(current));
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException ended) {
+                return false;
             }
         }
     }

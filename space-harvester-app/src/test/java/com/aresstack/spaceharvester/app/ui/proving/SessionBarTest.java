@@ -24,15 +24,20 @@ class SessionBarTest {
         final AtomicLong clock = new AtomicLong(1_000);
         final List<String> entries = new ArrayList<>();
         int hearing;
+        boolean accepting = true;
 
         @Override
-        public void passed() {
+        public boolean passed() {
             entries.add("bestanden");
+            return accepting;
         }
 
         @Override
-        public void spoken(long start, long end, String text) {
-            entries.add(start + "-" + end + " " + text);
+        public boolean spoken(long start, long end, String text) {
+            if (accepting) {
+                entries.add(start + "-" + end + " " + text);
+            }
+            return accepting;
         }
 
         @Override
@@ -238,6 +243,27 @@ class SessionBarTest {
             assertThat(bar.mic.isEnabled()).isFalse();
             assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung sprechen geht gerade nicht: Die Spracheingabe ist nicht eingerichtet.");
             assertThat(bar.passed.isEnabled()).as("der Rest geht trotzdem").isTrue();
+        });
+    }
+
+    @Test
+    void anEntryTheEndingSessionNoLongerTakesIsNotReportedAsWritten() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Microphone microphone = new Microphone();
+            List<StatusNote> notes = new ArrayList<>();
+            SessionBar bar = new SessionBar(null, notes::add, () -> microphone);
+            Written session = new Written();
+            bar.recording(session);
+            bar.mic.doClick();
+            microphone.result.segment(0, 1_000, "angenommen");
+            assertThat(notes.get(notes.size() - 1).text()).isEqualTo("Gesprochene Bemerkung steht im Protokoll.");
+            session.accepting = false;
+            microphone.result.segment(1_000, 2_000, "zu spät");
+            assertThat(notes.get(notes.size() - 1).text())
+                    .isEqualTo("Die Sitzung ist schon beendet. Das steht nicht im Protokoll.");
+            bar.passed.doClick();
+            assertThat(notes.get(notes.size() - 1).text())
+                    .isEqualTo("Die Sitzung ist schon beendet. Das steht nicht im Protokoll.");
         });
     }
 }

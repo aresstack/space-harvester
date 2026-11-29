@@ -312,7 +312,10 @@ Rückmeldung und getippte Bemerkung tragen die Zeit des Klicks auf den Knopf, ni
 Das Protokoll ist Rohmaterial und wird nicht abgespielt. Ein Schritt wird erst geschrieben, wenn er fertig ist
 (der nächste Schritt, eine Rückmeldung, eine Bemerkung oder das Ende kommt): Playwright meldet ihn mit jeder Taste neu,
 und ein halb getippter Wert (die ersten Ziffern eines Einmalcodes) ist noch kein Wert der Rolle. Sein Zeitstempel ist
-der seiner letzten Meldung. Im Speicher behält der Recorder geschriebene Schritte ohne Seitenzustand.
+der seiner letzten Meldung. Im Speicher behält der Recorder geschriebene Schritte ohne Seitenzustand. Eine gesprochene
+Bemerkung beendet keinen Schritt: Sie kommt, sobald sie erkannt ist, oft mitten im Tippen, und schreibt nur sich
+selbst; ihre Stelle bekommt sie beim Lesen über die Zeit. Der Live-Test spricht mitten in den Benutzernamen und prüft,
+dass der halbe Wert nirgends in der Datei steht.
 
 Platzhalter ohne KI (`Placeholders`), angewandt, bevor ein Eintrag geschrieben wird, nach den Regeln des Recorders
 (Abschnitt 3):
@@ -378,6 +381,8 @@ Proving Ground.
   (■ oder Browser geschlossen), schließt das Mikrofon, die Statuszeile sagt „Gesprochenes wird noch erkannt. Die
   Sitzung endet danach.“, und die Sitzung wartet ohne Zeitgrenze, bis der Rest geschrieben ist. Solange eine Aufnahme
   noch erkannt wird, ist das Mikrofon aus. Ohne Spracheingabe ist es aus und nennt den Grund als Satz („Bemerkung sprechen geht gerade nicht: …“).
+- Nimmt die Sitzung einen Eintrag nicht mehr an, weil sie schon endet, sagt die Statuszeile „Die Sitzung ist schon
+  beendet. Das steht nicht im Protokoll.“ statt „Im Protokoll: …“.
 - „Abschnitt als Testfall übernehmen“ (Schere): aus jedem Protokoll des Projekts, auch nach der Sitzung. Der Abschnitt
   wird ein neuer Testfall in der gewählten Suite, mit der Rolle der Sitzung als Benutzer. Ordner und Protokoll werden
   im Hintergrund gelesen (ein Protokoll kann groß sein); solange liegt der gemeinsame drehende Kreis (`BusyOverlay`) mit „Protokoll wird geladen …“ über der Liste.

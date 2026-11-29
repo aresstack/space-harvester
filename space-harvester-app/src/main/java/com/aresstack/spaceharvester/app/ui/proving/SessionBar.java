@@ -117,8 +117,7 @@ final class SessionBar {
 
     private void passed() {
         if (session != null) {
-            session.passed();
-            status.accept(StatusNote.plain("Im Protokoll: bestanden"));
+            written(session.passed(), "Im Protokoll: bestanden");
         }
     }
 
@@ -130,8 +129,7 @@ final class SessionBar {
         long clicked = asked.now(); // die Rückmeldung gilt dem Klick, nicht dem Ende des Tippens
         String expected = Dialogs.askNote(owner, FAILED_TITLE, EXPECTED, false);
         if (expected != null) {
-            asked.failed(clicked, expected);
-            status.accept(StatusNote.plain("Im Protokoll: nicht bestanden"));
+            written(asked.failed(clicked, expected), "Im Protokoll: nicht bestanden");
         }
     }
 
@@ -143,8 +141,7 @@ final class SessionBar {
         long clicked = asked.now();
         String text = Dialogs.askNote(owner, REMARK_TITLE, REMARK_PLACEHOLDER, true);
         if (text != null && !text.isBlank()) {
-            asked.remark(clicked, text);
-            status.accept(StatusNote.plain("Im Protokoll: Bemerkung"));
+            written(asked.remark(clicked, text), "Im Protokoll: Bemerkung");
         }
     }
 
@@ -199,8 +196,7 @@ final class SessionBar {
                 return;
             }
             segments++;
-            session.spoken(time.at(startMillis), time.at(endMillis), text);
-            status.accept(StatusNote.plain(SPOKEN));
+            written(session.spoken(time.at(startMillis), time.at(endMillis), text), SPOKEN);
         }
 
         @Override
@@ -209,11 +205,11 @@ final class SessionBar {
                 return;
             }
             if (segments == 0 && text != null && !text.isBlank()) {
-                session.spoken(opened, closed >= 0 ? closed : session.now(), text.strip());
                 segments++;
+                written(session.spoken(opened, closed >= 0 ? closed : session.now(), text.strip()), SPOKEN);
+            } else if (segments == 0) {
+                status.accept(StatusNote.plain("Keine Sprache erkannt"));
             }
-            status.accept(StatusNote.plain(segments == 0 ? "Keine Sprache erkannt"
-                    : SPOKEN));
             finished();
         }
 
@@ -249,6 +245,15 @@ final class SessionBar {
     static final String SPEECH_PENDING = "Gesprochenes wird noch erkannt. Die Sitzung endet danach.";
     /** Tooltip, solange die letzte Aufnahme erkannt wird. */
     static final String MIC_BUSY_TIP = "Bemerkung wird erkannt. Danach kannst du wieder sprechen.";
+
+    /** Statuszeile, wenn ein Eintrag nicht mehr angenommen wurde, weil die Sitzung schon endet. */
+    static final String SESSION_ENDED = "Die Sitzung ist schon beendet. Das steht nicht im Protokoll.";
+
+    /** Meldet {@code done}, wenn der Eintrag angenommen wurde, sonst dass die Sitzung beendet ist. */
+    private void written(boolean accepted, String done) {
+        status.accept(accepted ? StatusNote.plain(done)
+                : new StatusNote(SESSION_ENDED, StatusNote.Tone.WARNING, null, null));
+    }
 
     private void showMic() {
         boolean on = speech != null;

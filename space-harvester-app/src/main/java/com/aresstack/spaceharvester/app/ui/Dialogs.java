@@ -373,7 +373,7 @@ public final class Dialogs {
         });
         cancel.addActionListener(e -> dialog.dispose());
         SwingUtilities.invokeLater(field::requestFocusInWindow);
-        show(dialog, title, new javax.swing.JScrollPane(field), cancel, ok);
+        show(dialog, title, Comic.scroll(field), cancel, ok);
         return result[0];
     }
 
