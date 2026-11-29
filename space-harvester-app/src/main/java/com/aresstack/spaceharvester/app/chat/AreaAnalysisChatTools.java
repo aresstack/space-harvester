@@ -57,6 +57,8 @@ public final class AreaAnalysisChatTools implements ChatToolset {
             + "Fortschritt.";
     static final String RUNNING = "Noch nicht fertig: Die Analyse des Bereichs läuft, %d von %d Seiten sind analysiert "
             + "(%d %%). Das ist kein Fehler; später dasselbe Werkzeug erneut aufrufen.";
+    static final String RUNNING_UNKNOWN = "Noch nicht fertig: Die Analyse des Bereichs läuft; wie viele Seiten er hat, "
+            + "steht noch nicht fest. Das ist kein Fehler; später dasselbe Werkzeug erneut aufrufen.";
     static final String PARTIAL = "Hinweis: Nur %d von %d Seiten haben eine aktuelle Analyse; die Indexierung lief "
             + "schon, die übrigen ließen sich nicht analysieren. Mit indexieren=true wird der Benutzer erneut gefragt.";
     static final String NOTHING_TO_ANALYZE = "Im gewählten Bereich gibt es keine Seite mit Analyse und keine, die sich "
@@ -180,12 +182,24 @@ public final class AreaAnalysisChatTools implements ChatToolset {
             int missing = coverage.stale() + coverage.toLoad();
             int analysable = coverage.current() + missing;
             String note = "";
+            boolean force = arguments.path("indexieren").asBoolean(false);
+            if (coverage.pages() == 0) {
+                // Der Katalog kennt noch keine Seite des Bereichs (etwa ein Ordner, den nur die Navigation kennt):
+                // indexieren kann ihn trotzdem erschließen.
+                if (area.indexing()) {
+                    return RUNNING_UNKNOWN;
+                }
+                if (force || !INDEXED.contains(area.key())) {
+                    return ask(0, 0);
+                }
+                return NOTHING_TO_ANALYZE;
+            }
             if (missing > 0) {
                 if (area.indexing()) {
                     return RUNNING.formatted(coverage.current(), analysable,
                             Math.round(100.0 * coverage.current() / analysable));
                 }
-                if (arguments.path("indexieren").asBoolean(false) || !INDEXED.contains(area.key())) {
+                if (force || !INDEXED.contains(area.key())) {
                     return ask(missing, analysable);
                 }
                 note = PARTIAL.formatted(coverage.current(), analysable) + "\n";
@@ -202,10 +216,11 @@ public final class AreaAnalysisChatTools implements ChatToolset {
 
     /** Die Rückfrage „Indexieren / Nicht jetzt“ und was die KI danach erfährt. */
     private String ask(int missing, int analysable) {
-        String pages = count(missing);
-        String description = "Die KI möchte die Analysen des Bereichs lesen (" + area.label() + "). Für " + pages
-                + " von " + analysable + " gibt es noch keine aktuelle Aussagen-Analyse. Jetzt indexieren? Die "
-                + "Analyse läuft als Auftrag weiter, Fortschritt und Abbruch unter Aufträge.";
+        String pages = analysable == 0 ? "alle Seiten" : count(missing);
+        String description = "Die KI möchte die Analysen des Bereichs lesen (" + area.label() + "). "
+                + (analysable == 0 ? "Der Bereich ist noch nicht analysiert." : "Für " + pages + " von " + analysable
+                + " gibt es noch keine aktuelle Aussagen-Analyse.") + " Jetzt indexieren? Die Analyse läuft als "
+                + "Auftrag weiter, Fortschritt und Abbruch unter Aufträge.";
         if (!consent.index(CONSENT_TITLE, description)) {
             return DECLINED;
         }
@@ -324,18 +339,17 @@ public final class AreaAnalysisChatTools implements ChatToolset {
             head.append(" zum Thema „").append(oneLine(list.topic())).append('“');
         }
         head.append(": ").append(count(list.pages().size()));
-        if (!list.topTerms().isEmpty()) {
-            head.append("; häufigste Begriffe: ").append(String.join(", ", list.topTerms()));
-        }
-        head.append(".\n");
         if (list.pages().isEmpty()) {
-            return head.toString().stripTrailing();
+            return head.append('.').toString();
         }
         int room = ChatRoom.chars();
         if (room == 0) {
             return ChatRoom.FULL;
         }
-        StringBuilder out = new StringBuilder(head);
+        // Die häufigsten Begriffe stammen aus allen analysierten Seiten; genannt werden nur die, die auf einer hier
+        // freigegebenen und gezeigten Seite vorkommen, sonst ginge Inhalt nicht freigegebener Seiten hinaus.
+        java.util.Set<String> shownTerms = new java.util.LinkedHashSet<>();
+        StringBuilder out = new StringBuilder();
         int index = Math.min(from, list.pages().size());
         int withheld = 0;
         for (; index < list.pages().size(); index++) {
@@ -352,11 +366,19 @@ public final class AreaAnalysisChatTools implements ChatToolset {
             }
             String line = (index + 1) + ". " + ChatTools.ref(key) + " „" + oneLine(title.get()) + "“ – " + page.score()
                     + " Punkte" + (parts.isEmpty() ? "" : " (" + String.join("; ", parts) + ")") + "\n";
-            if (room != ChatRoom.UNLIMITED && out.length() + line.length() > room && out.length() > head.length()) {
+            if (room != ChatRoom.UNLIMITED && head.length() + out.length() + line.length() > room
+                    && !out.isEmpty()) {
                 break;
             }
             out.append(line);
+            page.parts().forEach(part -> shownTerms.addAll(part.terms()));
         }
+        List<String> terms = list.topTerms().stream().filter(shownTerms::contains).toList();
+        if (!terms.isEmpty()) {
+            head.append("; häufigste Begriffe: ").append(String.join(", ", terms));
+        }
+        head.append(".\n");
+        out.insert(0, head);
         if (withheld > 0) {
             out.append("(").append(count(withheld)).append(" ohne KI-Freigabe ausgelassen)\n");
         }

@@ -96,7 +96,10 @@ class AreaAnalysisChatToolsTest {
         assertThat(run(AreaAnalysisChatTools.READING_LIST, "{\"thema\":\"Antrag\"}"))
                 .startsWith("Hinweis: Nur 1 von 2 Seiten haben eine aktuelle Analyse")
                 .contains("Leseempfehlung des Bereichs zum Thema „Antrag“: 1 Seite; häufigste Begriffe: Antrag")
-                .contains("1. wiki/1 „Antrag“ – 7 Punkte (2 geltende Aussagen +4; 3 Erwähnungen des Themas +3)");
+                .contains("1. wiki/1 „Antrag“ – 7 Punkte (2 geltende Aussagen +4; 3 Erwähnungen des Themas +3; "
+                        + "1 häufige Begriffe (Antrag) +1)")
+                // Ein häufiger Begriff, der auf keiner gezeigten, freigegebenen Seite steht, geht nicht hinaus.
+                .doesNotContain("Geheimprojekt");
         assertThat(area.topic).isEqualTo("Antrag");
         assertThat(asked).hasSize(1);
 
@@ -104,6 +107,19 @@ class AreaAnalysisChatToolsTest {
         assertThat(run(AreaAnalysisChatTools.READING_LIST, "{\"indexieren\":true}"))
                 .isEqualTo(AreaAnalysisChatTools.DECLINED);
         assertThat(asked).hasSize(2);
+    }
+
+    @Test
+    void anAreaTheCatalogDoesNotKnowYetCanStillBeIndexed() {
+        area.coverage = new StatementAnalysisJobs.Coverage(0, 0, 0, 0, 0);
+        answers.add(true);
+
+        assertThat(run(AreaAnalysisChatTools.STATUS_QUO, "{}")).contains("angestoßen");
+        assertThat(asked).singleElement().asString().contains("noch nicht analysiert");
+        area.indexing = true;
+        assertThat(run(AreaAnalysisChatTools.STATUS_QUO, "{}")).isEqualTo(AreaAnalysisChatTools.RUNNING_UNKNOWN);
+        area.indexing = false;
+        assertThat(run(AreaAnalysisChatTools.STATUS_QUO, "{}")).isEqualTo(AreaAnalysisChatTools.NOTHING_TO_ANALYZE);
     }
 
     @Test
@@ -173,10 +189,11 @@ class AreaAnalysisChatToolsTest {
         @Override
         public ReadingList readingList(String topic, BooleanSupplier cancelled) {
             this.topic = topic;
-            return new ReadingList(topic, List.of("Antrag"), Instant.parse("2026-11-01T00:00:00Z"), List.of(
+            return new ReadingList(topic, List.of("Antrag", "Geheimprojekt"), Instant.parse("2026-11-01T00:00:00Z"), List.of(
                     new ReadingList.Recommendation(page(), 7, List.of(
                             new ReadingList.Part(ReadingReason.CURRENT_STATEMENTS, 2, 4, List.of()),
-                            new ReadingList.Part(ReadingReason.TOPIC_MENTIONS, 3, 3, List.of())),
+                            new ReadingList.Part(ReadingReason.TOPIC_MENTIONS, 3, 3, List.of()),
+                            new ReadingList.Part(ReadingReason.TOP_TERMS, 1, 1, List.of("Antrag"))),
                             new PageStanding(page(), Map.of(), Map.of(), Standing.GILT, StandingBasis.STATEMENTS,
                                     StandingReason.MAJORITY, List.of(), null))));
         }

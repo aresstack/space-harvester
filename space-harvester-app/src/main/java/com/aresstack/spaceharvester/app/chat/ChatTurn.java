@@ -1711,10 +1711,42 @@ public final class ChatTurn {
                     continue;
                 }
                 for (var root : roots) {
-                    if (root.sourceId().equals(job.sourceId()) && (root.spaceKey() == null
-                            || job.partitionKey() == null || root.spaceKey().equals(job.partitionKey()))) {
+                    if (overlaps(root, job)) {
                         return true;
                     }
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Ob der Auftrag Seiten der Wurzel analysiert: gleiche Quelle, gleicher Space (oder einer von beiden ganz),
+         * und bei zwei Teilbäumen liegt der eine im anderen.
+         */
+        private boolean overlaps(com.aresstack.spaceharvester.application.holdings.Selection.Root root,
+                                 com.aresstack.spaceharvester.application.jobs.JobStatus job) {
+            if (!root.sourceId().equals(job.sourceId()) || root.spaceKey() != null && job.partitionKey() != null
+                    && !root.spaceKey().equals(job.partitionKey())) {
+                return false;
+            }
+            String jobRoot = job.rootPageId() != null ? job.rootPageId()
+                    : job.parameter(com.aresstack.spaceharvester.application.knowledge.StatementAnalysisJobs.ROOT);
+            if (jobRoot == null || root.pageId() == null || jobRoot.equals(root.pageId())
+                    || scope.contains(job.sourceId(), jobRoot)) {
+                return true;
+            }
+            // Die Wurzel liegt unter der Startseite des Auftrags: ihre Vorfahren im Bestand.
+            Map<String, PageHolding> pages;
+            try {
+                pages = workspace.holdings(root.sourceId(), root.spaceKey()).pages();
+            } catch (RuntimeException unknown) {
+                return false;
+            }
+            Set<String> seen = new java.util.HashSet<>();
+            for (PageHolding page = pages.get(root.pageId()); page != null && page.parentPageId() != null
+                    && seen.add(page.pageId()); page = pages.get(page.parentPageId())) {
+                if (jobRoot.equals(page.parentPageId())) {
+                    return true;
                 }
             }
             return false;
