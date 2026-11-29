@@ -133,4 +133,42 @@ final class AnalysisTabIcons {
             }
         };
     }
+
+    /** Datenobjekte eines Programms: ein Zylinder wie ein Datenspeicher. */
+    static Icon dataObjects() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g2) {
+                g2.drawOval(3, 2, 10, 4);
+                g2.drawLine(3, 4, 3, 12);
+                g2.drawLine(13, 4, 13, 12);
+                g2.drawArc(3, 10, 10, 4, 180, 180);
+                g2.drawArc(3, 6, 10, 4, 180, 180);
+            }
+        };
+    }
+
+    /** Bezeichner eines Programms: ein Name zwischen zwei eckigen Klammern. */
+    static Icon identifiers() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g2) {
+                g2.drawPolyline(new int[] {4, 2, 2, 4}, new int[] {3, 3, 13, 13}, 4);
+                g2.drawPolyline(new int[] {11, 13, 13, 11}, new int[] {3, 3, 13, 13}, 4);
+                g2.drawLine(5, 8, 10, 8);
+            }
+        };
+    }
+
+    /** Fachregeln eines Programms: die Raute einer Entscheidung mit zwei Ausgängen. */
+    static Icon rules() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g2) {
+                g2.drawPolygon(new int[] {8, 13, 8, 3}, new int[] {1, 6, 11, 6}, 4);
+                g2.drawLine(3, 6, 1, 6);
+                g2.drawLine(8, 11, 8, 14);
+            }
+        };
+    }
 }

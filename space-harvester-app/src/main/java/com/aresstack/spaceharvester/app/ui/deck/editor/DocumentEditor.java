@@ -384,6 +384,27 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     }
 
     /**
+     * Meldet jede neu berechnete Gliederung (auch ihr Wegfallen), auf dem EDT. Die Programmanalyse der rechten
+     * Seitenleiste liest daraus die Deklarationen, ohne selbst noch einmal zu parsen.
+     */
+    public void onOutline(Runnable observer) {
+        outlineObservers.add(Objects.requireNonNull(observer, "observer"));
+    }
+
+    /** Nimmt einen Beobachter von {@link #onOutline} wieder weg. */
+    public void removeOutlineObserver(Runnable observer) {
+        outlineObservers.remove(observer);
+    }
+
+    private void outlineChanged() {
+        for (Runnable observer : List.copyOf(outlineObservers)) {
+            observer.run();
+        }
+    }
+
+    private final List<Runnable> outlineObservers = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
      * Suche einer eigenen Ansicht in der Mitte: Solange sie gezeigt wird, sucht die Suchzeile unten darin (in
      * MainframeMate suchte die Suchleiste im Diagramm nach Knoten), Enter/Shift+Enter springen von Treffer zu Treffer.
      */
@@ -812,6 +833,7 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         long ticket = ++parseTicket;
         if (parser.isEmpty()) {
             outline = null;
+            outlineChanged();
             outlinePanel.show(Optional.empty());
             relationsTicket++;
             relationsPanel.show(com.aresstack.spaceharvester.mainframe.dependency.SourceRelations.Analysis.NONE);
@@ -838,6 +860,7 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
             SwingUtilities.invokeLater(() -> {
                 if (ticket == parseTicket) {
                     outline = result;
+                    outlineChanged();
                     outlinePanel.show(Optional.ofNullable(result));
                     extraOutlines.forEach(panel -> panel.show(Optional.ofNullable(result)));
                 }
@@ -869,6 +892,7 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
             SwingUtilities.invokeLater(() -> {
                 if (outlineTicket == parseTicket) {
                     outline = result.outline();
+                    outlineChanged();
                     outlinePanel.show(Optional.of(outline));
                     extraOutlines.forEach(panel -> panel.show(Optional.of(outline)));
                 }
