@@ -46,12 +46,13 @@ public final class Recorder implements AutoCloseable {
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final RecorderBridge bridge;
     private volatile Consumer<TestStep> onStep = step -> { };
+    private volatile Consumer<String> onNotice = notice -> { };
 
     private Recorder(BrowserContext context, TestCase target, RecorderOptions options) {
         this.context = context;
         this.target = target;
         this.options = options;
-        this.collector = new RecordingCollector(target, options.maskPasswords());
+        this.collector = new RecordingCollector(target, options.maskPasswords(), notice -> onNotice.accept(notice));
         // Events of a pause still reach the collector (marked), so that Playwright's later merge of such an action
         // never overwrites a step recorded before the pause.
         this.bridge = RecorderBridge.attach(context, event -> pending.add(new Pending(event, !paused.get())));
@@ -85,6 +86,14 @@ public final class Recorder implements AutoCloseable {
     /** Called for every step added or changed (on the recording thread). */
     public void onStep(Consumer<TestStep> listener) {
         onStep = listener == null ? step -> { } : listener;
+    }
+
+    /**
+     * Called with a text to show when something recorded is not taken over because a password would stay in it (on
+     * the recording thread); the text never names the value.
+     */
+    public void onNotice(Consumer<String> listener) {
+        onNotice = listener == null ? notice -> { } : listener;
     }
 
     /** The test case being recorded into. */

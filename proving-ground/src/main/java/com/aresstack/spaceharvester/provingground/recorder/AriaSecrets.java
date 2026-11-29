@@ -18,10 +18,105 @@ import java.util.regex.Pattern;
  * becomes {@code .+} inside a pattern: the check stays valid YAML and a valid pattern whatever the password contains,
  * compares the rest of the value as before and asks at that place only that something is there.</p>
  */
-final class AriaSecrets {
+public final class AriaSecrets {
 
     /** What was typed into a password field, and its variable. */
-    record Secret(String typed, String variable) {
+    public record Secret(String typed, String variable) {
+    }
+
+    private static final String ARIA_CHECK = ".matchesAriaSnapshot(";
+
+    /**
+     * A check of the page state ({@code assertSnapshot}) with every secret hidden ({@link #checked}); its code written
+     * anew from the cleaned state as Playwright's generator writes it ({@code matchesAriaSnapshot(quote(snapshot))}).
+     * Any other step comes back as it is.
+     */
+    public static com.aresstack.spaceharvester.provingground.model.TestStep cleanedCheck(
+            com.aresstack.spaceharvester.provingground.model.TestStep step, Collection<Secret> secrets) {
+        String snapshot = step.ariaSnapshot();
+        if (!"assertSnapshot".equals(step.name()) || snapshot == null || secrets.isEmpty()) {
+            return step;
+        }
+        String clean = checked(snapshot, secrets);
+        if (clean.equals(snapshot)) {
+            return step;
+        }
+        com.aresstack.spaceharvester.provingground.model.TestStep result = step.withAriaSnapshot(clean);
+        String code = result.code();
+        int call = code == null ? -1 : code.indexOf(ARIA_CHECK);
+        if (call >= 0 && code.stripTrailing().endsWith(");")) {
+            result = result.withCode(code.substring(0, call + ARIA_CHECK.length()) + QUOTE.toJson(clean) + ");");
+        }
+        return result;
+    }
+
+    /**
+     * Whether a check of the page state still holds one of {@code values} where the check compares: its page state and
+     * the state in its code ({@code matchesAriaSnapshot(...)}). Its locator is not looked at; a password there is
+     * only {@link #resembles resembling} (29.11.: a short password is part of many a locator).
+     */
+    public static boolean checkLeaks(com.aresstack.spaceharvester.provingground.model.TestStep step,
+                                     Collection<String> values) {
+        String code = step.code();
+        int call = code == null ? -1 : code.indexOf(ARIA_CHECK);
+        List<String> texts = new ArrayList<>();
+        if (step.ariaSnapshot() != null) {
+            texts.add(step.ariaSnapshot());
+        }
+        if (call >= 0) {
+            texts.add(code.substring(call + ARIA_CHECK.length()));
+        }
+        return anyLeaks(texts, values);
+    }
+
+    /**
+     * Whether a field of {@code step} other than its page state (locator, address, text, code) holds one of the typed
+     * {@code secrets}, the variables put in for them aside. Such a field is never changed (29.11.); this only says
+     * that the step should be looked at.
+     */
+    public static boolean resembles(com.aresstack.spaceharvester.provingground.model.TestStep step,
+                                    Collection<Secret> secrets) {
+        com.google.gson.JsonObject action = step.actionJson();
+        action.remove(com.aresstack.spaceharvester.provingground.model.TestStep.ARIA_SNAPSHOT);
+        List<String> texts = new ArrayList<>();
+        strings(action, texts);
+        String code = step.code();
+        if (code != null) {
+            int call = "assertSnapshot".equals(step.name()) ? code.indexOf(ARIA_CHECK) : -1;
+            texts.add(call >= 0 ? code.substring(0, call) : code);
+        }
+        List<String> cleared = new ArrayList<>();
+        for (String text : texts) {
+            String rest = text;
+            for (Secret secret : secrets) {
+                if (secret.variable() != null && !secret.variable().isEmpty()) {
+                    rest = rest.replace(secret.variable(), "");
+                }
+            }
+            cleared.add(rest);
+        }
+        return anyLeaks(cleared, secrets.stream().map(Secret::typed).toList());
+    }
+
+    private static boolean anyLeaks(List<String> texts, Collection<String> values) {
+        for (String value : values) {
+            for (String text : texts) {
+                if (leaks(text, value)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void strings(com.google.gson.JsonElement element, List<String> into) {
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            into.add(element.getAsString());
+        } else if (element.isJsonObject()) {
+            element.getAsJsonObject().entrySet().forEach(entry -> strings(entry.getValue(), into));
+        } else if (element.isJsonArray()) {
+            element.getAsJsonArray().forEach(item -> strings(item, into));
+        }
     }
 
     /** What a password becomes inside the pattern of a check. */
@@ -53,7 +148,11 @@ final class AriaSecrets {
         return String.join("\n", lines);
     }
 
-    /** One line {@code - key: value}: the value with the secrets replaced, written again as Playwright writes it. */
+    /**
+     * One line {@code - key}, {@code - key:} or {@code - key: value}: the name in the key and the value with the
+     * secrets replaced, written again as Playwright writes them ({@code yamlEscapeKeyIfNeeded}, {@code createKey},
+     * {@code yamlEscapeValueIfNeeded}).
+     */
     private static String line(String line, Collection<Secret> secrets, boolean check) {
         Matcher item = LINE.matcher(line);
         if (!item.matches()) {
@@ -61,19 +160,30 @@ final class AriaSecrets {
         }
         String rest = item.group(2);
         int keyEnd = keyEnd(rest);
-        if (keyEnd < 0 || !rest.startsWith(": ", keyEnd)) {
+        if (keyEnd < 0) {
             return line;
         }
-        String raw = rest.substring(keyEnd + 2);
-        String value = unquoted(raw);
+        String keyRaw = rest.substring(0, keyEnd);
+        String tail = rest.substring(keyEnd);
+        String key = keyRaw.startsWith("'") ? keyRaw.substring(1, keyRaw.length() - 1).replace("''", "'") : keyRaw;
+        String cleanKey = key(key, secrets, check);
+        String keyOut = cleanKey.equals(key) ? keyRaw : yamlEscapeKeyIfNeeded(cleanKey);
+        if (!tail.startsWith(": ")) {
+            return item.group(1) + keyOut + tail;
+        }
+        String value = unquoted(tail.substring(2));
         String clean = value;
         for (Secret secret : secrets) {
             clean = check ? hidden(clean, secret.typed()) : shown(clean, secret);
         }
-        return clean.equals(value) ? line : item.group(1) + rest.substring(0, keyEnd) + ": " + yamlEscapeValueIfNeeded(clean);
+        String valueOut = clean.equals(value) ? tail.substring(2) : yamlEscapeValueIfNeeded(clean);
+        return item.group(1) + keyOut + ": " + valueOut;
     }
 
-    /** Where the key ends: after Playwright's single-quoted key ({@code yamlEscapeKeyIfNeeded}), else at ": ". */
+    /**
+     * Where the key ends: after Playwright's single-quoted key ({@code yamlEscapeKeyIfNeeded}), else at ": " or at
+     * the ":" ending the line (an unquoted key holds neither, it would have been quoted).
+     */
     private static int keyEnd(String rest) {
         if (rest.startsWith("'")) {
             for (int i = 1; i < rest.length(); i++) {
@@ -87,7 +197,95 @@ final class AriaSecrets {
             }
             return -1;
         }
-        return rest.indexOf(": ");
+        int colon = rest.indexOf(": ");
+        if (colon >= 0) {
+            return colon;
+        }
+        return rest.endsWith(":") ? rest.length() - 1 : rest.length();
+    }
+
+    /**
+     * A key as {@code createKey} writes it: the role, then the name as JSON text or as {@code /pattern/}, then the
+     * attributes; the name with the secrets replaced.
+     */
+    private static String key(String key, Collection<Secret> secrets, boolean check) {
+        int space = key.indexOf(' ');
+        if (space < 0 || space + 1 >= key.length()) {
+            return key;
+        }
+        char start = key.charAt(space + 1);
+        int end = start == '"' ? jsonEnd(key, space + 1) : start == '/' ? patternEnd(key, space + 1) : -1;
+        if (end < 0) {
+            return key;
+        }
+        String rendered = key.substring(space + 1, end);
+        String name = start == '"' ? QUOTE.fromJson(rendered, String.class) : rendered;
+        String clean = name;
+        for (Secret secret : secrets) {
+            clean = check ? hidden(clean, secret.typed()) : shown(clean, secret);
+        }
+        if (clean.equals(name)) {
+            return key;
+        }
+        String out = isPattern(clean) ? clean : QUOTE.toJson(clean);
+        return key.substring(0, space + 1) + out + key.substring(end);
+    }
+
+    /** The end (exclusive) of the JSON string starting at {@code from}, or -1. */
+    private static int jsonEnd(String text, int from) {
+        for (int i = from + 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (c == '"') {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    /** The end (exclusive) of the {@code /pattern/} starting at {@code from}: its first unescaped "/", or -1. */
+    private static int patternEnd(String text, int from) {
+        for (int i = from + 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (c == '/') {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * The safeguard after replacing (a foreign format is never surely replaced completely): whether {@code text}
+     * still holds {@code typed} or one of the forms Playwright may give it, plain, as JSON or Java text, or in a
+     * pattern, also with the escaping of the step's code.
+     */
+    static boolean leaks(String text, String typed) {
+        if (text == null || typed == null || typed.isEmpty()) {
+            return false;
+        }
+        List<String> forms = new ArrayList<>(patternForms(typed));
+        forms.add(typed);
+        forms.add(yamlEscapeValueIfNeeded(typed));
+        for (String form : List.copyOf(forms)) {
+            String quoted = QUOTE.toJson(form);
+            forms.add(quoted.substring(1, quoted.length() - 1));
+        }
+        for (String form : forms) {
+            if (!form.isEmpty() && text.contains(form)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final com.google.gson.Gson QUOTE = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
+
+    /** Playwright's {@code yamlEscapeKeyIfNeeded}. */
+    static String yamlEscapeKeyIfNeeded(String text) {
+        return yamlStringNeedsQuotes(text) ? "'" + text.replace("'", "''") + "'" : text;
     }
 
     private static String shown(String value, Secret secret) {

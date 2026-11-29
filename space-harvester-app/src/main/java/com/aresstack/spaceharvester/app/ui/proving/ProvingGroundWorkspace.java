@@ -43,6 +43,7 @@ import com.aresstack.spaceharvester.provingground.model.TestSuite;
 import com.aresstack.spaceharvester.provingground.player.StepResult;
 import com.aresstack.spaceharvester.provingground.run.CaseRunResult;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
+import com.aresstack.spaceharvester.provingground.run.StoredSecrets;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
 import com.aresstack.spaceharvester.provingground.store.WebsiteLibrary;
@@ -1498,8 +1499,114 @@ public final class ProvingGroundWorkspace extends JPanel {
                 : failed + " von " + result.cases().size() + " Testfällen fehlgeschlagen",
                 result.passed() ? StatusNote.Tone.PLAIN : StatusNote.Tone.ERROR, null, null));
         lastRun = result.render() + "\nTraces und Bildschirmfotos: " + output;
+        offerCleaning(result.cases().stream().filter(c -> !c.secretChecks().isEmpty()).toList());
         selected();
         tree.repaint();
+    }
+
+    /** Text des Knopfs in der Meldung zu gespeicherten Prüfungen mit Passwort. */
+    static final String CLEAN = "Bereinigen";
+
+    /**
+     * Gespeicherte Prüfungen des Seitenzustands, die ein Passwort enthalten (aufgenommen vor #1836): die Meldung nennt
+     * die Schritte, nie den Wert; „Bereinigen“ ersetzt auf Klick. Ohne Klick bleibt die Datei, wie sie ist.
+     */
+    private void offerCleaning(List<CaseRunResult> affected) {
+        if (affected.isEmpty()) {
+            return;
+        }
+        String text = String.join(" · ", affected.stream()
+                .map(c -> StoredSecrets.notice(c.name(), c.secretChecks())).toList());
+        status.show(new StatusNote(text, StatusNote.Tone.WARNING, CLEAN, () -> clean(affected)));
+    }
+
+    /**
+     * Bereinigt die Prüfungen wie der Recorder heute (Passwörter aus dem Tresor, nur im Speicher). Bleibt danach etwas,
+     * fragt es je Testfall nach dem Entfernen der Prüfung und nennt die Schritte; ohne Ja ändert sich die Datei nicht.
+     */
+    private void clean(List<CaseRunResult> affected) {
+        Path base = directory;
+        TestProject current = project;
+        if (base == null || current == null) {
+            return;
+        }
+        io.execute(() -> {
+            List<String> done = new ArrayList<>();
+            for (CaseRunResult result : affected) {
+                TestCaseEntry entry = entryOf(current, result.reference());
+                if (entry == null) {
+                    continue;
+                }
+                try {
+                    Path file = ProjectFile.caseFile(base, entry);
+                    TestCase saved = TestCaseFile.read(file);
+                    List<TestUser> users = current.users();
+                    // passwords typed before it count too (a login precondition); a check the run named and the
+                    // cleaning left alone is never reported clean
+                    java.util.Set<String> fields = StoredSecrets.fields(current, result.reference(), reference -> {
+                        TestCaseEntry each = current.testCase(reference);
+                        try {
+                            return each == null ? null : TestCaseFile.read(ProjectFile.caseFile(base, each));
+                        } catch (IOException unreadable) {
+                            return null;
+                        }
+                    });
+                    StoredSecrets.Cleaned cleaned = StoredSecrets.clean(saved,
+                            StoredSecrets.values(fields, users, new KeePassTestCredentials(keePass)),
+                            result.secretChecks());
+                    if (cleaned.remaining().isEmpty()) {
+                        TestCaseFile.write(cleaned.testCase(), file);
+                        done.add(entry.name() + ": bereinigt");
+                        continue;
+                    }
+                    String steps = String.join(", ", cleaned.remaining().stream().map(String::valueOf).toList());
+                    boolean remove = askOnEdt(() -> Dialogs.confirm(this, "Prüfung entfernen",
+                            (cleaned.remaining().size() == 1 ? "Die Prüfung in Schritt " : "Die Prüfungen in den Schritten ")
+                                    + steps + " von „" + entry.name() + "“ " + (cleaned.remaining().size() == 1
+                                    ? "lässt" : "lassen") + " sich nicht sicher bereinigen. Entfernen?"));
+                    if (remove) {
+                        TestCaseFile.write(StoredSecrets.without(cleaned.testCase(), cleaned.remaining()), file);
+                        done.add(entry.name() + ": Schritt " + steps + " entfernt");
+                    } else {
+                        done.add(entry.name() + ": unverändert");
+                    }
+                } catch (IOException | RuntimeException broken) {
+                    done.add(entry.name() + ": " + (broken.getMessage() == null ? broken.toString() : broken.getMessage()));
+                }
+            }
+            SwingUtilities.invokeLater(() -> {
+                reopen(base, null, null);
+                status.show(StatusNote.plain("Prüfungen mit Passwort – " + String.join(" · ", done)));
+            });
+        });
+    }
+
+    private static TestCaseEntry entryOf(TestProject project, String reference) {
+        for (TestSuite suite : project.suites()) {
+            for (TestCaseEntry entry : suite.cases()) {
+                if (TestProject.reference(suite, entry).equals(reference)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Fragt auf dem Swing-Thread und wartet auf die Antwort (aus dem Hintergrund-Thread). */
+    private static boolean askOnEdt(java.util.function.BooleanSupplier question) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return question.getAsBoolean();
+        }
+        boolean[] answer = new boolean[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> answer[0] = question.getAsBoolean());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (java.lang.reflect.InvocationTargetException failed) {
+            throw new IllegalStateException(failed.getCause());
+        }
+        return answer[0];
     }
 
     private void finishedRun() {
@@ -1770,6 +1877,9 @@ public final class ProvingGroundWorkspace extends JPanel {
         record(suite, newCase(suite, name.strip()), new TestCase(name.strip()), url);
     }
 
+    /** Was der Recorder in der laufenden Aufnahme nicht übernommen hat (Texte ohne Wert). */
+    private final List<String> recordingNotices = new ArrayList<>();
+
     private void record(TestSuite suite, TestCaseEntry entry, TestCase target, String startUrl) {
         run.setEnabled(false);
         record.setEnabled(false);
@@ -1779,8 +1889,13 @@ public final class ProvingGroundWorkspace extends JPanel {
         title.setText(entry.name() + " · Aufnahme");
         offer.offer(false);
         status.show(StatusNote.plain(RECORDING));
+        recordingNotices.clear();
         recording = runs.record(target, startUrl, this::setup,
                 live -> SwingUtilities.invokeLater(() -> steps.show(new TestCase(target.name(), live), entry, null)),
+                notice -> SwingUtilities.invokeLater(() -> {
+                    recordingNotices.add(notice);
+                    status.show(new StatusNote(notice, StatusNote.Tone.WARNING, null, null));
+                }),
                 recorded -> SwingUtilities.invokeLater(() -> recorded(suite, entry, recorded)),
                 problem -> SwingUtilities.invokeLater(() -> {
                     recording = null;
@@ -1814,8 +1929,11 @@ public final class ProvingGroundWorkspace extends JPanel {
         TestCase snapshot = new TestCase(recorded.name(), recorded.steps());
         TestSuite base = project.suite(suite.id()) != null ? project.suite(suite.id()) : suite;
         TestProject changed = project.withSuite(base.withCase(entry));
-        saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte",
-                suite.id(), entry.id());
+        // was der Recorder wegen eines Passworts nicht übernommen hat, bleibt nach dem Speichern sichtbar
+        String notices = recordingNotices.isEmpty() ? "" : " – " + String.join(" ", new java.util.LinkedHashSet<>(
+                recordingNotices));
+        saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte" + notices,
+                suite.id(), entry.id(), recordingNotices.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.WARNING);
     }
 
     /** Die Spalte {@code column} so breit wie Kopf und längster Inhalt. */
@@ -2017,6 +2135,11 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     private void saveCase(TestCaseEntry entry, TestCase snapshot, TestProject changed, String done, String suiteId,
                           String caseId) {
+        saveCase(entry, snapshot, changed, done, suiteId, caseId, StatusNote.Tone.PLAIN);
+    }
+
+    private void saveCase(TestCaseEntry entry, TestCase snapshot, TestProject changed, String done, String suiteId,
+                          String caseId, StatusNote.Tone tone) {
         Path base = directory;
         io.execute(() -> {
             try {
@@ -2024,7 +2147,7 @@ public final class ProvingGroundWorkspace extends JPanel {
                 ProjectFile.write(changed, base);
                 SwingUtilities.invokeLater(() -> {
                     reopen(base, suiteId, caseId);
-                    status.show(StatusNote.plain(done));
+                    status.show(new StatusNote(done, tone, null, null));
                 });
             } catch (IOException broken) {
                 SwingUtilities.invokeLater(() -> status.show(new StatusNote("Speichern fehlgeschlagen: "

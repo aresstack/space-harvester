@@ -118,8 +118,11 @@ Testfall nimmt es aus `PlaybackOptions.variables`. Ergebnisse und Protokolle zei
 Kann der Recorder das Feld nicht mehr prüfen (Element oder Tab weg), gilt es vorsichtshalber als Passwort. Fehlermeldungen
 der Wiedergabe ersetzen den Wert jeder `secret.*`-Variable durch ihren Namen.
 Auch der Seitenzustand (ARIA-Schnappschuss), den Playwright mit jeder folgenden Aktion aufnimmt, behält nichts davon:
-Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text zeigt (im Wert einer Zeile; in Namen wie
-einer Überschrift oder Zelle folgt das mit dem nächsten PR). Der Schritt, der ins Passwortfeld
+Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text oder in einem Namen zeigt (Überschrift,
+Zelle, Knopf). Tippt man später genau dasselbe Passwort in ein normales Feld oder erwartet es als ganzen Text oder
+Wert (`fill`, `assertText`, `assertValue`), wird dort die Variable gespeichert, und oben steht „In Schritt N wurde ein Text, der einem Passwort gleicht, durch
+die Variable ersetzt. Bitte prüfen.“ (das kann Zufall sein, etwa eine Menge „1234“ bei PIN „1234“); ein Text, der das
+Passwort nur enthält, bleibt Text. Der Schritt, der ins Passwortfeld
 tippt, behält keinen Seitenzustand (Playwright nimmt ihn mitten im Tippen auf, eine Seite könnte dort einen Teil des
 Passworts zeigen). In einer Prüfung des Seitenzustands (`assertSnapshot`) wird das Passwort in einem Muster zu `.+`;
 gefunden wird es so, wie Playwright es schreibt: in YAML-Anführungszeichen, als Text im Muster oder als das Muster, das
@@ -127,6 +130,17 @@ Playwright aus Ziffern und Einheiten rät (`convertToBestGuessRegex`, aus Playwr
 `recorder.AriaSecrets`). Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
 dass dort etwas steht. Nicht abgedeckt: Werte, die nie in ein Passwortfeld getippt wurden (etwa ein Einmalcode in einem
 normalen Textfeld); das kommt mit der Testsitzung (Auftrag 3).
+Ein Passwort kann kurz sein (PIN „1234“), deshalb wird nach der Folge unterschieden: Locator, Adresse und der übrige
+Code eines Schritts werden nie geändert, und kein Schritt entfällt deswegen. Enthält so ein Feld den Wert, bleibt der
+Schritt, und oben steht „Schritt N enthält eine Zeichenfolge, die einem Passwort gleicht. Bitte prüfen.“, ohne den
+Wert. Schlussprüfung des Seitenzustands: Nach dem Ersetzen werden Seitenzustand und Prüfwert auf den Wert und seine
+Formen geprüft (nicht der Locator der Prüfung). Bleibt etwas, entfällt ein nur gezeigter Seitenzustand; eine Prüfung
+wird nicht übernommen, die Meldung oben sagt das, ohne den Wert zu nennen.
+Gespeicherte Testfälle von vorher: Enthält eine Prüfung im Lauf das Passwort, das der Lauf getippt hat, meldet der
+Lauf „Prüfung in Schritt N enthält ein Passwort“ (`run.StoredSecrets`) und läuft weiter wie bisher. „Bereinigen“ in
+der Meldung ersetzt auf Klick (Passwörter aus dem Tresor, nur im Speicher). Lässt sich eine Prüfung nicht sicher
+bereinigen, fragt derselbe Klick mit Nennung des Schritts, ob sie entfernt wird. Ohne Klick ändert sich die Datei
+nicht.
 
 Pause: Playwright schaltet einen einmal angemeldeten Recorder im Programm-Modus nicht wieder ein (ein zweites
 `enableRecorder` registriert die Meldungen doppelt). `Recorder.pause()/resume()` lässt Meldungen daher auf Java-Seite
