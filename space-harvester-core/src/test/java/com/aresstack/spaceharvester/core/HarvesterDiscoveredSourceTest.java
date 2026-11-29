@@ -20,7 +20,6 @@ import com.aresstack.spaceharvester.application.access.AccessDecision;
 import com.aresstack.spaceharvester.application.export.ExportArtifact;
 import com.aresstack.spaceharvester.application.jobs.JobState;
 import com.aresstack.spaceharvester.application.jobs.JobStatus;
-import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.query.KeywordSearch;
 import com.aresstack.spaceharvester.application.query.ListedPage;
 import com.aresstack.spaceharvester.application.sources.Partition;
@@ -32,7 +31,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -78,7 +76,7 @@ class HarvesterDiscoveredSourceTest {
 
             // Suche über den Volltextindex des Cache (#180); die Quelle sucht nicht selbst. Den Index füllt nach dem
             // Abgleich ein eigener Anreicherungsauftrag.
-            awaitEnrichments(harvester);
+            EnrichmentJobs.await(harvester);
             KeywordSearch.Results found = harvester.keywordSearch().search(harvester.caller(),
                     KeywordSearch.Query.of("Nachtlauf"), null, 10);
             assertThat(found.hits()).extracting(KeywordSearch.Hit::pageId).containsExactly(id("betrieb"));
@@ -109,7 +107,7 @@ class HarvesterDiscoveredSourceTest {
         try (Harvester harvester = harvester(Harvester.builder().accessPolicy((context, scope, kind) ->
                 hidden.equals(scope.pageId()) ? AccessDecision.DENY : AccessDecision.ALLOW))) {
             harvester.await(harvester.sync("notizen", "notizen").id(), Duration.ofSeconds(30));
-            awaitEnrichments(harvester);
+            EnrichmentJobs.await(harvester);
 
             assertThat(harvester.pages().pages(harvester.caller(), "notizen", "notizen", null, 100).pages())
                     .extracting(page -> page.header().key().pageId()).doesNotContain(hidden).hasSize(2);
@@ -121,18 +119,6 @@ class HarvesterDiscoveredSourceTest {
         }
     }
 
-    /** Wartet auf den Anreicherungsauftrag nach dem Abgleich, der den Volltextindex füllt. */
-    private static void awaitEnrichments(Harvester harvester) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(30);
-        while (Instant.now().isBefore(deadline)) {
-            var enrichments = harvester.jobs().list(Harvester.OWNER, JobType.ENRICHMENT);
-            if (!enrichments.isEmpty() && enrichments.stream().allMatch(job -> job.finishedAt() != null)) {
-                return;
-            }
-            Thread.sleep(50);
-        }
-        throw new AssertionError("Anreicherung läuft nach 30 s noch");
-    }
 
     @Test
     void capabilitiesFollowThePathAndABrokenConfigurationIsReportedByKey() {
