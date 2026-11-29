@@ -52,6 +52,14 @@ public interface DictationControl {
     /** Tooltip-Zusatz des Knopfs: das Modell oder, wenn nicht verfügbar, der Grund. */
     String description();
 
+    /**
+     * Der Grund, warum die Spracheingabe nicht verfügbar ist, als verständlicher Satz für Menschen (UX-Manager
+     * 29.11.2026), nie eine Fehlermeldung im Rohtext.
+     */
+    default String unavailableReason() {
+        return "Die Spracheingabe ist nicht eingerichtet.";
+    }
+
     /** Schaltet zwischen „erst komplett“ und „live mitschreiben“ um, auch während der Aufnahme. */
     default void setLive(boolean live) {
     }

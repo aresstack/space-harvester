@@ -218,7 +218,7 @@ class SessionBarTest {
             bar.mic.doClick();
             bar.mic.doClick();
             assertThat(bar.mic.isEnabled()).isFalse();
-            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung wird erkannt. Danach kannst du wieder sprechen");
+            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung wird erkannt. Danach kannst du wieder sprechen.");
 
             microphone.result.failed("Erkennung abgebrochen");
             assertThat(microphone.cancelled).as("die Aufnahme wird nicht aufbewahrt").isTrue();
@@ -236,7 +236,7 @@ class SessionBarTest {
             SessionBar bar = new SessionBar(null, note -> { }, () -> microphone);
             bar.recording(new Written());
             assertThat(bar.mic.isEnabled()).isFalse();
-            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung sprechen: nicht verfügbar. Kein Modell geladen");
+            assertThat(bar.mic.getToolTipText()).isEqualTo("Bemerkung sprechen geht gerade nicht: Die Spracheingabe ist nicht eingerichtet.");
             assertThat(bar.passed.isEnabled()).as("der Rest geht trotzdem").isTrue();
         });
     }

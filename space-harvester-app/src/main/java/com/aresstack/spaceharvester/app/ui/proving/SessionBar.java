@@ -200,7 +200,7 @@ final class SessionBar {
             }
             segments++;
             session.spoken(time.at(startMillis), time.at(endMillis), text);
-            status.accept(StatusNote.plain("Im Protokoll: gesprochene Bemerkung"));
+            status.accept(StatusNote.plain(SPOKEN));
         }
 
         @Override
@@ -213,7 +213,7 @@ final class SessionBar {
                 segments++;
             }
             status.accept(StatusNote.plain(segments == 0 ? "Keine Sprache erkannt"
-                    : "Im Protokoll: gesprochene Bemerkung"));
+                    : SPOKEN));
             finished();
         }
 
@@ -242,16 +242,18 @@ final class SessionBar {
     }
 
     /** Text auf dem Mikrofon, solange es nicht bedienbar ist, weil die Spracheingabe fehlt (danach ihr Grund). */
-    static final String MIC_UNAVAILABLE = "Bemerkung sprechen: nicht verfügbar. ";
+    static final String MIC_UNAVAILABLE = "Bemerkung sprechen geht gerade nicht: ";
+    /** Statuszeile je erkanntem Abschnitt. */
+    static final String SPOKEN = "Gesprochene Bemerkung steht im Protokoll.";
     /** Statuszeile, solange der Rest des Gesprochenen nach dem Ende erkannt wird. */
     static final String SPEECH_PENDING = "Gesprochenes wird noch erkannt. Die Sitzung endet danach.";
     /** Tooltip, solange die letzte Aufnahme erkannt wird. */
-    static final String MIC_BUSY_TIP = "Bemerkung wird erkannt. Danach kannst du wieder sprechen";
+    static final String MIC_BUSY_TIP = "Bemerkung wird erkannt. Danach kannst du wieder sprechen.";
 
     private void showMic() {
         boolean on = speech != null;
         boolean available = session == null || dictation().isAvailable();
-        String tip = on ? MIC_ON_TIP : !available ? MIC_UNAVAILABLE + dictation().description()
+        String tip = on ? MIC_ON_TIP : !available ? MIC_UNAVAILABLE + dictation().unavailableReason()
                 : recognizing != null && session != null ? MIC_BUSY_TIP : MIC_OFF_TIP;
         mic.setEnabled(on || session != null && available && recognizing == null);
         mic.setSelected(on);

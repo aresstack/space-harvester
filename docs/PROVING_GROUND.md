@@ -377,10 +377,10 @@ Proving Ground.
   die Leiste die Aufnahme (`cancel`), statt sie für „Erneut“ aufzubewahren. Endet die Sitzung bei laufendem Mikrofon
   (■ oder Browser geschlossen), schließt das Mikrofon, die Statuszeile sagt „Gesprochenes wird noch erkannt. Die
   Sitzung endet danach.“, und die Sitzung wartet ohne Zeitgrenze, bis der Rest geschrieben ist. Solange eine Aufnahme
-  noch erkannt wird, ist das Mikrofon aus. Ohne Spracheingabe ist es aus und nennt den Grund.
+  noch erkannt wird, ist das Mikrofon aus. Ohne Spracheingabe ist es aus und nennt den Grund als Satz („Bemerkung sprechen geht gerade nicht: …“).
 - „Abschnitt als Testfall übernehmen“ (Schere): aus jedem Protokoll des Projekts, auch nach der Sitzung. Der Abschnitt
   wird ein neuer Testfall in der gewählten Suite, mit der Rolle der Sitzung als Benutzer. Ordner und Protokoll werden
-  im Hintergrund gelesen (ein Protokoll kann groß sein); solange steht „Protokoll wird geladen …“ da.
+  im Hintergrund gelesen (ein Protokoll kann groß sein); solange liegt der gemeinsame drehende Kreis (`BusyOverlay`) mit „Protokoll wird geladen …“ über der Liste.
 - Einstellungen › Browser › „Testsitzung (Proving Ground)“: Zeitfenster des Einmalcodes (Vorgabe 1) und Größe für den
   Hinweis zum Protokoll (Vorgabe 100 MB, 0 = nie).
 

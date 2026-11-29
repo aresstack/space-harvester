@@ -50,6 +50,9 @@ final class SessionCutPanel extends JPanel {
     private final JList<SessionEntry> list = Comic.list(new JList<>(model));
     private final JTextField name = Comic.field(28);
     private final JTextArea notes = Comic.note(" ");
+    /** Der gemeinsame drehende Kreis über der Liste, solange ein Protokoll gelesen wird. */
+    final com.aresstack.spaceharvester.app.ui.controls.BusyOverlay busy =
+            new com.aresstack.spaceharvester.app.ui.controls.BusyOverlay(Comic.scroll(list));
     private final ZoneId zone;
     private final java.util.concurrent.Executor io;
     /** Das Protokoll, das zuletzt zu lesen begonnen wurde; ein älteres Ergebnis kommt nicht mehr an. */
@@ -114,7 +117,8 @@ final class SessionCutPanel extends JPanel {
         top.add(Comic.muted("Den Abschnitt markieren: ersten Eintrag anklicken, letzten mit Umschalt"),
                 BorderLayout.SOUTH);
         add(top, BorderLayout.NORTH);
-        add(Comic.scroll(list), BorderLayout.CENTER);
+        busy.setText(LOADING);
+        add(busy, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(0, 4));
         bottom.setOpaque(false);
         bottom.add(Comic.row(Comic.caption("Rückmeldungen und Bemerkungen im Abschnitt")), BorderLayout.NORTH);
@@ -216,7 +220,8 @@ final class SessionCutPanel extends JPanel {
             check();
             return;
         }
-        notes.setText(LOADING);
+        notes.setText(" ");
+        busy.setBusy(true);
         check();
         io.execute(() -> {
             List<SessionEntry> read;
@@ -237,6 +242,7 @@ final class SessionCutPanel extends JPanel {
         if (!file.equals(loading)) {
             return; // inzwischen ein anderes Protokoll gewählt
         }
+        busy.setBusy(false);
         entries = read;
         read.forEach(model::addElement);
         if (failure != null) {
