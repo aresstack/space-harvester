@@ -2108,10 +2108,10 @@ public final class ChatPanel extends JPanel {
     /**
      * Eine Rückfrage im Verlauf wie {@code ChatTranscriptPanel.showApproval} im Enterprise AI Client: gelbe
      * Aktivitätsblase mit „Bestätigen“/„Abbrechen“ oder, wenn gemerkte Antworten möglich sind, „Einmal erlauben“,
-     * „Immer erlauben“, „Immer verbieten“ und „Abbrechen“. Der erste Klick gilt. Nur auf dem EDT.
+     * „Immer erlauben“, wo angeboten „Immer verbieten“ und „Abbrechen“. Der erste Klick gilt. Nur auf dem EDT.
      */
     com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle showApproval(String title,
-            String description, boolean offersAlways,
+            String description, boolean offersAlways, boolean offersAlwaysForbid,
             java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
         if (listening != null) {
             listening.behindActivity();
@@ -2135,6 +2135,8 @@ public final class ChatPanel extends JPanel {
         if (offersAlways) {
             outcomes.put(Comic.button(APPROVE_ALWAYS_TEXT, null),
                     com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.APPROVED_ALWAYS);
+        }
+        if (offersAlways && offersAlwaysForbid) {
             outcomes.put(Comic.danger(REJECT_ALWAYS_TEXT, null),
                     com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.REJECTED_ALWAYS);
         }
@@ -3128,13 +3130,13 @@ public final class ChatPanel extends JPanel {
          * des Chats gibt es keine Fläche mehr (das Werkzeug läuft dann nicht), offene Fragen enden als abgebrochen.
          */
         com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle askApproval(String title,
-                String description, boolean offersAlways,
+                String description, boolean offersAlways, boolean offersAlwaysForbid,
                 java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
             if (approvalsEnded || detached) {
                 throw new IllegalStateException("Der Chat der Rückfrage ist nicht mehr offen.");
             }
             approvals.add(answer);
-            return showApproval(title, description, offersAlways, answer);
+            return showApproval(title, description, offersAlways, offersAlwaysForbid, answer);
         }
 
         /** Beendet alle offenen Rückfragen als abgebrochen; neue gibt es nicht mehr. Nur auf dem EDT. */

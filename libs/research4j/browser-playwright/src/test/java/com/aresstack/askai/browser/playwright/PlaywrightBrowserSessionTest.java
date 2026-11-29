@@ -145,7 +145,7 @@ public class PlaywrightBrowserSessionTest {
             }
             captured.add(current.url);
             com.aresstack.askai.browser.render.RenderedPageDocument document =
-                    SyntheticRenderedDocuments.fromState(current, domainKeys, snapshotGeneration);
+                    SyntheticRenderedDocuments.fromState(current, domainKeys, snapshotGeneration, ownSiteResults);
             String warning = captureWarningByUrl.get(current.url);
             if (warning == null) {
                 return document;
@@ -161,6 +161,9 @@ public class PlaywrightBrowserSessionTest {
         public void close() {
             closeCalls++;
         }
+
+        /** Targets on a page's own site that are result blocks (a portal's documents), not navigation. */
+        final java.util.Set<String> ownSiteResults = new java.util.HashSet<String>();
 
         // ---- search tabs (issue #22): start pages typed into, never a result URL
         final List<String> tabHomes = new ArrayList<String>();
@@ -336,6 +339,41 @@ public class PlaywrightBrowserSessionTest {
 
         assertEquals(java.util.Arrays.asList("begin", "open http://suche.test/?q=hase", "end"), driver.ownTabEvents);
         assertEquals(3, hits.getItems().size());
+    }
+
+    /**
+     * Angelo 28.11.2026: an intranet portal lists its hits on its OWN host (documents of the portal itself). Those are
+     * the results, not the engine's menu: the search must deliver them.
+     */
+    @Test
+    public void anIntranetPortalsHitsOnItsOwnHostAreDelivered() throws Exception {
+        FakeDriver driver = new FakeDriver();
+        String find = "http://intranet.test/suche?q=trennungsgeld";
+        driver.byUrl.put(find, state(find, "Suche", "Ergebnisse",
+                "Startseite", "http://intranet.test/",
+                "Hilfe", "http://intranet.test/hilfe",
+                "Trennungsgeld Merkblatt", "http://intranet.test/dokumente/trennungsgeld-merkblatt",
+                "Trennungsgeld Antrag", "http://intranet.test/dokumente/trennungsgeld-antrag",
+                "Trennungsgeldverordnung Hinweise", "http://intranet.test/dokumente/tgv-hinweise"));
+        driver.ownSiteResults.addAll(java.util.Arrays.asList("http://intranet.test/dokumente/trennungsgeld-merkblatt",
+                "http://intranet.test/dokumente/trennungsgeld-antrag", "http://intranet.test/dokumente/tgv-hinweise"));
+        PlaywrightBrowserSession s = session(driver,
+                com.aresstack.askai.browser.search.engine.EngineAcquisitionMode.ALL_ENABLED);
+        s.setSearchEngines(java.util.Collections.singletonList(com.aresstack.askai.browser.search.engine
+                .BrowserSearchEngineCatalog.byId("http://intranet.test/suche?q={query}")));
+
+        WebSearchResult hits = s.search("trennungsgeld");
+
+        List<String> urls = new ArrayList<String>();
+        for (com.aresstack.askai.browser.WebSearchItem item : hits.getItems()) {
+            urls.add(item.getUrl());
+        }
+        assertEquals("the portal's own documents are its hits, its menu (start page, help) is not: "
+                + hits.getAttempts(), java.util.Arrays.asList("http://intranet.test/dokumente/trennungsgeld-merkblatt",
+                "http://intranet.test/dokumente/trennungsgeld-antrag", "http://intranet.test/dokumente/tgv-hinweise"),
+                urls);
+        assertTrue("the portal is no search provider whose pages research would drop as transit: "
+                + hits.getProviderHosts(), hits.getProviderHosts().isEmpty());
     }
 
     /** Without a chat (the research browser of its own) the search keeps working on the session's page. */
