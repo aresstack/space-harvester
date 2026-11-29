@@ -2115,7 +2115,7 @@ public final class ChatPanel extends JPanel {
     com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle showApproval(String title,
             String description, boolean offersAlways, boolean offersAlwaysForbid,
             java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
-        return showApproval(title, description, offersAlways, APPROVE_TEXT, REJECT_TEXT, answer);
+        return showApproval(title, description, offersAlways, offersAlwaysForbid, APPROVE_TEXT, REJECT_TEXT, answer);
     }
 
     /**
@@ -2123,7 +2123,7 @@ public final class ChatPanel extends JPanel {
      * (Angelo 28.11.2026). Nur auf dem EDT.
      */
     com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle showApproval(String title,
-            String description, boolean offersAlways, String approveText, String rejectText,
+            String description, boolean offersAlways, boolean offersAlwaysForbid, String approveText, String rejectText,
             java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
         if (listening != null) {
             listening.behindActivity();
@@ -3187,7 +3187,7 @@ public final class ChatPanel extends JPanel {
                         }
                     };
             approvals.add(clicked);
-            shown[0] = showApproval(title, description, false, approve, reject, clicked);
+            shown[0] = showApproval(title, description, false, false, approve, reject, clicked);
         }
 
         /** Beendet alle offenen Rückfragen als abgebrochen; neue gibt es nicht mehr. Nur auf dem EDT. */

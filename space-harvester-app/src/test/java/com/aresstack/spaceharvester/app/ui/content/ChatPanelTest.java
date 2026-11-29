@@ -758,7 +758,7 @@ class ChatPanelTest {
         java.util.List<String> labels = new java.util.ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             ChatPanel panel = new ChatPanel(context);
-            panel.showApproval("Analyse fehlt", "Für 4 Seiten gibt es noch keine Analyse", false,
+            panel.showApproval("Analyse fehlt", "Für 4 Seiten gibt es noch keine Analyse", false, false,
                     com.aresstack.spaceharvester.app.chat.AreaAnalysisChatTools.INDEX,
                     com.aresstack.spaceharvester.app.chat.AreaAnalysisChatTools.NOT_NOW, answers::add);
             java.util.List<javax.swing.JButton> buttons = new java.util.ArrayList<>();
