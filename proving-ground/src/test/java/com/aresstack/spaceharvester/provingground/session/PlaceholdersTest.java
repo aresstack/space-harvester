@@ -163,6 +163,19 @@ class PlaceholdersTest {
         assertEquals(typed, session.apply(fill("#code", typed, null)).text(), "forgotten at the end of the session");
     }
 
+    /** Review of #1845: a check of the state that still holds a secret keeps neither state nor code. */
+    @Test
+    void aCheckThatStillHoldsASecretKeepsNoCode() {
+        JsonObject action = new JsonObject();
+        action.addProperty("name", "assertSnapshot");
+        action.addProperty("selector", "body");
+        action.addProperty("ariaSnapshot", "- heading \"Konto\"");
+        TestStep check = TestStep.action("page@1", action).withCode(
+                "assertThat(page.locator(\"body\")).matchesAriaSnapshot(\"- text: " + PIN + "\");");
+        TestStep step = placeholders.apply(check);
+        assertFalse(step.toJson().toString().contains(PIN), step.toJson().toString());
+    }
+
     @Test
     void withoutAnEntryNothingChanges() {
         TestStep step = fill("#feld", PASSWORD, "- textbox: " + PASSWORD);

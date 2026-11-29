@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -81,22 +80,39 @@ public final class SessionLog implements AutoCloseable {
         writer.close();
     }
 
-    /** All entries of {@code file}, in order; a last line cut off by a crash is left out, any other bad line fails. */
+    /**
+     * All entries of {@code file}, in order; a last line cut off by a crash (also in the middle of a character) is left
+     * out, any other bad line fails.
+     */
     public static List<SessionEntry> read(Path file) throws IOException {
-        List<String> lines = new ArrayList<>();
-        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
-                if (!line.isBlank()) {
-                    lines.add(line);
+        List<byte[]> lines = new ArrayList<>();
+        try (java.io.InputStream in = new java.io.BufferedInputStream(Files.newInputStream(file))) {
+            java.io.ByteArrayOutputStream line = new java.io.ByteArrayOutputStream();
+            for (int b = in.read(); b >= 0; b = in.read()) {
+                if (b == '\n') {
+                    lines.add(line.toByteArray());
+                    line.reset();
+                } else {
+                    line.write(b);
                 }
+            }
+            if (line.size() > 0) {
+                lines.add(line.toByteArray());
             }
         }
         List<SessionEntry> entries = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             try {
-                JsonObject json = JsonParser.parseString(lines.get(i)).getAsJsonObject();
-                entries.add(SessionEntry.of(json));
-            } catch (JsonParseException | IllegalStateException | IllegalArgumentException broken) {
+                String text = StandardCharsets.UTF_8.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                        .decode(java.nio.ByteBuffer.wrap(lines.get(i))).toString();
+                if (text.isBlank()) {
+                    continue;
+                }
+                entries.add(SessionEntry.of(JsonParser.parseString(text).getAsJsonObject()));
+            } catch (java.nio.charset.CharacterCodingException | JsonParseException | IllegalStateException
+                     | IllegalArgumentException broken) {
                 if (i == lines.size() - 1) {
                     break; // written while the app stopped
                 }

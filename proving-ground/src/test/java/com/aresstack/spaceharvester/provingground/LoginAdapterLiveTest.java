@@ -545,6 +545,12 @@ class LoginAdapterLiveTest {
             page.getByText("Speichern").click();
             session.recorder().processPending();
             session.feedback(true, null);
+            // a step written by a feedback keeps no page state in the recorder either (review of #1845)
+            page.getByLabel("Notiz").click();
+            session.recorder().processPending();
+            List<TestStep> kept = session.recorder().testCase().steps();
+            kept.subList(0, kept.size() - 1).forEach(step -> assertTrue(step.ariaSnapshot() == null,
+                    "written, no page state kept: " + step.name()));
             long opened = clock.millis();
             session.feedback(false, "Eine Bestätigung mit Datum");
             session.remark("Speichern dauert lange");

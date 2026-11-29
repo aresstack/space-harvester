@@ -139,8 +139,12 @@ public final class Placeholders {
         }
         List<String> values = secrets.stream().map(AriaSecrets.Secret::typed).toList();
         if (!values.isEmpty() && AriaSecrets.checkLeaks(result, values)) {
-            // a foreign format is never surely replaced completely: the state goes, the step stays
+            // a foreign format is never surely replaced completely: the state goes, the step stays; a check of the
+            // state also loses its code, which holds the state again (review of #1845)
             result = result.withAriaSnapshot(null);
+            if ("assertSnapshot".equals(result.name())) {
+                result = result.withCode(null);
+            }
         }
         return result;
     }

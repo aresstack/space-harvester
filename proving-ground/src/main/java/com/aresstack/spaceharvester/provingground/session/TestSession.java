@@ -34,6 +34,8 @@ public final class TestSession implements AutoCloseable {
     private boolean ended;
     /** The step Playwright may still merge into, with the time of its last report; not on disk yet. */
     private SessionEntry.Action open;
+    /** Steps written from another thread (feedback, remark): their page state is let go on the recording thread. */
+    private final java.util.List<String> flushed = new java.util.ArrayList<>();
 
     private TestSession(BrowserContext context, SessionLog log, Clock clock, Placeholders placeholders,
                         Consumer<SessionEntry> written, Consumer<IOException> broken) {
@@ -127,6 +129,10 @@ public final class TestSession implements AutoCloseable {
         if (ended) {
             return;
         }
+        for (String id : flushed) {
+            forget(id);
+        }
+        flushed.clear();
         if (open != null && !open.step().id().equals(action.step().id())) {
             append(open);
             forget(open.step().id());
@@ -157,6 +163,7 @@ public final class TestSession implements AutoCloseable {
         }
         if (open != null) {
             append(open);
+            flushed.add(open.step().id());
             open = null;
         }
         append(entry);

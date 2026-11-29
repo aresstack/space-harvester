@@ -60,6 +60,18 @@ class SessionLogTest {
         assertEquals(2, SessionLog.read(file).size());
     }
 
+    /** Review of #1845: cut off in the middle of an umlaut. */
+    @Test
+    void aLineCutOffInTheMiddleOfACharacterIsLeftOutToo() throws IOException {
+        Path file = folder.resolve("e" + SessionLog.EXTENSION);
+        try (SessionLog log = SessionLog.open(file, 0, null)) {
+            log.append(new SessionEntry.Started(1, "Testseite", null));
+        }
+        byte[] cut = "{\"type\":\"remark\",\"at\":2,\"text\":\"Gr\u00fc".getBytes(StandardCharsets.UTF_8);
+        Files.write(file, java.util.Arrays.copyOf(cut, cut.length - 1), StandardOpenOption.APPEND);
+        assertEquals(1, SessionLog.read(file).size());
+    }
+
     @Test
     void aBrokenLineInTheMiddleIsAnError() throws IOException {
         Path file = folder.resolve("c" + SessionLog.EXTENSION);
