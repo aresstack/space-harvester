@@ -107,6 +107,8 @@ public final class Explorer {
     /** Mindestbreite für den Titel vor den Spalten, damit auch bei sehr schmalem Baum wenigstens „…“ bleibt. */
     private static final int MIN_TITLE_WIDTH = 40;
     static final String ALL_TIP = "Alle Wissensquellen wählen: Chat, Export und Analysen beziehen sich dann auf alles";
+    /** Tooltip des Knopfs, wenn schon alles gewählt ist: ein zweiter Klick wählt nichts. */
+    static final String NONE_TIP = "Auswahl aufheben: nichts mehr gewählt";
     /*
      * Indexieren statt Herunterladen (Angelo, 20.11.2026): Erst indexierte Seiten findet die Suche im Volltext. Die
      * Knöpfe stehen nur im Kontextmenü, weil man meist alles indexiert.
@@ -560,7 +562,7 @@ public final class Explorer {
     private Consumer<Boolean> artifactsListener = shown -> { };
     /** Rechts neben den Kopfknöpfen: die Spalte der Sterne bleibt frei. */
     /** Links in der Zeile des Umschalters: wählt alle Wissensquellen. */
-    private final IconButton selectAll = new IconButton(Glyph.SELECT_ALL, ALL_TIP);
+    private final IconButton selectAll = new IconButton(Glyph.SELECT_NONE, ALL_TIP);
     /** Rechts von „Alles auswählen“: das Bestandszeichen über alle Quellen, in der Spalte der Zeilen. */
     private final JLabel allBadge = new JLabel();
     /** Rückfrage vor „Alles indexieren“ (Ja/Nein); Tests setzen eine eigene Antwort. */
@@ -894,6 +896,8 @@ public final class Explorer {
         tree.getSelectionModel().setSelectionMode(
                 javax.swing.tree.TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         tree.addTreeSelectionListener(e -> {
+            // Das Kästchen zeigt immer den wirklichen Stand, auch während eines Abgleichs.
+            paintSelectAll();
             // Während eines Abgleichs stellt der Baum die Auswahl selbst wieder her; die Mitte sieht nichts davon.
             if (!merging) {
                 selectionChanged();
@@ -1109,7 +1113,8 @@ public final class Explorer {
                 }
             }
         });
-        selectAll.addActionListener(e -> selectAll());
+        // Eine echte Checkbox ohne Gedächtnis (Angelo 29.11.2026): alles gewählt → nichts, sonst → alles.
+        selectAll.addActionListener(e -> toggleAll());
         heading.setToolTipText(ALL_TIP);
         Cursors.set(heading, java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
         MouseAdapter chooseAll = new MouseAdapter() {
@@ -1415,7 +1420,30 @@ public final class Explorer {
     private void paintHead() {
         allGlow.on(global && !artifactsShown());
         heading.setForeground(global ? Comic.INK : Comic.MUTED);
+        paintSelectAll();
         head.repaint();
+    }
+
+    /**
+     * Der Knopf „Alles auswählen“ als dreistufige Checkbox (Angelo 29.11.2026): Haken, wenn alles gewählt ist, gefüllt,
+     * wenn einzelne Knoten gewählt sind, leer, wenn nichts gewählt ist.
+     */
+    private void paintSelectAll() {
+        Glyph glyph = global ? Glyph.SELECT_ALL
+                : tree.getSelectionCount() > 0 || !externalScopes.isEmpty() ? Glyph.SELECT_SOME : Glyph.SELECT_NONE;
+        selectAll.setIcon(glyph);
+        String tip = global ? NONE_TIP : ALL_TIP;
+        selectAll.setToolTipText(tip);
+        selectAll.getAccessibleContext().setAccessibleName(tip);
+    }
+
+    /** Klick auf das Kästchen: Ist alles gewählt, wird nichts gewählt, sonst alles; gemerkt wird nichts. */
+    void toggleAll() {
+        if (global) {
+            clearSelection();
+        } else {
+            selectAll();
+        }
     }
 
     /** Zeigt einen Space im Baum: Quelle aufklappen, Space wählen und aufklappen; unbekannte bleiben ohne Wirkung. */

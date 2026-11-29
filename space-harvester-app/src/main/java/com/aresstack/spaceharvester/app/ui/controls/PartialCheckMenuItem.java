@@ -25,6 +25,21 @@ public final class PartialCheckMenuItem extends JCheckBoxMenuItem {
         super(text);
     }
 
+    /** Anteil der Kantenlänge, um den das gefüllte Quadrat „teilweise“ vom Rand des Kästchens absteht. */
+    private static final double MARK_INSET = 0.25;
+    /** Mindestabstand des gefüllten Quadrats vom Rand in Pixeln, damit der Rahmen auch klein sichtbar bleibt. */
+    private static final int MIN_MARK_INSET = 2;
+
+    /**
+     * Das gefüllte Quadrat „teilweise“ innerhalb eines Kästchens; dieselbe Gestalt auch an anderen Häkchen, etwa am
+     * Knopf „Alles auswählen“ des Explorers.
+     */
+    public static java.awt.geom.Rectangle2D partialMark(java.awt.geom.RectangularShape box) {
+        double inset = Math.min(box.getWidth(), box.getHeight()) * MARK_INSET;
+        return new java.awt.geom.Rectangle2D.Double(box.getX() + inset, box.getY() + inset,
+                box.getWidth() - 2 * inset, box.getHeight() - 2 * inset);
+    }
+
     /** Setzt „teilweise“ an einer Komponente; Menüpunkte, die ihr folgen, zeichnen neu. */
     public static void partial(JComponent component, boolean partial) {
         component.putClientProperty(PARTIAL, partial ? Boolean.TRUE : null);
@@ -73,7 +88,7 @@ public final class PartialCheckMenuItem extends JCheckBoxMenuItem {
             try {
                 g2.setColor(c.isEnabled() ? Comic.INK : Comic.MUTED);
                 g2.drawRect(left, top, size - 1, size - 1);
-                int inset = Math.max(2, size / 4);
+                int inset = Math.max(MIN_MARK_INSET, (int) (size * MARK_INSET));
                 g2.fillRect(left + inset, top + inset, size - 2 * inset, size - 2 * inset);
             } finally {
                 g2.dispose();

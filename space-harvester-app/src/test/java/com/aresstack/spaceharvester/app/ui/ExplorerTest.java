@@ -909,7 +909,7 @@ class ExplorerTest {
             assertThat(selections.get(selections.size() - 1).global()).isTrue();
             assertThat(scopes.get(scopes.size() - 1)).isEmpty();
             assertThat(explorer[0].allShown()).isTrue();
-            assertThat(explorer[0].selectAllButton().getToolTipText()).isEqualTo(Explorer.ALL_TIP);
+            assertThat(explorer[0].selectAllButton().getToolTipText()).isEqualTo(Explorer.NONE_TIP);
 
             // Ein Knoten im Baum löst die globale Auswahl ab.
             tree.setSelectionRow(0);
@@ -927,6 +927,25 @@ class ExplorerTest {
             explorer[0].clearSelection();
             assertThat(explorer[0].allSelected()).isFalse();
             assertThat(selections.get(selections.size() - 1)).isNull();
+
+            // Echte Checkbox ohne Gedächtnis (Angelo 29.11.2026): das Symbol zeigt den wirklichen Stand, ein Klick bei
+            // „alles“ wählt nichts, der nächste wieder alles.
+            assertThat(explorer[0].selectAllButton().getIcon()).isEqualTo(Glyph.SELECT_NONE);
+            tree.setSelectionRow(0);
+            assertThat(explorer[0].selectAllButton().getIcon()).isEqualTo(Glyph.SELECT_SOME);
+            explorer[0].selectAllButton().doClick();
+            assertThat(explorer[0].allSelected()).isTrue();
+            assertThat(explorer[0].selectAllButton().getIcon()).isEqualTo(Glyph.SELECT_ALL);
+            assertThat(explorer[0].selectAllButton().getToolTipText()).isEqualTo(Explorer.NONE_TIP);
+            explorer[0].selectAllButton().doClick();
+            assertThat(explorer[0].allSelected()).isFalse();
+            assertThat(tree.getSelectionCount()).isZero();
+            assertThat(selections.get(selections.size() - 1)).isNull();
+            assertThat(explorer[0].selectAllButton().getIcon()).isEqualTo(Glyph.SELECT_NONE);
+            assertThat(explorer[0].selectAllButton().getToolTipText()).isEqualTo(Explorer.ALL_TIP);
+            explorer[0].selectAllButton().doClick();
+            assertThat(explorer[0].allSelected()).isTrue();
+            explorer[0].clearSelection();
 
             // Gemerkte Auswahl (Suche verlassen) kommt zurück: Knoten wie „Wissensquellen“ (Angelo, 21.11.2026).
             tree.setSelectionRow(0);
