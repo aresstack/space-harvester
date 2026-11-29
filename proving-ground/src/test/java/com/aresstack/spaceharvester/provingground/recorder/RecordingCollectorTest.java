@@ -1,9 +1,12 @@
 package com.aresstack.spaceharvester.provingground.recorder;
 
 import com.aresstack.spaceharvester.provingground.model.TestCase;
+import com.aresstack.spaceharvester.provingground.model.TestStep;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -163,6 +166,83 @@ class RecordingCollectorTest {
                 + " \\\"Passwort\\\": /.+/\");", test.step(2).code());
         assertEquals("- textbox \"Passwort\": /.+/", test.step(3).ariaSnapshot());
         assertTrue(test.step(3).code().contains("/.+/"), test.step(3).code());
+    }
+
+    /** The collector after a password fill of „Zebra-7319“, with what it tells into {@code notices}. */
+    private static RecordingCollector afterPassword(TestCase test, List<String> notices) {
+        RecordingCollector collector = new RecordingCollector(test, true, notices::add);
+        collector.apply(recorded("actionAdded", "fill", PASSWORD_FIELD, "Zebra-7319", null,
+                "page.getByLabel(\"Passwort\").fill(\"Zebra-7319\");"), step -> true);
+        return collector;
+    }
+
+    /** Review of #1836, point 1: the password in a name (heading, cell with ": " in it, button), also as pattern. */
+    @Test
+    void aPasswordInANameIsReplacedToo() {
+        TestCase test = new TestCase("t");
+        List<String> notices = new java.util.ArrayList<>();
+        RecordingCollector collector = afterPassword(test, notices);
+        collector.apply(recorded("actionAdded", "click", "internal:role=button", null, String.join("\n",
+                "- heading \"Zebra-7319\" [level=1] [ref=e2]",
+                "- 'cell \"Code: Zebra-7319\" [ref=e3]'",
+                "- button \"Zebra-7319\" [ref=e4]",
+                "- 'link \"Hilfe: mehr\" [ref=e5]':",
+                "  - /url: /hilfe"), "page.getByRole(AriaRole.BUTTON).click();"), step -> false);
+        collector.apply(recorded("actionAdded", "assertSnapshot", "#app", null, String.join("\n",
+                "- heading /Zebra-\\d+/ [level=1]",
+                "- 'cell /Code: Zebra-\\d+/'",
+                "- button \"Zebra-7319\""), "assertThat(page.locator(\"#app\")).matchesAriaSnapshot(\"x\");"),
+                step -> false);
+        assertEquals(List.of(), notices);
+        // a key with "{" is quoted, as Playwright quotes it (yamlEscapeKeyIfNeeded)
+        assertEquals(String.join("\n",
+                "- 'heading \"{{secret.Passwort}}\" [level=1] [ref=e2]'",
+                "- 'cell \"Code: {{secret.Passwort}}\" [ref=e3]'",
+                "- 'button \"{{secret.Passwort}}\" [ref=e4]'",
+                "- 'link \"Hilfe: mehr\" [ref=e5]':",
+                "  - /url: /hilfe"), test.step(1).ariaSnapshot());
+        assertEquals(String.join("\n",
+                "- heading /.+/ [level=1]",
+                "- 'cell /Code: .+/'",
+                "- button /.+/"), test.step(2).ariaSnapshot());
+        test.steps().forEach(step -> assertFalse(step.toJson().toString().contains("Zebra"), step.toJson().toString()));
+    }
+
+    /** Review of #1836, point 2: the same password typed again into a normal field gets the variable as well. */
+    @Test
+    void thePasswordTypedAgainIntoANormalFieldBecomesTheVariable() {
+        TestCase test = new TestCase("t");
+        RecordingCollector collector = afterPassword(test, new java.util.ArrayList<>());
+        collector.apply(recorded("actionAdded", "fill", "internal:role=textbox[name=\"Wiederholung\"i]", "Zebra-7319",
+                null, "page.getByLabel(\"Wiederholung\").fill(\"Zebra-7319\");"), step -> false);
+        assertEquals("{{secret.Passwort}}", test.step(1).text());
+        assertEquals("page.getByLabel(\"Wiederholung\").fill(\"{{secret.Passwort}}\");", test.step(1).code());
+    }
+
+    /**
+     * Review of #1836, point 3, the safeguard while recording: a form the replacement deliberately does not know (a
+     * line outside Playwright's „- key: value“, as YAML would continue a text) stays after replacing. The check is not
+     * taken over and the notice says so without the value; a page state that is only shown goes, the step stays.
+     */
+    @Test
+    void whatTheReplacementMissesIsNeverStoredSilently() {
+        TestCase test = new TestCase("t");
+        List<String> notices = new java.util.ArrayList<>();
+        RecordingCollector collector = afterPassword(test, notices);
+        String unknown = "- paragraph: Anfang\n    Zebra-7319";
+        collector.apply(recorded("actionAdded", "click", "internal:role=button", null, unknown,
+                "page.getByRole(AriaRole.BUTTON).click();"), step -> false);
+        assertEquals(2, test.size());
+        assertNull(test.step(1).ariaSnapshot(), "the shown page state goes");
+        assertEquals(List.of(), notices);
+
+        TestStep dropped = collector.apply(recorded("actionAdded", "assertSnapshot", "#app", null, unknown,
+                "assertThat(page.locator(\"#app\")).matchesAriaSnapshot(\"x\");"), step -> false);
+        assertNull(dropped);
+        assertEquals(2, test.size(), "the check is not taken over");
+        assertEquals(List.of(RecordingCollector.CHECK_NOT_TAKEN), notices);
+        assertFalse(notices.get(0).contains("Zebra"));
+        test.steps().forEach(step -> assertFalse(step.toJson().toString().contains("Zebra"), step.toJson().toString()));
     }
 
     @Test

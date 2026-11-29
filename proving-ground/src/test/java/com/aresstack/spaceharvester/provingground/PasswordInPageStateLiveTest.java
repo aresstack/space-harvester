@@ -40,7 +40,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /**
  * Versuch 0b: a check of the page state ({@code assertSnapshot}, Playwright's "Assert snapshot") over a filled password
  * field keeps no part of the password, whatever Playwright makes of it (its pattern for digits, YAML quotes,
- * characters with a meaning in patterns), also where the page shows the password as text; the page states of the
+ * characters with a meaning in patterns), also where the page shows the password as text or in a name (heading, cell,
+ * button); the page states of the
  * other actions neither. Played back with the password from outside, the check holds. Only a local test server is
  * visited; all passwords invented. Browser as in {@link RecordAndPlayLiveTest}.
  */
@@ -53,11 +54,18 @@ class PasswordInPageStateLiveTest {
             <div id="app">
               <label>Passwort <input type="password" name="pw"></label>
               <p id="echo"></p>
+              <h2 id="title"></h2>
+              <table><tr><td id="cell"></td></tr></table>
+              <button type="button" id="again"></button>
               <label>Name <input name="name"></label>
             </div>
             <script>
               document.querySelector('[name=pw]').addEventListener('input', event => {
                 document.getElementById('echo').textContent = 'Eingegeben: ' + event.target.value;
+                // in names too: a heading, a cell with ": " in it, a button
+                document.getElementById('title').textContent = event.target.value;
+                document.getElementById('cell').textContent = 'Code: ' + event.target.value;
+                document.getElementById('again').textContent = event.target.value;
               });
             </script></body></html>
             """;

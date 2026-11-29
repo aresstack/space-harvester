@@ -1770,6 +1770,9 @@ public final class ProvingGroundWorkspace extends JPanel {
         record(suite, newCase(suite, name.strip()), new TestCase(name.strip()), url);
     }
 
+    /** Was der Recorder in der laufenden Aufnahme nicht übernommen hat (Texte ohne Wert). */
+    private final List<String> recordingNotices = new ArrayList<>();
+
     private void record(TestSuite suite, TestCaseEntry entry, TestCase target, String startUrl) {
         run.setEnabled(false);
         record.setEnabled(false);
@@ -1779,8 +1782,13 @@ public final class ProvingGroundWorkspace extends JPanel {
         title.setText(entry.name() + " · Aufnahme");
         offer.offer(false);
         status.show(StatusNote.plain(RECORDING));
+        recordingNotices.clear();
         recording = runs.record(target, startUrl, this::setup,
                 live -> SwingUtilities.invokeLater(() -> steps.show(new TestCase(target.name(), live), entry, null)),
+                notice -> SwingUtilities.invokeLater(() -> {
+                    recordingNotices.add(notice);
+                    status.show(new StatusNote(notice, StatusNote.Tone.WARNING, null, null));
+                }),
                 recorded -> SwingUtilities.invokeLater(() -> recorded(suite, entry, recorded)),
                 problem -> SwingUtilities.invokeLater(() -> {
                     recording = null;
@@ -1814,8 +1822,11 @@ public final class ProvingGroundWorkspace extends JPanel {
         TestCase snapshot = new TestCase(recorded.name(), recorded.steps());
         TestSuite base = project.suite(suite.id()) != null ? project.suite(suite.id()) : suite;
         TestProject changed = project.withSuite(base.withCase(entry));
-        saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte",
-                suite.id(), entry.id());
+        // was der Recorder wegen eines Passworts nicht übernommen hat, bleibt nach dem Speichern sichtbar
+        String notices = recordingNotices.isEmpty() ? "" : " – " + String.join(" ", new java.util.LinkedHashSet<>(
+                recordingNotices));
+        saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte" + notices,
+                suite.id(), entry.id(), recordingNotices.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.WARNING);
     }
 
     /** Die Spalte {@code column} so breit wie Kopf und längster Inhalt. */
@@ -2017,6 +2028,11 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     private void saveCase(TestCaseEntry entry, TestCase snapshot, TestProject changed, String done, String suiteId,
                           String caseId) {
+        saveCase(entry, snapshot, changed, done, suiteId, caseId, StatusNote.Tone.PLAIN);
+    }
+
+    private void saveCase(TestCaseEntry entry, TestCase snapshot, TestProject changed, String done, String suiteId,
+                          String caseId, StatusNote.Tone tone) {
         Path base = directory;
         io.execute(() -> {
             try {
@@ -2024,7 +2040,7 @@ public final class ProvingGroundWorkspace extends JPanel {
                 ProjectFile.write(changed, base);
                 SwingUtilities.invokeLater(() -> {
                     reopen(base, suiteId, caseId);
-                    status.show(StatusNote.plain(done));
+                    status.show(new StatusNote(done, tone, null, null));
                 });
             } catch (IOException broken) {
                 SwingUtilities.invokeLater(() -> status.show(new StatusNote("Speichern fehlgeschlagen: "
