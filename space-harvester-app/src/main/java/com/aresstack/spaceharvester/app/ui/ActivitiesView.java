@@ -612,38 +612,13 @@ public final class ActivitiesView implements View {
             RowActions.Action action = first + i < actions.size() ? actions.get(first + i) : null;
             javax.swing.Icon icon = action == null ? idleSelectedIcon(i) : action.icon();
             boolean enabled = action != null && action.enabled();
-            button.setIcon(enabled ? icon : new Faded(icon));
-            button.setDisabledIcon(new Faded(icon));
+            button.setIcon(enabled ? icon : new FadedIcon(icon));
+            button.setDisabledIcon(new FadedIcon(icon));
             button.setEnabled(enabled);
             String tip = action == null ? NO_JOB_SELECTED : action.tooltip();
             button.setToolTipText(tip);
             button.getAccessibleContext().setAccessibleName(tip);
             selectedRuns.set(i, enabled ? action.run() : () -> { });
-        }
-    }
-
-    /** Ein Symbol blass, wie die gesperrten Plätze der Zeilen ({@link RowActions}). */
-    private record Faded(javax.swing.Icon icon) implements javax.swing.Icon {
-        @Override
-        public void paintIcon(Component c, java.awt.Graphics graphics, int x, int y) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            try {
-                g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 0.3f));
-                g.setColor(Comic.INK);
-                icon.paintIcon(c, g, x, y);
-            } finally {
-                g.dispose();
-            }
-        }
-
-        @Override
-        public int getIconWidth() {
-            return icon.getIconWidth();
-        }
-
-        @Override
-        public int getIconHeight() {
-            return icon.getIconHeight();
         }
     }
 

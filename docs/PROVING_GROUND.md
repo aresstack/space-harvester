@@ -345,8 +345,25 @@ Hinweis zum Test: Playwrights Recorder setzt seine Werkzeugleiste (`x-pw-overlay
 Tester zieht sie zur Seite, ein Test kann das nicht; die erfundene Testseite stellt ihre Felder deshalb unter eine
 Überschrift.
 
+Oberfläche (`SessionBar`, `SessionCutPanel`, Wortlaut vom UX-Manager): sechs Knöpfe rechts in der Werkzeugleiste von
+Proving Ground.
+- „Testsitzung starten“ (eigenes Symbol: Browserfenster mit Aufnahmepunkt): die Webseite des Projekts, die im Reiter
+  Webseite gewählte Rolle, sonst die Standardrolle. Aus mit demselben Grund wie der Schlüssel „Anmeldung testen“. Das
+  Protokoll liegt im Projekt unter `sitzungen/<Beginn>.session.jsonl`. ■ beendet die Sitzung, ebenso das Schließen
+  des Browsers. Beim Start nennt die Statuszeile den Griff der Leiste von Playwright.
+- „Bestanden“, „Nicht bestanden“ (ein Feld, Platzhalter „Was hättest du erwartet?“), „Bemerkung“ (Platzhalter „Was
+  fällt dir hier auf?“) und das Mikrofon: nur bedienbar, solange eine Sitzung aufnimmt, sonst ausgegraut. Geschrieben
+  wird nie auf dem Swing-Thread.
+- Mikrofon: läuft nur nach Klick und ist dann gefüllt wie ein gewählter Knopf. Eine Bemerkung reicht vom Einschalten
+  bis zum Ausschalten, beide Zeitpunkte auf der Uhr der Sitzung; gespeichert wird nur der erkannte Text. Endet die
+  Sitzung bei laufendem Mikrofon, wird die Aufnahme verworfen.
+- „Abschnitt als Testfall übernehmen“ (Schere): aus jedem Protokoll des Projekts, auch nach der Sitzung. Der Abschnitt
+  wird ein neuer Testfall in der gewählten Suite, mit der Rolle der Sitzung als Benutzer.
+- Einstellungen › Browser › „Testsitzung (Proving Ground)“: Zeitfenster des Einmalcodes (Vorgabe 1) und Größe für den
+  Hinweis zum Protokoll (Vorgabe 100 MB, 0 = nie).
+
 Offen (zu klären beim Schneiden in der Oberfläche): Ein Abschnitt mit einer solchen Anmeldung von Hand spielt später
 gegen den Wächter ab, der dann selbst anmeldet.
 
-Noch offen in Auftrag 3: Knöpfe in der Leiste, Start, Mikrofon und Schneiden in der Oberfläche, der Browser-Teil
-der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im App-Paket.
+Noch offen in Auftrag 3: der Browser-Teil der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im
+App-Paket.

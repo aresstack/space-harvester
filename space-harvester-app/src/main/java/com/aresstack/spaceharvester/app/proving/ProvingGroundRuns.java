@@ -16,9 +16,15 @@ import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
 import com.aresstack.spaceharvester.provingground.player.JUnitExport;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunner;
 import com.aresstack.spaceharvester.provingground.run.RunOptions;
+import com.aresstack.spaceharvester.provingground.model.TestUser;
+import com.aresstack.spaceharvester.provingground.session.Placeholders;
+import com.aresstack.spaceharvester.provingground.session.SessionEntry;
+import com.aresstack.spaceharvester.provingground.session.SessionLog;
+import com.aresstack.spaceharvester.provingground.session.TestSession;
 import com.aresstack.spaceharvester.provingground.site.SiteLogin;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -232,6 +238,135 @@ public final class ProvingGroundRuns implements AutoCloseable {
             }
         });
         return recording;
+    }
+
+    /**
+     * Eine laufende Testsitzung (Auftrag 3): Rückmeldungen und Bemerkungen kommen aus der Oberfläche und gehen in einem
+     * eigenen Thread ins Protokoll (nie auf dem EDT), mit der Uhr der Sitzung; das Ende kommt ebenfalls von dort.
+     */
+    public static class Session {
+        private volatile boolean stopRequested;
+        private volatile TestSession session;
+        private final ExecutorService writer = Executors.newSingleThreadExecutor(runnable -> {
+            Thread worker = new Thread(runnable, "proving-ground-session");
+            worker.setDaemon(true);
+            return worker;
+        });
+
+        /** Ob die Aufnahme schon läuft (angemeldet); vorher gehen Rückmeldungen verloren. */
+        public boolean recording() {
+            return session != null;
+        }
+
+        /** „bestanden“ jetzt. */
+        public void passed() {
+            later(session -> session.feedback(true, null));
+        }
+
+        /** „nicht bestanden“ jetzt, mit dem, was der Tester erwartet hätte. */
+        public void failed(String expected) {
+            later(session -> session.feedback(false, expected));
+        }
+
+        /** Eine getippte Bemerkung jetzt. */
+        public void remark(String text) {
+            later(session -> session.remark(text));
+        }
+
+        /** Eine gesprochene Bemerkung, Anfang und Ende schon auf der Uhr der Sitzung. */
+        public void spoken(long start, long end, String text) {
+            later(session -> session.spoken(start, end, text));
+        }
+
+        /** Die Uhrzeit der Sitzung jetzt (für das Mikrofon: wann es geöffnet wurde). */
+        public long now() {
+            TestSession current = session;
+            return current == null ? System.currentTimeMillis() : current.clock().millis();
+        }
+
+        /** Beendet die Sitzung; der Browser schließt, das Protokoll bleibt. */
+        public void stop() {
+            stopRequested = true;
+        }
+
+        private void later(Consumer<TestSession> write) {
+            TestSession current = session;
+            if (current != null) {
+                writer.execute(() -> write.accept(current));
+            }
+        }
+    }
+
+    /**
+     * Startet eine Testsitzung mit Daueraufnahme (Auftrag 3) in einem sichtbaren Browser: als {@code role} des Projekts,
+     * angemeldet über den Adapter der Webseite ({@code login}, im Lauf-Thread gefragt), dann nimmt der vorhandene
+     * Recorder auf, bis {@link Session#stop()} oder der Tester das Browserfenster schließt. Das Protokoll geht nach
+     * {@code logFile}; {@code written} hört jeden Eintrag, {@code large} einmal ab {@code warnAt} Bytes,
+     * {@code recording}, sobald angemeldet ist und aufgenommen wird (erst ab dann kommen Rückmeldungen an),
+     * {@code notices} Hinweise des Recorders und fehlgeschlagene Schreibvorgänge (die Sitzung läuft weiter),
+     * {@code done} die Datei am Ende, {@code failed} einen Fehler, mit dem die Sitzung endet (alles im Lauf- oder
+     * Schreib-Thread).
+     *
+     * @param website      Name der Webseite, steht am Anfang des Protokolls
+     * @param secretFields Namen geheimer Felder des KeePass-Eintrags, die das Projekt nutzt
+     * @param otpWindows   Zeitfenster des Einmalcodes vor und nach dem aktuellen, die verglichen werden
+     */
+    public Session session(TestProject project, String website, TestUser role, Path logFile, Supplier<Setup> setup,
+                           Supplier<Credentials> credentials, java.util.concurrent.Callable<SiteLogin> login,
+                           java.util.Collection<String> secretFields, int otpWindows, long warnAt,
+                           Consumer<SessionEntry> written, java.util.function.LongConsumer large,
+                           Consumer<String> notices, Runnable recording, Consumer<Path> done,
+                           Consumer<String> failed) {
+        Session handle = new Session();
+        if (busy) {
+            failed.accept("Es läuft schon ein Test oder eine Aufnahme");
+            return handle;
+        }
+        busy = true;
+        thread.execute(() -> {
+            try {
+                Setup current = setup.get();
+                SiteLogin siteLogin = login.call();
+                Credentials vault = credentials.get();
+                Clock clock = Clock.systemDefaultZone();
+                BrowserRuntime runtime = new BrowserRuntime(BrowserRuntimeConfig.of(BrowserChannel.of(current.channel()),
+                        current.executable(), current.dataDirectory(), current.browserStart()));
+                try (RunningBrowser browser = runtime.forTestRun(false, false);
+                     SessionLog log = SessionLog.open(logFile, warnAt, large)) {
+                    running.set(browser);
+                    BrowserContext context = browser.newTestContext();
+                    Placeholders placeholders = new Placeholders(vault.of(role), secretFields, clock, otpWindows);
+                    TestSession session = TestSession.start(context, log, clock, placeholders, website,
+                            role.name(), written, broken -> notices.accept("Sitzungsprotokoll: " + broken.getMessage()));
+                    try {
+                        session.onNotice(notices);
+                        com.microsoft.playwright.Page page = new ProjectRunner().logIn(project, role, context, vault,
+                                RunOptions.defaults().withActionTimeout(current.actionTimeout()).withLogin(siteLogin));
+                        session.record(page);
+                        handle.session = session;
+                        recording.run();
+                        try {
+                            session.recorder().pump(() -> handle.stopRequested || context.pages().isEmpty());
+                        } catch (PlaywrightException browserClosed) {
+                            // der Tester hat den Browser geschlossen: das Protokoll bis dahin bleibt
+                        }
+                    } finally {
+                        handle.session = null;
+                        handle.writer.close(); // was der Tester noch geschickt hat, steht vor dem Ende
+                        session.end();
+                    }
+                    done.accept(logFile);
+                } finally {
+                    running.set(null);
+                }
+            } catch (Exception | LinkageError broken) {
+                failed.accept(broken.getMessage() == null ? broken.toString() : broken.getMessage());
+            } finally {
+                handle.writer.shutdown(); // auch wenn die Sitzung vor der Aufnahme scheiterte
+                busy = false;
+            }
+        });
+        return handle;
     }
 
     /** Bricht den laufenden Test ab (trennt seinen Browser); kehrt sofort zurück. */
