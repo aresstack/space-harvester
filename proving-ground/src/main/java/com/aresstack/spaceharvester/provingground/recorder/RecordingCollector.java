@@ -57,6 +57,16 @@ final class RecordingCollector {
     /** Steps already named by {@link #resembling}: one notice per step, also while Playwright merges into it. */
     private final java.util.Set<String> named = new java.util.HashSet<>();
 
+    /** Steps whose whole text became the variable (rule 3), to be named by {@link #replaced} once. */
+    private final java.util.Set<String> textReplaced = new java.util.HashSet<>();
+    private final java.util.Set<String> namedReplaced = new java.util.HashSet<>();
+
+    /** Shown for step {@code number} (from 1) whose whole text became the variable: that changes what the test does. */
+    static String replaced(int number) {
+        return "In Schritt " + number + " wurde ein Text, der einem Passwort gleicht, durch die Variable ersetzt. "
+                + "Bitte prüfen.";
+    }
+
     /** Shown for step {@code number} (from 1) whose locator, address or other field holds a password (rule 4). */
     static String resembling(int number) {
         return "Schritt " + number + " enthält eine Zeichenfolge, die einem Passwort gleicht. Bitte prüfen.";
@@ -206,7 +216,14 @@ final class RecordingCollector {
      * Not for the password fill itself: while typing, a beginning of the password is in many a locator.
      */
     private void lookedAt(TestStep step, int number) {
-        if (typedSecrets.isEmpty() || typedSecrets.containsKey(step.id()) || named.contains(step.id())) {
+        if (typedSecrets.isEmpty() || typedSecrets.containsKey(step.id())) {
+            return;
+        }
+        // rule 3 may be chance (PIN „1234“, later a quantity „1234“): the replacement changes the test, so it is named
+        if (textReplaced.contains(step.id()) && namedReplaced.add(step.id())) {
+            notices.accept(replaced(number));
+        }
+        if (named.contains(step.id())) {
             return;
         }
         if (AriaSecrets.resembles(step, typedSecrets.values())) {
@@ -230,9 +247,11 @@ final class RecordingCollector {
         for (AriaSecrets.Secret secret : typedSecrets.values()) {
             if (secret.typed().equals(result.text())) {
                 result = result.withText(secret.variable());
+                textReplaced.add(step.id());
             }
             if ("assertValue".equals(result.name()) && secret.typed().equals(result.value())) {
                 result = result.withValue(secret.variable());
+                textReplaced.add(step.id());
             }
         }
         if ("assertSnapshot".equals(result.name())) {

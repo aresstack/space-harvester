@@ -120,8 +120,9 @@ der Wiedergabe ersetzen den Wert jeder `secret.*`-Variable durch ihren Namen.
 Auch der Seitenzustand (ARIA-Schnappschuss), den Playwright mit jeder folgenden Aktion aufnimmt, behält nichts davon:
 Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text oder in einem Namen zeigt (Überschrift,
 Zelle, Knopf). Tippt man später genau dasselbe Passwort in ein normales Feld oder erwartet es als ganzen Text oder
-Wert (`fill`, `assertText`, `assertValue`), wird dort die Variable gespeichert; ein Text, der das Passwort nur enthält,
-bleibt Text. Der Schritt, der ins Passwortfeld
+Wert (`fill`, `assertText`, `assertValue`), wird dort die Variable gespeichert, und oben steht „In Schritt N wurde ein Text, der einem Passwort gleicht, durch
+die Variable ersetzt. Bitte prüfen.“ (das kann Zufall sein, etwa eine Menge „1234“ bei PIN „1234“); ein Text, der das
+Passwort nur enthält, bleibt Text. Der Schritt, der ins Passwortfeld
 tippt, behält keinen Seitenzustand (Playwright nimmt ihn mitten im Tippen auf, eine Seite könnte dort einen Teil des
 Passworts zeigen). In einer Prüfung des Seitenzustands (`assertSnapshot`) wird das Passwort in einem Muster zu `.+`;
 gefunden wird es so, wie Playwright es schreibt: in YAML-Anführungszeichen, als Text im Muster oder als das Muster, das

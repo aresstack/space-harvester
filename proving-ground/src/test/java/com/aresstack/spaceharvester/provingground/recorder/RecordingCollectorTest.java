@@ -212,11 +212,38 @@ class RecordingCollectorTest {
     @Test
     void thePasswordTypedAgainIntoANormalFieldBecomesTheVariable() {
         TestCase test = new TestCase("t");
-        RecordingCollector collector = afterPassword(test, new java.util.ArrayList<>());
+        List<String> notices = new java.util.ArrayList<>();
+        RecordingCollector collector = afterPassword(test, notices);
         collector.apply(recorded("actionAdded", "fill", "internal:role=textbox[name=\"Wiederholung\"i]", "Zebra-7319",
                 null, "page.getByLabel(\"Wiederholung\").fill(\"Zebra-7319\");"), step -> false);
         assertEquals("{{secret.Passwort}}", test.step(1).text());
         assertEquals("page.getByLabel(\"Wiederholung\").fill(\"{{secret.Passwort}}\");", test.step(1).code());
+        assertEquals(List.of(RecordingCollector.replaced(2)), notices, "the replacement changes the test: named");
+    }
+
+    /**
+     * 29.11., rule 3 by chance: PIN „1234“, later the quantity „1234“ typed (and typed on, merged by Playwright) and
+     * expected. Each replaced step is named once, without the value.
+     */
+    @Test
+    void aTextReplacedByChanceIsNamed() {
+        TestCase test = new TestCase("t");
+        List<String> notices = new java.util.ArrayList<>();
+        RecordingCollector collector = afterPassword(test, notices, "1234");
+        JsonObject quantity = recorded("actionAdded", "fill", "internal:role=textbox[name=\"Menge\"i]", "1234", null,
+                "page.getByLabel(\"Menge\").fill(\"1234\");");
+        collector.apply(quantity, step -> false);
+        JsonObject again = quantity.deepCopy();
+        again.addProperty("event", "actionUpdated");
+        collector.apply(again, step -> false);
+        JsonObject expected = recorded("actionAdded", "assertValue", "#menge", null, null,
+                "assertThat(page.locator(\"#menge\")).hasValue(\"1234\");");
+        expected.getAsJsonObject("data").getAsJsonObject("action").addProperty("value", "1234");
+        collector.apply(expected, step -> false);
+        assertEquals("{{secret.Passwort}}", test.step(1).text());
+        assertEquals("{{secret.Passwort}}", test.step(2).value());
+        assertEquals(List.of(RecordingCollector.replaced(2), RecordingCollector.replaced(3)), notices);
+        notices.forEach(notice -> assertFalse(notice.contains("1234"), notice));
     }
 
     /**
