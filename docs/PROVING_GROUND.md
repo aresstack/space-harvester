@@ -250,6 +250,14 @@ Einmalcode und weitere Felder des Eintrags erst auf Anfrage heraus. Übersetzung
 („Anmelde-Adapter nicht übersetzbar: Zeile N: …“). Ein aufgenommener Adapter wird mit demselben Abspieler auf der
 Anmeldeseite gespielt.
 
+JUnit-Modus und Java-Testfälle (Nachtrag 2b A): Die Klasse gibt jeden neuen Browserkontext mit seiner Rolle an ihr
+statisches Feld `opened` (nur JDK-Typen). Space Harvester setzt es beim Ausführen und hängt denselben Wächter und
+Adapter an; angemeldet wird über `Page.addLocatorHandler` auf `body`, den Playwright vor jeder Aktion und jeder
+wartenden Prüfung aufruft. Ohne anstehende Anmeldung tut der Handler nichts (kein zusätzlicher Seitenaufruf); während
+die Anmeldung tippt und klickt, ruft Playwright auf der Seite keinen Handler auf. Schlägt sie fehl, endet der Test mit
+der Meldung des Wächters. Ist `opened` nicht gesetzt (Klasse läuft anderswo, ältere Klasse), meldet niemand an; das
+sagen ein Kommentar in der Klasse und „nicht übernommen“ beim Export.
+
 Alte Projekte: Beim Öffnen werden Benutzer und Standardbenutzer still zu einer Webseite (eine gleiche wird
 wiederverwendet, sonst entsteht eine mit dem Projektnamen). `projekt.json` behält die Benutzer als Spiegel der
 Rollen, damit ältere Fassungen die Datei weiter lesen; gelöscht wird nichts.
@@ -260,7 +268,8 @@ Seite /pfad“.
 
 Nachweis: `LoginAdapterLiveTest` (erfundene Anmeldeseite: Felder mit zwei Rollen und Standardrolle, eigenes Java,
 aufgenommener Testfall, falsches Passwort, ohne Adapter, Anmeldung testen, Weiterleitung einer anderen Rolle während
-einer Anmeldung, Anmeldeserver auf anderem Rechner mit und ohne Häkchen, fremde Anmeldeseite nicht über die Anwendung), `LoginAdaptersTest`,
+einer Anmeldung, Anmeldeserver auf anderem Rechner mit und ohne Häkchen, fremde Anmeldeseite nicht über die Anwendung; JUnit-Modus mit zwei Rollen in einer Klasse, als Java-Testfall,
+Klasse ohne das Feld, fehlgeschlagene Anmeldung im JUnit-Modus), `LoginAdaptersTest`,
 `WebsiteLibraryTest` (Migration, Wiederverwendung, alte Datei bleibt lesbar), `ProvingGroundWebsiteTest`.
 
 Offen: Java-Testfälle und der JUnit-Modus laufen noch ohne Wächter; automatischer Passwortwechsel nicht gebaut.

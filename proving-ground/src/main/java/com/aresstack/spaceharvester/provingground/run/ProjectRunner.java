@@ -512,7 +512,25 @@ public final class ProjectRunner {
                 Screenshots compare = new Screenshots(source.screenshotReferences(shown.get()), output,
                         options.actionTimeout()).bind(browser);
                 return compare::expect;
-            });
+            }, sentry == null ? null : (context, role) -> openedInClass(context, role, shown.get()));
+        }
+
+        /**
+         * A new context of a JUnit or Java class (Nachtrag 2b A): watched like one of the normal run, by the same
+         * sentry and adapter. A class has no "after the step" for the run, so each of its pages logs in where Playwright
+         * looks before an action ({@code addLocatorHandler} on the page's body): at that moment the page is between
+         * two actions, as after a step of the normal run; the handler does nothing while no page waits for the login.
+         */
+        private void openedInClass(Object context, String role, TestCaseEntry entry) {
+            // without a role the test case's user, else the project's default user, as in the normal run
+            TestUser user = role != null ? project.user(role) : entry == null ? null : userOf(entry);
+            if (!(context instanceof BrowserContext browserContext) || user == null) {
+                return;
+            }
+            opened(user, browserContext);
+            browserContext.onPage(page -> page.addLocatorHandler(page.locator("body"),
+                    handled -> sentry.loginIfNeeded(browserContext),
+                    new com.microsoft.playwright.Page.AddLocatorHandlerOptions().setNoWaitAfter(true)));
         }
 
         private RunResult failedRun(TestCaseEntry entry, String description, long started, Throwable failed) {
