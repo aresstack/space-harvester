@@ -428,15 +428,20 @@ public final class AriaSecrets {
             return spans;
         }
         List<Token> tokens = tokens(source);
-        int i = 0;
-        while (i < tokens.size()) {
+        // every start counts: a place may begin inside an earlier one; overlapping places are merged (review of #1840)
+        for (int i = 0; i < tokens.size(); i++) {
             int end = matchFrom(tokens, i, typed);
             if (end < 0) {
-                i++;
                 continue;
             }
-            spans.add(new int[]{tokens.get(i).start(), tokens.get(end).end()});
-            i = end + 1;
+            int start = tokens.get(i).start();
+            int stop = tokens.get(end).end();
+            int[] last = spans.isEmpty() ? null : spans.get(spans.size() - 1);
+            if (last != null && start < last[1]) {
+                last[1] = Math.max(last[1], stop);
+            } else {
+                spans.add(new int[]{start, stop});
+            }
         }
         return spans;
     }

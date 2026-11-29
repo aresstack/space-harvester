@@ -77,6 +77,24 @@ class AriaSecretsTest {
         assertEquals("- paragraph: /Z.+/", AriaSecrets.checked("- paragraph: /Z.+/", List.of(SECRET)));
     }
 
+    /** Characters already hidden give no evidence: the rest next to a hidden place is no password (review of #1840). */
+    @Test
+    void whatIsLeftNextToAHiddenPlaceIsNoPassword() {
+        String checked = AriaSecrets.checked("- paragraph: abcbc", List.of(new AriaSecrets.Secret("abc", "{{secret.P}}")));
+        assertFalse(checked.contains("abc"), checked);
+        assertFalse(AriaSecrets.leaks(checked, "abc"), checked);
+    }
+
+    /** A place that overlaps an earlier one is hidden too, nothing of the password stays (review of #1840). */
+    @Test
+    void overlappingPlacesAreHiddenTogether() {
+        String password = "12-ab12";
+        String checked = AriaSecrets.checked("- paragraph: /[\\d,.]+[bkmBKM]+-ab12-ab12/",
+                List.of(new AriaSecrets.Secret(password, "{{secret.P}}")));
+        assertFalse(checked.contains("ab12"), checked);
+        assertFalse(AriaSecrets.leaks(checked, password), checked);
+    }
+
     /** The counter-test: patterns without the password stay as Playwright wrote them. */
     @Test
     void aPatternWithoutThePasswordStays() {

@@ -130,8 +130,8 @@ Playwright aus Ziffern und Einheiten rät (`convertToBestGuessRegex`, aus Playwr
 `recorder.AriaSecrets`). Weil Playwright für den Seitentext rät, kann ein Rand des Passworts mit dem Nachbarn zu einer
 Ersetzung verschmelzen (vor „kb“, „ms“, „,5“, nach Ziffern oder Buchstaben). Erkannt wird daher aus den Regeln: Jedes
 Zeichen des Passworts steht im Muster wörtlich oder ist von einer der acht Ersetzungen verschluckt, die am Rand auch
-in den Nachbarn reichen darf; mindestens ein Zeichen steht wörtlich (sonst verrät die Stelle nichts). Die
-Schlussprüfung nutzt dieselbe Erkennung. Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
+in den Nachbarn reichen darf; mindestens ein Zeichen steht wörtlich (sonst verrät die Stelle nichts). Eine verborgene Stelle `.+` ist eine Grenze;
+Stellen, die sich überlappen, werden zusammen verborgen. Die Schlussprüfung nutzt dieselbe Erkennung. Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
 dass dort etwas steht. Nicht abgedeckt: Werte, die nie in ein Passwortfeld getippt wurden (etwa ein Einmalcode in einem
 normalen Textfeld); das kommt mit der Testsitzung (Auftrag 3).
 Ein Passwort kann kurz sein (PIN „1234“), deshalb wird nach der Folge unterschieden: Locator, Adresse und der übrige
