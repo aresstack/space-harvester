@@ -1541,8 +1541,19 @@ public final class ProvingGroundWorkspace extends JPanel {
                     Path file = ProjectFile.caseFile(base, entry);
                     TestCase saved = TestCaseFile.read(file);
                     List<TestUser> users = current.users();
+                    // passwords typed before it count too (a login precondition); a check the run named and the
+                    // cleaning left alone is never reported clean
+                    java.util.Set<String> fields = StoredSecrets.fields(current, result.reference(), reference -> {
+                        TestCaseEntry each = current.testCase(reference);
+                        try {
+                            return each == null ? null : TestCaseFile.read(ProjectFile.caseFile(base, each));
+                        } catch (IOException unreadable) {
+                            return null;
+                        }
+                    });
                     StoredSecrets.Cleaned cleaned = StoredSecrets.clean(saved,
-                            StoredSecrets.values(saved, users, new KeePassTestCredentials(keePass)));
+                            StoredSecrets.values(fields, users, new KeePassTestCredentials(keePass)),
+                            result.secretChecks());
                     if (cleaned.remaining().isEmpty()) {
                         TestCaseFile.write(cleaned.testCase(), file);
                         done.add(entry.name() + ": bereinigt");

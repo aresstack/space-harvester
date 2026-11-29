@@ -55,13 +55,18 @@ public final class StoredSecrets {
      * cleaning, never written.
      */
     public static List<String> values(TestCase testCase, Collection<TestUser> users, Credentials credentials) {
+        return values(fields(testCase), users, credentials);
+    }
+
+    /** The vault's values of {@code fields} for {@code users}: read now, held only for the cleaning, never written. */
+    public static List<String> values(Collection<String> fields, Collection<TestUser> users, Credentials credentials) {
         List<String> values = new ArrayList<>();
         for (TestUser user : users) {
             UserCredentials access = credentials.of(user);
             if (access == null) {
                 continue;
             }
-            for (String field : fields(testCase)) {
+            for (String field : fields) {
                 String value = access.secret(field);
                 if (value != null && !value.isEmpty() && !values.contains(value)) {
                     values.add(value);
@@ -84,6 +89,54 @@ public final class StoredSecrets {
         }
         TestCase cleaned = new TestCase(testCase.name(), steps);
         return new Cleaned(cleaned, checksWithSecrets(cleaned, values));
+    }
+
+    /**
+     * As {@link #clean(TestCase, Collection)}, for the checks a run named ({@code flagged}, numbers from 1): one the
+     * cleaning left as it was still counts as holding a password, since the run found one there (the password may
+     * have been typed by a login the vault values here do not reach). Never reported clean without a change.
+     */
+    public static Cleaned clean(TestCase testCase, Collection<String> values, Collection<Integer> flagged) {
+        Cleaned cleaned = clean(testCase, values);
+        java.util.TreeSet<Integer> remaining = new java.util.TreeSet<>(cleaned.remaining());
+        for (Integer number : flagged) {
+            int i = number - 1;
+            if (i >= 0 && i < testCase.size()
+                    && testCase.step(i).toJson().equals(cleaned.testCase().step(i).toJson())) {
+                remaining.add(number);
+            }
+        }
+        return new Cleaned(cleaned.testCase(), List.copyOf(remaining));
+    }
+
+    /**
+     * The fields of the vault typed as passwords by {@code reference} and everything that runs before it: the
+     * project's and its suite's preconditions and its own, each with theirs ({@code read} gives a case's steps).
+     */
+    public static Set<String> fields(com.aresstack.spaceharvester.provingground.model.TestProject project,
+                                     String reference,
+                                     java.util.function.Function<String, TestCase> read) {
+        java.util.LinkedHashSet<String> references = new java.util.LinkedHashSet<>();
+        List<String> starts = new ArrayList<>(project.preconditions());
+        int slash = reference.indexOf('/');
+        com.aresstack.spaceharvester.provingground.model.TestSuite suite =
+                slash < 0 ? null : project.suite(reference.substring(0, slash));
+        if (suite != null) {
+            starts.addAll(suite.preconditions());
+        }
+        starts.add(reference);
+        for (String start : starts) {
+            references.addAll(project.preconditionsOf(start));
+            references.add(start);
+        }
+        Set<String> fields = new LinkedHashSet<>();
+        for (String each : references) {
+            TestCase testCase = read.apply(each);
+            if (testCase != null) {
+                fields.addAll(fields(testCase));
+            }
+        }
+        return fields;
     }
 
     /** {@code testCase} without the steps numbered {@code numbers} (from 1). */

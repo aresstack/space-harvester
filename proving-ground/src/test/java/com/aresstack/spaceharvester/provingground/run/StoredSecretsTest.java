@@ -51,6 +51,42 @@ class StoredSecretsTest {
         assertEquals(List.of(2), StoredSecrets.checksWithSecrets(saved("- heading \"Hallo app\""), Set.of("app")));
     }
 
+    /**
+     * Review of #1838: the password was typed by a login precondition, the case holds only the check. Without the
+     * value here the cleaning changes nothing; the check the run named is then never reported clean.
+     */
+    @Test
+    void aNamedCheckTheCleaningLeftAloneStaysNamed() {
+        TestCase onlyCheck = new TestCase("Antrag", List.of(saved("- heading \"Zebra-7319\"").step(1)));
+        StoredSecrets.Cleaned cleaned = StoredSecrets.clean(onlyCheck, List.of(), List.of(1));
+        assertEquals(List.of(1), cleaned.remaining());
+        StoredSecrets.Cleaned withValue = StoredSecrets.clean(onlyCheck, List.of(PASSWORD), List.of(1));
+        assertEquals(List.of(), withValue.remaining(), "changed by the cleaning: clean");
+    }
+
+    /** Review of #1838: the fields typed before the case count, from the project's, suite's and own preconditions. */
+    @Test
+    void theFieldsOfAllPreconditionsCount() {
+        com.aresstack.spaceharvester.provingground.model.TestCaseEntry login =
+                com.aresstack.spaceharvester.provingground.model.TestCaseEntry.of("login", "Login", "a/login.jsonl");
+        com.aresstack.spaceharvester.provingground.model.TestCaseEntry pin =
+                com.aresstack.spaceharvester.provingground.model.TestCaseEntry.of("pin", "PIN", "a/pin.jsonl");
+        com.aresstack.spaceharvester.provingground.model.TestCaseEntry antrag =
+                com.aresstack.spaceharvester.provingground.model.TestCaseEntry.of("antrag", "Antrag", "b/antrag.jsonl")
+                        .withPreconditions(List.of("a/pin"));
+        com.aresstack.spaceharvester.provingground.model.TestProject project =
+                new com.aresstack.spaceharvester.provingground.model.TestProject("P",
+                        com.aresstack.spaceharvester.provingground.model.Scope.EMPTY, List.of("a/login"), List.of(),
+                        null, List.of(
+                        com.aresstack.spaceharvester.provingground.model.TestSuite.of("a", "A", List.of(login, pin)),
+                        com.aresstack.spaceharvester.provingground.model.TestSuite.of("b", "B", List.of(antrag))));
+        java.util.Map<String, TestCase> cases = java.util.Map.of(
+                "a/login", new TestCase("Login", List.of(step("fill", "{{secret.Passwort}}", null, null))),
+                "a/pin", new TestCase("PIN", List.of(step("fill", "{{secret.PIN}}", null, null))),
+                "b/antrag", new TestCase("Antrag", List.of()));
+        assertEquals(Set.of("Passwort", "PIN"), StoredSecrets.fields(project, "b/antrag", cases::get));
+    }
+
     @Test
     void aSavedCheckWithThePasswordIsFoundAndCleanedWithoutNamingIt() {
         TestCase old = saved("- textbox \"Passwort\": /Zebra-\\d+/\n- heading \"Zebra-7319\" [level=1]");
