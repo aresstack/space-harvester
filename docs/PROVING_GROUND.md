@@ -25,7 +25,7 @@ proving-ground ──► browser-runtime ──► Playwright Java 1.62 + playwr
 | Projektdatei | `store.ProjectFile` | `projekt.json` neben den JSONL-Dateien |
 | Ablauf | `run.ProjectRunner` | Hooks in WD4J-Reihenfolge, Vorbedingungen, je Benutzer ein Browserkontext, Prüfungen |
 | Übersetzer | `compile.InMemoryCompiler`, `compile.LoaderClassPath` | Der eine Übersetzer für Java zur Laufzeit (ADR 0050, Abschnitt 5), auch im ausgelieferten App-Paket |
-| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und ihre `@Test`-Methoden ausführen |
+| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und über die echte JUnit Platform ausführen (Jupiter-Engine direkt am Launcher, `selectClass` auf die geladene Klasse; übersprungene und abgebrochene Tests erscheinen als solche) |
 
 **Java-Code in der Mitte (ADR 0050, Schritt 1):** Ist ein Testfall gewählt, steht sein Java-Code links groß im Editor
 des Command Deck, die Schritte rechts. Bei einem aufgenommenen Testfall ist es sein JUnit-Export samt Vorbedingungen;
@@ -183,6 +183,15 @@ geheime Wert und Einmalcode wird in Meldungen und Prüfwerten durch `{{secret}}`
 
 Nachweis: `ProjectRunLiveTest` (zwei Benutzer, Anmeldung mit Passwort und Einmalcode als Vorbedingung, Benutzerwechsel,
 Prüfungen über die Seite, Fehlerfall ohne Passwort in der Meldung) und `ProjectRunnerTest` (Reihenfolge ohne Browser).
+
+### Wechsel zu Java ohne verlorene Prüfschritte (Nachtrag 1b, C)
+
+Ein Bildvergleich bleibt im Java-Testfall erhalten: Die Klasse hat das Feld `screenshots` (Browser → Name und Bild,
+nur JDK-Typen, damit sie ohne Space Harvester übersetzt) und die Konstante `BROWSER`. Führt Space Harvester den Test
+aus, setzt es das Feld mit demselben Vergleich wie beim Abspielen (Referenzbilder aus `<Testfall>-snapshots`, gleiche
+Dateinamen); ohne das Feld läuft kein Vergleich, und ein Kommentar an der Stelle sagt das. „Als Java-Testfall
+kopieren“ nimmt die Referenzbilder mit. Bleiben Schritte nur als Kommentar im Code (Ausdrücke mit Seitenfunktionen),
+nennt die Statuszeile sie sofort beim Umstellen, beim Kopieren und beim Einfügen einer Aufnahme.
 
 ## 7. Webseiten, Rollen und Anmelde-Adapter (ADR 0050, Schritt 2)
 

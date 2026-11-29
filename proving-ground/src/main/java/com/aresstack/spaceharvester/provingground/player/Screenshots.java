@@ -114,7 +114,13 @@ public final class Screenshots {
         } catch (RuntimeException unknown) {
             // persistent context or closed browser: keep the neutral name
         }
+        bind(browser);
+    }
+
+    /** Names the browser ({@code chromium}, {@code firefox}, as Playwright's browser types) for the file names. */
+    public Screenshots bind(String browser) {
         suffix = "-" + browser + "-" + platform();
+        return this;
     }
 
     /** The reference file of {@code name} for the bound browser. */

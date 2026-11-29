@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -67,12 +68,114 @@ class JavaTestClassTest {
             return "Erika";
         }, null, null));
 
-        assertEquals(List.of("schleifeUndEigeneMethode", "zeigtEinenFehler"),
-                outcomes.stream().map(JavaTestClass.Outcome::method).toList(), "@Disabled is left out");
-        assertTrue(outcomes.get(0).passed(), String.valueOf(outcomes.get(0).failure()));
-        assertFalse(outcomes.get(1).passed());
-        assertTrue(outcomes.get(1).failure().getMessage().contains("absichtlich falsch"));
+        Map<String, JavaTestClass.Outcome> byName = byName(outcomes);
+        assertEquals(java.util.Set.of("schleifeUndEigeneMethode", "zeigtEinenFehler", "ausgeschaltet"),
+                byName.keySet());
+        assertTrue(byName.get("schleifeUndEigeneMethode").passed(),
+                String.valueOf(byName.get("schleifeUndEigeneMethode").failure()));
+        assertEquals(JavaTestClass.Result.FAILED, byName.get("zeigtEinenFehler").result());
+        assertTrue(byName.get("zeigtEinenFehler").failure().getMessage().contains("absichtlich falsch"));
+        assertEquals(JavaTestClass.Result.SKIPPED, byName.get("ausgeschaltet").result(),
+                "@Disabled is reported as skipped, not left out");
         assertEquals(List.of("{{user.login}}@sb"), asked);
+    }
+
+    /**
+     * What the former own loop did not know (Nachtrag 1b, B): a parameterized test, a nested class, a @BeforeEach
+     * inherited from a base class and a failed assumption run as JUnit runs them.
+     */
+    private static final String JUNIT_FEATURES = """
+            package beispiel;
+
+            import org.junit.jupiter.api.*;
+            import org.junit.jupiter.params.ParameterizedTest;
+            import org.junit.jupiter.params.provider.ValueSource;
+
+            abstract class Grundlage {
+              protected int vorbereitet;
+
+              @BeforeEach
+              void geerbtVorher() {
+                vorbereitet = 41;
+              }
+            }
+
+            public class MehrJUnitTest extends Grundlage {
+
+              @Test
+              void nutztDieGeerbteVorbereitung() {
+                Assertions.assertEquals(42, vorbereitet + 1);
+              }
+
+              @ParameterizedTest
+              @ValueSource(ints = {1, 2, 3})
+              void istPositiv(int zahl) {
+                Assertions.assertTrue(zahl > 0);
+                Assertions.assertEquals(41, vorbereitet);
+              }
+
+              @Test
+              void nurUnterBedingung() {
+                Assumptions.assumeTrue(false, "Bedingung nicht erfüllt");
+              }
+
+              @Nested
+              class Innen {
+                @Test
+                void laeuftAuch() {
+                  Assertions.assertEquals(41, vorbereitet);
+                }
+              }
+            }
+            """;
+
+    @Test
+    void parameterizedNestedInheritedAndAssumptionsRunAsJUnitRunsThem() throws Throwable {
+        List<JavaTestClass.Outcome> outcomes = JavaTestClass.run(JUNIT_FEATURES,
+                new JUnitExport.Hooks(null, null, null));
+        Map<String, JavaTestClass.Outcome> byName = byName(outcomes);
+        String all = outcomes.toString();
+        assertTrue(byName.get("nutztDieGeerbteVorbereitung").passed(), all);
+        assertEquals(3, outcomes.stream().filter(outcome -> outcome.method().startsWith("istPositiv"
+                + JavaTestClass.NAME_SEPARATOR) && outcome.passed()).count(), all);
+        assertTrue(byName.get("Innen" + JavaTestClass.NAME_SEPARATOR + "laeuftAuch").passed(), all);
+        JavaTestClass.Outcome assumption = byName.get("nurUnterBedingung");
+        assertEquals(JavaTestClass.Result.ABORTED, assumption.result(), all);
+        assertTrue(assumption.reason().contains("Bedingung nicht erfüllt"), all);
+        assertEquals(6, outcomes.size(), all);
+    }
+
+    /** The screenshot comparison is handed in like the values, with JDK types only (Nachtrag 1b, C). */
+    @Test
+    void theScreenshotComparisonIsHandedInWithTheBrowserAndRunsOnlyWhenSet() throws Throwable {
+        String source = """
+                import org.junit.jupiter.api.*;
+                public class BildTest {
+                  public static java.util.function.Function<String, java.util.function.BiConsumer<String,
+                      java.util.function.Supplier<byte[]>>> screenshots;
+                  private static final String BROWSER = "chromium";
+                  @Test
+                  void vergleicht() {
+                    if (screenshots != null) {
+                      screenshots.apply(BROWSER).accept("start", () -> new byte[] {7});
+                    }
+                  }
+                }
+                """;
+        List<String> compared = new ArrayList<>();
+        List<JavaTestClass.Outcome> outcomes = JavaTestClass.run(source, new JUnitExport.Hooks(null, null, null,
+                browser -> (name, shot) -> compared.add(browser + ":" + name + ":" + shot.get()[0])));
+        assertTrue(outcomes.get(0).passed(), outcomes.toString());
+        assertEquals(List.of("chromium:start:7"), compared);
+
+        List<JavaTestClass.Outcome> without = JavaTestClass.run(source, new JUnitExport.Hooks(null, null, null));
+        assertTrue(without.get(0).passed(), "without the field no comparison runs: " + without);
+    }
+
+    private static Map<String, JavaTestClass.Outcome> byName(List<JavaTestClass.Outcome> outcomes) {
+        Map<String, JavaTestClass.Outcome> byName = new java.util.LinkedHashMap<>();
+        outcomes.forEach(outcome -> byName.put(outcome.method(), outcome));
+        return byName;
     }
 
     @Test
