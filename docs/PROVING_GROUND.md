@@ -118,7 +118,8 @@ Testfall nimmt es aus `PlaybackOptions.variables`. Ergebnisse und Protokolle zei
 Kann der Recorder das Feld nicht mehr prüfen (Element oder Tab weg), gilt es vorsichtshalber als Passwort. Fehlermeldungen
 der Wiedergabe ersetzen den Wert jeder `secret.*`-Variable durch ihren Namen.
 Auch der Seitenzustand (ARIA-Schnappschuss), den Playwright mit jeder folgenden Aktion aufnimmt, behält nichts davon:
-Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text zeigt. Der Schritt, der ins Passwortfeld
+Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text zeigt (im Wert einer Zeile; in Namen wie
+einer Überschrift oder Zelle folgt das mit dem nächsten PR). Der Schritt, der ins Passwortfeld
 tippt, behält keinen Seitenzustand (Playwright nimmt ihn mitten im Tippen auf, eine Seite könnte dort einen Teil des
 Passworts zeigen). In einer Prüfung des Seitenzustands (`assertSnapshot`) wird das Passwort in einem Muster zu `.+`;
 gefunden wird es so, wie Playwright es schreibt: in YAML-Anführungszeichen, als Text im Muster oder als das Muster, das

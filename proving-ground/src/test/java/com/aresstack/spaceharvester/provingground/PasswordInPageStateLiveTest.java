@@ -123,7 +123,7 @@ class PasswordInPageStateLiveTest {
             page.locator("#app").click(new Locator.ClickOptions().setPosition(400, 2));
             page.evaluate("mode => window.__pw_recorderSetMode(mode)", "recording");
             page.getByLabel("Name").click();
-            page.keyboard().type("Angelo");
+            page.keyboard().type("Bea");
             recorder.processPending();
             recorder.stop();
         }

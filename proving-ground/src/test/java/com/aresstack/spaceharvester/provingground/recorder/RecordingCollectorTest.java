@@ -142,7 +142,7 @@ class RecordingCollectorTest {
                 "- textbox \"Passwort\" [active] [ref=e8]: Zebra-7319",
                 "page.getByLabel(\"Passwort\").fill(\"Zebra-7319\");"), step -> false);
         collector.apply(recorded("actionAdded", "click", "internal:role=button", null,
-                "- textbox \"Name\": Angelo\n- textbox \"Passwort\" [ref=e8]: Zebra-7319\n- button \"Speichern\"",
+                "- textbox \"Name\": Bea\n- textbox \"Passwort\" [ref=e8]: Zebra-7319\n- button \"Speichern\"",
                 "page.getByRole(AriaRole.BUTTON).click();"), step -> false);
         collector.apply(recorded("actionAdded", "assertSnapshot", "#app", null,
                 "- text: Passwort\n- textbox \"Passwort\": /Zebra-\\d+/",
@@ -156,7 +156,7 @@ class RecordingCollectorTest {
         assertEquals(4, test.size());
         test.steps().forEach(step -> assertFalse(step.toJson().toString().contains("Zebra"), step.toJson().toString()));
         assertNull(test.step(0).ariaSnapshot(), "taken while typing: not kept");
-        assertEquals("- textbox \"Name\": Angelo\n- textbox \"Passwort\" [ref=e8]: \"{{secret.Passwort}}\"\n"
+        assertEquals("- textbox \"Name\": Bea\n- textbox \"Passwort\" [ref=e8]: \"{{secret.Passwort}}\"\n"
                 + "- button \"Speichern\"", test.step(1).ariaSnapshot());
         assertEquals("- text: Passwort\n- textbox \"Passwort\": /.+/", test.step(2).ariaSnapshot());
         assertEquals("assertThat(page.locator(\"#app\")).matchesAriaSnapshot(\"- text: Passwort\\n- textbox"
