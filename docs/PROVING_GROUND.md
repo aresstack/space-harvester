@@ -259,9 +259,10 @@ der Meldung des Wächters. Ist `opened` nicht gesetzt (Klasse läuft anderswo, �
 sagen ein Kommentar in der Klasse und „nicht übernommen“ beim Export.
 
 Grenzen der Anmeldung über den Adapter:
-- Der Handler läuft nur dort, wo Playwright vor einer Aktion oder einer Prüfung an einem Locator nachsieht. Aufrufe
-  ohne Locator direkt nach einer Umleitung (`page.url()`, `page.title()`, `assertThat(page).hasURL(...)`,
-  `page.evaluate(...)`) sehen noch die Anmeldeseite. Der Recorder erzeugt solche Schritte nicht als erste nach einer
+- Der Handler läuft dort, wo Playwright vor einer Aktion oder einer wartenden Prüfung nachsieht, auch bei einer
+  Prüfung der Seite selbst: `assertThat(page).hasURL(...)` direkt nach der Umleitung meldet an (Live-Test). Aufrufe,
+  die nicht warten (`page.url()`, `page.title()`, `page.evaluate(...)`), sehen direkt nach einer Umleitung noch die
+  Anmeldeseite (Live-Test mit `page.title()`). Der Recorder erzeugt solche Schritte nicht als erste nach einer
   Navigation; eine von Hand geschriebene Klasse kann es.
 - Erkannt wird nur die Weiterleitung mit Statuscode (wie in WD4J). Schickt eine Anwendung per JavaScript zur Anmeldung
   (bei zentraler Anmeldung häufig), sieht der Wächter das nicht; „Anmeldung testen“ mit direkt geöffneter Anmeldeseite
@@ -278,7 +279,74 @@ Seite /pfad“.
 Nachweis: `LoginAdapterLiveTest` (erfundene Anmeldeseite: Felder mit zwei Rollen und Standardrolle, eigenes Java,
 aufgenommener Testfall, falsches Passwort, ohne Adapter, Anmeldung testen, Weiterleitung einer anderen Rolle während
 einer Anmeldung, Anmeldeserver auf anderem Rechner mit und ohne Häkchen, fremde Anmeldeseite nicht über die Anwendung; JUnit-Modus mit zwei Rollen in einer Klasse, als Java-Testfall,
-Klasse ohne das Feld, fehlgeschlagene Anmeldung im JUnit-Modus), `LoginAdaptersTest`,
+Klasse ohne das Feld, fehlgeschlagene Anmeldung im JUnit-Modus, Aufruf ohne Warten direkt nach der Umleitung), `LoginAdaptersTest`,
 `WebsiteLibraryTest` (Migration, Wiederverwendung, alte Datei bleibt lesbar), `ProvingGroundWebsiteTest`.
 
-Offen: Java-Testfälle und der JUnit-Modus laufen noch ohne Wächter; automatischer Passwortwechsel nicht gebaut.
+Offen: automatischer Passwortwechsel nicht gebaut (Auftrag 3b).
+
+## 8. Testsitzung mit Daueraufnahme (ADR 0050, Schritt 3)
+
+Paket `session`. Eine Sitzung (`TestSession`) nimmt mit dem vorhandenen Recorder auf, kein zweiter.
+`ProjectRunner.logIn` öffnet im selben Browserkontext die Adresse aus dem KeePass-Eintrag der Rolle und meldet mit
+dem Adapter der Webseite an, wie ein Lauf es tut. Erst danach startet `record(page)` den Recorder und schreibt als
+ersten Schritt `navigate` zur erreichten Seite. Während der Anmeldung ist kein Recorder in der Seite: Die Glasfläche
+seiner Werkzeugleiste (`x-pw-glass`, oben in der Mitte) fing in Firefox den Klick des Adapters auf „Anmelden“ ab
+(CI: „x-pw-glass intercepts pointer events“). Playwright meldet für die schon offene Seite kein `openPage`; der
+Live-Test prüft, dass vor dem ersten Klick genau ein Schritt die Seite öffnet. Nach der Anmeldung zu Beginn meldet
+in der Sitzung niemand mehr von selbst an: Schickt die Anwendung mitten in der Sitzung zur Anmeldeseite, meldet sich
+der Tester von Hand an, und seine Werte werden Platzhalter. Das ist gewollt, denn unter der Glasfläche kann der
+Adapter nicht klicken.
+
+Sitzungsprotokoll (`SessionLog`, Datei `*.session.jsonl`): eine JSON-Zeile je Eintrag, sofort auf die Platte
+geschrieben. Bricht die App ab, bleibt alles bis zur letzten ganzen Zeile lesbar; eine abgeschnittene letzte Zeile
+wird beim Lesen übergangen. Einen Hinweis gibt es ab einer einstellbaren Größe, eine feste Grenze nicht. Alle
+Zeitstempel kommen von einer Uhr der Sitzung, in Millisekunden. Die Einträge:
+- `start` mit Webseite und Rolle.
+- `action`: Playwrights `ActionInContext` mit Code und Seitenzustand, dazu die Adresse der Seite.
+- `feedback`: bestanden oder nicht bestanden, mit Grund.
+- `remark`: Text mit Anfang und Ende, getippt oder gesprochen.
+- `end`.
+Das Protokoll ist Rohmaterial und wird nicht abgespielt. Ein Schritt wird erst geschrieben, wenn er fertig ist
+(der nächste Schritt, eine Rückmeldung, eine Bemerkung oder das Ende kommt): Playwright meldet ihn mit jeder Taste neu,
+und ein halb getippter Wert (die ersten Ziffern eines Einmalcodes) ist noch kein Wert der Rolle. Sein Zeitstempel ist
+der seiner letzten Meldung. Im Speicher behält der Recorder geschriebene Schritte ohne Seitenzustand.
+
+Platzhalter ohne KI (`Placeholders`), angewandt, bevor ein Eintrag geschrieben wird, nach den Regeln des Recorders
+(Abschnitt 3):
+- Das Getippte wird mit den gültigen Werten der Rolle aus KeePass verglichen: Benutzername, Passwort, die geheimen
+  Felder, die das Projekt nennt, und die Einmalcodes des aktuellen Zeitfensters und der Fenster davor und danach.
+  Die Zahl der Fenster ist einstellbar, Vorgabe 1.
+- Ist der ganze Text ein solcher Wert, wird er zu `{{user.login}}`, `{{otp()}}` oder `{{secret.<Feld>}}`. Der Schritt
+  behält dann keinen Seitenzustand.
+- Im Seitenzustand werden alle Werte ersetzt. Bleibt danach ein geheimer Wert stehen, entfällt der Seitenzustand.
+- Locator und Adresse bleiben unverändert.
+- Die Werte der Rolle werden einmal beim Start der Sitzung aus KeePass gelesen (nicht bei jedem Tastendruck), nur für
+  die Dauer der Sitzung im Speicher gehalten und beim Ende verworfen, nie gespeichert. Ist der Eintrag nicht lesbar,
+  startet die Sitzung nicht, mit Meldung. Die Einmalcodes rechnet die Sitzung daraus selbst.
+- Ein als Einmalcode erkannter getippter Text wird für die Sitzung gemerkt und auch in späteren Seitenzuständen
+  ersetzt, wenn sein Zeitfenster schon vorbei ist.
+
+Schneiden (`SessionCut`): Ein Abschnitt des Protokolls wird ein Testfall im heutigen Format. Meldet Playwright einen
+Schritt mehrmals, zählt die letzte Meldung an der Stelle der ersten. Beginnt der Abschnitt nicht mit dem Öffnen einer
+Seite, kommt `navigate` zu der Adresse davor. Rückmeldungen und Bemerkungen des Abschnitts werden daneben gezeigt.
+
+Gesprochene Bemerkungen (`SpeechTime`): Beim Klick auf das Mikrofon merkt sich die Sitzung den Zeitpunkt auf ihrer Uhr.
+Die Spracherkennung meldet Anfang und Ende ab diesem Zeitpunkt, beides wird darauf umgerechnet.
+
+Nachweis:
+- `PlaceholdersTest`, `SessionLogTest`, `SessionCutTest`, `SpeechTimeTest`.
+- `LoginAdapterLiveTest.aTestSessionLogsInRecordsAndCutsAPlayableTestCase`: Anmeldung über den Adapter, Benutzername,
+  Einmalcode und Passwort erneut getippt, je eine Rückmeldung „bestanden“ und „nicht bestanden“ mit Grund, eine
+  getippte und eine gesprochene Bemerkung. Geprüft wird: kein Wert der Rolle in der Datei, die Zeitstempel in
+  Reihenfolge, das Protokoll schon während der Sitzung lesbar, und der geschnittene Abschnitt spielt mit Anmeldung ab.
+
+Hinweis zum Test: Playwrights Recorder setzt seine Werkzeugleiste (`x-pw-overlay`) oben in die Mitte jeder Seite,
+über alles und mit Zeiger-Ereignissen. Ein Feld genau dort ist erst klickbar, wenn die Leiste weggezogen ist. Der
+Tester zieht sie zur Seite, ein Test kann das nicht; die erfundene Testseite stellt ihre Felder deshalb unter eine
+Überschrift.
+
+Offen (zu klären beim Schneiden in der Oberfläche): Ein Abschnitt mit einer solchen Anmeldung von Hand spielt später
+gegen den Wächter ab, der dann selbst anmeldet.
+
+Noch offen in Auftrag 3: Knöpfe in der Leiste, Start, Mikrofon und Schneiden in der Oberfläche, der Browser-Teil
+der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im App-Paket.

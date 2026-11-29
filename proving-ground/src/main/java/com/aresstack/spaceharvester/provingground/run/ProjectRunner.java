@@ -115,6 +115,17 @@ public final class ProjectRunner {
     }
 
     /**
+     * Logs {@code user} of {@code project} in on {@code context} as a run does (task 3, the start of a test session):
+     * watched by the website's adapter ({@code options.login()}), a new page opens the address from the role's
+     * KeePass entry ({@code {{user.url}}}) and is logged in when the login page comes. The context and the page stay
+     * open; answers the page. Fails when the entry has no address or the login fails (the message names no value).
+     */
+    public com.microsoft.playwright.Page logIn(TestProject project, TestUser user, BrowserContext context,
+                                               Credentials credentials, RunOptions options) {
+        return new Run(project, null, entryUser -> context, credentials, options).logIn(user, context);
+    }
+
+    /**
      * A test case as the JUnit test "Als JUnit-Test ausführen" runs: the steps of its preconditions (deepest first),
      * then its own, each as its user.
      *
@@ -216,6 +227,23 @@ public final class ProjectRunner {
             SiteLogin login = options.login();
             sentry = login == null ? null : new LoginSentry(login.detection(),
                     login.strategy() != null ? login.strategy() : this::playRecordedLogin, login.alsoWhenOpened());
+        }
+
+        /** See {@link ProjectRunner#logIn}. */
+        com.microsoft.playwright.Page logIn(TestUser user, BrowserContext context) {
+            UserCredentials access = variables.credentials(user);
+            String address = access == null ? null : access.address().get();
+            if (address == null || address.isBlank()) {
+                throw new IllegalArgumentException("Der KeePass-Eintrag der Rolle " + user.name()
+                        + " hat keine Adresse (URL-Feld)");
+            }
+            opened(user, context);
+            com.microsoft.playwright.Page page = context.newPage();
+            page.navigate(address.strip());
+            if (sentry != null) {
+                sentry.loginIfNeeded(context);
+            }
+            return page;
         }
 
         /** A new context of {@code user}: watched for the website's login page when the run logs in. */
