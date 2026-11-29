@@ -43,6 +43,14 @@ class StoredSecretsTest {
                         + new com.google.gson.Gson().toJson(checkSnapshot) + ");")));
     }
 
+    /** 29.11., rule 2: only where the check compares counts; a short password („app“) in its locator {@code #app} not. */
+    @Test
+    void aShortPasswordInTheLocatorOfASavedCheckIsNotNamed() {
+        TestCase old = saved("- heading \"Willkommen\"");
+        assertEquals(List.of(), StoredSecrets.checksWithSecrets(old, Set.of("app")));
+        assertEquals(List.of(2), StoredSecrets.checksWithSecrets(saved("- heading \"Hallo app\""), Set.of("app")));
+    }
+
     @Test
     void aSavedCheckWithThePasswordIsFoundAndCleanedWithoutNamingIt() {
         TestCase old = saved("- textbox \"Passwort\": /Zebra-\\d+/\n- heading \"Zebra-7319\" [level=1]");

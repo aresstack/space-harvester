@@ -119,7 +119,9 @@ Kann der Recorder das Feld nicht mehr prüfen (Element oder Tab weg), gilt es vo
 der Wiedergabe ersetzen den Wert jeder `secret.*`-Variable durch ihren Namen.
 Auch der Seitenzustand (ARIA-Schnappschuss), den Playwright mit jeder folgenden Aktion aufnimmt, behält nichts davon:
 Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text oder in einem Namen zeigt (Überschrift,
-Zelle, Knopf); tippt man dasselbe Passwort später in ein normales Feld, wird auch dort die Variable gespeichert. Der Schritt, der ins Passwortfeld
+Zelle, Knopf). Tippt man später genau dasselbe Passwort in ein normales Feld oder erwartet es als ganzen Text oder
+Wert (`fill`, `assertText`, `assertValue`), wird dort die Variable gespeichert; ein Text, der das Passwort nur enthält,
+bleibt Text. Der Schritt, der ins Passwortfeld
 tippt, behält keinen Seitenzustand (Playwright nimmt ihn mitten im Tippen auf, eine Seite könnte dort einen Teil des
 Passworts zeigen). In einer Prüfung des Seitenzustands (`assertSnapshot`) wird das Passwort in einem Muster zu `.+`;
 gefunden wird es so, wie Playwright es schreibt: in YAML-Anführungszeichen, als Text im Muster oder als das Muster, das
@@ -127,8 +129,12 @@ Playwright aus Ziffern und Einheiten rät (`convertToBestGuessRegex`, aus Playwr
 `recorder.AriaSecrets`). Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
 dass dort etwas steht. Nicht abgedeckt: Werte, die nie in ein Passwortfeld getippt wurden (etwa ein Einmalcode in einem
 normalen Textfeld); das kommt mit der Testsitzung (Auftrag 3).
-Schlussprüfung: Nach dem Ersetzen wird der ganze Schritt auf den Wert und seine Formen geprüft. Bleibt etwas, entfällt
-ein nur gezeigter Seitenzustand; eine Prüfung wird nicht übernommen, die Meldung oben sagt das, ohne den Wert zu nennen.
+Ein Passwort kann kurz sein (PIN „1234“), deshalb wird nach der Folge unterschieden: Locator, Adresse und der übrige
+Code eines Schritts werden nie geändert, und kein Schritt entfällt deswegen. Enthält so ein Feld den Wert, bleibt der
+Schritt, und oben steht „Schritt N enthält eine Zeichenfolge, die einem Passwort gleicht. Bitte prüfen.“, ohne den
+Wert. Schlussprüfung des Seitenzustands: Nach dem Ersetzen werden Seitenzustand und Prüfwert auf den Wert und seine
+Formen geprüft (nicht der Locator der Prüfung). Bleibt etwas, entfällt ein nur gezeigter Seitenzustand; eine Prüfung
+wird nicht übernommen, die Meldung oben sagt das, ohne den Wert zu nennen.
 Gespeicherte Testfälle von vorher: Enthält eine Prüfung im Lauf das Passwort, das der Lauf getippt hat, meldet der
 Lauf „Prüfung in Schritt N enthält ein Passwort“ (`run.StoredSecrets`) und läuft weiter wie bisher. „Bereinigen“ in
 der Meldung ersetzt auf Klick (Passwörter aus dem Tresor, nur im Speicher). Lässt sich eine Prüfung nicht sicher

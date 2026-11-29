@@ -5,6 +5,7 @@ import com.aresstack.spaceharvester.provingground.model.TestStep;
 import com.google.gson.JsonObject;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -19,9 +20,18 @@ import java.util.regex.Pattern;
  * row keeps both.
  *
  * <p>Text typed into a password field never reaches the test case: it becomes {@code {{secret.<field>}}}, a variable
- * the player resolves at run time. The same holds for the page state Playwright records with the following actions
- * (its ARIA snapshot shows the value of the filled field): the value becomes the variable there too. In a check of
- * that state ({@code assertSnapshot}) it is hidden in a pattern ({@link AriaSecrets}).</p>
+ * the player resolves at run time. Later steps, by what a change would do to the test (29.11.; a password can be
+ * short, a PIN „1234“ is part of many an address):</p>
+ * <ol>
+ *   <li>the page state recorded with an action (its ARIA snapshot shows the value of the filled field): the value
+ *       becomes the variable; the state is only shown, so what stays there takes the state with it;</li>
+ *   <li>a check of that state ({@code assertSnapshot}): the value is hidden in a pattern ({@link AriaSecrets}); a
+ *       check whose state still holds it is not taken over, with a notice;</li>
+ *   <li>typed and expected text ({@code fill}, {@code assertText}, {@code assertValue}): the variable only when the
+ *       whole text is the password;</li>
+ *   <li>locator, address and everything else: never changed, the step always stays; when such a field holds the
+ *       password a notice names the step, never the value.</li>
+ * </ol>
  */
 final class RecordingCollector {
 
@@ -44,9 +54,13 @@ final class RecordingCollector {
     /** Shown when a check of the page state is not taken over (the safeguard, Versuch 0b); the value is never named. */
     static final String CHECK_NOT_TAKEN = "Eine Prüfung des Seitenzustands enthielt ein Passwort in einer Form, die sich "
             + "nicht sicher ersetzen lässt. Sie wurde nicht übernommen. Bitte über einem kleineren Bereich prüfen.";
-    /** Shown when a step is not taken over because a password stays in it (its locator, for instance). */
-    static final String STEP_NOT_TAKEN = "Ein Schritt enthielt ein Passwort, das sich nicht sicher ersetzen lässt "
-            + "(etwa im Locator). Er wurde nicht übernommen.";
+    /** Steps already named by {@link #resembling}: one notice per step, also while Playwright merges into it. */
+    private final java.util.Set<String> named = new java.util.HashSet<>();
+
+    /** Shown for step {@code number} (from 1) whose locator, address or other field holds a password (rule 4). */
+    static String resembling(int number) {
+        return "Schritt " + number + " enthält eine Zeichenfolge, die einem Passwort gleicht. Bitte prüfen.";
+    }
 
     RecordingCollector(TestCase target, boolean maskPasswords) {
         this(target, maskPasswords, notice -> { });
@@ -99,6 +113,7 @@ final class RecordingCollector {
                     return null;
                 }
                 target.add(step);
+                lookedAt(step, target.size());
                 return step;
             }
             case "actionUpdated" -> {
@@ -107,6 +122,7 @@ final class RecordingCollector {
                     step = masked(step);
                     if (step != null) {
                         target.add(step);
+                        lookedAt(step, target.size());
                     }
                 } else {
                     // the id first: the typed secret is remembered under the step it belongs to
@@ -116,6 +132,7 @@ final class RecordingCollector {
                         lastDropped = true;
                     } else {
                         target.replace(target.size() - 1, step);
+                        lookedAt(step, target.size());
                     }
                 }
                 return step;
@@ -152,64 +169,70 @@ final class RecordingCollector {
         if (typed != null && !typed.isEmpty()) {
             typedSecrets.put(step.id(), new AriaSecrets.Secret(typed, variable));
         }
-        // withText also replaces the typed text in Playwright's code; should it still be there, the code goes
+        // withText also replaces the typed text in Playwright's code; should it still be there as a text of its own,
+        // the code goes (only the whole literal: a short password may well be part of the locator)
         TestStep masked = step.withText(variable);
-        if (masked.code() != null && typed != null && !typed.isEmpty() && masked.code().contains(typed)) {
+        if (masked.code() != null && typed != null && !typed.isEmpty()
+                && masked.code().contains(TestStep.javaString(typed))) {
             masked = masked.withCode(null);
         }
         // Playwright takes this page state in the middle of typing: a page that shows the input may show a part of
         // the password there, which no replacement finds for sure. The step keeps no page state; the next one has it.
-        // no safeguard here: text and code are masked just now, and while typing the value is only a beginning of
-        // the password (one letter is in many a locator, also in the field's own)
-        return scrubbed(masked.withAriaSnapshot(null));
+        return masked.withAriaSnapshot(null);
     }
 
     /**
-     * The safeguard after replacing: replacing in a foreign format is never surely complete, so the whole step is
-     * looked through once more. A page state that is only shown goes when something stays; a check of the page state
-     * is not taken over (Versuch 0b, decided 29.11.), and neither is a step that keeps a password elsewhere. Answers
-     * null for a step not taken over, after telling {@link #notices}.
+     * The safeguard after replacing, for the page state only (a foreign format is never surely replaced completely):
+     * a state that is only shown goes when something stays; a check of the page state is not taken over (Versuch 0b,
+     * decided 29.11.). Answers null for a check not taken over, after telling {@link #notices}.
      */
     private TestStep safe(TestStep step) {
-        if (!leaks(step)) {
+        List<String> typed = typedSecrets.values().stream().map(AriaSecrets.Secret::typed).toList();
+        if (typed.isEmpty() || step.ariaSnapshot() == null && !"assertSnapshot".equals(step.name())) {
+            return step;
+        }
+        if (!AriaSecrets.checkLeaks(step, typed)) {
             return step;
         }
         if ("assertSnapshot".equals(step.name())) {
             notices.accept(CHECK_NOT_TAKEN);
             return null;
         }
-        TestStep without = step.withAriaSnapshot(null);
-        if (!leaks(without)) {
-            return without;
-        }
-        notices.accept(STEP_NOT_TAKEN);
-        return null;
-    }
-
-    /** Whether any text of {@code step} (every field, decoded) still holds a password typed so far. */
-    private boolean leaks(TestStep step) {
-        return AriaSecrets.leaks(step, typedSecrets.values().stream().map(AriaSecrets.Secret::typed).toList());
+        return step.withAriaSnapshot(null);
     }
 
     /**
-     * The step without any password typed so far: in its page state ({@link AriaSecrets#shown}), in a check of the
-     * page state ({@link AriaSecrets#checked}, its code written anew from the cleaned state as Playwright's generator
-     * writes it: {@code matchesAriaSnapshot(quote(snapshot))}), and in other code as the variable.
+     * Rule 4: a step whose locator, address, text or code holds a password stays as it is; the notice names it once.
+     * Not for the password fill itself: while typing, a beginning of the password is in many a locator.
+     */
+    private void lookedAt(TestStep step, int number) {
+        if (typedSecrets.isEmpty() || typedSecrets.containsKey(step.id()) || named.contains(step.id())) {
+            return;
+        }
+        if (AriaSecrets.resembles(step, typedSecrets.values())) {
+            named.add(step.id());
+            notices.accept(resembling(number));
+        }
+    }
+
+    /**
+     * The step without any password typed so far where replacing cannot change what the test does: in its page state
+     * ({@link AriaSecrets#shown}), in a check of the page state ({@link AriaSecrets#checked}, its code written anew
+     * from the cleaned state as Playwright's generator writes it: {@code matchesAriaSnapshot(quote(snapshot))}), and
+     * as the whole typed or expected text. Locator, address and the rest of the code stay (29.11.).
      */
     private TestStep scrubbed(TestStep step) {
         if (typedSecrets.isEmpty()) {
             return step;
         }
         TestStep result = step;
-        // the same password typed again into a normal field (repeated, „show password“): the variable, as there
-        String text = step.text();
-        if (text != null && !(lastIsSecret && "fill".equals(step.name()))) {
-            String clean = text;
-            for (AriaSecrets.Secret secret : typedSecrets.values()) {
-                clean = clean.replace(secret.typed(), secret.variable());
+        // the same password typed again into a normal field (repeated, „show password“), or expected: the variable
+        for (AriaSecrets.Secret secret : typedSecrets.values()) {
+            if (secret.typed().equals(result.text())) {
+                result = result.withText(secret.variable());
             }
-            if (!clean.equals(text)) {
-                result = result.withText(clean);
+            if ("assertValue".equals(result.name()) && secret.typed().equals(result.value())) {
+                result = result.withValue(secret.variable());
             }
         }
         if ("assertSnapshot".equals(result.name())) {
@@ -221,26 +244,8 @@ final class RecordingCollector {
                 result = result.withAriaSnapshot(clean);
             }
         }
-        String code = result.code();
-        if (code != null) {
-            String clean = code;
-            for (AriaSecrets.Secret secret : typedSecrets.values()) {
-                clean = clean.replace(javaContent(secret.typed()), secret.variable());
-            }
-            if (!clean.equals(code)) {
-                result = result.withCode(clean);
-            }
-        }
         return result;
     }
-
-    /** {@code text} as it appears inside a Java string literal of Playwright's code. */
-    private static String javaContent(String text) {
-        String quoted = QUOTE.toJson(text);
-        return quoted.substring(1, quoted.length() - 1);
-    }
-
-    private static final com.google.gson.Gson QUOTE = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
 
     private static final Pattern USED_PAGE = Pattern.compile("\\b(page\\d*)\\s*\\.");
 

@@ -388,10 +388,10 @@ public final class ProjectRunner {
                             }
                         }
                     } else if (ready) {
-                        steps = play(entry, sessions, output, "fehler");
+                        TestCase[] read = new TestCase[1];
+                        steps = play(entry, sessions, output, "fehler", testCase -> read[0] = testCase);
                         // a check saved before passwords were taken out of it: told, the file stays (29.11.)
-                        secretChecks = StoredSecrets.checksWithSecrets(source.read(recorded(entry)),
-                                variables.secrets());
+                        secretChecks = StoredSecrets.checksWithSecrets(read[0], variables.secrets());
                     }
                 }
             } catch (IOException | RuntimeException failed) {
@@ -410,7 +410,14 @@ public final class ProjectRunner {
 
         private RunResult play(TestCaseEntry entry, UserSessions sessions, Path output, String screenshotName)
                 throws IOException {
+            return play(entry, sessions, output, screenshotName, testCase -> { });
+        }
+
+        /** As above; {@code read} gets the test case as read for playing (read once, the source counts reads). */
+        private RunResult play(TestCaseEntry entry, UserSessions sessions, Path output, String screenshotName,
+                               java.util.function.Consumer<TestCase> read) throws IOException {
             TestCase testCase = source.read(recorded(entry));
+            read.accept(testCase);
             PlaybackOptions playback = PlaybackOptions.defaults().withActionTimeout(options.actionTimeout())
                     .withScreenshotOnFailure(output == null ? null : output.resolve(screenshotName + ".png"))
                     .withScreenshotReferences(source.screenshotReferences(entry));

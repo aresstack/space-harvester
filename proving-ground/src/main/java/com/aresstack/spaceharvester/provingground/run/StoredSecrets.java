@@ -31,7 +31,7 @@ public final class StoredSecrets {
         List<Integer> found = new ArrayList<>();
         for (int i = 0; i < testCase.size(); i++) {
             TestStep step = testCase.step(i);
-            if ("assertSnapshot".equals(step.name()) && AriaSecrets.leaks(step, values)) {
+            if ("assertSnapshot".equals(step.name()) && AriaSecrets.checkLeaks(step, values)) {
                 found.add(i + 1);
             }
         }

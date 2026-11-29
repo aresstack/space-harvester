@@ -71,6 +71,20 @@ class PasswordInPageStateLiveTest {
             </script></body></html>
             """;
 
+    /** A short PIN, and a later page whose address and locators hold a longer number beginning with it (29.11.). */
+    private static final String PIN_FORM = """
+            <!doctype html><html lang="de"><head><meta charset="utf-8"><title>PIN</title></head><body>
+              <label>PIN <input type="password" name="pin"></label>
+              <a href="/kunde/12345">Kunde 12345</a>
+            </body></html>
+            """;
+    private static final String CUSTOMER = """
+            <!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kunde</title></head><body>
+              <h1>Kunde 12345</h1>
+              <button type="button" onclick="this.textContent = 'Akte geöffnet'">Akte 12345 öffnen</button>
+            </body></html>
+            """;
+
     @TempDir
     Path data;
 
@@ -88,7 +102,9 @@ class PasswordInPageStateLiveTest {
         assumeTrue(readiness.isReady(), "SKIPPED (environment-gated live test): " + readiness.render());
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", exchange -> {
-            byte[] body = FORM.getBytes(StandardCharsets.UTF_8);
+            String path = exchange.getRequestURI().getPath();
+            String page = path.startsWith("/pin") ? PIN_FORM : path.startsWith("/kunde/") ? CUSTOMER : FORM;
+            byte[] body = page.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);
@@ -155,6 +171,59 @@ class PasswordInPageStateLiveTest {
              BrowserContext context = browser.browser().newContext()) {
             RunResult result = new TestPlayer().play(TestCaseFile.read(file), context, PlaybackOptions.defaults()
                     .withVariables(Map.of("secret.Passwort", password)));
+            System.out.println(result.render());
+            assertTrue(result.passed(), result.render());
+        }
+    }
+
+    /**
+     * 29.11., rule 4: a short PIN („1234“), later a link and a button whose names hold „12345“ and an address with it.
+     * The steps stay as recorded, a notice names them without the value, and the case plays with another PIN.
+     */
+    @org.junit.jupiter.api.Test
+    void aShortPinInALaterLocatorLeavesTheStepAndIsNamed() throws Exception {
+        String pin = "1234";
+        TestCase recorded = new TestCase("PIN");
+        java.util.List<String> notices = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false);
+             BrowserContext context = browser.browser().newContext();
+             Recorder recorder = Recorder.start(context, recorded, RecorderOptions.defaults())) {
+            recorder.onNotice(notices::add);
+            Page page = context.newPage();
+            page.navigate(base + "pin");
+            recorder.processPending();
+            page.getByLabel("PIN").click();
+            page.keyboard().type(pin);
+            recorder.processPending();
+            page.getByText("Kunde 12345").click();
+            page.waitForURL("**/kunde/12345");
+            recorder.processPending();
+            page.getByText("Akte 12345 öffnen").click();
+            recorder.processPending();
+            recorder.stop();
+        }
+        recorded.steps().forEach(step -> System.out.println("  " + step.name() + " " + step.code()
+                + " " + step.actionJson()));
+        java.util.List<TestStep> clicks = recorded.steps().stream()
+                .filter(step -> "click".equals(step.name()) && step.selector().contains("12345")).toList();
+        // Playwright picks the shortest unique name: the link may be „Kunde“, the button keeps „Akte 12345 öffnen“
+        assertFalse(clicks.isEmpty(), "the step stays: " + recorded.steps());
+        clicks.forEach(step -> assertFalse(step.selector().contains("{{") || step.code().contains("{{"),
+                "locator and code unchanged: " + step.toJson()));
+        assertTrue(clicks.get(0).code().contains("12345"), clicks.get(0).code());
+        assertFalse(notices.isEmpty(), "a notice names the steps");
+        notices.forEach(notice -> {
+            assertTrue(notice.matches("Schritt \\d+ enthält eine Zeichenfolge, die einem Passwort gleicht\\. "
+                    + "Bitte prüfen\\."), notice);
+            assertFalse(notice.contains(pin), notice);
+        });
+
+        Path file = data.resolve("tests").resolve("pin" + TestCaseFile.EXTENSION);
+        TestCaseFile.write(recorded, file);
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false);
+             BrowserContext context = browser.browser().newContext()) {
+            RunResult result = new TestPlayer().play(TestCaseFile.read(file), context, PlaybackOptions.defaults()
+                    .withVariables(Map.of("secret.PIN", "9876")));
             System.out.println(result.render());
             assertTrue(result.passed(), result.render());
         }

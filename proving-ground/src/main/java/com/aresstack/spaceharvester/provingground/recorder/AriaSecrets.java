@@ -50,11 +50,55 @@ public final class AriaSecrets {
         return result;
     }
 
-    /** Whether any text of {@code step} (every field, decoded) still holds one of {@code values} ({@link #leaks}). */
-    public static boolean leaks(com.aresstack.spaceharvester.provingground.model.TestStep step,
-                                Collection<String> values) {
+    /**
+     * Whether a check of the page state still holds one of {@code values} where the check compares: its page state and
+     * the state in its code ({@code matchesAriaSnapshot(...)}). Its locator is not looked at; a password there is
+     * only {@link #resembles resembling} (29.11.: a short password is part of many a locator).
+     */
+    public static boolean checkLeaks(com.aresstack.spaceharvester.provingground.model.TestStep step,
+                                     Collection<String> values) {
+        String code = step.code();
+        int call = code == null ? -1 : code.indexOf(ARIA_CHECK);
         List<String> texts = new ArrayList<>();
-        strings(step.toJson(), texts);
+        if (step.ariaSnapshot() != null) {
+            texts.add(step.ariaSnapshot());
+        }
+        if (call >= 0) {
+            texts.add(code.substring(call + ARIA_CHECK.length()));
+        }
+        return anyLeaks(texts, values);
+    }
+
+    /**
+     * Whether a field of {@code step} other than its page state (locator, address, text, code) holds one of the typed
+     * {@code secrets}, the variables put in for them aside. Such a field is never changed (29.11.); this only says
+     * that the step should be looked at.
+     */
+    public static boolean resembles(com.aresstack.spaceharvester.provingground.model.TestStep step,
+                                    Collection<Secret> secrets) {
+        com.google.gson.JsonObject action = step.actionJson();
+        action.remove(com.aresstack.spaceharvester.provingground.model.TestStep.ARIA_SNAPSHOT);
+        List<String> texts = new ArrayList<>();
+        strings(action, texts);
+        String code = step.code();
+        if (code != null) {
+            int call = "assertSnapshot".equals(step.name()) ? code.indexOf(ARIA_CHECK) : -1;
+            texts.add(call >= 0 ? code.substring(0, call) : code);
+        }
+        List<String> cleared = new ArrayList<>();
+        for (String text : texts) {
+            String rest = text;
+            for (Secret secret : secrets) {
+                if (secret.variable() != null && !secret.variable().isEmpty()) {
+                    rest = rest.replace(secret.variable(), "");
+                }
+            }
+            cleared.add(rest);
+        }
+        return anyLeaks(cleared, secrets.stream().map(Secret::typed).toList());
+    }
+
+    private static boolean anyLeaks(List<String> texts, Collection<String> values) {
         for (String value : values) {
             for (String text : texts) {
                 if (leaks(text, value)) {
