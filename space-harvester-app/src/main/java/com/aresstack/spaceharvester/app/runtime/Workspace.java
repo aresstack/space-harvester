@@ -4127,6 +4127,35 @@ public final class Workspace {
         return harvester.pagePodcasts().startBook(caller, book);
     }
 
+    /** Der Schlüssel des Podcasts zu einem Programm (Diagramm-Podcast), ohne Lesen. */
+    public String programPodcastKey(String programId) {
+        return com.aresstack.spaceharvester.application.podcast.PagePodcasts.programKey(caller, programId);
+    }
+
+    /** Der Stand des Podcasts zu einem Programm; leer ohne gültigen Podcast. Nie auf dem EDT. */
+    public java.util.Optional<com.aresstack.spaceharvester.application.podcast.Podcast> programPodcast(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program) {
+        return harvester.pagePodcasts().programPodcast(caller, program);
+    }
+
+    /** Der gesprochene Text des Programm-Podcasts, soweit geschrieben. Nie auf dem EDT. */
+    public java.util.Optional<String> programPodcastTranscript(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program) {
+        return harvester.pagePodcasts().programTranscript(caller, program);
+    }
+
+    /** Was während eines Themas des Programm-Podcasts zu sehen ist. Nie auf dem EDT. */
+    public java.util.Optional<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Scene> programPodcastScene(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program, int topic) {
+        return harvester.pagePodcasts().programScene(caller, program, topic);
+    }
+
+    /** Startet den Podcast zu einem Programm oder setzt ihn fort (nur auf Klick). */
+    public JobStatus startProgramPodcast(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program) {
+        return harvester.pagePodcasts().startProgram(caller, program);
+    }
+
     /**
      * Löscht einen Erklär-Podcast ({@link #pagePodcastKey} oder {@link #bookPodcastKey}; ADR 0047, lokales Artefakt).
      * Wirft, während er entsteht. Nie auf dem EDT.

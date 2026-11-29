@@ -833,6 +833,8 @@ public final class PageDetailPanel extends JPanel {
         readerPage.setOrb(pagePodcast.orb());
         // Der Chat liest mit derselben Sprachausgabe vor; sein Knopf steht auf der Höhe dieser Knöpfe (Angelo 23.11.2026).
         chat.useReadAloud(this::readAloudBinding);
+        // Vorlesen der Erklärung eines Diagramm-Blocks: dieselbe Stimme wie Lesebereich und Chat (Angelo 28.11.2026).
+        com.aresstack.spaceharvester.app.ui.deck.visual.VisualAction.speech(this::readAloudBinding);
         chat.alignReadAloudWith(readingPane.readAloud().orb(), pagePodcast.orb());
         textBusy = new com.aresstack.spaceharvester.app.ui.controls.BusyOverlay(readerPage);
         textBusy.setHighlight(Comic.BLUE);

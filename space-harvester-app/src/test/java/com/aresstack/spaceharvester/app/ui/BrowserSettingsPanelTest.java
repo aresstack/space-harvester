@@ -51,6 +51,33 @@ class BrowserSettingsPanelTest {
                 .containsExactly("wetter.example", "karte.example");
     }
 
+    /** Angelo 28.11.2026: nur die Liste des gewählten Modus ist sichtbar; ein Wechsel löscht und wandelt nichts. */
+    @Test
+    void onlyTheListOfTheChosenModeIsShownAndSwitchingKeepsBothLists() {
+        BrowserSettingsPanel panel = new BrowserSettingsPanel(settings);
+        panel.load();
+        BrowserSettingsPanel.Profile external = panel.external;
+        assertThat(external.allowByDefault.isSelected()).as("Extern: Blacklist-Modus").isTrue();
+        assertThat(external.rows.shows(external.blacklistField)).isTrue();
+        assertThat(external.rows.shows(external.whitelistField)).isFalse();
+        assertThat(panel.internal.rows.shows(panel.internal.whitelistField)).as("Intern: Whitelist-Modus").isTrue();
+        assertThat(panel.internal.rows.shows(panel.internal.blacklistField)).isFalse();
+
+        external.blacklist.setText("werbung.example");
+        leave(external.blacklist);
+        external.blockByDefault.doClick();
+        external.whitelist.setText("wetter.example");
+        leave(external.whitelist);
+        assertThat(external.rows.shows(external.whitelistField)).isTrue();
+        assertThat(external.rows.shows(external.blacklistField)).isFalse();
+        external.allowByDefault.doClick();
+
+        assertThat(settings.load().profile(BrowserProfile.EXTERNAL).allowByDefault()).isTrue();
+        assertThat(settings.load().profile(BrowserProfile.EXTERNAL).block()).containsExactly("werbung.example");
+        assertThat(settings.load().profile(BrowserProfile.EXTERNAL).allow()).containsExactly("wetter.example");
+        assertThat(external.rows.shows(external.blacklistField)).isTrue();
+    }
+
     @Test
     void edgeIsTheDefaultAndAnotherChoiceIsSavedAndReported() {
         BrowserSettingsPanel panel = new BrowserSettingsPanel(settings);

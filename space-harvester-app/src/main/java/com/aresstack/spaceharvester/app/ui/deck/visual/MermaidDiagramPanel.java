@@ -470,9 +470,70 @@ public class MermaidDiagramPanel extends JPanel {
                 if (tiledMode) {
                     scheduleVisibleTileRefresh();
                 }
+                Runnable rendered = renderedListener;
+                if (!error && rendered != null) {
+                    rendered.run();
+                }
             }
         };
         worker.execute();
+    }
+
+    /** Wird nach jedem gelungenen Zeichnen gerufen (auf dem EDT); {@code null} = niemand. */
+    private Runnable renderedListener;
+
+    /**
+     * Wer erfährt, dass ein Diagramm fertig gezeichnet ist (etwa der Diagramm-Podcast, der danach einen Schritt
+     * markiert).
+     */
+    public void setRenderedListener(Runnable listener) {
+        this.renderedListener = listener;
+    }
+
+    /**
+     * Markiert die Knoten mit diesen IDs wie Suchtreffer: der erste ist gewählt (sein Detail erscheint wie nach einem
+     * Klick), die übrigen hell hinterlegt; das Diagramm rollt zum ersten, ohne die Vergrößerung zu ändern, außer er
+     * läge außerhalb. Leer hebt die Markierung auf.
+     *
+     * @return wie viele der Knoten es gibt
+     */
+    public int markNodes(List<String> ids) {
+        clearSearch();
+        if (diagram == null || ids == null || ids.isEmpty()) {
+            selectedNode = null;
+            imagePanel.repaint();
+            return 0;
+        }
+        List<DiagramNode> found = new ArrayList<DiagramNode>();
+        for (String id : ids) {
+            for (DiagramNode n : diagram.getNodes()) {
+                if (n instanceof SequenceFragment) continue;
+                if (id != null && id.equalsIgnoreCase(n.getId()) && !found.contains(n)) {
+                    found.add(n);
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            selectedNode = null;
+            imagePanel.repaint();
+            return 0;
+        }
+        DiagramNode first = found.get(0);
+        lastSearchResults = found;
+        lastSearchIndex = 0;
+        searchZoomDone = true;
+        selectedNode = first;
+        selectedEdge = null;
+        updateDetailArea();
+        updateEditPanel();
+        if (isNodeVisibleInViewport(first)) {
+            panToNode(first);
+        } else {
+            zoomToNode(first);
+        }
+        imagePanel.repaint();
+        if (nodeSelectionListener != null) nodeSelectionListener.onNodeSelected(first);
+        return found.size();
     }
 
     public String getMermaidSource() {

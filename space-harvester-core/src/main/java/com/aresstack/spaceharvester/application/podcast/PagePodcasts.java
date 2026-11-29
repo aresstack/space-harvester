@@ -245,6 +245,11 @@ public final class PagePodcasts {
     }
 
     private Optional<Podcast> podcast(String key, java.util.function.Supplier<Optional<PodcastWriter.Material>> read) {
+        return podcast(key, read, true);
+    }
+
+    private Optional<Podcast> podcast(String key, java.util.function.Supplier<Optional<PodcastWriter.Material>> read,
+                                      boolean pictures) {
         boolean running = UpdatePodcasts.open(jobs, key) != null;
         if (!running) {
             Optional<PodcastStore.Meta> meta = production.store().meta(key);
@@ -253,7 +258,7 @@ public final class PagePodcasts {
                 return Optional.empty();
             }
         }
-        return production.podcast(key, running);
+        return production.podcast(key, running, pictures);
     }
 
     /** Der gesprochene Text des Podcasts zum Buch, soweit geschrieben; leer ohne gültigen Podcast. */
@@ -310,6 +315,143 @@ public final class PagePodcasts {
             return List.of();
         }
         return told(plan.get().topics().get(topic), parts(book.page(), reading.get(), Kind.BOOK));
+    }
+
+    // ---- Programm-Podcast (Angelo 28.11.2026) ----------------------------------------------------------------------
+
+    /** Bereich eines Programm-Podcasts in der Ablage: davor die Kennung des Programms. */
+    static final String PROGRAM_AREA = "program:";
+
+    /**
+     * Ein Großrechner-Programm für den Podcast zu seinen Diagrammen (Angelo 28.11.2026: „ein Podcast, der die Schritte
+     * wirklich durchgeht, 1, 2, 3“): die nummerierten Schritte des Ablaufdiagramms mit kurzem Titel und Code, der
+     * Zusammenhang (was die Mindmap zeigt, wer das Programm aufruft und was es aufruft) und die Ansichten, zwischen
+     * denen die KI je Thema wählt. Der Code ist derselbe, den die Diagramm-Beschriftung schon an die KI gibt.
+     *
+     * @param id       stabile Kennung des Programms (Ort im Command Deck), Teil des Schlüssels
+     * @param title    Name des Programms, etwa „ZXXLXX0P.NSP“
+     * @param overview der Zusammenhang in Sätzen: Sprache, Aufrufer, Aufgerufene, Datenzugriffe
+     * @param steps    die Schritte in ihrer Reihenfolge
+     * @param views    die Ansichten, die ein Thema zeigen kann; die letzte ist die der Schritte
+     */
+    public record Program(String id, String title, String overview, List<Step> steps,
+                          List<PodcastWriter.View> views) {
+        public Program {
+            Objects.requireNonNull(id, "id");
+            title = title == null || title.isBlank() ? "Programm" : title.strip();
+            overview = overview == null ? "" : overview.strip();
+            steps = List.copyOf(steps);
+            views = List.copyOf(views);
+        }
+
+        PodcastWriter.Material material(Reading reading) {
+            List<PodcastWriter.Story> stories = new ArrayList<>();
+            for (Step step : steps) {
+                stories.add(new PodcastWriter.Story("Schritt " + step.number() + ": " + step.title(),
+                        PodcastWriter.cut(step.code().strip(), reading.sectionChars()), List.of()));
+            }
+            String about = "Das Programm „" + title + "“." + (overview.isEmpty() ? "" : " " + overview);
+            return new PodcastWriter.Material(about, stories, "Programm „" + title + "“",
+                    PodcastWriter.Format.PROGRAM).withStoryChars(reading.sectionChars()).withViews(views);
+        }
+    }
+
+    /**
+     * Ein Schritt des Ablaufdiagramms.
+     *
+     * @param number die Nummer am Block im Diagramm
+     * @param title  sein kurzer Titel
+     * @param code   die Quelltextzeilen, die der Block zusammenfasst
+     */
+    public record Step(int number, String title, String code) {
+        public Step {
+            title = title == null || title.isBlank() ? "Schritt " + number : title.strip();
+            code = code == null ? "" : code;
+        }
+    }
+
+    /** Der Schlüssel des Podcasts zu einem Programm; ohne Lesen, auch auf dem EDT. */
+    public static String programKey(AccessContext caller, String programId) {
+        return hash(VERSION + '\n' + caller.jobOwner() + "\nprogram\n" + Objects.requireNonNull(programId, "programId"));
+    }
+
+    /**
+     * Der Stand des Podcasts zu einem Programm; leer, solange nichts erzeugt ist oder wenn sich Schritte oder
+     * Zusammenhang seither geändert haben und kein Auftrag läuft. Er hat keine Bilder: das Diagramm ist das Bild.
+     */
+    public Optional<Podcast> programPodcast(AccessContext caller, Program program) {
+        return podcast(programKey(caller, program.id()), () -> Optional.of(program.material(reading.get())), false);
+    }
+
+    /** Der gesprochene Text des Programm-Podcasts, soweit geschrieben; leer ohne gültigen Podcast. */
+    public Optional<String> programTranscript(AccessContext caller, Program program) {
+        return programPodcast(caller, program).flatMap(podcast -> production.transcript(podcast.key()));
+    }
+
+    /**
+     * Startet den Podcast zu einem Programm oder setzt ihn fort; ein offener Auftrag desselben Podcasts ist die
+     * Antwort. Eine Fassung zu anderen Schritten fällt weg.
+     */
+    public JobStatus startProgram(AccessContext caller, Program program) {
+        Objects.requireNonNull(caller, "caller");
+        if (!available()) {
+            throw new IllegalStateException("Kein Chat-Modell oder keine Sprachausgabe eingerichtet");
+        }
+        if (program.steps().isEmpty()) {
+            throw new IllegalStateException("Das Diagramm hat keine nummerierten Schritte");
+        }
+        String key = programKey(caller, program.id());
+        PodcastWriter.Material material = program.material(reading.get());
+        String input = input(material);
+        synchronized (starting) {
+            JobStatus running = UpdatePodcasts.open(jobs, key);
+            if (running != null) {
+                return running;
+            }
+            production.store().delete(meta -> meta.key().equals(key) && !input.equals(meta.input()));
+            PodcastStore.Meta origin = new PodcastStore.Meta(key, null, null, null, null, input, List.of(), null,
+                    null, null, PROGRAM_AREA + program.id());
+            return jobs.submit(JobType.UPDATE_PODCAST, Jobs.ALL_SOURCES, null, null, caller.jobOwner(),
+                    Map.of(UpdatePodcasts.PODCAST_PARAMETER, key),
+                    JobTask.blocking(context -> production.run(context, origin, material)));
+        }
+    }
+
+    /**
+     * Was während Thema {@code topic} des Programm-Podcasts zu sehen ist: die Ansicht, die markierten Schritte (ihre
+     * Nummern im Diagramm) und sonst markierte Knoten. Leer ohne Plan. Liest die Ablage, nie auf dem EDT.
+     */
+    public Optional<Scene> programScene(AccessContext caller, Program program, int topic) {
+        Optional<PodcastPlan> plan = production.store().plan(programKey(caller, program.id()));
+        if (plan.isEmpty() || topic < 0 || topic >= plan.get().topics().size()) {
+            return Optional.empty();
+        }
+        return Optional.of(scene(plan.get().topics().get(topic), program));
+    }
+
+    /** {@link #programScene} ohne Lesen: Meldung n (ab 1) ist Schritt n−1 des Programms. */
+    static Scene scene(PodcastPlan.Topic topic, Program program) {
+        List<Integer> steps = new ArrayList<>();
+        for (int story : topic.stories()) {
+            if (story >= 1 && story <= program.steps().size()) {
+                steps.add(program.steps().get(story - 1).number());
+            }
+        }
+        return new Scene(topic.view(), steps, topic.marks());
+    }
+
+    /**
+     * Was der Bildschirm während eines Themas zeigt.
+     *
+     * @param view  die Ansicht ({@link PodcastWriter.View#name()}), {@code null} = die gerade gezeigte lassen
+     * @param steps die Nummern der Schritte, die markiert werden, in ihrer Reihenfolge
+     * @param marks Namen sonst markierter Knoten
+     */
+    public record Scene(String view, List<Integer> steps, List<String> marks) {
+        public Scene {
+            steps = List.copyOf(steps);
+            marks = List.copyOf(marks);
+        }
     }
 
     /** Bereich eines Buch-Podcasts in der Ablage: davor die Ordner-ID. */

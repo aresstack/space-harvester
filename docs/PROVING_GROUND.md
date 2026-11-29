@@ -117,6 +117,16 @@ Im Projektlauf ist das das Passwort des Benutzers, als der der Schritt läuft, a
 Testfall nimmt es aus `PlaybackOptions.variables`. Ergebnisse und Protokolle zeigen nur den Namen.
 Kann der Recorder das Feld nicht mehr prüfen (Element oder Tab weg), gilt es vorsichtshalber als Passwort. Fehlermeldungen
 der Wiedergabe ersetzen den Wert jeder `secret.*`-Variable durch ihren Namen.
+Auch der Seitenzustand (ARIA-Schnappschuss), den Playwright mit jeder folgenden Aktion aufnimmt, behält nichts davon:
+Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text zeigt (im Wert einer Zeile; in Namen wie
+einer Überschrift oder Zelle folgt das mit dem nächsten PR). Der Schritt, der ins Passwortfeld
+tippt, behält keinen Seitenzustand (Playwright nimmt ihn mitten im Tippen auf, eine Seite könnte dort einen Teil des
+Passworts zeigen). In einer Prüfung des Seitenzustands (`assertSnapshot`) wird das Passwort in einem Muster zu `.+`;
+gefunden wird es so, wie Playwright es schreibt: in YAML-Anführungszeichen, als Text im Muster oder als das Muster, das
+Playwright aus Ziffern und Einheiten rät (`convertToBestGuessRegex`, aus Playwright 1.62 übernommen in
+`recorder.AriaSecrets`). Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
+dass dort etwas steht. Nicht abgedeckt: Werte, die nie in ein Passwortfeld getippt wurden (etwa ein Einmalcode in einem
+normalen Textfeld); das kommt mit der Testsitzung (Auftrag 3).
 
 Pause: Playwright schaltet einen einmal angemeldeten Recorder im Programm-Modus nicht wieder ein (ein zweites
 `enableRecorder` registriert die Meldungen doppelt). `Recorder.pause()/resume()` lässt Meldungen daher auf Java-Seite

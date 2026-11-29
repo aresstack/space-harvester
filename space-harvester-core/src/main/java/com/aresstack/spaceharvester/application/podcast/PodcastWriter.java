@@ -93,6 +93,21 @@ public final class PodcastWriter {
             + "Metadaten reden: keine Anzahl von Seiten, keine Größen, Versionsnummern oder Zeitstempel. " + SPOKEN
             + " Antworte nur mit gültigem JSON, ohne Markdown.";
 
+    /**
+     * Der Erklär-Podcast eines Großrechner-Programms zu seinen Diagrammen (Angelo 28.11.2026): zwei Stimmen gehen das
+     * Programm von vorne bis hinten durch, Schritt für Schritt, während der Bildschirm die passende Ansicht zeigt und
+     * den besprochenen Schritt markiert.
+     */
+    static final String PROGRAM_STYLE = "Du schreibst einen lockeren deutschen Erklär-Podcast im Stil von NotebookLM: "
+            + "zwei Stimmen erklären gut gelaunt und unterhaltsam, wie ein Großrechner-Programm funktioniert, als "
+            + "würden sie Kolleginnen und Kollegen, die die Programmiersprache nicht kennen, durch das Programm führen. "
+            + "Auf dem Bildschirm läuft dazu ein Diagramm des Programms mit, und der Schritt, über den sie gerade "
+            + "sprechen, ist markiert. Sie erklären den fachlichen Zweck: wozu das Programm da ist, was jeder Schritt "
+            + "im Ablauf erreicht und warum, statt den Code Anweisung für Anweisung nachzuerzählen. Regeln: Nur Fakten "
+            + "aus dem Material, nichts erfinden, keine Namen von Personen. Keine Variablen- oder Feldnamen, keine "
+            + "Werte und keine Befehle vorlesen, außer sie tragen die fachliche Bedeutung; Programmnamen höchstens, "
+            + "wenn sie für die Einordnung nötig sind. " + SPOKEN + " Antworte nur mit gültigem JSON, ohne Markdown.";
+
     /** Wofür eine Folge entsteht: Neuigkeiten eines Updates, die Erklärung einer Seite oder eines Bereichs. */
     public enum Format {
         /** Was es Neues gibt: jede Meldung genau einmal, Reihenfolge nach Spannung. */
@@ -120,7 +135,22 @@ public final class PodcastWriter {
                         + "man den Bereich gut versteht: erst das Große und Ganze, dann die Einzelheiten.",
                 "erklären: das Wesentliche verständlich und mit Beispielen aus dem Material, statt alles aufzuzählen",
                 "Heute erklären wir, worum es in diesem Bereich geht.",
-                "Nennt eine Stelle nur, wenn sie beim Zurechtfinden hilft, und dann knapp. ", false, true);
+                "Nennt eine Stelle nur, wenn sie beim Zurechtfinden hilft, und dann knapp. ", false, true),
+        /**
+         * Wie ein Programm funktioniert, zu seinen Diagrammen (Angelo 28.11.2026): Einführung mit dem Zusammenhang
+         * (wer ruft es auf, was ruft es auf), dann jeder Schritt in seiner Reihenfolge, zuletzt ein Abschluss. Die KI
+         * wählt je Thema die Ansicht; es gibt keine Bilder, das Diagramm ist das Bild.
+         */
+        PROGRAM(PROGRAM_STYLE, "Programm zum Erklären", "Schritt", "Schritte", "Programm erklärt",
+                "Das erste Thema ist die Einführung: wozu das Programm da ist und wo es in der Kette steht (wer es "
+                        + "aufruft, welche Programme es aufruft, welche Daten es benutzt), am besten mit der Mindmap.",
+                "jeder Schritt kommt in genau einem Thema vor, und die Schritte kommen in ihrer Reihenfolge dran (1, "
+                        + "2, 3 …), nie springen. Ein Thema erzählt einen Schritt oder mehrere aufeinanderfolgende, "
+                        + "die fachlich zusammengehören.",
+                "im Ablauf erreichen und warum, anschaulich und mit Beispielen, statt den Code nachzuerzählen",
+                "Heute schauen wir uns an, wie dieses Programm funktioniert.",
+                "Sagt ruhig „hier oben“, „jetzt“ oder „im nächsten Schritt“, der Bildschirm zeigt die Stelle. ", true,
+                true);
 
         final String style;
         final String heading;
@@ -140,6 +170,19 @@ public final class PodcastWriter {
          * Space-Namen gehören nicht in den Sprechtext, die Stelle markiert die Leseansicht (Angelo 22.11.2026).
          */
         final boolean places;
+
+        /**
+         * Ob die Folge ein Programm erklärt: Schritte bleiben in ihrer Reihenfolge, jedes Thema hat eine Ansicht,
+         * beliebig viele Themen (keine feste Grenze, Angelo 26.11.2026) und keine Bilder.
+         */
+        boolean program() {
+            return this == PROGRAM;
+        }
+
+        /** Ob die Folge je Thema ein Bild bekommt; ein Programm-Podcast hat das Diagramm als Bild. */
+        public boolean pictures() {
+            return !program();
+        }
 
         Format(String style, String heading, String one, String many, String episode, String opening,
                String coverage, String content, String greeting, String place, boolean complete, boolean places) {
@@ -193,9 +236,16 @@ public final class PodcastWriter {
             }
             prompt.append('\n');
         }
+        if (format.program() && !material.views().isEmpty()) {
+            prompt.append("Ansichten, die der Bildschirm zeigen kann:\n");
+            for (View view : material.views()) {
+                prompt.append("- ").append(view.name()).append(": ").append(view.description()).append('\n');
+            }
+        }
         prompt.append("\n# AUFGABE\nPlane eine Folge \"").append(material.show() == null ? format.episode
-                        : material.show()).append("\": einen packenden Titel "
-                + "und 3 bis ").append(PodcastPlan.MAX_TOPICS).append(" Themen in Sendereihenfolge. ")
+                        : material.show()).append("\": einen packenden Titel und ")
+                .append(format.program() ? "eine Einführung, dann so viele Themen, wie die Schritte brauchen, "
+                        : "3 bis " + PodcastPlan.MAX_TOPICS + " Themen ").append("in Sendereihenfolge. ")
                 .append(format.opening).append(" Das letzte ist ein kurzer Abschluss. Dazwischen erzählt jedes Thema ")
                 .append(format == Format.NEWS ? "eine " : "einen ").append(format.one).append(" oder mehrere, die inhaltlich zusammenpassen; ")
                 .append(format.coverage).append(" title nennt den Inhalt, nie eine Anzahl. angle: ein Satz, was daran "
@@ -203,11 +253,20 @@ public final class PodcastWriter {
                 .append(format.many).append(", beim Einstieg und Abschluss leer.\nAntworte mit genau einem "
                 + "JSON-Objekt: {\"title\":\"...\","
                 + "\"topics\":[{\"title\":\"...\",\"angle\":\"ein Satz\",\"energy\":0.5,\"stories\":[1]}]}");
+        if (format.program() && !material.views().isEmpty()) {
+            prompt.append("\nJedes Thema hat zusätzlich view: die Ansicht, die während des Themas zu sehen ist, genau "
+                    + "einer der Namen unter „Ansichten“; wähle für jedes Thema die, mit der man es am besten versteht "
+                    + "(für Schritte meist die Ansicht mit den nummerierten Schritten). Und marks: Namen von Knoten, die "
+                    + "in dieser Ansicht markiert werden sollen, wenn das Thema keine Schritte hat (etwa aufgerufene "
+                    + "Programme), sonst leer. Beispiel eines Themas: {\"title\":\"...\",\"angle\":\"...\","
+                    + "\"energy\":0.5,\"stories\":[],\"view\":\"").append(material.views().get(0).name())
+                    .append("\",\"marks\":[]}");
+        }
         List<String> repairs = new ArrayList<>();
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
                 PodcastPlan plan = readOutline(model.complete(format.style, prompt.toString()), stories.size(),
-                        format.complete, repairs);
+                        format, material.views(), repairs);
                 if (plan != null) {
                     return plan;
                 }
@@ -235,6 +294,17 @@ public final class PodcastWriter {
 
     /** @param complete ob jede Meldung vorkommen muss; sonst dürfen unwichtige Teile fehlen (Erklär-Podcast) */
     static PodcastPlan readOutline(String answer, int storyCount, boolean complete, List<String> repairs) {
+        return readOutline(answer, storyCount, complete ? Format.NEWS : Format.EXPLAINER, List.of(), repairs);
+    }
+
+    /**
+     * @param format bestimmt, ob jede Meldung vorkommen muss und ob es ein Programm-Podcast ist (Schritte in ihrer
+     *               Reihenfolge, Ansicht je Thema, keine feste Zahl an Themen)
+     * @param views  die Ansichten, die ein Thema wählen darf; eine unbekannte fällt weg
+     */
+    static PodcastPlan readOutline(String answer, int storyCount, Format format, List<View> views,
+                                   List<String> repairs) {
+        boolean complete = format.complete;
         JsonNode root = json(answer);
         if (root == null || !root.path("topics").isArray()) {
             return null;
@@ -254,13 +324,17 @@ public final class PodcastWriter {
                     stories.add(story);
                 }
             }
+            String view = format.program() ? view(text(node, "view"), views, repairs) : null;
             topics.add(new Topic(title, text(node, "angle"), node.path("energy").asDouble(0.5), strings(node,
-                    "points"), stories));
+                    "points"), stories, view, format.program() ? strings(node, "marks") : List.of()));
         }
         if (topics.isEmpty()) {
             return null;
         }
-        if (topics.size() > PodcastPlan.MAX_TOPICS) {
+        if (format.program()) {
+            topics = inOrder(topics, repairs);
+        }
+        if (!format.program() && topics.size() > PodcastPlan.MAX_TOPICS) {
             repairs.add("Grobübersicht: " + topics.size() + " Themen auf " + PodcastPlan.MAX_TOPICS + " gekürzt");
             List<Topic> kept = new ArrayList<>(topics.subList(0, PodcastPlan.MAX_TOPICS - 1));
             kept.add(topics.get(topics.size() - 1)); // der Abschluss bleibt
@@ -276,9 +350,117 @@ public final class PodcastWriter {
         }
         if (complete && !missing.isEmpty()) {
             repairs.add("Grobübersicht: Meldungen " + missing + " ergänzt");
-            topics = withMissing(topics, missing);
+            topics = format.program() ? withMissingSteps(topics, missing, views) : withMissing(topics, missing);
         }
         return new PodcastPlan(text(root, "title"), topics, repairs);
+    }
+
+    /** Die gewählte Ansicht, wenn es sie gibt (Groß-/Kleinschreibung egal), sonst {@code null}. */
+    static String view(String chosen, List<View> views, List<String> repairs) {
+        if (views.isEmpty()) {
+            return chosen.isBlank() ? null : chosen;
+        }
+        for (View view : views) {
+            if (view.name().equalsIgnoreCase(chosen.strip())) {
+                return view.name();
+            }
+        }
+        if (!chosen.isBlank()) {
+            repairs.add("Grobübersicht: unbekannte Ansicht \"" + chosen + "\" übergangen");
+        }
+        return null;
+    }
+
+    /**
+     * Die Schritte in ihrer Reihenfolge (Angelo 28.11.2026: „die Schritte wirklich durchgeht, 1, 2, 3“): Themen mit
+     * Schritten werden nach ihrem ersten Schritt sortiert und ihre Schritte aufsteigend; Themen ohne Schritte
+     * (Einführung, Abschluss, Überblicke dazwischen) behalten ihren Platz.
+     */
+    static List<Topic> inOrder(List<Topic> topics, List<String> repairs) {
+        List<Topic> withSteps = new ArrayList<>();
+        for (Topic topic : topics) {
+            if (!topic.stories().isEmpty()) {
+                withSteps.add(topic.withStories(topic.stories().stream().sorted().toList()));
+            }
+        }
+        List<Topic> sorted = new ArrayList<>(withSteps);
+        sorted.sort(java.util.Comparator.comparingInt(topic -> topic.stories().get(0)));
+        // Verschränkte Themen ([1,3] und [2,4]) zusammenlegen, damit die Schritte über alle Themen aufsteigend laufen
+        List<Topic> merged = new ArrayList<>();
+        for (Topic topic : sorted) {
+            Topic last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+            if (last != null && topic.stories().get(0) < last.stories().get(last.stories().size() - 1)) {
+                java.util.TreeSet<Integer> union = new java.util.TreeSet<>(last.stories());
+                union.addAll(topic.stories());
+                merged.set(merged.size() - 1, last.withStories(List.copyOf(union)));
+            } else {
+                merged.add(topic);
+            }
+        }
+        List<Topic> result = new ArrayList<>();
+        int next = 0;
+        boolean changed = merged.size() != withSteps.size();
+        for (Topic topic : topics) {
+            if (topic.stories().isEmpty()) {
+                result.add(topic);
+            } else if (next < merged.size()) {
+                Topic placed = merged.get(next++);
+                changed |= !placed.equals(topic);
+                result.add(placed);
+            }
+        }
+        if (changed) {
+            repairs.add("Grobübersicht: Schritte in ihre Reihenfolge gebracht");
+        }
+        return result;
+    }
+
+    /**
+     * Vergessene Schritte eines Programm-Podcasts: jeder als eigenes Thema an seinem Platz in der Reihenfolge (vor dem
+     * ersten Thema mit einem späteren Schritt, sonst vor dem Abschluss), mit der Ansicht der Schritte daneben.
+     */
+    static List<Topic> withMissingSteps(List<Topic> topics, List<Integer> missing, List<View> views) {
+        List<Topic> result = new ArrayList<>(topics);
+        String fallback = views.isEmpty() ? null : views.get(0).name();
+        steps:
+        for (int step : missing) {
+            int at = result.size() >= 2 ? result.size() - 1 : result.size();
+            for (int i = 0; i < result.size(); i++) {
+                List<Integer> stories = result.get(i).stories();
+                if (stories.isEmpty()) {
+                    continue;
+                }
+                if (stories.get(0) < step && step < stories.get(stories.size() - 1)) {
+                    // mitten in einem Thema ([1,3] ohne 2): dort einreihen, sonst käme er nach Schritt 3
+                    java.util.TreeSet<Integer> with = new java.util.TreeSet<>(stories);
+                    with.add(step);
+                    result.set(i, result.get(i).withStories(List.copyOf(with)));
+                    continue steps;
+                }
+                if (stories.get(0) > step) {
+                    at = i;
+                    break;
+                }
+            }
+            result.add(at, new Topic("Schritt " + step, "", 0.5, List.of(), List.of(step),
+                    stepView(result, at, fallback), List.of()));
+        }
+        return result;
+    }
+
+    /** Die Ansicht des nächsten (sonst vorigen) Themas mit Schritten, sonst {@code fallback}. */
+    private static String stepView(List<Topic> topics, int from, String fallback) {
+        for (int i = from; i < topics.size(); i++) {
+            if (!topics.get(i).stories().isEmpty() && topics.get(i).view() != null) {
+                return topics.get(i).view();
+            }
+        }
+        for (int i = Math.min(from, topics.size()) - 1; i >= 0; i--) {
+            if (!topics.get(i).stories().isEmpty() && topics.get(i).view() != null) {
+                return topics.get(i).view();
+            }
+        }
+        return fallback;
     }
 
     /** Vergessene Meldungen: je eine als Thema vor dem Abschluss, bei vollem Plan an das letzte mittlere Thema. */
@@ -303,6 +485,21 @@ public final class PodcastWriter {
     /** Ein Einstieg, je Meldung ein Thema (gebündelt, wenn es mehr sind als Platz), ein Abschluss. */
     static PodcastPlan fallbackOutline(Material material, List<String> repairs) {
         List<Topic> topics = new ArrayList<>();
+        if (material.format().program()) {
+            // Einführung mit der ersten Ansicht (Überblick), je Schritt ein Thema mit der letzten (den Schritten).
+            List<View> views = material.views();
+            String overview = views.isEmpty() ? null : views.get(0).name();
+            String steps = views.isEmpty() ? null : views.get(views.size() - 1).name();
+            topics.add(new Topic("Einführung", "Wozu das Programm da ist und wo es steht", 0.6, List.of(), List.of(),
+                    overview, List.of()));
+            for (int i = 0; i < material.stories().size(); i++) {
+                topics.add(new Topic(material.stories().get(i).title(), "", 0.5, List.of(), List.of(i + 1), steps,
+                        List.of()));
+            }
+            topics.add(new Topic("Abschluss", "Was man mitnehmen sollte", 0.4, List.of(), List.of(), overview,
+                    List.of()));
+            return new PodcastPlan(null, topics, repairs);
+        }
         topics.add(new Topic("Einstieg", "Worum es heute geht", 0.6, List.of(), List.of()));
         int slots = PodcastPlan.MAX_TOPICS - 2;
         List<Story> stories = material.stories();
@@ -427,6 +624,11 @@ public final class PodcastWriter {
         if (last) {
             prompt.append("Das ist der letzte Abschnitt: verabschiedet euch kurz.\n");
         }
+        if (topic.view() != null) {
+            prompt.append("Auf dem Bildschirm ist dabei die Ansicht „").append(topic.view()).append("“ zu sehen")
+                    .append(topic.stories().isEmpty() ? "" : ", der besprochene Schritt ist markiert")
+                    .append("; ihr dürft darauf Bezug nehmen.\n");
+        }
         prompt.append("Beiträge in dieser Reihenfolge:\n");
         for (Beat beat : segment.beats()) {
             prompt.append("- ").append(name(beat.speaker(), voices)).append(": ").append(beat.intent()).append('\n');
@@ -549,8 +751,9 @@ public final class PodcastWriter {
      *                   (Seiten-Podcast: die Einstellung „Podcast – Lesen“, sonst {@link #MAX_STORY_CHARS})
      */
     public record Material(String overview, List<Story> stories, String scope, Format format, String show,
-                           int storyChars) {
+                           int storyChars, List<View> views) {
         public Material {
+            views = views == null ? List.of() : List.copyOf(views);
             overview = overview == null ? "" : overview;
             stories = List.copyOf(stories);
             format = format == null ? Format.NEWS : format;
@@ -558,6 +761,11 @@ public final class PodcastWriter {
             if (storyChars < 1) {
                 throw new IllegalArgumentException("storyChars muss mindestens 1 sein");
             }
+        }
+
+        public Material(String overview, List<Story> stories, String scope, Format format, String show,
+                        int storyChars) {
+            this(overview, stories, scope, format, show, storyChars, List.of());
         }
 
         public Material(String overview, List<Story> stories, String scope, Format format, String show) {
@@ -570,12 +778,17 @@ public final class PodcastWriter {
 
         /** Dasselbe Material für die Sendung {@code show}. */
         public Material withShow(String show) {
-            return new Material(overview, stories, scope, format, show, storyChars);
+            return new Material(overview, stories, scope, format, show, storyChars, views);
         }
 
         /** Dasselbe Material, von jeder Meldung bis zu {@code chars} Zeichen an das Modell. */
         public Material withStoryChars(int chars) {
-            return new Material(overview, stories, scope, format, show, chars);
+            return new Material(overview, stories, scope, format, show, chars, views);
+        }
+
+        /** Dasselbe Material mit den Ansichten, die ein Thema wählen darf (Programm-Podcast). */
+        public Material withViews(List<View> views) {
+            return new Material(overview, stories, scope, format, show, storyChars, views);
         }
 
         /** Neuigkeiten eines Updates. */
@@ -642,6 +855,19 @@ public final class PodcastWriter {
         }
     }
 
+    /**
+     * Eine Ansicht, die der Bildschirm während eines Themas zeigen kann (Programm-Podcast).
+     *
+     * @param name        wie Plan und Anzeige sie nennen, etwa „Mindmap“
+     * @param description was man darin sieht, für die Planung
+     */
+    public record View(String name, String description) {
+        public View {
+            Objects.requireNonNull(name, "name");
+            description = description == null ? "" : description.strip();
+        }
+    }
+
     /** Die Namen der beiden Stimmen, wie sie sich im Gespräch nennen. */
     public record Voices(String host, String cohost) {
         public Voices {
@@ -681,10 +907,15 @@ public final class PodcastWriter {
         List<Story> stories = material.stories(topic);
         StringBuilder text = new StringBuilder("\n# MATERIAL DIESES THEMAS").append(material.describe()).append('\n');
         if (stories.isEmpty()) {
-            if (topicIndex == 0 && !material.overview().isBlank()) {
+            if ((topicIndex == 0 || material.format().program()) && !material.overview().isBlank()) {
                 text.append("Überblick: ").append(cut(flat(material.overview()), 1200)).append('\n');
             }
-            text.append(topicIndex == 0 ? "Macht neugierig auf die folgenden Themen, ohne sie schon zu erzählen.\n"
+            text.append(material.format().program() && topicIndex > 0 && topicIndex < plan.topics().size() - 1
+                    ? "Gebt einen Überblick, ohne einzelne Schritte schon im Detail zu erzählen.\n"
+                    : topicIndex == 0 ? (material.format().program() ? "Erklärt, wozu das Programm da ist und wo es in "
+                    + "der Kette steht: wer es aufruft, welche Programme es selbst aufruft und welche Daten es "
+                    + "benutzt. Macht neugierig auf die Schritte, ohne sie schon zu erzählen.\n"
+                    : "Macht neugierig auf die folgenden Themen, ohne sie schon zu erzählen.\n")
                     : "Rundet die Folge ab: nennt zu jedem Thema der Folge in einem Halbsatz konkret, was man "
                     + "mitnehmen sollte, ohne allgemeine Worte wie Effizienz oder Struktur.\n");
             if (topicIndex > 0) {

@@ -91,11 +91,17 @@ public class BrowserAccessServiceTest {
         assertEquals(Collections.singletonList("www.new.example"), allowed);
     }
 
+    /**
+     * The question only comes in whitelist mode, where everything not allowed is forbidden anyway: it offers no
+     * "always forbid", whose blacklist entry would not apply there and the next visit would ask again.
+     */
     @Test
-    public void alwaysForbidPersistsAndBlocks() {
+    public void theWhitelistQuestionOffersNoAlwaysForbidAndRemembersNoRefusal() {
         assertBlocked(service(config(false, null, null), ApprovalDecision.Outcome.REJECTED_ALWAYS),
                 "https://bad.example/");
-        assertEquals(Collections.singletonList("bad.example"), blocked);
+        assertTrue(asked.get(0).offersAlways());
+        assertFalse(asked.get(0).offersAlwaysForbid());
+        assertTrue("nothing goes into a list that does not apply", blocked.isEmpty());
     }
 
     @Test
@@ -139,16 +145,36 @@ public class BrowserAccessServiceTest {
         assertEquals(java.util.Collections.singletonList("intern:other.example"), allowed);
     }
 
+    /** Angelo 28.11.2026: only the list of the chosen mode applies; the other one stays stored but has no effect. */
+    @Test
+    public void onlyTheListOfTheChosenModeApplies() throws Exception {
+        BrowserAccessConfig whitelistMode = config(false, "intranet.example", "intranet.example, other.example");
+        assertEquals(BrowserAccessPolicy.Verdict.ALLOWED,
+                BrowserAccessService.policyOf(whitelistMode).decide("https://intranet.example/"));
+        assertEquals("not on the whitelist: asked, the stored blacklist does not apply",
+                BrowserAccessPolicy.Verdict.UNKNOWN,
+                BrowserAccessService.policyOf(whitelistMode).decide("https://other.example/"));
+
+        BrowserAccessConfig blacklistMode = config(true, "bad.example", "bad.example");
+        assertEquals(BrowserAccessPolicy.Verdict.BLOCKED,
+                BrowserAccessService.policyOf(blacklistMode).decide("https://bad.example/"));
+        assertEquals(BrowserAccessPolicy.Verdict.ALLOWED,
+                BrowserAccessService.policyOf(blacklistMode).decide("https://public.example/"));
+    }
+
     @Test
     public void refusesOnlyWhatTheBlockListRefusesAndNeverAsks() {
-        BrowserAccessService service = service(config(false, "example.org", "blocked.example, *.blocked.example"),
+        // The blacklist applies in its mode (allow by default); a whitelist mode asks instead of refusing.
+        BrowserAccessService service = service(config(true, "example.org", "blocked.example, *.blocked.example"),
                 ApprovalDecision.Outcome.APPROVED);
         assertTrue(service.refuses(chat, "https://blocked.example/a"));
         assertTrue("a subdomain rule of the block list", service.refuses(chat, "https://www.blocked.example/a"));
         assertTrue("no host, nothing to admit", service.refuses(chat, "not a url"));
         assertFalse(service.refuses(chat, "https://example.org/a"));
-        assertFalse("an unknown site is asked about only when it is opened",
-                service.refuses(chat, "https://unknown.example/a"));
+        assertFalse("an unknown site is not refused", service.refuses(chat, "https://unknown.example/a"));
+        assertFalse("whitelist mode: an unknown site is asked about only when it is opened",
+                service(config(false, "example.org", "blocked.example"), ApprovalDecision.Outcome.APPROVED)
+                        .refuses(chat, "https://unknown.example/a"));
         assertTrue(asked.isEmpty());
     }
 

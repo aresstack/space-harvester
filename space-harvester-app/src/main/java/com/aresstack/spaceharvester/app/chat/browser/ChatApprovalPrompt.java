@@ -14,7 +14,7 @@ import java.util.logging.Logger;
 
 /**
  * Übernommen aus {@code ChatApprovalPrompt} des Enterprise AI Client. Tool approvals in the chat: an {@code ASK} call shows an amber bubble with "Bestätigen"/"Abbrechen" in the transcript
- * (four answers including "Immer erlauben"/"Immer verbieten" when the request offers remembered answers)
+ * (with remembered answers also "Immer erlauben" and, where the request offers it, "Immer verbieten")
  * while the tool thread waits. The first answer wins; timeout, an interrupted turn or a missing surface end the
  * question without execution, and the bubble then shows that outcome. The question carries only the request's
  * description (tool, action, scope), never argument values.
@@ -34,11 +34,12 @@ public final class ChatApprovalPrompt implements ApprovalPromptPort {
     /** Where the question appears. Only on the EDT. */
     public interface Surface {
         /**
-         * Shows the question; {@code answer} gets the first click. With {@code offersAlways} the surface also offers
-         * {@link ApprovalDecision.Outcome#APPROVED_ALWAYS} and {@link ApprovalDecision.Outcome#REJECTED_ALWAYS};
-         * otherwise only {@link ApprovalDecision.Outcome#APPROVED} and {@link ApprovalDecision.Outcome#REJECTED}.
+         * Shows the question; {@code answer} gets the first click. Always {@link ApprovalDecision.Outcome#APPROVED}
+         * and {@link ApprovalDecision.Outcome#REJECTED}; with {@code offersAlways} also
+         * {@link ApprovalDecision.Outcome#APPROVED_ALWAYS}, with {@code offersAlwaysForbid} also
+         * {@link ApprovalDecision.Outcome#REJECTED_ALWAYS}.
          */
-        Handle show(String title, String description, boolean offersAlways,
+        Handle show(String title, String description, boolean offersAlways, boolean offersAlwaysForbid,
                     Consumer<ApprovalDecision.Outcome> answer);
     }
 
@@ -66,7 +67,7 @@ public final class ChatApprovalPrompt implements ApprovalPromptPort {
             uiExecutor.execute(() -> {
                 try {
                     shown.complete(surface.show(TITLE, request.description(), request.offersAlways(),
-                            answer::complete));
+                            request.offersAlwaysForbid(), answer::complete));
                 } catch (RuntimeException e) {
                     shown.completeExceptionally(e);
                     answer.completeExceptionally(e);
@@ -77,7 +78,7 @@ public final class ChatApprovalPrompt implements ApprovalPromptPort {
         }
         ApprovalDecision.Outcome outcome;
         try {
-            outcome = sanitize(answer.get(timeoutMillis, TimeUnit.MILLISECONDS), request.offersAlways());
+            outcome = sanitize(answer.get(timeoutMillis, TimeUnit.MILLISECONDS), request);
         } catch (TimeoutException e) {
             outcome = ApprovalDecision.Outcome.TIMEOUT;
         } catch (InterruptedException e) {
@@ -101,12 +102,10 @@ public final class ChatApprovalPrompt implements ApprovalPromptPort {
     }
 
     /** Only clicks the surface may offer count; anything else is a rejection. */
-    private static ApprovalDecision.Outcome sanitize(ApprovalDecision.Outcome click, boolean offersAlways) {
-        if (click == ApprovalDecision.Outcome.APPROVED) {
-            return click;
-        }
-        if (offersAlways && (click == ApprovalDecision.Outcome.APPROVED_ALWAYS
-                || click == ApprovalDecision.Outcome.REJECTED_ALWAYS)) {
+    private static ApprovalDecision.Outcome sanitize(ApprovalDecision.Outcome click, ApprovalRequest request) {
+        if (click == ApprovalDecision.Outcome.APPROVED
+                || request.offersAlways() && click == ApprovalDecision.Outcome.APPROVED_ALWAYS
+                || request.offersAlwaysForbid() && click == ApprovalDecision.Outcome.REJECTED_ALWAYS) {
             return click;
         }
         return ApprovalDecision.Outcome.REJECTED;

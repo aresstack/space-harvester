@@ -28,9 +28,10 @@ class BrowserSettingsTest {
     });
 
     @Test
-    void withoutValuesExternBlocksAndSearchesWithDuckDuckGoAndInternHasNoSearch() {
+    void withoutValuesExternAllowsAndSearchesWithDuckDuckGoAndInternBlocksWithoutSearch() {
         BrowserAccessConfig config = settings.load();
-        assertThat(config.profile(BrowserProfile.EXTERNAL).allowByDefault()).isFalse();
+        assertThat(config.profile(BrowserProfile.EXTERNAL).allowByDefault()).isTrue();
+        assertThat(config.profile(BrowserProfile.INTERNAL).allowByDefault()).isFalse();
         assertThat(config.profile(BrowserProfile.EXTERNAL).searchUrls())
                 .containsExactly(BrowserSettings.DEFAULT_EXTERNAL_SEARCH);
         assertThat(config.profile(BrowserProfile.INTERNAL).searchUrls()).isEmpty();

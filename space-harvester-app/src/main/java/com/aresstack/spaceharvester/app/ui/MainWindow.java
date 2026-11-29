@@ -421,6 +421,8 @@ public final class MainWindow implements AppContext.Navigator {
             return new com.aresstack.spaceharvester.app.ui.deck.visual.DiagramLabels.Target(
                     runtime.workspace().aiChat(use), model, null, budget, null, settings.ai().parallel());
         });
+        // Diagramm-Podcast (Angelo 28.11.2026): derselbe Erklär-Podcast wie bei den Seiten, mit dem Programm als Stoff.
+        com.aresstack.spaceharvester.app.ui.deck.visual.VisualAction.podcasts(new ProgramPodcastPort(context));
         statusView = new StatusView(context);
         sources = new SourcesView(context);
         content = new ContentView(context);

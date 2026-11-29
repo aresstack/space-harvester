@@ -9,6 +9,7 @@ public final class ApprovalRequest {
     private final String toolName;
     private final ApprovalTarget target;
     private final boolean offersAlways;
+    private final boolean offersAlwaysForbid;
 
     public ApprovalRequest(String toolName, ApprovalTarget target) {
         this(toolName, target, false);
@@ -19,6 +20,16 @@ public final class ApprovalRequest {
      *                     ({@link ApprovalDecision.Outcome#APPROVED_ALWAYS}, {@link ApprovalDecision.Outcome#REJECTED_ALWAYS})
      */
     public ApprovalRequest(String toolName, ApprovalTarget target, boolean offersAlways) {
+        this(toolName, target, offersAlways, offersAlways);
+    }
+
+    /**
+     * @param offersAlways       whether the prompt may offer "always allow"
+     * @param offersAlwaysForbid whether it may also offer "always forbid" (only with {@code offersAlways}); a question
+     *                           that is only asked where everything not allowed is forbidden anyway has nothing to
+     *                           remember a refusal in
+     */
+    public ApprovalRequest(String toolName, ApprovalTarget target, boolean offersAlways, boolean offersAlwaysForbid) {
         if (toolName == null || toolName.trim().isEmpty() || target == null) {
             throw new IllegalArgumentException("toolName and target must not be empty");
         }
@@ -26,11 +37,17 @@ public final class ApprovalRequest {
         this.toolName = toolName.trim();
         this.target = target;
         this.offersAlways = offersAlways;
+        this.offersAlwaysForbid = offersAlways && offersAlwaysForbid;
     }
 
     /** Whether the prompt may offer remembered answers in addition to once/cancel. */
     public boolean offersAlways() {
         return offersAlways;
+    }
+
+    /** Whether the prompt may offer "always forbid" ({@link ApprovalDecision.Outcome#REJECTED_ALWAYS}). */
+    public boolean offersAlwaysForbid() {
+        return offersAlwaysForbid;
     }
 
     /** Unique id; a decision counts only for the request with this id. */

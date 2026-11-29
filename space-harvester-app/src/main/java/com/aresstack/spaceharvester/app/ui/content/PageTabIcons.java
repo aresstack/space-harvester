@@ -10,7 +10,7 @@ import java.awt.Graphics2D;
  * Symbole der Seitenreiter in der Werkzeugleiste unten (der Name steht im Tooltip): wo es passt, die Glyphen des
  * Comic-Baukastens, sonst eigene im selben Strich.
  */
-final class PageTabIcons {
+public final class PageTabIcons {
 
     private PageTabIcons() {
     }
@@ -24,7 +24,7 @@ final class PageTabIcons {
      * Podcast-Ansicht (bisher „Text“): der Kopfhörer. Der gefilterte Text zum Anhören, mit dem Podcast der Seite
      * (Angelo 23.11.2026: „dann weiß man, dass das so eine gefilterte Ansicht ist, die sich zum Anhören eignet“).
      */
-    static Icon text() {
+    public static Icon text() {
         return new StrokeIcon() {
             @Override
             protected void paint(Graphics2D g2) {

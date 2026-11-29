@@ -69,7 +69,12 @@ public final class BrowserSettings implements BrowserPolicyStore, ChangeApproval
 
     private BrowserAccessConfig profile(BrowserProfile profile, String searchDefault) {
         String search = store.get(profile.searchKey());
-        return new BrowserAccessConfig(BrowserAccessConfig.isAllowMode(store.get(profile.modeKey())),
+        String mode = store.get(profile.modeKey());
+        // Ohne gespeicherten Modus (Angelo 28.11.2026): Extern erlaubt alles außer der Blacklist, Intern erlaubt nur
+        // die Whitelist und fragt bei jeder anderen Seite. Beides ist in den Einstellungen umstellbar.
+        boolean allowByDefault = mode == null || mode.isBlank() ? profile == BrowserProfile.EXTERNAL
+                : BrowserAccessConfig.isAllowMode(mode);
+        return new BrowserAccessConfig(allowByDefault,
                 BrowserAccessConfig.split(store.get(profile.allowKey())),
                 BrowserAccessConfig.split(store.get(profile.blockKey())),
                 BrowserAccessConfig.splitUrls(search == null || search.isBlank() ? searchDefault : search), null);
