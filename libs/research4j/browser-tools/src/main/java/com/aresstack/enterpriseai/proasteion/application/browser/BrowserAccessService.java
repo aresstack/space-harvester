@@ -17,9 +17,11 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * Enforces the browser access policy of the chat's active profile (issue #141, Intern or Extern): the block list always wins, the allow list passes, and an
- * unknown host is either allowed (mode allow) or the user is asked with four answers (once, always allow, always
- * forbid, cancel). "Always" answers are persisted for the exact host through the {@link BrowserPolicyStore}.
+ * Enforces the browser access policy of the chat's active profile (issue #141, Intern or Extern). Only the list of the
+ * chosen mode applies (Angelo 28.11.2026): in blacklist mode everything passes except the block list; in whitelist mode
+ * the allow list passes and the user is asked about any other host with three answers (once, always allow, cancel).
+ * There is no "always forbid" there: everything not on the whitelist is forbidden anyway, and a refusal remembered in
+ * the blacklist would not apply. "Always allow" is persisted for the exact host through the {@link BrowserPolicyStore}.
  * {@link #admit} may block the calling (tool) thread while the user decides; it never runs on the UI thread.
  */
 public final class BrowserAccessService implements BrowserAccessGuard {
@@ -99,7 +101,7 @@ public final class BrowserAccessService implements BrowserAccessGuard {
         }
         ApprovalRequest request = new ApprovalRequest(TOOL_NAME,
                 new ApprovalTarget("open", null, host, null, host + " möchte geöffnet werden (Profil "
-                        + profile.label() + "): " + url), true);
+                        + profile.label() + "): " + url), true, false);
         ApprovalPromptPort port = prompt.get();
         ApprovalDecision decision;
         try {
@@ -114,11 +116,8 @@ public final class BrowserAccessService implements BrowserAccessGuard {
             case APPROVED:
                 return;
             case APPROVED_ALWAYS:
-                remember(profile, true, host);
+                rememberAllowed(profile, host);
                 return;
-            case REJECTED_ALWAYS:
-                remember(profile, false, host);
-                throw blocked(host);
             default:
                 throw notApproved(host);
         }
@@ -136,13 +135,9 @@ public final class BrowserAccessService implements BrowserAccessGuard {
     }
 
     /** Persists the answer; a failed write still applies the answer to this call. */
-    private void remember(BrowserProfile profile, boolean allow, String host) {
+    private void rememberAllowed(BrowserProfile profile, String host) {
         try {
-            if (allow) {
-                store.allow(profile, host);
-            } else {
-                store.block(profile, host);
-            }
+            store.allow(profile, host);
         } catch (IOException | RuntimeException ignored) {
             // The decision holds for this navigation; the user can add the rule in Einstellungen > Browser.
         }

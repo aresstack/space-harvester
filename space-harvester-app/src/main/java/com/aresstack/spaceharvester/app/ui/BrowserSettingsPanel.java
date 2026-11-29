@@ -43,10 +43,11 @@ public final class BrowserSettingsPanel {
     static final String SEARCH_WINDOW_HINT = "Nur Google sucht in einem eigenen Browser: zeigt dessen Fenster (etwa um "
             + "eine Sicherheitsabfrage zu lösen). Gilt ab seinem nächsten Start.";
     static final String NOTE = "Jeder Chat nutzt das Profil Extern oder Intern (Umschalter im Menü am Pfeil der "
-            + "Weltkugel, Standard Extern). Extern erlaubt standardmäßig, Intern blockiert standardmäßig; die beim Chat eingegebene "
-            + "interne Suchseite steht von selbst auf der Whitelist von Intern. Bei „Standardmäßig blockieren“ fragt der Chat bei unbekannten Websites "
-            + "nach: Einmal erlauben, Immer erlauben, Immer verbieten oder Abbrechen. „Immer“ trägt den Host in das "
-            + "aktive Profil ein. Auch das Ziel einer Weiterleitung wird geprüft.";
+            + "Weltkugel, Standard Extern). Extern erlaubt standardmäßig, Intern blockiert standardmäßig; die beim "
+            + "Chat eingegebene interne Suchseite steht von selbst auf der Whitelist von Intern. Bei „Standardmäßig "
+            + "blockieren“ fragt der Chat bei Websites außerhalb der Whitelist nach: Einmal erlauben, Immer erlauben "
+            + "oder Abbrechen. „Immer erlauben“ trägt den Host in die Whitelist des aktiven Profils ein. Auch das Ziel "
+            + "einer Weiterleitung wird geprüft.";
 
     /** Überschrift der Browserwahl. */
     public static final String ENGINE_HEADING = "Browser des Chats";
