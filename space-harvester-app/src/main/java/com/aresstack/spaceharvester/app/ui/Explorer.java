@@ -896,12 +896,13 @@ public final class Explorer {
         tree.getSelectionModel().setSelectionMode(
                 javax.swing.tree.TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         tree.addTreeSelectionListener(e -> {
-            // Das Kästchen zeigt immer den wirklichen Stand, auch während eines Abgleichs.
-            paintSelectAll();
             // Während eines Abgleichs stellt der Baum die Auswahl selbst wieder her; die Mitte sieht nichts davon.
             if (!merging) {
                 selectionChanged();
             }
+            // Das Kästchen zeigt immer den wirklichen Stand, auch während eines Abgleichs; erst nach selectionChanged,
+            // das gemerkte Bereiche der Suche verwerfen kann.
+            paintSelectAll();
             // Die Favoritenliste zeigt, welcher Favorit gerade geöffnet bzw. im Baum gewählt ist.
             favorites.markCurrent();
         });
