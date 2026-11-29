@@ -43,6 +43,7 @@ import com.aresstack.spaceharvester.provingground.model.TestSuite;
 import com.aresstack.spaceharvester.provingground.player.StepResult;
 import com.aresstack.spaceharvester.provingground.run.CaseRunResult;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
+import com.aresstack.spaceharvester.provingground.run.StoredSecrets;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
 import com.aresstack.spaceharvester.provingground.store.WebsiteLibrary;
@@ -1498,8 +1499,103 @@ public final class ProvingGroundWorkspace extends JPanel {
                 : failed + " von " + result.cases().size() + " Testfällen fehlgeschlagen",
                 result.passed() ? StatusNote.Tone.PLAIN : StatusNote.Tone.ERROR, null, null));
         lastRun = result.render() + "\nTraces und Bildschirmfotos: " + output;
+        offerCleaning(result.cases().stream().filter(c -> !c.secretChecks().isEmpty()).toList());
         selected();
         tree.repaint();
+    }
+
+    /** Text des Knopfs in der Meldung zu gespeicherten Prüfungen mit Passwort. */
+    static final String CLEAN = "Bereinigen";
+
+    /**
+     * Gespeicherte Prüfungen des Seitenzustands, die ein Passwort enthalten (aufgenommen vor #1836): die Meldung nennt
+     * die Schritte, nie den Wert; „Bereinigen“ ersetzt auf Klick. Ohne Klick bleibt die Datei, wie sie ist.
+     */
+    private void offerCleaning(List<CaseRunResult> affected) {
+        if (affected.isEmpty()) {
+            return;
+        }
+        String text = String.join(" · ", affected.stream()
+                .map(c -> StoredSecrets.notice(c.name(), c.secretChecks())).toList());
+        status.show(new StatusNote(text, StatusNote.Tone.WARNING, CLEAN, () -> clean(affected)));
+    }
+
+    /**
+     * Bereinigt die Prüfungen wie der Recorder heute (Passwörter aus dem Tresor, nur im Speicher). Bleibt danach etwas,
+     * fragt es je Testfall nach dem Entfernen der Prüfung und nennt die Schritte; ohne Ja ändert sich die Datei nicht.
+     */
+    private void clean(List<CaseRunResult> affected) {
+        Path base = directory;
+        TestProject current = project;
+        if (base == null || current == null) {
+            return;
+        }
+        io.execute(() -> {
+            List<String> done = new ArrayList<>();
+            for (CaseRunResult result : affected) {
+                TestCaseEntry entry = entryOf(current, result.reference());
+                if (entry == null) {
+                    continue;
+                }
+                try {
+                    Path file = ProjectFile.caseFile(base, entry);
+                    TestCase saved = TestCaseFile.read(file);
+                    List<TestUser> users = current.users();
+                    StoredSecrets.Cleaned cleaned = StoredSecrets.clean(saved,
+                            StoredSecrets.values(saved, users, new KeePassTestCredentials(keePass)));
+                    if (cleaned.remaining().isEmpty()) {
+                        TestCaseFile.write(cleaned.testCase(), file);
+                        done.add(entry.name() + ": bereinigt");
+                        continue;
+                    }
+                    String steps = String.join(", ", cleaned.remaining().stream().map(String::valueOf).toList());
+                    boolean remove = askOnEdt(() -> Dialogs.confirm(this, "Prüfung entfernen",
+                            (cleaned.remaining().size() == 1 ? "Die Prüfung in Schritt " : "Die Prüfungen in den Schritten ")
+                                    + steps + " von „" + entry.name() + "“ " + (cleaned.remaining().size() == 1
+                                    ? "lässt" : "lassen") + " sich nicht sicher bereinigen. Entfernen?"));
+                    if (remove) {
+                        TestCaseFile.write(StoredSecrets.without(cleaned.testCase(), cleaned.remaining()), file);
+                        done.add(entry.name() + ": Schritt " + steps + " entfernt");
+                    } else {
+                        done.add(entry.name() + ": unverändert");
+                    }
+                } catch (IOException | RuntimeException broken) {
+                    done.add(entry.name() + ": " + (broken.getMessage() == null ? broken.toString() : broken.getMessage()));
+                }
+            }
+            SwingUtilities.invokeLater(() -> {
+                reopen(base, null, null);
+                status.show(StatusNote.plain("Prüfungen mit Passwort – " + String.join(" · ", done)));
+            });
+        });
+    }
+
+    private static TestCaseEntry entryOf(TestProject project, String reference) {
+        for (TestSuite suite : project.suites()) {
+            for (TestCaseEntry entry : suite.cases()) {
+                if (TestProject.reference(suite, entry).equals(reference)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Fragt auf dem Swing-Thread und wartet auf die Antwort (aus dem Hintergrund-Thread). */
+    private static boolean askOnEdt(java.util.function.BooleanSupplier question) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return question.getAsBoolean();
+        }
+        boolean[] answer = new boolean[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> answer[0] = question.getAsBoolean());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (java.lang.reflect.InvocationTargetException failed) {
+            throw new IllegalStateException(failed.getCause());
+        }
+        return answer[0];
     }
 
     private void finishedRun() {

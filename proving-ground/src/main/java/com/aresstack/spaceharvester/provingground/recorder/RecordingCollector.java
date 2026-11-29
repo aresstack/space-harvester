@@ -4,9 +4,7 @@ import com.aresstack.spaceharvester.provingground.model.TestCase;
 import com.aresstack.spaceharvester.provingground.model.TestStep;
 import com.google.gson.JsonObject;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -166,8 +164,6 @@ final class RecordingCollector {
         return scrubbed(masked.withAriaSnapshot(null));
     }
 
-    private static final String ARIA_CHECK = ".matchesAriaSnapshot(";
-
     /**
      * The safeguard after replacing: replacing in a foreign format is never surely complete, so the whole step is
      * looked through once more. A page state that is only shown goes when something stays; a check of the page state
@@ -192,26 +188,7 @@ final class RecordingCollector {
 
     /** Whether any text of {@code step} (every field, decoded) still holds a password typed so far. */
     private boolean leaks(TestStep step) {
-        List<String> texts = new ArrayList<>();
-        strings(step.toJson(), texts);
-        for (AriaSecrets.Secret secret : typedSecrets.values()) {
-            for (String text : texts) {
-                if (AriaSecrets.leaks(text, secret.typed())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static void strings(com.google.gson.JsonElement element, List<String> into) {
-        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
-            into.add(element.getAsString());
-        } else if (element.isJsonObject()) {
-            element.getAsJsonObject().entrySet().forEach(entry -> strings(entry.getValue(), into));
-        } else if (element.isJsonArray()) {
-            element.getAsJsonArray().forEach(item -> strings(item, into));
-        }
+        return AriaSecrets.leaks(step, typedSecrets.values().stream().map(AriaSecrets.Secret::typed).toList());
     }
 
     /**
@@ -235,18 +212,13 @@ final class RecordingCollector {
                 result = result.withText(clean);
             }
         }
-        String snapshot = result.ariaSnapshot();
-        if (snapshot != null) {
-            boolean check = "assertSnapshot".equals(step.name());
-            String clean = check ? AriaSecrets.checked(snapshot, typedSecrets.values())
-                    : AriaSecrets.shown(snapshot, typedSecrets.values());
+        if ("assertSnapshot".equals(result.name())) {
+            result = AriaSecrets.cleanedCheck(result, typedSecrets.values());
+        } else if (result.ariaSnapshot() != null) {
+            String snapshot = result.ariaSnapshot();
+            String clean = AriaSecrets.shown(snapshot, typedSecrets.values());
             if (!clean.equals(snapshot)) {
                 result = result.withAriaSnapshot(clean);
-                String code = result.code();
-                int call = code == null ? -1 : code.indexOf(ARIA_CHECK);
-                if (check && call >= 0 && code.stripTrailing().endsWith(");")) {
-                    result = result.withCode(code.substring(0, call + ARIA_CHECK.length()) + QUOTE.toJson(clean) + ");");
-                }
             }
         }
         String code = result.code();

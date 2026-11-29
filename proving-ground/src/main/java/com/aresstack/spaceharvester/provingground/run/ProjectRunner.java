@@ -319,6 +319,7 @@ public final class ProjectRunner {
             java.util.Map<String, TestCaseEntry> before = new java.util.LinkedHashMap<>();
             java.util.Map<String, RunVariables.Level> levels = new java.util.HashMap<>();
             RunResult steps = null;
+            List<Integer> secretChecks = List.of();
             String error = null;
             List<CheckResult> checks = new ArrayList<>();
             Path output = options.outputDirectory() == null ? null
@@ -388,6 +389,9 @@ public final class ProjectRunner {
                         }
                     } else if (ready) {
                         steps = play(entry, sessions, output, "fehler");
+                        // a check saved before passwords were taken out of it: told, the file stays (29.11.)
+                        secretChecks = StoredSecrets.checksWithSecrets(source.read(recorded(entry)),
+                                variables.secrets());
                     }
                 }
             } catch (IOException | RuntimeException failed) {
@@ -401,7 +405,7 @@ public final class ProjectRunner {
             sessions.close();
             pages = new Pages();
             return new CaseRunResult(reference, entry.name(), setup, preconditions, steps, checks, sessions.traces(),
-                    error);
+                    error, secretChecks);
         }
 
         private RunResult play(TestCaseEntry entry, UserSessions sessions, Path output, String screenshotName)

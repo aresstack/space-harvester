@@ -18,10 +18,61 @@ import java.util.regex.Pattern;
  * becomes {@code .+} inside a pattern: the check stays valid YAML and a valid pattern whatever the password contains,
  * compares the rest of the value as before and asks at that place only that something is there.</p>
  */
-final class AriaSecrets {
+public final class AriaSecrets {
 
     /** What was typed into a password field, and its variable. */
-    record Secret(String typed, String variable) {
+    public record Secret(String typed, String variable) {
+    }
+
+    private static final String ARIA_CHECK = ".matchesAriaSnapshot(";
+
+    /**
+     * A check of the page state ({@code assertSnapshot}) with every secret hidden ({@link #checked}); its code written
+     * anew from the cleaned state as Playwright's generator writes it ({@code matchesAriaSnapshot(quote(snapshot))}).
+     * Any other step comes back as it is.
+     */
+    public static com.aresstack.spaceharvester.provingground.model.TestStep cleanedCheck(
+            com.aresstack.spaceharvester.provingground.model.TestStep step, Collection<Secret> secrets) {
+        String snapshot = step.ariaSnapshot();
+        if (!"assertSnapshot".equals(step.name()) || snapshot == null || secrets.isEmpty()) {
+            return step;
+        }
+        String clean = checked(snapshot, secrets);
+        if (clean.equals(snapshot)) {
+            return step;
+        }
+        com.aresstack.spaceharvester.provingground.model.TestStep result = step.withAriaSnapshot(clean);
+        String code = result.code();
+        int call = code == null ? -1 : code.indexOf(ARIA_CHECK);
+        if (call >= 0 && code.stripTrailing().endsWith(");")) {
+            result = result.withCode(code.substring(0, call + ARIA_CHECK.length()) + QUOTE.toJson(clean) + ");");
+        }
+        return result;
+    }
+
+    /** Whether any text of {@code step} (every field, decoded) still holds one of {@code values} ({@link #leaks}). */
+    public static boolean leaks(com.aresstack.spaceharvester.provingground.model.TestStep step,
+                                Collection<String> values) {
+        List<String> texts = new ArrayList<>();
+        strings(step.toJson(), texts);
+        for (String value : values) {
+            for (String text : texts) {
+                if (leaks(text, value)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void strings(com.google.gson.JsonElement element, List<String> into) {
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            into.add(element.getAsString());
+        } else if (element.isJsonObject()) {
+            element.getAsJsonObject().entrySet().forEach(entry -> strings(entry.getValue(), into));
+        } else if (element.isJsonArray()) {
+            element.getAsJsonArray().forEach(item -> strings(item, into));
+        }
     }
 
     /** What a password becomes inside the pattern of a check. */

@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -157,5 +158,66 @@ class PasswordInPageStateLiveTest {
             System.out.println(result.render());
             assertTrue(result.passed(), result.render());
         }
+    }
+
+    /**
+     * A test case saved before #1836, its check holding the password as Playwright's pattern: the run plays it as
+     * before (green), names the check in its result without the value, and changes nothing in the file.
+     */
+    @org.junit.jupiter.api.Test
+    void aSavedCheckWithThePasswordIsNamedByTheRunAndTheFileStays() throws Exception {
+        String password = "Zebra-7319";
+        Path directory = data.resolve("projekt");
+        com.aresstack.spaceharvester.provingground.model.TestCase saved = new TestCase("Alt", java.util.List.of(
+                step("openPage", null, null, "Page page = context.newPage();\npage.navigate(\"{{start}}\");"),
+                step("fill", "internal:label=\"Passwort\"i", "{{secret.Passwort}}",
+                        "page.getByLabel(\"Passwort\").fill(\"{{secret.Passwort}}\");"),
+                step("assertSnapshot", "#app", null,
+                        "assertThat(page.locator(\"#app\")).matchesAriaSnapshot(\"- paragraph: \\\"/Eingegeben: Zebra-\\\\\\\\d+/\\\"\");")
+                        .withAriaSnapshot("- paragraph: \"/Eingegeben: Zebra-\\\\d+/\"")));
+        Path file = directory.resolve("alt/alt.jsonl");
+        TestCaseFile.write(saved, file);
+        String before = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(before.contains("Zebra"), "saved as before #1836: " + before);
+        com.aresstack.spaceharvester.provingground.model.TestCaseEntry entry =
+                com.aresstack.spaceharvester.provingground.model.TestCaseEntry.of("alt", "Alt", "alt/alt.jsonl");
+        com.aresstack.spaceharvester.provingground.store.ProjectFile.write(
+                new com.aresstack.spaceharvester.provingground.model.TestProject("Live",
+                        com.aresstack.spaceharvester.provingground.model.Scope.EMPTY.withBeforeAll(java.util.List.of(
+                                com.aresstack.spaceharvester.provingground.model.ScopeEntry.variable("start", base))),
+                        java.util.List.of(), java.util.List.of(
+                        new com.aresstack.spaceharvester.provingground.model.TestUser("sb", "Test/SB", "")), "sb",
+                        java.util.List.of(com.aresstack.spaceharvester.provingground.model.TestSuite.of("alt", "Alt",
+                                java.util.List.of(entry)))), directory);
+        com.aresstack.spaceharvester.provingground.run.Credentials vault = user ->
+                new com.aresstack.spaceharvester.provingground.run.UserCredentials("bea.login", () -> password,
+                        () -> null);
+        com.aresstack.spaceharvester.provingground.run.ProjectRunResult result;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            result = new com.aresstack.spaceharvester.provingground.run.ProjectRunner().run(
+                    com.aresstack.spaceharvester.provingground.store.ProjectFile.read(directory), directory,
+                    user -> browser.browser().newContext(), vault,
+                    com.aresstack.spaceharvester.provingground.run.RunOptions.defaults()
+                            .withActionTimeout(Duration.ofSeconds(5)));
+        }
+        String report = result.render();
+        System.out.println(report);
+        assertTrue(result.passed(), "the run goes on as before: " + report);
+        assertEquals(java.util.List.of(3), result.cases().get(0).secretChecks(), report);
+        assertTrue(report.contains("Prüfung in Schritt 3 von „Alt“ enthält ein Passwort"), report);
+        assertFalse(report.contains(password), report);
+        assertEquals(before, Files.readString(file, StandardCharsets.UTF_8), "nothing changes without a click");
+    }
+
+    private static TestStep step(String name, String selector, String text, String code) {
+        com.google.gson.JsonObject action = new com.google.gson.JsonObject();
+        action.addProperty("name", name);
+        if (selector != null) {
+            action.addProperty("selector", selector);
+        }
+        if (text != null) {
+            action.addProperty("text", text);
+        }
+        return TestStep.action("page@1", action).withCode(code);
     }
 }
