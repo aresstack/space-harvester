@@ -58,4 +58,6 @@ tasks.register('liveTest', Test) {
         systemProperty 'playwright4j.driver.classpath', driverJars.files.join(File.pathSeparator)
     }
     outputs.upToDateWhen { false }
+    // die Meldung eines fehlgeschlagenen Live-Tests steht im Log der CI, nicht nur im Bericht (wie playwright4j)
+    testLogging { events "failed"; exceptionFormat "full" }
 }
