@@ -1205,10 +1205,27 @@ public final class ProvingGroundWorkspace extends JPanel {
         showJava(true);
     }
 
-    /** Was beim Wechsel zu Java nicht übernommen wird (Nachtrag 1b, C3): die Schritte, die nur Kommentar bleiben. */
-    private static List<String> notTaken(ProjectRunner.CaseExport export) {
-        return export == null ? List.of() : export.export().notExported();
+    /**
+     * Was beim Wechsel zu Java nicht übernommen wird (Nachtrag 1b, C3): die Schritte, die nur Kommentar bleiben, und
+     * die Anmeldung über den Anmelde-Adapter der Webseite (Nachtrag 2b A: sie läuft nur, wenn Space Harvester den Test
+     * ausführt).
+     */
+    private List<String> notTaken(ProjectRunner.CaseExport export) {
+        List<String> lost = new ArrayList<>(export == null ? List.of() : export.export().notExported());
+        if (export != null && hasLoginAdapter()) {
+            lost.add(LOGIN_NOT_TAKEN);
+        }
+        return lost;
     }
+
+    /** Ob die Webseite des Projekts einen Anmelde-Adapter hat. */
+    private boolean hasLoginAdapter() {
+        Website site = currentSite();
+        return site != null && site.adapter() != null && site.adapter().kind() != LoginAdapter.Kind.NONE;
+    }
+
+    /** In der Meldung beim Export: die Anmeldung über den Adapter ist nicht Teil der Klasse (Nachtrag 2b A). */
+    static final String LOGIN_NOT_TAKEN = "Anmeldung über den Anmelde-Adapter (nur beim Ausführen in Space Harvester)";
 
     /** Hinter der Meldung: welche Schritte nicht übernommen wurden, oder nichts. */
     static String notTakenText(List<String> lost) {
@@ -2087,8 +2104,12 @@ public final class ProvingGroundWorkspace extends JPanel {
     }
 
     void writeExport(JUnitExport.Result result, Path target) {
-        String done = "Exportiert: " + target.getFileName() + (result.notExported().isEmpty() ? ""
-                : " – nicht übernommen (braucht Proving Ground): " + String.join(" · ", result.notExported()));
+        List<String> lost = new ArrayList<>(result.notExported());
+        if (hasLoginAdapter()) {
+            lost.add(LOGIN_NOT_TAKEN);
+        }
+        String done = "Exportiert: " + target.getFileName() + (lost.isEmpty() ? ""
+                : " – nicht übernommen (braucht Proving Ground): " + String.join(" · ", lost));
         save(() -> Files.writeString(target, result.source(), java.nio.charset.StandardCharsets.UTF_8), done);
     }
 

@@ -38,18 +38,29 @@ public final class JUnitExport {
      * What the one running the exported test hands in: {@code values} ({{...}}-text and user → value), {@code parts}
      * (told which test case the following steps come from: a precondition or the case itself; may be null) and
      * {@code started} (gets the test's Playwright as soon as it runs, to close it when the run is stopped; may be null)
-     * and {@code screenshots} (browser → the comparison of a screenshot with its reference image; null = none).
+     * and {@code screenshots} (browser → the comparison of a screenshot with its reference image; null = none) and
+     * {@code opened} (gets each new browser context of the test with its role, to log it in through the website's
+     * adapter; null = nobody logs in, Nachtrag 2b A).
      */
     public record Hooks(java.util.function.BiFunction<String, String, String> values,
                         java.util.function.Consumer<String> parts,
                         java.util.function.Consumer<AutoCloseable> started,
                         java.util.function.Function<String, java.util.function.BiConsumer<String,
-                                java.util.function.Supplier<byte[]>>> screenshots) {
+                                java.util.function.Supplier<byte[]>>> screenshots,
+                        java.util.function.BiConsumer<Object, String> opened) {
+
+        /** Without the login through the adapter. */
+        public Hooks(java.util.function.BiFunction<String, String, String> values,
+                     java.util.function.Consumer<String> parts, java.util.function.Consumer<AutoCloseable> started,
+                     java.util.function.Function<String, java.util.function.BiConsumer<String,
+                             java.util.function.Supplier<byte[]>>> screenshots) {
+            this(values, parts, started, screenshots, null);
+        }
 
         /** Without screenshot comparison. */
         public Hooks(java.util.function.BiFunction<String, String, String> values,
                      java.util.function.Consumer<String> parts, java.util.function.Consumer<AutoCloseable> started) {
-            this(values, parts, started, null);
+            this(values, parts, started, null, null);
         }
     }
 
@@ -122,7 +133,7 @@ public final class JUnitExport {
             if (switching && (first || !java.util.Objects.equals(user, current))) {
                 // each user in an own browser context, as Proving Ground runs it
                 body.append("user = ").append(user == null ? "null" : TestStep.javaString(user)).append(";\n")
-                        .append("context = contexts.computeIfAbsent(String.valueOf(user), name -> newContext(browser, start));\n")
+                        .append("context = contexts.computeIfAbsent(String.valueOf(user), name -> newContext(browser, start, user));\n")
                         .append(timeout);
             }
             current = user;
@@ -189,7 +200,7 @@ public final class JUnitExport {
             start = "Map<String, BrowserContext> contexts = new HashMap<>();\nBrowserContext context;\n";
         } else {
             start = (firstUser == null ? "" : "user = " + TestStep.javaString(firstUser) + ";\n")
-                    + "BrowserContext context = newContext(browser, start);\n" + timeout + pages;
+                    + "BrowserContext context = newContext(browser, start, user);\n" + timeout + pages;
         }
         String browserType = launch.firefox() ? "firefox" : "chromium";
         String source = TEMPLATE.formatted(testCase.name().replace("*/", "* /"), className, browserType,
@@ -366,6 +377,9 @@ public final class JUnitExport {
              * SB_SECRET_PASSWORT, {{otp()}} als Einmalcode aus SB_OTP (Base32 oder otpauth://-Adresse),
              * {{otp('pr')}} aus PR_OTP; {{user}} ist der Name selbst.</p>
              *
+             * <p>Die Anmeldung über den Anmelde-Adapter der Webseite ist nicht enthalten: Space Harvester meldet an,
+             * wenn es den Test ausführt (opened); läuft die Klasse anderswo, meldet niemand an.</p>
+             *
              * <p>Braucht im Klassenpfad Playwright für Java, JUnit 5 und googleauth (com.warrenstrange:googleauth, für
              * die Einmalcodes). Den Browser nennt die Systemeigenschaft playwright.executable; ohne sie gilt der Pfad, der
              * beim Export unter Einstellungen › Browser stand.</p>
@@ -391,14 +405,23 @@ public final class JUnitExport {
                 }
               }
 
-              /** Ein eigener Browserkontext (Benutzer); sein erstes Fenster schließt das Startfenster des Browsers. */
-              private static BrowserContext newContext(Browser browser, BrowserContext start) {
+              /**
+               * Ein eigener Browserkontext für den Benutzer role (Rolle, null ohne); sein erstes Fenster schließt das
+               * Startfenster des Browsers.
+               */
+              private static BrowserContext newContext(Browser browser, BrowserContext start, String role) {
                 BrowserContext context = browser.newContext();
                 context.onPage(page -> {
                   for (Page first : new ArrayList<>(start.pages())) {
                     first.close();
                   }
                 });
+                // Die Anmeldung über den Anmelde-Adapter der Webseite gehört NICHT zu dieser Klasse: Ist opened nicht
+                // gesetzt, meldet niemand an (die Schritte müssen dann selbst anmelden). Space Harvester setzt opened,
+                // wenn es den Test ausführt, und meldet jeden neuen Kontext an, sobald die Webseite danach fragt.
+                if (opened != null) {
+                  opened.accept(context, role);
+                }
                 return context;
               }
 
@@ -430,6 +453,13 @@ public final class JUnitExport {
                */
               public static java.util.function.Function<String, java.util.function.BiConsumer<String,
                   java.util.function.Supplier<byte[]>>> screenshots;
+
+              /**
+               * Erhält jeden neuen Browserkontext mit seiner Rolle (Benutzer, null ohne), um ihn über den Anmelde-Adapter
+               * der Webseite anzumelden. Space Harvester setzt das, wenn es den Test ausführt; ohne meldet niemand an.
+               * Nur JDK-Typen (der Kontext als Object), damit die Klasse auch ohne Space Harvester übersetzt.
+               */
+              public static java.util.function.BiConsumer<Object, String> opened;
 
               /** Der Browser des Tests, für die Namen der Referenzbilder (wie Playwright: name-browser-plattform.png). */
               private static final String BROWSER = "%s";

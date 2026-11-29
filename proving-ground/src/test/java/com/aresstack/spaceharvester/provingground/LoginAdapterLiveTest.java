@@ -17,6 +17,7 @@ import com.aresstack.spaceharvester.provingground.model.TestUser;
 import com.aresstack.spaceharvester.provingground.run.Credentials;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunner;
+import com.aresstack.spaceharvester.provingground.player.JUnitExport;
 import com.aresstack.spaceharvester.provingground.run.RunOptions;
 import com.aresstack.spaceharvester.provingground.run.Totp;
 import com.aresstack.spaceharvester.provingground.run.UserCredentials;
@@ -24,6 +25,7 @@ import com.aresstack.spaceharvester.provingground.site.FieldLogin;
 import com.aresstack.spaceharvester.provingground.site.LoginAdapters;
 import com.aresstack.spaceharvester.provingground.site.LoginDetection;
 import com.aresstack.spaceharvester.provingground.site.LoginFields;
+import com.aresstack.spaceharvester.provingground.site.LoginStrategy;
 import com.aresstack.spaceharvester.provingground.site.SiteLogin;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
@@ -82,7 +84,14 @@ class LoginAdapterLiveTest {
     private BrowserRuntime runtime;
     private HttpServer server;
     private String base;
+    /** A central login server (2b B): the same loopback, under its other name, so on another host than the app. */
+    private HttpServer central;
+    private String centralBase;
+    /** Whether the app sends to the central login server instead of its own login page. */
+    private volatile boolean viaCentral;
     private final AtomicInteger logins = new AtomicInteger();
+    /** Calls of the account page: the JUnit mode costs no page call more than the normal run (2b A). */
+    private final AtomicInteger accountCalls = new AtomicInteger();
 
     @BeforeEach
     void start() throws IOException {
@@ -96,9 +105,10 @@ class LoginAdapterLiveTest {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/login", this::login);
         server.createContext("/konto", exchange -> {
+            accountCalls.incrementAndGet();
             String cookie = exchange.getRequestHeaders().getFirst("Cookie");
             if (cookie == null || !cookie.startsWith("session=")) {
-                exchange.getResponseHeaders().set("Location", "/login?next=/konto");
+                exchange.getResponseHeaders().set("Location", (viaCentral ? centralBase : "/") + "login?next=/konto");
                 send(exchange, 302, "", null);
                 return;
             }
@@ -106,14 +116,33 @@ class LoginAdapterLiveTest {
                     + "</head><body><h1 id=\"status\">Angemeldet als " + cookie.substring("session=".length())
                     + "</h1></body></html>", null);
         });
+        // back from the central login server with its ticket: the app sets its own session
+        server.createContext("/rueckkehr", exchange -> {
+            String query = exchange.getRequestURI().getQuery();
+            String ticket = query == null ? "" : query.replaceFirst("^ticket=", "");
+            exchange.getResponseHeaders().set("Location", "/konto");
+            send(exchange, 303, "", "session=" + ticket + "; Path=/");
+        });
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+        central = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        central.createContext("/login", this::login);
+        // a page of the login server that sends to its login page by itself, not reached via the app
+        central.createContext("/weiter", exchange -> {
+            exchange.getResponseHeaders().set("Location", "/login?next=/konto");
+            send(exchange, 302, "", null);
+        });
+        central.start();
+        centralBase = "http://localhost:" + central.getAddress().getPort() + "/";
     }
 
     @AfterEach
     void stop() {
         if (server != null) {
             server.stop(0);
+        }
+        if (central != null) {
+            central.stop(0);
         }
     }
 
@@ -136,7 +165,10 @@ class LoginAdapterLiveTest {
                 && (code.equals(Totp.code(SB_SECRET, now))
                 || code.equals(Totp.code(SB_SECRET, now.minusSeconds(Totp.DEFAULT_PERIOD_SECONDS))));
         boolean pruefer = "pruefer.login".equals(form.get("username")) && "pw-pruefer".equals(form.get("password"));
-        if (sb || pruefer) {
+        if ((sb || pruefer) && exchange.getHttpContext().getServer() == central) {
+            exchange.getResponseHeaders().set("Location", base + "rueckkehr?ticket=" + form.get("username"));
+            send(exchange, 303, "", null);
+        } else if (sb || pruefer) {
             exchange.getResponseHeaders().set("Location", "/konto");
             send(exchange, 303, "", "session=" + form.get("username") + "; Path=/");
         } else {
@@ -179,7 +211,14 @@ class LoginAdapterLiveTest {
         assertTrue(result.passed(), report);
         assertEquals(2, logins.get(), "one login per role, though the page was called twice each: " + report);
         assertFalse(report.contains("pw-sb") || report.contains("pw-pruefer"), report);
+        assertEquals(ACCOUNT_CALLS, accountCalls.get(), report);
     }
+
+    /**
+     * Account page calls of {@link #project(String, String)} with two roles: the default role's first call (sent to
+     * the login page), the server's forward after the login, its second call; the second role's call and forward.
+     */
+    private static final int ACCOUNT_CALLS = 5;
 
     @Test
     void ownJavaCompiledAtRunTime() throws Exception {
@@ -202,6 +241,88 @@ class LoginAdapterLiveTest {
         ProjectRunResult result = run(project("sb", null), new SiteLogin(LoginDetection.DEFAULTS, null, recorded));
         assertTrue(result.passed(), result.render());
         assertEquals(1, logins.get(), result.render());
+    }
+
+    /**
+     * 2b C: the block while an adapter runs is per context. The page of the second role is sent to the login page
+     * exactly while the first role logs in; it is still logged in at its next step.
+     */
+    @Test
+    void aRedirectOfAnotherRoleDuringALoginIsNotLost() throws Exception {
+        LoginStrategy fields = new FieldLogin(LoginFields.DEFAULTS);
+        LoginStrategy meanwhile = (page, user) -> {
+            if ("sb".equals(user.role())) {
+                for (com.microsoft.playwright.BrowserContext other : page.context().browser().contexts()) {
+                    if (other != page.context() && !other.pages().isEmpty()) {
+                        other.pages().get(0).navigate(base + "konto");
+                    }
+                }
+            }
+            fields.performLogin(page, user);
+        };
+        Path directory = data.resolve("tests");
+        TestCase steps = new TestCase("Zwei", List.of(
+                step("page@2", "openPage", null, null, "Page page1 = context.newPage();\npage1.navigate(\"{{start}}login\");"),
+                step("page@1", "openPage", null, null, "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"),
+                step("page@2", "click", "body", null, "page1.locator(\"body\").click();"),
+                TestStep.assertText("page@2", "#status", "Angemeldet als pruefer.login", false).withCode(
+                        "assertThat(page1.locator(\"#status\")).hasText(\"Angemeldet als pruefer.login\");")));
+        TestCaseFile.write(steps, directory.resolve("zwei/zwei.jsonl"));
+        TestCaseEntry entry = TestCaseEntry.of("zwei", "Zwei", "zwei/zwei.jsonl")
+                .withBinding(steps.step(0).id(), StepBinding.NONE.withUser("pruefer"))
+                .withBinding(steps.step(2).id(), StepBinding.NONE.withUser("pruefer"))
+                .withBinding(steps.step(3).id(), StepBinding.NONE.withUser("pruefer"));
+        ProjectFile.write(new TestProject("Live", Scope.EMPTY.withBeforeAll(List.of(ScopeEntry.variable("start", base))),
+                List.of(), List.of(new TestUser("sb", "Test/SB", ""), new TestUser("pruefer", "Test/Pruefer", "")),
+                "sb", List.of(TestSuite.of("zwei", "Zwei", List.of(entry)))), directory);
+        ProjectRunResult result = run(ProjectFile.read(directory), new SiteLogin(LoginDetection.DEFAULTS, meanwhile,
+                null));
+        assertTrue(result.passed(), result.render());
+        assertEquals(2, logins.get(), result.render());
+    }
+
+    /**
+     * 2b B: the app sends to a central login server on another host. With „Anmeldeseite darf auf einem anderen
+     * Server liegen“ the run logs in there exactly once (the chain began at the app, the host of the KeePass entry);
+     * without it, the login page on the other host is not the app's and nobody logs in.
+     */
+    @Test
+    void aLoginPageOnAnotherServerCountsOnlyWhenAllowed() throws Exception {
+        viaCentral = true;
+        SiteLogin allowed = new SiteLogin(LoginDetection.DEFAULTS.withOtherServer(true),
+                new FieldLogin(LoginFields.DEFAULTS), null);
+        ProjectRunResult result = run(project("sb", null), allowed);
+        assertTrue(result.passed(), result.render());
+        assertEquals(1, logins.get(), "one login on the central server: " + result.render());
+
+        logins.set(0);
+        ProjectRunResult notAllowed = run(project("sb", null), new SiteLogin(LoginDetection.DEFAULTS,
+                new FieldLogin(LoginFields.DEFAULTS), null));
+        assertFalse(notAllowed.passed(), notAllowed.render());
+        assertEquals(0, logins.get(), notAllowed.render());
+    }
+
+    /**
+     * 2b B: a page with /login on another host that was not reached via the app is not logged in, even with the
+     * checkbox: neither when a page of that server sends there by itself, nor when a step opens it directly.
+     */
+    @Test
+    void aForeignLoginPageNotReachedViaTheAppIsNotLoggedIn() throws Exception {
+        for (String address : List.of(centralBase + "weiter", centralBase + "login")) {
+            logins.set(0);
+            Path directory = data.resolve("fremd-" + address.length() + address.charAt(address.length() - 1));
+            ProjectRunResult result;
+            try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+                result = new ProjectRunner().run(project("sb", null, directory, address), directory,
+                        user -> browser.browser().newContext(), vault(), RunOptions.defaults()
+                                .withActionTimeout(Duration.ofSeconds(3)).withLogin(new SiteLogin(
+                                        LoginDetection.DEFAULTS.withOtherServer(true),
+                                        new FieldLogin(LoginFields.DEFAULTS), null, true)));
+            }
+            System.out.println(result.render());
+            assertFalse(result.passed(), address + ": " + result.render());
+            assertEquals(0, logins.get(), address + ": " + result.render());
+        }
     }
 
     @Test
@@ -250,6 +371,110 @@ class LoginAdapterLiveTest {
         }
     }
 
+    /** The browser of the exported or Java test: the test's own, as {@link ProjectRunLiveTest} starts it. */
+    private static JUnitExport.Launch launch() {
+        BrowserChannel channel = BrowserChannel.of(System.getenv().getOrDefault("PROVING_GROUND_TEST_CHANNEL",
+                BrowserChannel.FIREFOX.id()));
+        String executable = com.aresstack.spaceharvester.browser.runtime.BrowserExecutables.effective(channel.id(),
+                System.getenv().getOrDefault("PROVING_GROUND_TEST_EXECUTABLE", ""));
+        return new JUnitExport.Launch(channel.firefoxFamily(), channel.launchChannel(), executable, 5000);
+    }
+
+    /** {@code project} run as exported JUnit tests (the class opens its own browser), logging in by {@code login}. */
+    private ProjectRunResult runAsJUnit(TestProject project, SiteLogin login) {
+        ProjectRunResult result = new ProjectRunner().run(project, data.resolve("tests"), user -> {
+            throw new AssertionError("the exported test opens its own browser");
+        }, vault(), RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withJunit(launch())
+                .withLogin(login));
+        System.out.println(result.render());
+        return result;
+    }
+
+    private static SiteLogin fields() {
+        return new SiteLogin(LoginDetection.DEFAULTS, new FieldLogin(LoginFields.DEFAULTS), null);
+    }
+
+    /**
+     * 2b A: the recorded case has no login steps; in JUnit mode the class gets each new context through
+     * {@code opened}, and the same sentry and adapter log both roles in, once each, though one class holds both.
+     */
+    @Test
+    void inJUnitModeTheAdapterLogsInBothRolesOfOneClass() throws Exception {
+        ProjectRunResult result = runAsJUnit(project("sb", "pruefer"), fields());
+        String report = result.render();
+        assertTrue(result.passed(), report);
+        assertEquals(2, logins.get(), "one login per role: " + report);
+        assertFalse(report.contains("pw-sb") || report.contains("pw-pruefer"), report);
+        // the handler on body logs in only when a page waits for it: no page call more than in the normal run
+        assertEquals(ACCOUNT_CALLS, accountCalls.get(), report);
+    }
+
+    /**
+     * 2b A: a failed login in JUnit mode ends the test with the sentry's message (once, without a loop, without the
+     * password), not with the timeout of the next action. While the adapter types and clicks, Playwright runs no
+     * handler of that page (its _performLocatorHandlersCheckpoint returns while a handler runs), so it logs in once.
+     */
+    @Test
+    void inJUnitModeAFailedLoginEndsTheTestWithTheSentrysMessage() throws Exception {
+        ProjectRunResult result = runAsJUnit(project("falsch", null), fields());
+        String report = result.render();
+        assertFalse(result.passed(), report);
+        assertTrue(report.contains("Anmeldung als Rolle falsch fehlgeschlagen")
+                && report.contains("die Anmeldeseite /login erscheint weiter"), report);
+        assertEquals(1, logins.get(), "no loop: " + report);
+        assertFalse(report.contains("pw-falsch"), report);
+    }
+
+    /** 2b A: the same case as a Java test case (its exported class as the source) logs in the same way. */
+    @Test
+    void aJavaTestCaseIsLoggedInByTheAdapter() throws Exception {
+        TestProject project = javaCase(project("sb", "pruefer"), source -> source);
+        ProjectRunResult result = new ProjectRunner().run(project, data.resolve("tests"), user -> {
+            throw new AssertionError("the Java test opens its own browser");
+        }, vault(), RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+        String report = result.render();
+        System.out.println(report);
+        assertTrue(result.passed(), report);
+        assertEquals(2, logins.get(), report);
+    }
+
+    /**
+     * 2b A: a class without the field (written before, or by hand) runs as today: nobody logs it in, it stays on the
+     * login page and fails there, and handing the other values still works.
+     */
+    @Test
+    void aClassWithoutTheFieldRunsAsToday() throws Exception {
+        TestProject project = javaCase(project("sb", null), source -> source
+                .replace("public static java.util.function.BiConsumer<Object, String> opened;", "")
+                .replaceAll("if \\(opened != null\\) \\{\\s*opened\\.accept\\(context, role\\);\\s*}", ""));
+        ProjectRunResult result = new ProjectRunner().run(project, data.resolve("tests"), user -> {
+            throw new AssertionError("the Java test opens its own browser");
+        }, vault(), RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+        String report = result.render();
+        System.out.println(report);
+        assertFalse(result.passed(), report);
+        assertEquals(0, logins.get(), "nobody logs in: " + report);
+        assertTrue(report.contains("Angemeldet als"), "fails at the check on the login page: " + report);
+    }
+
+    /** {@code project}'s case made a Java test case: its exported class, changed by {@code edit}, as its source. */
+    private TestProject javaCase(TestProject project, java.util.function.UnaryOperator<String> edit)
+            throws IOException {
+        Path directory = data.resolve("tests");
+        ProjectRunner.CaseExport export = ProjectRunner.export(project, ProjectRunner.files(directory), "konto/konto",
+                launch());
+        String source = edit.apply(export.export().source());
+        if (source.contains("opened")) {
+            assertTrue(source.contains("Anmelde-Adapter"), "the class says the login is not part of it");
+        }
+        TestSuite suite = project.suites().get(0);
+        TestCaseEntry entry = suite.cases().get(0).withJavaFile("konto/" + export.export().className() + ".java");
+        ProjectFile.writeJava(directory, entry, source);
+        TestProject changed = project.withSuite(suite.withCase(entry));
+        ProjectFile.write(changed, directory);
+        return ProjectFile.read(directory);
+    }
+
     private ProjectRunResult run(TestProject project, SiteLogin login) throws Exception {
         Path directory = data.resolve("tests");
         try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
@@ -279,14 +504,19 @@ class LoginAdapterLiveTest {
      * role; every page call is redirected to the login page until the role is logged in.
      */
     private TestProject project(String defaultRole, String second) throws IOException {
-        Path directory = data.resolve("tests");
+        return project(defaultRole, second, data.resolve("tests"), base + "konto");
+    }
+
+    /** As above, the page called being {@code address}. */
+    private TestProject project(String defaultRole, String second, Path directory, String address)
+            throws IOException {
         String login = defaultRole.equals("falsch") ? "sb.login" : defaultRole + ".login";
         List<TestStep> steps = new java.util.ArrayList<>(List.of(
                 step("page@1", "openPage", null, null,
-                        "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"),
+                        "Page page = context.newPage();\npage.navigate(\"{{konto}}\");"),
                 TestStep.assertText("page@1", "#status", "Angemeldet als " + login, false).withCode(
                         "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet als " + login + "\");"),
-                step("page@1", "navigate", null, null, "page.navigate(\"{{start}}konto\");"),
+                step("page@1", "navigate", null, null, "page.navigate(\"{{konto}}\");"),
                 TestStep.assertText("page@1", "#status", "Angemeldet als " + login, false).withCode(
                         "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet als " + login + "\");")));
         if (second != null) {
@@ -304,7 +534,7 @@ class LoginAdapterLiveTest {
                     .withBinding(konto.step(5).id(), StepBinding.NONE.withUser(second));
         }
         TestProject model = new TestProject("Live", Scope.EMPTY.withBeforeAll(List.of(
-                ScopeEntry.variable("start", base))), List.of(),
+                ScopeEntry.variable("start", base), ScopeEntry.variable("konto", address))), List.of(),
                 List.of(new TestUser("sb", "Test/SB", ""), new TestUser("pruefer", "Test/Pruefer", ""),
                         new TestUser("falsch", "Test/Falsch", "")), defaultRole,
                 List.of(TestSuite.of("konto", "Konto", List.of(entry))));
