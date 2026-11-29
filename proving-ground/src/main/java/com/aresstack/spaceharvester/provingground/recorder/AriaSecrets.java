@@ -408,11 +408,11 @@ public final class AriaSecrets {
 
     /**
      * A piece of a pattern source: a literal character, or a replacement ({@code swallows}: the characters it stands
-     * for, {@code null} for {@link #HIDDEN}: any).
+     * for; {@code null} for {@link #HIDDEN}, a border, see {@link #matchFrom}).
      */
     private record Token(int start, int end, char literal, String swallows, boolean replacement) {
         boolean takes(char c) {
-            return swallows == null || swallows.indexOf(c) >= 0;
+            return swallows != null && swallows.indexOf(c) >= 0;
         }
     }
 
@@ -452,6 +452,10 @@ public final class AriaSecrets {
         reached[0][0] = true;
         for (int k = first; k < tokens.size(); k++) {
             Token token = tokens.get(k);
+            if (token.replacement() && token.swallows() == null) {
+                // a hidden place (.+) gives nothing away: a border no place runs across (review of #1840)
+                return -1;
+            }
             boolean[][] next = new boolean[n + 1][2];
             boolean any = false;
             for (int p = 0; p < n; p++) {

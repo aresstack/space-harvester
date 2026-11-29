@@ -66,6 +66,17 @@ class AriaSecretsTest {
         }
     }
 
+    /**
+     * Review of #1840: a hidden place ({@code .+}) gives nothing away and is a border no place runs across: a check
+     * cleaned to „Z.+“ (the page showed „ZZebra-7319“) does not count as leaking for its literal „Z“.
+     */
+    @Test
+    void aHiddenPlaceIsABorder() {
+        assertFalse(AriaSecrets.leaks("- paragraph: /Z.+/", "Zebra-7319"));
+        assertFalse(AriaSecrets.leaks("- paragraph: /.+9/", "Zebra-7319"));
+        assertEquals("- paragraph: /Z.+/", AriaSecrets.checked("- paragraph: /Z.+/", List.of(SECRET)));
+    }
+
     /** The counter-test: patterns without the password stay as Playwright wrote them. */
     @Test
     void aPatternWithoutThePasswordStays() {
