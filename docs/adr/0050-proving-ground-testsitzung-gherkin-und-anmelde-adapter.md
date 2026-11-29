@@ -298,6 +298,10 @@ Diese Punkte sind nicht Angelos Wortlaut. Sie folgen aus seinen Vorgaben oder au
 
 ## 12. Offene Punkte
 
+- **Anmeldung, zu der die Anwendung per JavaScript schickt:** Der Wächter erkennt die Weiterleitung mit Statuscode,
+  wie `LoginRedirectSentry` in WD4J. Schickt eine Anwendung den Browser per JavaScript zur Anmeldeseite (das kommt bei
+  zentraler Anmeldung vor), sieht er das nicht. Ob und wie das erkannt wird, ist offen; es wird angegangen, sobald eine
+  eingetragene Webseite es braucht.
 - **Kontext je Rolle im Chat-Browser:** ob getrennte Kontexte je Rolle zu den dauerhaften Profilen aus
   research4j #1 passen, klärt Schritt 4.
 - **Jackson:** Laut Prüfbericht 0a ist Cucumbers Modul `messages-ndjson` gegen Jackson 3.3.0 gebaut, der Space Harvester hat 3.1.5. Ob das zusammen läuft, zeigt der Nachweis-Test in Schritt 5.
