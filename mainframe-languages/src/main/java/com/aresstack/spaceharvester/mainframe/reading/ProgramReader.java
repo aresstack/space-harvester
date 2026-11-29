@@ -83,11 +83,11 @@ public final class ProgramReader {
     // ---- Lesen ---------------------------------------------------------------------------------------------------
 
     private ProgramReading read(List<JclElement> elements, String text) {
-        Map<String, Declared> declared = declarations(elements);
+        Declarations declared = declarations(elements);
         List<Token> tokens = tokens(procedureLines(text));
         List<List<Token>> statements = statements(tokens);
         List<Rule> rules = new ArrayList<>();
-        for (Declared state : declared.values()) {
+        for (Declared state : declared.all) {
             if (STATE_LEVEL.equals(state.level)) {
                 rules.add(new Rule(state.line, RuleKind.STATE, state.name, state.name + " (" + stateMeaning(state)
                         + ")", state.parent.isEmpty() ? List.of(state.name) : List.of(state.name, state.parent)));
@@ -99,7 +99,7 @@ public final class ProgramReader {
             rule(statement, declared).ifPresent(rules::add);
         }
         List<String> identifiers = new ArrayList<>();
-        declared.values().forEach(item -> identifiers.add(item.name));
+        declared.all.stream().map(item -> item.name).distinct().forEach(identifiers::add);
         elements.stream().filter(element -> PROCEDURES.contains(element.getType()))
                 .map(element -> procedureName(element.getName())).filter(name -> !name.isBlank())
                 .forEach(identifiers::add);
@@ -109,7 +109,7 @@ public final class ProgramReader {
                 procedureUses.merge(key(token.text), 1, Integer::sum);
             }
         }
-        return new ProgramReading(language, declared.values().stream().map(Declared::toObject).toList(),
+        return new ProgramReading(language, declared.all.stream().map(Declared::toObject).toList(),
                 words(identifiers, procedureUses), rules);
     }
 
@@ -119,9 +119,58 @@ public final class ProgramReader {
                 ? trimmed.substring(0, trimmed.length() - " SECTION".length()).trim() : trimmed;
     }
 
-    private Map<String, Declared> declarations(List<JclElement> elements) {
+    /**
+     * Alle Deklarationen in Reihenfolge, und je Name (groß geschrieben) die gleichnamigen: COBOL erlaubt denselben
+     * Namen in verschiedenen Gruppen, angesprochen als {@code NAME OF GRUPPE}.
+     */
+    private record Declarations(List<Declared> all, Map<String, List<Declared>> byName) {
+
+        /** Das Datenobjekt zu einem Namen; gleichnamige über die folgenden OF/IN-Angaben, sonst das erste. */
+        Declared resolve(String name, List<String> qualifiers) {
+            List<Declared> candidates = byName.get(key(name));
+            if (candidates == null) {
+                return null;
+            }
+            if (candidates.size() > 1 && !qualifiers.isEmpty()) {
+                for (Declared candidate : candidates) {
+                    if (candidate.groups.containsAll(qualifiers)) {
+                        return candidate;
+                    }
+                }
+            }
+            return candidates.getFirst();
+        }
+    }
+
+    /** Die Namen hinter einem Bezeichner, mit denen er qualifiziert ist ({@code A OF B IN C} → B, C). */
+    private static List<String> qualifiers(List<Token> statement, int index) {
+        List<String> qualifiers = new ArrayList<>();
+        for (int at = index + 1; at + 1 < statement.size(); at += 2) {
+            Token link = statement.get(at);
+            Token group = statement.get(at + 1);
+            if (link.kind != TokenKind.KEYWORD || !("OF".equals(link.upper()) || "IN".equals(link.upper()))
+                    || group.kind != TokenKind.IDENTIFIER) {
+                break;
+            }
+            qualifiers.add(key(group.text));
+        }
+        return qualifiers;
+    }
+
+    /** Ob der Bezeichner an dieser Stelle selbst nur eine OF/IN-Angabe eines vorigen ist. */
+    private static boolean qualifier(List<Token> statement, int index) {
+        if (index == 0) {
+            return false;
+        }
+        Token link = statement.get(index - 1);
+        return link.kind == TokenKind.KEYWORD && ("OF".equals(link.upper()) || "IN".equals(link.upper()));
+    }
+
+    private Declarations declarations(List<JclElement> elements) {
         Set<JclElementType> data = dialect == Dialect.COBOL ? COBOL_DATA : NATURAL_DATA;
-        Map<String, Declared> declared = new LinkedHashMap<>();
+        List<Declared> all = new ArrayList<>();
+        Map<String, List<Declared>> byName = new LinkedHashMap<>();
+        Map<JclElement, Declared> ofElement = new java.util.IdentityHashMap<>();
         for (JclElement element : elements) {
             if (!data.contains(element.getType()) || element.getName() == null || element.getName().isBlank()
                     || FILLER.equalsIgnoreCase(element.getName())) {
@@ -129,10 +178,14 @@ public final class ProgramReader {
             }
             String parent = "";
             String area = "";
+            Set<String> groups = new LinkedHashSet<>();
             for (JclElement up = element.getParent(); up != null; up = up.getParent()) {
                 if (data.contains(up.getType())) {
                     if (parent.isEmpty()) {
                         parent = up.getName();
+                    }
+                    if (up.getName() != null) {
+                        groups.add(key(up.getName()));
                     }
                 } else {
                     area = up.getName();
@@ -145,10 +198,13 @@ public final class ProgramReader {
                     : first(element.getParameter("PIC"), element.getParameter("FORMAT"));
             String value = first(element.getParameter("VALUE"), element.getParameter("CONST"),
                     element.getParameter("INIT"));
-            declared.putIfAbsent(key(element.getName()), new Declared(element.getName(), area, level, format, value,
-                    parent, Math.max(0, element.getLineNumber())));
+            Declared item = new Declared(element.getName(), area, level, format, value, parent,
+                    Math.max(0, element.getLineNumber()), groups, ofElement.get(element.getParent()));
+            ofElement.put(element, item);
+            all.add(item);
+            byName.computeIfAbsent(key(element.getName()), ignored -> new ArrayList<>()).add(item);
         }
-        return declared;
+        return new Declarations(List.copyOf(all), byName);
     }
 
     private static String first(String... values) {
@@ -346,10 +402,12 @@ public final class ProgramReader {
     private record Target(String keyword, boolean after) {
     }
 
-    private void accesses(List<Token> statement, Map<String, Declared> declared, Map<String, Integer> uses) {
+    private void accesses(List<Token> statement, Declarations declared, Map<String, Integer> uses) {
         String verb = statement.getFirst().upper();
         int write = -1;
         boolean writeAfter = true;
+        // ADD A TO B, SUBTRACT A FROM B …: B ist zugleich Operand, wird also gelesen und gesetzt (ohne GIVING).
+        boolean accumulates = false;
         int giving = index(statement, "GIVING");
         int assignment = indexOfSymbol(statement, dialect == Dialect.NATURAL ? Set.of(":=", "=") : Set.of("="));
         boolean assigning = "COMPUTE".equals(verb) || "ASSIGN".equals(verb) || indexOfSymbol(statement,
@@ -368,6 +426,7 @@ public final class ProgramReader {
                 if (at >= 0) {
                     write = at;
                     writeAfter = target.after;
+                    accumulates = dialect.accumulating.contains(verb);
                 }
             } else if ("SET".equals(verb)) {
                 int to = index(statement, "TO");
@@ -382,19 +441,22 @@ public final class ProgramReader {
             if (token.kind != TokenKind.IDENTIFIER) {
                 continue;
             }
-            Declared item = declared.get(key(token.text));
+            if (qualifier(statement, index)) {
+                continue;
+            }
+            Declared item = declared.resolve(token.text, qualifiers(statement, index));
             if (item == null) {
                 continue;
             }
             uses.merge(key(token.text), 1, Integer::sum);
             boolean writes = write >= 0 && (writeAfter ? index > write : index < write);
             item.access(writes, token.line);
+            if (writes && accumulates) {
+                item.access(false, token.line);
+            }
             // Ein benannter Zustand (88) liest bzw. setzt sein Feld.
-            if (STATE_LEVEL.equals(item.level) && !item.parent.isEmpty()) {
-                Declared field = declared.get(key(item.parent));
-                if (field != null) {
-                    field.access(writes, token.line);
-                }
+            if (STATE_LEVEL.equals(item.level) && item.group != null) {
+                item.group.access(writes, token.line);
             }
         }
     }
@@ -419,7 +481,7 @@ public final class ProgramReader {
         return -1;
     }
 
-    private java.util.Optional<Rule> rule(List<Token> statement, Map<String, Declared> declared) {
+    private java.util.Optional<Rule> rule(List<Token> statement, Declarations declared) {
         Token first = statement.getFirst();
         String verb = first.upper();
         RuleKind kind = null;
@@ -430,7 +492,8 @@ public final class ProgramReader {
         } else if ("WHEN".equals(verb) || "VALUE".equals(verb) || "NONE".equals(verb)) {
             kind = RuleKind.BRANCH;
         } else if ("REPEAT".equals(verb) || "FOR".equals(verb) || "UNTIL".equals(verb) || "WHILE".equals(verb)
-                || "PERFORM".equals(verb) && (index(statement, "UNTIL") >= 0 || index(statement, "VARYING") >= 0)) {
+                || "PERFORM".equals(verb) && (index(statement, "UNTIL") >= 0 || index(statement, "VARYING") >= 0
+                        || index(statement, "TIMES") >= 0)) {
             kind = RuleKind.LOOP;
         } else if (dialect.calculations.contains(verb) || (verb.equals("ASSIGN") || indexOfSymbol(statement,
                 Set.of(":=")) >= 0) && arithmetic(statement)) {
@@ -447,9 +510,11 @@ public final class ProgramReader {
         StringBuilder text = new StringBuilder();
         StringBuilder meaning = new StringBuilder();
         Set<String> objects = new LinkedHashSet<>();
-        for (Token token : shown) {
+        for (int index = 0; index < shown.size(); index++) {
+            Token token = shown.get(index);
             append(text, token.text);
-            Declared item = token.kind == TokenKind.IDENTIFIER ? declared.get(key(token.text)) : null;
+            Declared item = token.kind == TokenKind.IDENTIFIER && !qualifier(shown, index)
+                    ? declared.resolve(token.text, qualifiers(shown, index)) : null;
             if (item != null) {
                 objects.add(item.name);
                 if (STATE_LEVEL.equals(item.level)) {
@@ -532,10 +597,15 @@ public final class ProgramReader {
         final String value;
         final String parent;
         final int line;
+        /** Die Namen aller umgebenden Gruppen (groß), für {@code NAME OF GRUPPE}. */
+        final Set<String> groups;
+        /** Die unmittelbar umgebende Gruppe; {@code null} auf oberster Stufe. */
+        final Declared group;
         final Set<Integer> writes = new LinkedHashSet<>();
         final Set<Integer> reads = new LinkedHashSet<>();
 
-        Declared(String name, String area, String level, String format, String value, String parent, int line) {
+        Declared(String name, String area, String level, String format, String value, String parent, int line,
+                 Set<String> groups, Declared group) {
             this.name = name;
             this.area = area;
             this.level = level;
@@ -543,6 +613,8 @@ public final class ProgramReader {
             this.value = value;
             this.parent = parent;
             this.line = line;
+            this.groups = Set.copyOf(groups);
+            this.group = group;
         }
 
         void access(boolean write, int at) {
@@ -559,7 +631,9 @@ public final class ProgramReader {
 
     private enum Dialect {
         COBOL(Pattern.compile("(?<literal>'(?:[^']|'')*'?|\"(?:[^\"]|\"\")*\"?)"
-                        + "|(?<name>[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*)(?<number>(?!))?"
+                        // Zahlen vor Namen, damit der Dezimalpunkt in 1.25 kein Satzende ist.
+                        + "|(?<number>[0-9]+(?:\\.[0-9]+)?(?![A-Za-z0-9-]))"
+                        + "|(?<name>[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*)"
                         + "|(?<sym>>=|<=|<>|[=<>+\\-*/(),:])|\\."),
                 Set.of("ACCEPT", "ADD", "CALL", "CANCEL", "CLOSE", "COMPUTE", "CONTINUE", "DELETE", "DISPLAY",
                         "DIVIDE", "ELSE", "END-IF", "END-EVALUATE", "END-PERFORM", "END-READ", "END-CALL",
@@ -583,7 +657,8 @@ public final class ProgramReader {
                         "UNSTRING", new Target("INTO", true), "READ", new Target("INTO", true),
                         "RETURN", new Target("INTO", true)),
                 Set.of("INITIALIZE", "ACCEPT"),
-                Set.of("COMPUTE", "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE")),
+                Set.of("COMPUTE", "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE"),
+                Set.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE")),
         NATURAL(Pattern.compile("(?<literal>'(?:[^']|'')*'?|\"(?:[^\"]|\"\")*\"?)"
                         + "|(?<number>[0-9]+(?:[.,][0-9]+)?(?![A-Za-z#@$_-]))"
                         + "|(?<name>[A-Za-z#+&][A-Za-z0-9#@$_-]*|[0-9]+[A-Za-z#@$_-][A-Za-z0-9#@$_-]*)"
@@ -610,7 +685,8 @@ public final class ProgramReader {
                         "DIVIDE", new Target("INTO", true), "COMPRESS", new Target("INTO", true),
                         "SEPARATE", new Target("INTO", true), "EXAMINE", new Target("GIVING", true)),
                 Set.of("RESET"),
-                Set.of("COMPUTE", "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE"));
+                Set.of("COMPUTE", "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE"),
+                Set.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE"));
 
         final Pattern token;
         final Set<String> verbs;
@@ -619,9 +695,12 @@ public final class ProgramReader {
         final Map<String, Target> targets;
         final Set<String> writesAll;
         final Set<String> calculations;
+        /** Rechenverben, deren Ziel ohne GIVING zugleich Operand ist. */
+        final Set<String> accumulating;
 
         Dialect(Pattern token, Set<String> verbs, Set<String> keywords, Set<String> continuations,
-                Map<String, Target> targets, Set<String> writesAll, Set<String> calculations) {
+                Map<String, Target> targets, Set<String> writesAll, Set<String> calculations,
+                Set<String> accumulating) {
             this.token = token;
             this.verbs = verbs;
             Set<String> all = new java.util.HashSet<>(keywords);
@@ -631,6 +710,7 @@ public final class ProgramReader {
             this.targets = targets;
             this.writesAll = writesAll;
             this.calculations = calculations;
+            this.accumulating = accumulating;
         }
     }
 }

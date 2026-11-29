@@ -144,6 +144,55 @@ class ProgramReaderTest {
         assertThat(rules).extracting(Rule::kind).contains(RuleKind.CALCULATION);
     }
 
+    private static final String COBOL_GROUPS = """
+                   IDENTIFICATION DIVISION.
+                   PROGRAM-ID. SUMMEN.
+                   DATA DIVISION.
+                   WORKING-STORAGE SECTION.
+                   01  GROUP-A.
+                       05  AMOUNT           PIC 9(5)V99.
+                   01  GROUP-B.
+                       05  AMOUNT           PIC 9(5)V99.
+                   01  WS-TOTAL             PIC 9(7)V99.
+                   01  WS-RATE              PIC 9V99.
+                   PROCEDURE DIVISION.
+                   HAUPT.
+                       MOVE 1.25 TO WS-RATE
+                       ADD AMOUNT OF GROUP-B TO WS-TOTAL
+                       MOVE WS-TOTAL TO AMOUNT IN GROUP-A
+                       PERFORM PRUEFEN 3 TIMES
+                       GOBACK.
+                   PRUEFEN.
+                       CONTINUE.
+            """;
+
+    @Test
+    void cobolQualifiedNamesDecimalsAccumulatorsAndCountedLoops() {
+        CobolSource source = CobolSource.fixed("SUMMEN", COBOL_GROUPS);
+        CopybookResolver none = (including, name, library) -> Optional.empty();
+        Outline outline = Outline.fromCobolAnalysis(source, CobolAnalyzer.proLeap().analyze(source, none));
+
+        ProgramReading reading = ProgramReader.read(outline, COBOL_GROUPS);
+
+        // Gleichnamige Felder bleiben getrennt und werden über OF/IN zugeordnet.
+        List<DataObject> amounts = reading.dataObjects().stream().filter(item -> item.name().equals("AMOUNT"))
+                .toList();
+        assertThat(amounts).extracting(DataObject::parent).containsExactly("GROUP-A", "GROUP-B");
+        assertThat(amounts.get(0).writes()).containsExactly(15);
+        assertThat(amounts.get(0).reads()).isEmpty();
+        assertThat(amounts.get(1).reads()).containsExactly(14);
+        assertThat(amounts.get(1).writes()).isEmpty();
+        // 1.25 ist eine Zahl, kein Satzende: WS-RATE wird gesetzt.
+        assertThat(object(reading, "WS-RATE").writes()).containsExactly(13);
+        // ADD … TO WS-TOTAL liest und setzt WS-TOTAL.
+        assertThat(object(reading, "WS-TOTAL").writes()).containsExactly(14);
+        assertThat(object(reading, "WS-TOTAL").reads()).containsExactly(14, 15);
+        assertThat(reading.rules()).anySatisfy(rule -> {
+            assertThat(rule.kind()).isEqualTo(RuleKind.LOOP);
+            assertThat(rule.line()).isEqualTo(16);
+        });
+    }
+
     @Test
     void otherLanguagesHaveNoProgramReading() {
         assertThat(ProgramReader.read(Outline.parse(SourceLanguage.JCL, "//JOB1 JOB\n", "J"), "//JOB1 JOB\n")

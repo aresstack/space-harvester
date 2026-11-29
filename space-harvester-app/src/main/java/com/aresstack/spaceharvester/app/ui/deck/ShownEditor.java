@@ -18,6 +18,8 @@ import javax.swing.SwingUtilities;
  * Welcher Editor im Command Deck gerade zu sehen ist, gleich in welchem Bereich (Dateien, FTP, NDV): Die Analysen der
  * rechten Seitenleiste beziehen sich immer auf ihn (Angelo 28.11.2026: sie blieben am Dokument des Space Harvesters
  * kleben). Sind mehrere zu sehen, gilt der zuletzt bediente. Meldet jeden Wechsel, auch auf „keiner“; nur auf dem EDT.
+ * „Zu sehen“ heißt: innerhalb des Command Deck sichtbar (gewählter Reiter, gewählter Bereich). Was das Deck selbst
+ * verdeckt, etwa die Chat- oder Analysen-Leiste in „Groß anzeigen“, wechselt den Editor nicht.
  */
 final class ShownEditor {
 
@@ -72,7 +74,7 @@ final class ShownEditor {
 
     private static void collect(Container container, List<DocumentEditor> found) {
         for (Component child : container.getComponents()) {
-            if (!child.isShowing()) {
+            if (!child.isVisible()) {
                 continue;
             }
             if (child instanceof DocumentEditor editor) {

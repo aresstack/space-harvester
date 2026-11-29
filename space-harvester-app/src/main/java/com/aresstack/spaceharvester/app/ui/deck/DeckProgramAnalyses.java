@@ -34,7 +34,7 @@ public final class DeckProgramAnalyses {
 
     /** Das Programm eines Editors, wie die Analysen und die Chat-Werkzeuge es lesen. */
     public static ProgramAnalyses.Program program(DocumentEditor editor) {
-        return new ProgramAnalyses.Program(editor, editor.session().name(), editor.outline(), editor.text(),
+        return new ProgramAnalyses.Program(editor, editor.session().name(), editor.language(), editor.outline(), editor.text(),
                 editor::goToLine);
     }
 

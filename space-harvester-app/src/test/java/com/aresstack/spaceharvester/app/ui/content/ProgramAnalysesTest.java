@@ -31,6 +31,7 @@ class ProgramAnalysesTest {
         Object editor = new Object();
         List<Integer> jumps = new ArrayList<>();
         ProgramAnalyses.Program program = new ProgramAnalyses.Program(editor, "LIB/RABATT",
+                Optional.of(SourceLanguage.NATURAL),
                 Optional.of(Outline.parse(SourceLanguage.NATURAL, NATURAL, "LIB/RABATT")), NATURAL, jumps::add);
 
         SwingUtilities.invokeAndWait(() -> analyses.program(program));
@@ -47,6 +48,7 @@ class ProgramAnalysesTest {
 
         // Ein anderes Dokument ohne Programmanalyse: Hinweis statt der Tabellen des vorigen.
         ProgramAnalyses.Program jcl = new ProgramAnalyses.Program(new Object(), "JOB.JCL",
+                Optional.of(SourceLanguage.JCL),
                 Optional.of(Outline.parse(SourceLanguage.JCL, "//JOB1 JOB\n", "JOB.JCL")), "//JOB1 JOB\n", null);
         SwingUtilities.invokeAndWait(() -> analyses.program(jcl));
         assertThat(onEdt(analyses::emptyText)).contains("keine Programmanalyse");
@@ -61,6 +63,7 @@ class ProgramAnalysesTest {
         List<Integer> jumps = new ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             analyses.program(new ProgramAnalyses.Program(new Object(), "LIB/RABATT",
+                    Optional.of(SourceLanguage.NATURAL),
                     Optional.of(Outline.parse(SourceLanguage.NATURAL, NATURAL, "LIB/RABATT")), NATURAL, jumps::add));
             analyses.shown(true);
         });
@@ -102,9 +105,16 @@ class ProgramAnalysesTest {
         ProgramAnalyses analyses = onEdt(ProgramAnalyses::new);
         SwingUtilities.invokeAndWait(() -> {
             analyses.shown(true);
-            analyses.program(new ProgramAnalyses.Program(new Object(), "NEU", Optional.empty(), NATURAL, null));
+            analyses.program(new ProgramAnalyses.Program(new Object(), "NEU",
+                    Optional.of(SourceLanguage.NATURAL), Optional.empty(),
+                    NATURAL, null));
         });
         assertThat(onEdt(analyses::emptyText)).contains(ProgramAnalyses.READING);
+
+        // Ohne Parser kommt nie eine Gliederung: Hinweis statt „wird gelesen“ für immer.
+        SwingUtilities.invokeAndWait(() -> analyses.program(new ProgramAnalyses.Program(new Object(), "NOTIZ.TXT",
+                Optional.empty(), Optional.empty(), "Text", null)));
+        assertThat(onEdt(analyses::emptyText)).contains("keinem Parser").doesNotContain(ProgramAnalyses.READING);
     }
 
     private static void awaitRows(ProgramAnalyses analyses, String tab) throws Exception {

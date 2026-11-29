@@ -2,7 +2,6 @@ package com.aresstack.spaceharvester.app.chat;
 
 import com.aresstack.spaceharvester.ai.AiChat;
 import com.aresstack.spaceharvester.app.ui.content.ProgramAnalyses;
-import com.aresstack.spaceharvester.mainframe.reading.ProgramReader;
 import com.aresstack.spaceharvester.mainframe.reading.ProgramReading;
 
 import java.util.ArrayList;
@@ -96,14 +95,15 @@ public final class ProgramReadingChatTools implements ChatToolset {
             return NO_PROGRAM;
         }
         ProgramAnalyses.Program current = shown.get();
-        if (current.outline().isEmpty()) {
+        Optional<String> unsupported = current.unsupported();
+        if (unsupported.isPresent()) {
+            return unsupported.get();
+        }
+        Optional<ProgramReading> read = current.read();
+        if (read.isEmpty()) {
             return READING;
         }
-        if (!ProgramReader.supports(current.outline().get().language())) {
-            return current.name() + ": Für " + current.outline().get().language().label() + " gibt es keine "
-                    + "Programmanalyse; sie liest nur Natural- und COBOL-Programme.";
-        }
-        ProgramReading reading = ProgramReader.read(current.outline().get(), current.text());
+        ProgramReading reading = read.get();
         String text = switch (call.name()) {
             case DATA -> data(reading, arguments.path("name").asText(""));
             case IDENTIFIERS -> identifiers(reading);

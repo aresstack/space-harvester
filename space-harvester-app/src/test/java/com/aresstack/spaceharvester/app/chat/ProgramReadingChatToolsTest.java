@@ -32,11 +32,18 @@ class ProgramReadingChatToolsTest {
                 ProgramReadingChatTools.DATA, ProgramReadingChatTools.IDENTIFIERS, ProgramReadingChatTools.RULES);
         assertThat(tools.run(call(ProgramReadingChatTools.RULES, "{}"))).isEqualTo(ProgramReadingChatTools.NO_PROGRAM);
 
-        shown.set(Optional.of(new ProgramAnalyses.Program(new Object(), "LIB/RABATT", Optional.empty(), NATURAL,
-                null)));
+        shown.set(Optional.of(new ProgramAnalyses.Program(new Object(), "LIB/RABATT",
+                    Optional.of(SourceLanguage.NATURAL), Optional.empty(),
+                NATURAL, null)));
         assertThat(tools.run(call(ProgramReadingChatTools.RULES, "{}"))).isEqualTo(ProgramReadingChatTools.READING);
 
+        shown.set(Optional.of(new ProgramAnalyses.Program(new Object(), "NOTIZ.TXT", Optional.empty(),
+                Optional.empty(), "Text", null)));
+        assertThat(tools.run(call(ProgramReadingChatTools.RULES, "{}"))).contains("keinem Parser")
+                .isNotEqualTo(ProgramReadingChatTools.READING);
+
         shown.set(Optional.of(new ProgramAnalyses.Program(new Object(), "LIB/RABATT",
+                Optional.of(SourceLanguage.NATURAL),
                 Optional.of(Outline.parse(SourceLanguage.NATURAL, NATURAL, "LIB/RABATT")), NATURAL, null)));
         assertThat(tools.run(call(ProgramReadingChatTools.RULES, "{}")))
                 .contains("Zeile 5 | Entscheidung | IF #BETRAG > 1000 | Datenobjekte: #BETRAG");

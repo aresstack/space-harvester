@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.content;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.PillTabs;
 import com.aresstack.spaceharvester.mainframe.outline.Outline;
+import com.aresstack.spaceharvester.mainframe.outline.SourceLanguage;
 import com.aresstack.spaceharvester.mainframe.reading.ProgramReader;
 import com.aresstack.spaceharvester.mainframe.reading.ProgramReading;
 
@@ -50,23 +51,43 @@ public final class ProgramAnalyses implements AnalysesSource {
      * Ein Programm, wie es gerade im Editor steht.
      *
      * @param source  wofür das Programm steht (der Editor); ein anderes räumt die Tabellen des vorigen
-     * @param name    der Name des Dokuments
+     * @param name     der Name des Dokuments
+     * @param language die Parser-Sprache des Editors; leer, wenn er die Datei mit keinem Parser liest
      * @param outline die zuletzt berechnete Gliederung, leer solange der Editor noch liest bzw. ohne Parser
      * @param text    der Text des Editors
      * @param goTo    springt im Editor zu einer Zeile (ab 1)
      */
-    public record Program(Object source, String name, Optional<Outline> outline, String text, IntConsumer goTo) {
+    public record Program(Object source, String name, Optional<SourceLanguage> language, Optional<Outline> outline,
+                          String text, IntConsumer goTo) {
         public Program {
             Objects.requireNonNull(source, "source");
             Objects.requireNonNull(name, "name");
+            language = language == null ? Optional.empty() : language;
             outline = outline == null ? Optional.empty() : outline;
             text = text == null ? "" : text;
             goTo = goTo == null ? line -> { } : goTo;
         }
 
+        /**
+         * Warum es für dieses Programm keine Analyse gibt: kein Parser (dann kommt auch nie eine Gliederung) oder eine
+         * andere Sprache als Natural und COBOL. Leer, wenn es eine gibt, auch solange die Gliederung noch berechnet
+         * wird.
+         */
+        public Optional<String> unsupported() {
+            if (language.isEmpty()) {
+                return Optional.of(name + ": Diese Datei wird mit keinem Parser gelesen, daher gibt es keine "
+                        + "Programmanalyse; sie liest Natural- und COBOL-Programme.");
+            }
+            if (!ProgramReader.supports(language.get())) {
+                return Optional.of(name + ": Für " + language.get().label() + " gibt es keine Programmanalyse; sie "
+                        + "liest Natural- und COBOL-Programme.");
+            }
+            return Optional.empty();
+        }
+
         /** Die Programmanalyse, falls es für die Sprache eine gibt und die Gliederung schon da ist. */
         public Optional<ProgramReading> read() {
-            return outline.filter(value -> ProgramReader.supports(value.language()))
+            return outline.filter(value -> unsupported().isEmpty() && ProgramReader.supports(value.language()))
                     .map(value -> ProgramReader.read(value, text));
         }
     }
@@ -167,14 +188,14 @@ public final class ProgramAnalyses implements AnalysesSource {
             message(NO_PROGRAM);
             return;
         }
-        Optional<Outline> outline = current.outline();
-        if (outline.isEmpty()) {
-            message(READING);
+        Optional<String> unsupported = current.unsupported();
+        if (unsupported.isPresent()) {
+            message(unsupported.get());
             return;
         }
-        if (!ProgramReader.supports(outline.get().language())) {
-            message(current.name() + ": Für " + outline.get().language().label() + " gibt es keine "
-                    + "Programmanalyse; sie liest Natural- und COBOL-Programme.");
+        Optional<Outline> outline = current.outline().filter(value -> ProgramReader.supports(value.language()));
+        if (outline.isEmpty()) {
+            message(READING);
             return;
         }
         if (!shown || outline.get() == readOutline && current.text().equals(readText)) {
