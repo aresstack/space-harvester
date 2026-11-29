@@ -119,7 +119,6 @@ class HarvesterDiscoveredSourceTest {
         }
     }
 
-
     @Test
     void capabilitiesFollowThePathAndABrokenConfigurationIsReportedByKey() {
         try (Harvester harvester = harvester(Harvester.builder())) {
