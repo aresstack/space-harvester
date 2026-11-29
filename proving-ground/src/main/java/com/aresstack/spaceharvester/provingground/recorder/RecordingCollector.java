@@ -4,6 +4,8 @@ import com.aresstack.spaceharvester.provingground.model.TestCase;
 import com.aresstack.spaceharvester.provingground.model.TestStep;
 import com.google.gson.JsonObject;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -16,7 +18,9 @@ import java.util.regex.Pattern;
  * row keeps both.
  *
  * <p>Text typed into a password field never reaches the test case: it becomes {@code {{secret.<field>}}}, a variable
- * the player resolves at run time.</p>
+ * the player resolves at run time. The same holds for the page state Playwright records with the following actions
+ * (its ARIA snapshot shows the value of the filled field): the value becomes the variable there too. In a check of
+ * that state ({@code assertSnapshot}) it is hidden in a pattern ({@link AriaSecrets}).</p>
  */
 final class RecordingCollector {
 
@@ -27,6 +31,11 @@ final class RecordingCollector {
     private final TestCase target;
     private final boolean maskPasswords;
     private boolean lastIsSecret;
+    /**
+     * Per password fill (step id): what was typed and its variable. In memory only, for the page state of the
+     * following steps; Playwright sends the whole text again with every key, so the last one of a step counts.
+     */
+    private final Map<String, AriaSecrets.Secret> typedSecrets = new LinkedHashMap<>();
     /** Whether Playwright's current (last added) action was dropped because it came during a pause. */
     private boolean lastDropped;
 
@@ -74,11 +83,13 @@ final class RecordingCollector {
                 return step;
             }
             case "actionUpdated" -> {
-                TestStep step = masked(TestStep.of(data).withCode(code));
+                TestStep step = TestStep.of(data).withCode(code);
                 if (target.size() == 0) {
+                    step = masked(step);
                     target.add(step);
                 } else {
-                    step = step.withIdOf(target.last());
+                    // the id first: the typed secret is remembered under the step it belongs to
+                    step = masked(step.withIdOf(target.last()));
                     target.replace(target.size() - 1, step);
                 }
                 return step;
@@ -108,16 +119,69 @@ final class RecordingCollector {
 
     private TestStep masked(TestStep step) {
         if (!lastIsSecret || !"fill".equals(step.name())) {
-            return step;
+            return scrubbed(step);
         }
         String typed = step.text();
+        String variable = "{{" + SECRET_PREFIX + fieldName(step.selector()) + "}}";
+        if (typed != null && !typed.isEmpty()) {
+            typedSecrets.put(step.id(), new AriaSecrets.Secret(typed, variable));
+        }
         // withText also replaces the typed text in Playwright's code; should it still be there, the code goes
-        TestStep masked = step.withText("{{" + SECRET_PREFIX + fieldName(step.selector()) + "}}");
+        TestStep masked = step.withText(variable);
         if (masked.code() != null && typed != null && !typed.isEmpty() && masked.code().contains(typed)) {
             masked = masked.withCode(null);
         }
-        return masked;
+        // Playwright takes this page state in the middle of typing: a page that shows the input may show a part of
+        // the password there, which no replacement finds for sure. The step keeps no page state; the next one has it.
+        return scrubbed(masked.withAriaSnapshot(null));
     }
+
+    private static final String ARIA_CHECK = ".matchesAriaSnapshot(";
+
+    /**
+     * The step without any password typed so far: in its page state ({@link AriaSecrets#shown}), in a check of the
+     * page state ({@link AriaSecrets#checked}, its code written anew from the cleaned state as Playwright's generator
+     * writes it: {@code matchesAriaSnapshot(quote(snapshot))}), and in other code as the variable.
+     */
+    private TestStep scrubbed(TestStep step) {
+        if (typedSecrets.isEmpty()) {
+            return step;
+        }
+        TestStep result = step;
+        String snapshot = step.ariaSnapshot();
+        if (snapshot != null) {
+            boolean check = "assertSnapshot".equals(step.name());
+            String clean = check ? AriaSecrets.checked(snapshot, typedSecrets.values())
+                    : AriaSecrets.shown(snapshot, typedSecrets.values());
+            if (!clean.equals(snapshot)) {
+                result = result.withAriaSnapshot(clean);
+                String code = result.code();
+                int call = code == null ? -1 : code.indexOf(ARIA_CHECK);
+                if (check && call >= 0 && code.stripTrailing().endsWith(");")) {
+                    result = result.withCode(code.substring(0, call + ARIA_CHECK.length()) + QUOTE.toJson(clean) + ");");
+                }
+            }
+        }
+        String code = result.code();
+        if (code != null) {
+            String clean = code;
+            for (AriaSecrets.Secret secret : typedSecrets.values()) {
+                clean = clean.replace(javaContent(secret.typed()), secret.variable());
+            }
+            if (!clean.equals(code)) {
+                result = result.withCode(clean);
+            }
+        }
+        return result;
+    }
+
+    /** {@code text} as it appears inside a Java string literal of Playwright's code. */
+    private static String javaContent(String text) {
+        String quoted = QUOTE.toJson(text);
+        return quoted.substring(1, quoted.length() - 1);
+    }
+
+    private static final com.google.gson.Gson QUOTE = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
 
     private static final Pattern USED_PAGE = Pattern.compile("\\b(page\\d*)\\s*\\.");
 
