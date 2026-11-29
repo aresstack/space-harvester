@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.provingground;
 
 import com.aresstack.spaceharvester.browser.runtime.BrowserChannel;
+import com.aresstack.spaceharvester.browser.runtime.BrowserExecutables;
 import com.aresstack.spaceharvester.browser.runtime.BrowserRuntime;
 import com.aresstack.spaceharvester.browser.runtime.BrowserRuntimeConfig;
 import com.aresstack.spaceharvester.browser.runtime.Readiness;
@@ -8,6 +9,8 @@ import com.aresstack.spaceharvester.provingground.model.TestCase;
 import com.aresstack.spaceharvester.provingground.model.TestStep;
 import com.aresstack.spaceharvester.provingground.player.PlaybackOptions;
 import com.aresstack.spaceharvester.provingground.player.RunResult;
+import com.aresstack.spaceharvester.provingground.player.JUnitExport;
+import com.aresstack.spaceharvester.provingground.player.Screenshots;
 import com.aresstack.spaceharvester.provingground.player.TestPlayer;
 import com.microsoft.playwright.Browser;
 import com.sun.net.httpserver.HttpServer;
@@ -115,5 +118,39 @@ class ScreenshotLiveTest {
         try (var files = Files.list(output)) {
             assertTrue(files.anyMatch(file -> file.getFileName().toString().endsWith("-diff.png")));
         }
+    }
+
+    /**
+     * Nachtrag 1b, C: the recorded test case as JUnit class, run by Space Harvester, compares against the references
+     * its recording wrote (same file names) and fails on a changed page; no step is lost when going to Java.
+     */
+    @Test
+    void theRecordedComparisonRunsInItsJavaClassAgainstTheSameReferences() throws Throwable {
+        TestCase test = new TestCase("Kasten", List.of(
+                TestStep.navigate("p", "{{start}}").withCode("Page page = context.newPage();\n"
+                        + "page.navigate(\"{{start}}\");"),
+                TestStep.assertScreenshot("p", "internal:role=img[name=\"Kasten\"i]", "kasten")));
+        Path references = data.resolve("kasten-snapshots");
+        Path output = data.resolve("java-ergebnis");
+        PlaybackOptions options = PlaybackOptions.defaults().withVariables(java.util.Map.of("start", base))
+                .withScreenshotReferences(references);
+        TestPlayer player = new TestPlayer();
+        RunResult first = player.playInFreshBrowser(runtime, true, null, test, options);
+        assertTrue(first.failure().error().contains("Referenzbild fehlte"), first.render());
+
+        BrowserChannel channel = BrowserChannel.of(System.getenv().getOrDefault("PROVING_GROUND_TEST_CHANNEL",
+                BrowserChannel.FIREFOX.id()));
+        JUnitExport.Result exported = JUnitExport.export(test, new JUnitExport.Launch(channel.firefoxFamily(),
+                channel.launchChannel(), BrowserExecutables.effective(channel.id(),
+                System.getenv().getOrDefault("PROVING_GROUND_TEST_EXECUTABLE", ""))));
+        assertTrue(exported.notExported().isEmpty(), exported.notExported().toString());
+        JUnitExport.Hooks hooks = new JUnitExport.Hooks((text, user) -> text.replace("{{start}}", base), null, null,
+                browser -> new Screenshots(references, output, Duration.ofSeconds(5)).bind(browser)::expect);
+        JUnitExport.run(exported, hooks);
+
+        colour = "#c03030";
+        AssertionError changed = org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class,
+                () -> JUnitExport.run(exported, hooks));
+        assertTrue(changed.getMessage().contains("Pixel weichen ab"), changed.getMessage());
     }
 }

@@ -31,6 +31,13 @@ public enum Glyph implements Icon {
     GRAPH, FILTER, BACK, NEIGHBOURS, BROOM, BOUNCE, EXPAND_ALL, PULSE,
     /** „Alles auswählen“ (Kasten mit Haken, dahinter ein zweiter Kasten): neben der Überschrift des Explorers. */
     SELECT_ALL,
+    /** Gegenstück zu {@link #SELECT_ALL}: derselbe Doppelkasten, vorne leer (nichts gewählt). */
+    SELECT_NONE,
+    /**
+     * Derselbe Doppelkasten, vorne gefüllt wie das Kästchen „teilweise“ von
+     * {@link com.aresstack.spaceharvester.app.ui.controls.PartialCheckMenuItem}: einiges gewählt.
+     */
+    SELECT_SOME,
     /** Stern-Umriss: kein Favorit bzw. „alle Knoten“; nachgezeichnet nach {@code SidebarIcons.star} des EAC. */
     STAR,
     /** Gelb gefüllter Stern: Favorit bzw. „nur Favoriten“. */
@@ -501,19 +508,29 @@ public enum Glyph implements Icon {
                 }
                 case SELECT_ALL -> {
                     // Zweiter Kasten hinten rechts oben, vorne der Kasten mit Haken.
-                    g.draw(new Line2D.Double(6, 1.5, 12.5, 1.5));
-                    g.draw(new Line2D.Double(14.5, 3.5, 14.5, 10));
-                    g.draw(new RoundRectangle2D.Double(1.5, 4.5, 10, 10, 2.5, 2.5));
+                    selectBoxes(g);
                     Path2D check = new Path2D.Double();
                     check.moveTo(4, 9.6);
                     check.lineTo(6.2, 11.8);
                     check.lineTo(9.4, 7.2);
                     g.draw(check);
                 }
+                case SELECT_NONE -> selectBoxes(g);
+                case SELECT_SOME -> g.fill(com.aresstack.spaceharvester.app.ui.controls.PartialCheckMenuItem
+                        .partialMark(selectBoxes(g)));
             }
         } finally {
             g.dispose();
         }
+    }
+
+    /** Malt den Doppelkasten von {@link #SELECT_ALL} und liefert den vorderen Kasten. */
+    private static RoundRectangle2D selectBoxes(Graphics2D g) {
+        g.draw(new Line2D.Double(6, 1.5, 12.5, 1.5));
+        g.draw(new Line2D.Double(14.5, 3.5, 14.5, 10));
+        RoundRectangle2D front = new RoundRectangle2D.Double(1.5, 4.5, 10, 10, 2.5, 2.5);
+        g.draw(front);
+        return front;
     }
 
     /** Vierzackiges Funkeln um ({@code x}, {@code y}) mit Halbmesser {@code r}. */

@@ -43,6 +43,7 @@ import com.aresstack.spaceharvester.provingground.model.TestSuite;
 import com.aresstack.spaceharvester.provingground.player.StepResult;
 import com.aresstack.spaceharvester.provingground.run.CaseRunResult;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunResult;
+import com.aresstack.spaceharvester.provingground.run.StoredSecrets;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
 import com.aresstack.spaceharvester.provingground.store.WebsiteLibrary;
@@ -194,6 +195,8 @@ public final class ProvingGroundWorkspace extends JPanel {
     /** Was über den Schritten eines Java-Testfalls steht (und als Tooltip an ihnen). */
     static final String JAVA_NOTE = "Java ist die Quelle dieses Testfalls; die Schritte zeigen nur, was aufgenommen war";
     static final String BACK_TO_RECORDING = "Auf Aufnahme zurückstellen";
+    /** Hinter „Java-Testfall angelegt“, wenn Schritte nur als Kommentar im Code stehen. */
+    static final String NOT_TAKEN = " – nicht übernommen, nur als Kommentar im Code: ";
     static final String COPY_AS_JAVA = "Als Java-Testfall kopieren";
     /** Über dem Code einer benutzten Vorbedingung (Nachtrag 1b, A1); davor steht, wer sie benutzt. */
     static final String USED_NOTE = " Damit sie weiter läuft, bleibt sie eine Aufnahme; der Code hier ist nur zum Lesen.";
@@ -1122,14 +1125,18 @@ public final class ProvingGroundWorkspace extends JPanel {
                 freeJavaFile(current, className + "Java"));
         TestProject changed = project.withSuite(current.withCase(copy));
         Path base = directory;
+        List<String> lost = notTaken(shownExport);
         io.execute(() -> {
             try {
                 TestCaseFile.write(ProjectFile.readCase(base, entry), base.resolve(copy.file()));
+                // the copy compares like its original: the reference images go with it (Nachtrag 1b, C2)
+                copyTree(ProjectFile.screenshotReferences(base, entry), ProjectFile.screenshotReferences(base, copy));
                 ProjectFile.writeJava(base, copy, text);
                 ProjectFile.write(changed, base);
                 SwingUtilities.invokeLater(() -> {
                     reopen(base, suite.id(), copy.id());
-                    status.show(StatusNote.plain("Java-Testfall angelegt: " + copy.javaFile()));
+                    status.show(new StatusNote("Java-Testfall angelegt: " + copy.javaFile() + notTakenText(lost),
+                            tone(lost), null, null));
                 });
             } catch (IOException | RuntimeException broken) {
                 SwingUtilities.invokeLater(() -> status.show(new StatusNote("Kopieren fehlgeschlagen: "
@@ -1181,6 +1188,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             return;
         }
         TestCaseEntry java = entry.withJavaFile(freeJavaFile(suite, className));
+        List<String> lost = notTaken(shownExport);
         javaCase.set(java);
         shownEntry = java;
         shownExport = null;
@@ -1191,10 +1199,41 @@ public final class ProvingGroundWorkspace extends JPanel {
         save(() -> {
             ProjectFile.writeJava(base, java, edited);
             ProjectFile.write(changed, base);
-        }, "Java-Testfall angelegt: " + java.javaFile());
+        }, "Java-Testfall angelegt: " + java.javaFile() + notTakenText(lost), tone(lost));
         code.save();
         steps.show(shownCase, java, null);
         showJava(true);
+    }
+
+    /** Was beim Wechsel zu Java nicht übernommen wird (Nachtrag 1b, C3): die Schritte, die nur Kommentar bleiben. */
+    private static List<String> notTaken(ProjectRunner.CaseExport export) {
+        return export == null ? List.of() : export.export().notExported();
+    }
+
+    /** Hinter der Meldung: welche Schritte nicht übernommen wurden, oder nichts. */
+    static String notTakenText(List<String> lost) {
+        return lost.isEmpty() ? "" : NOT_TAKEN + String.join(" · ", lost);
+    }
+
+    private static StatusNote.Tone tone(List<String> lost) {
+        return lost.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.WARNING;
+    }
+
+    /** Kopiert einen Ordner samt Inhalt, wenn es ihn gibt; vorhandene Dateien im Ziel bleiben. */
+    private static void copyTree(Path from, Path to) throws IOException {
+        if (from == null || to == null || !Files.isDirectory(from)) {
+            return;
+        }
+        try (var files = Files.walk(from)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                Path target = to.resolve(from.relativize(file).toString());
+                if (Files.isDirectory(file)) {
+                    Files.createDirectories(target);
+                } else if (!Files.exists(target)) {
+                    Files.copy(file, target);
+                }
+            }
+        }
     }
 
     /** {@code <suite>/<Klasse>.java}, mit Zähler, falls schon ein anderer Testfall die Datei hat. */
@@ -1460,8 +1499,114 @@ public final class ProvingGroundWorkspace extends JPanel {
                 : failed + " von " + result.cases().size() + " Testfällen fehlgeschlagen",
                 result.passed() ? StatusNote.Tone.PLAIN : StatusNote.Tone.ERROR, null, null));
         lastRun = result.render() + "\nTraces und Bildschirmfotos: " + output;
+        offerCleaning(result.cases().stream().filter(c -> !c.secretChecks().isEmpty()).toList());
         selected();
         tree.repaint();
+    }
+
+    /** Text des Knopfs in der Meldung zu gespeicherten Prüfungen mit Passwort. */
+    static final String CLEAN = "Bereinigen";
+
+    /**
+     * Gespeicherte Prüfungen des Seitenzustands, die ein Passwort enthalten (aufgenommen vor #1836): die Meldung nennt
+     * die Schritte, nie den Wert; „Bereinigen“ ersetzt auf Klick. Ohne Klick bleibt die Datei, wie sie ist.
+     */
+    private void offerCleaning(List<CaseRunResult> affected) {
+        if (affected.isEmpty()) {
+            return;
+        }
+        String text = String.join(" · ", affected.stream()
+                .map(c -> StoredSecrets.notice(c.name(), c.secretChecks())).toList());
+        status.show(new StatusNote(text, StatusNote.Tone.WARNING, CLEAN, () -> clean(affected)));
+    }
+
+    /**
+     * Bereinigt die Prüfungen wie der Recorder heute (Passwörter aus dem Tresor, nur im Speicher). Bleibt danach etwas,
+     * fragt es je Testfall nach dem Entfernen der Prüfung und nennt die Schritte; ohne Ja ändert sich die Datei nicht.
+     */
+    private void clean(List<CaseRunResult> affected) {
+        Path base = directory;
+        TestProject current = project;
+        if (base == null || current == null) {
+            return;
+        }
+        io.execute(() -> {
+            List<String> done = new ArrayList<>();
+            for (CaseRunResult result : affected) {
+                TestCaseEntry entry = entryOf(current, result.reference());
+                if (entry == null) {
+                    continue;
+                }
+                try {
+                    Path file = ProjectFile.caseFile(base, entry);
+                    TestCase saved = TestCaseFile.read(file);
+                    List<TestUser> users = current.users();
+                    // passwords typed before it count too (a login precondition); a check the run named and the
+                    // cleaning left alone is never reported clean
+                    java.util.Set<String> fields = StoredSecrets.fields(current, result.reference(), reference -> {
+                        TestCaseEntry each = current.testCase(reference);
+                        try {
+                            return each == null ? null : TestCaseFile.read(ProjectFile.caseFile(base, each));
+                        } catch (IOException unreadable) {
+                            return null;
+                        }
+                    });
+                    StoredSecrets.Cleaned cleaned = StoredSecrets.clean(saved,
+                            StoredSecrets.values(fields, users, new KeePassTestCredentials(keePass)),
+                            result.secretChecks());
+                    if (cleaned.remaining().isEmpty()) {
+                        TestCaseFile.write(cleaned.testCase(), file);
+                        done.add(entry.name() + ": bereinigt");
+                        continue;
+                    }
+                    String steps = String.join(", ", cleaned.remaining().stream().map(String::valueOf).toList());
+                    boolean remove = askOnEdt(() -> Dialogs.confirm(this, "Prüfung entfernen",
+                            (cleaned.remaining().size() == 1 ? "Die Prüfung in Schritt " : "Die Prüfungen in den Schritten ")
+                                    + steps + " von „" + entry.name() + "“ " + (cleaned.remaining().size() == 1
+                                    ? "lässt" : "lassen") + " sich nicht sicher bereinigen. Entfernen?"));
+                    if (remove) {
+                        TestCaseFile.write(StoredSecrets.without(cleaned.testCase(), cleaned.remaining()), file);
+                        done.add(entry.name() + ": Schritt " + steps + " entfernt");
+                    } else {
+                        done.add(entry.name() + ": unverändert");
+                    }
+                } catch (IOException | RuntimeException broken) {
+                    done.add(entry.name() + ": " + (broken.getMessage() == null ? broken.toString() : broken.getMessage()));
+                }
+            }
+            SwingUtilities.invokeLater(() -> {
+                reopen(base, null, null);
+                status.show(StatusNote.plain("Prüfungen mit Passwort – " + String.join(" · ", done)));
+            });
+        });
+    }
+
+    private static TestCaseEntry entryOf(TestProject project, String reference) {
+        for (TestSuite suite : project.suites()) {
+            for (TestCaseEntry entry : suite.cases()) {
+                if (TestProject.reference(suite, entry).equals(reference)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Fragt auf dem Swing-Thread und wartet auf die Antwort (aus dem Hintergrund-Thread). */
+    private static boolean askOnEdt(java.util.function.BooleanSupplier question) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return question.getAsBoolean();
+        }
+        boolean[] answer = new boolean[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> answer[0] = question.getAsBoolean());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (java.lang.reflect.InvocationTargetException failed) {
+            throw new IllegalStateException(failed.getCause());
+        }
+        return answer[0];
     }
 
     private void finishedRun() {
@@ -1732,6 +1877,9 @@ public final class ProvingGroundWorkspace extends JPanel {
         record(suite, newCase(suite, name.strip()), new TestCase(name.strip()), url);
     }
 
+    /** Was der Recorder in der laufenden Aufnahme nicht übernommen hat (Texte ohne Wert). */
+    private final List<String> recordingNotices = new ArrayList<>();
+
     private void record(TestSuite suite, TestCaseEntry entry, TestCase target, String startUrl) {
         run.setEnabled(false);
         record.setEnabled(false);
@@ -1741,8 +1889,13 @@ public final class ProvingGroundWorkspace extends JPanel {
         title.setText(entry.name() + " · Aufnahme");
         offer.offer(false);
         status.show(StatusNote.plain(RECORDING));
+        recordingNotices.clear();
         recording = runs.record(target, startUrl, this::setup,
                 live -> SwingUtilities.invokeLater(() -> steps.show(new TestCase(target.name(), live), entry, null)),
+                notice -> SwingUtilities.invokeLater(() -> {
+                    recordingNotices.add(notice);
+                    status.show(new StatusNote(notice, StatusNote.Tone.WARNING, null, null));
+                }),
                 recorded -> SwingUtilities.invokeLater(() -> recorded(suite, entry, recorded)),
                 problem -> SwingUtilities.invokeLater(() -> {
                     recording = null;
@@ -1776,8 +1929,11 @@ public final class ProvingGroundWorkspace extends JPanel {
         TestCase snapshot = new TestCase(recorded.name(), recorded.steps());
         TestSuite base = project.suite(suite.id()) != null ? project.suite(suite.id()) : suite;
         TestProject changed = project.withSuite(base.withCase(entry));
-        saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte",
-                suite.id(), entry.id());
+        // was der Recorder wegen eines Passworts nicht übernommen hat, bleibt nach dem Speichern sichtbar
+        String notices = recordingNotices.isEmpty() ? "" : " – " + String.join(" ", new java.util.LinkedHashSet<>(
+                recordingNotices));
+        saveCase(entry, snapshot, changed, "Aufnahme gespeichert: " + snapshot.size() + " Schritte" + notices,
+                suite.id(), entry.id(), recordingNotices.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.WARNING);
     }
 
     /** Die Spalte {@code column} so breit wie Kopf und längster Inhalt. */
@@ -1823,9 +1979,13 @@ public final class ProvingGroundWorkspace extends JPanel {
             status.show(StatusNote.plain("Nichts aufgenommen"));
             return;
         }
-        code.insert(at < 0 ? code.caret() : at, JUnitExport.snippet(recorded.steps(), code.text()));
+        String snippet = JUnitExport.snippet(recorded.steps(), code.text());
+        code.insert(at < 0 ? code.caret() : at, snippet);
         code.save();
-        status.show(StatusNote.plain("Aufnahme eingefügt: " + Texts.count(recorded.size(), "Schritt", "Schritte")));
+        List<String> lost = snippet.lines().map(String::strip).filter(line -> line.startsWith(JUnitExport.NOT_EXPORTED))
+                .map(line -> line.substring(JUnitExport.NOT_EXPORTED.length())).toList();
+        status.show(new StatusNote("Aufnahme eingefügt: " + Texts.count(recorded.size(), "Schritt", "Schritte")
+                + notTakenText(lost), tone(lost), null, null));
     }
 
     // ---- Bearbeiten ----
@@ -1975,6 +2135,11 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     private void saveCase(TestCaseEntry entry, TestCase snapshot, TestProject changed, String done, String suiteId,
                           String caseId) {
+        saveCase(entry, snapshot, changed, done, suiteId, caseId, StatusNote.Tone.PLAIN);
+    }
+
+    private void saveCase(TestCaseEntry entry, TestCase snapshot, TestProject changed, String done, String suiteId,
+                          String caseId, StatusNote.Tone tone) {
         Path base = directory;
         io.execute(() -> {
             try {
@@ -1982,7 +2147,7 @@ public final class ProvingGroundWorkspace extends JPanel {
                 ProjectFile.write(changed, base);
                 SwingUtilities.invokeLater(() -> {
                     reopen(base, suiteId, caseId);
-                    status.show(StatusNote.plain(done));
+                    status.show(new StatusNote(done, tone, null, null));
                 });
             } catch (IOException broken) {
                 SwingUtilities.invokeLater(() -> status.show(new StatusNote("Speichern fehlgeschlagen: "
@@ -1996,10 +2161,14 @@ public final class ProvingGroundWorkspace extends JPanel {
     }
 
     private void save(Write write, String done) {
+        save(write, done, StatusNote.Tone.PLAIN);
+    }
+
+    private void save(Write write, String done, StatusNote.Tone tone) {
         io.execute(() -> {
             try {
                 write.run();
-                SwingUtilities.invokeLater(() -> status.show(StatusNote.plain(done)));
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote(done, tone, null, null)));
             } catch (IOException broken) {
                 SwingUtilities.invokeLater(() -> status.show(new StatusNote("Speichern fehlgeschlagen: "
                         + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
@@ -2150,7 +2319,8 @@ public final class ProvingGroundWorkspace extends JPanel {
             return switch (step.status()) {
                 case PASSED -> "✓ " + step.durationMillis() + " ms";
                 case FAILED -> "✗ " + step.error();
-                case SKIPPED -> "○ übersprungen";
+                case SKIPPED -> "○ übersprungen" + (step.error() == null ? "" : ": " + step.error());
+                case ABORTED -> "⊘ abgebrochen" + (step.error() == null ? "" : ": " + step.error());
             };
         }
 

@@ -93,7 +93,9 @@ class ProvingGroundWorkspaceTest {
         assertThat(exported.get().className()).isEqualTo("AnmeldenTest");
         assertThat(exported.get().source()).contains("try (Playwright playwright = Playwright.create())")
                 .doesNotContain("com.aresstack");
-        assertThat(exported.get().notExported()).anyMatch(note -> note.contains("Bildvergleich"));
+        // der Bildvergleich geht mit (Nachtrag 1b, C1), nur Schritte ohne Playwright-Code werden genannt
+        assertThat(exported.get().source()).contains("screenshots.apply(BROWSER).accept(\"Startseite\"");
+        assertThat(exported.get().notExported()).noneMatch(note -> note.contains("Bildvergleich"));
         Path target = directory.resolve("export/AnmeldenTest.java");
         Files.createDirectories(target.getParent());
         SwingUtilities.invokeAndWait(() -> workspace.get().writeExport(exported.get(), target));
@@ -524,6 +526,64 @@ class ProvingGroundWorkspaceTest {
             }
         });
         assertThat(Files.exists(directory.resolve(copy.javaFile()))).as("die Java-Datei bleibt liegen").isTrue();
+    }
+
+    /**
+     * Nachtrag 1b, C2 and C3: the copy as Java takes the original's reference images along (its first run compares
+     * instead of writing new ones), and steps that stay only a comment are named at once, on copying as on becoming
+     * Java by typing.
+     */
+    @Test
+    void goingToJavaKeepsTheReferenceImagesAndNamesWhatIsNotTakenOver() throws Exception {
+        TestCase recorded = new TestCase("Anmelden", List.of(
+                coded("openPage", "Page page = context.newPage();\npage.navigate(\"{{start}}\");"),
+                TestStep.assertScreenshot("p", null, "start"),
+                coded("fill", "page.locator(\"#name\").fill(\"{{text('#alt')}}\");")));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/login.jsonl"));
+        Path reference = directory.resolve("anmeldung/login-snapshots/start-chromium-linux.png");
+        Files.createDirectories(reference.getParent());
+        Files.write(reference, new byte[] {1, 2, 3});
+        TestCaseFile.write(new TestCase("Konto", List.of(coded("openPage",
+                "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"))),
+                directory.resolve("anmeldung/konto.jsonl"));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/frei.jsonl"));
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("anmeldung", "Anmeldung", List.of(
+                        TestCaseEntry.of("login", "Anmelden", "anmeldung/login.jsonl"),
+                        TestCaseEntry.of("konto", "Konto", "anmeldung/konto.jsonl")
+                                .withPreconditions(List.of("anmeldung/login")),
+                        TestCaseEntry.of("frei", "Frei", "anmeldung/frei.jsonl"))))), directory);
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 5);
+        CaseCode code = workspace.get().code();
+        com.aresstack.spaceharvester.app.ui.controls.StatusLabel status =
+                (com.aresstack.spaceharvester.app.ui.controls.StatusLabel) workspace.get().statusLine();
+
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> code.shown() && workspace.get().javaPlate().sentence().contains("Vorbedingung von"));
+        SwingUtilities.invokeAndWait(() -> workspace.get().javaPlate().clickAction());
+        workspace.get().flush();
+        await(() -> status.note() != null && status.note().text().startsWith("Java-Testfall angelegt"));
+        assertThat(status.note().text()).contains(ProvingGroundWorkspace.NOT_TAKEN.strip()).contains("3. ")
+                .doesNotContain("Bildvergleich");
+        assertThat(status.note().tone()).isEqualTo(com.aresstack.spaceharvester.app.ui.controls.StatusNote.Tone.WARNING);
+        TestCaseEntry copy = ProjectFile.read(directory).suite("anmeldung").cases().get(3);
+        Path copied = ProjectFile.screenshotReferences(directory, copy).resolve("start-chromium-linux.png");
+        assertThat(copied).as("die Referenzbilder gehen mit").exists();
+        assertThat(Files.readAllBytes(copied)).containsExactly(1, 2, 3);
+        assertThat(reference).as("das Original bleibt").exists();
+
+        // becoming Java by typing names the same at once
+        await(() -> tree.getRowCount() == 6);
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(4));
+        await(() -> code.shown() && code.text().contains("public class FreiTest"));
+        SwingUtilities.invokeAndWait(() -> code.insert(0, "// von Hand\n"));
+        workspace.get().flush();
+        await(() -> status.note() != null && status.note().text().startsWith("Java-Testfall angelegt: anmeldung/Frei"));
+        assertThat(status.note().text()).contains(ProvingGroundWorkspace.NOT_TAKEN.strip()).contains("3. ");
     }
 
     private static TestStep coded(String name, String code) {

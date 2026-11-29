@@ -164,7 +164,7 @@ final class RelationsPanel extends JPanel {
         callers.loading();
     }
 
-    private SourceRelations.Analysis shownAnalysis;
+    private volatile SourceRelations.Analysis shownAnalysis;
     private String resourcesQuery = "";
 
     /** Suche der Seitenleiste über den Ressourcen. */
@@ -176,6 +176,12 @@ final class RelationsPanel extends JPanel {
     }
 
     /** Zeigt eine fertige Auswertung. */
+    /** Die gezeigte Auswertung, {@code Analysis.NONE} ohne. Auch von anderen Threads lesbar. */
+    SourceRelations.Analysis shown() {
+        SourceRelations.Analysis analysis = shownAnalysis;
+        return analysis == null ? SourceRelations.Analysis.NONE : analysis;
+    }
+
     void show(SourceRelations.Analysis analysis) {
         shownAnalysis = analysis;
         hasData = analysis != SourceRelations.Analysis.NONE;

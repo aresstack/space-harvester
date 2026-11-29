@@ -16,6 +16,7 @@ import com.aresstack.spaceharvester.provingground.model.TestUser;
 import com.aresstack.spaceharvester.provingground.player.PlaybackOptions;
 import com.aresstack.spaceharvester.provingground.player.Pages;
 import com.aresstack.spaceharvester.provingground.player.RunResult;
+import com.aresstack.spaceharvester.provingground.player.Screenshots;
 import com.aresstack.spaceharvester.provingground.player.StepResult;
 import com.aresstack.spaceharvester.provingground.player.StepEnvironment;
 import com.aresstack.spaceharvester.provingground.player.TestPlayer;
@@ -318,6 +319,7 @@ public final class ProjectRunner {
             java.util.Map<String, TestCaseEntry> before = new java.util.LinkedHashMap<>();
             java.util.Map<String, RunVariables.Level> levels = new java.util.HashMap<>();
             RunResult steps = null;
+            List<Integer> secretChecks = List.of();
             String error = null;
             List<CheckResult> checks = new ArrayList<>();
             Path output = options.outputDirectory() == null ? null
@@ -332,7 +334,7 @@ public final class ProjectRunner {
                 }
                 if (setup.isEmpty() && entry.java()) {
                     // the Java class is the whole test: what its preconditions did is in its code
-                    steps = asJava(entry);
+                    steps = asJava(entry, output);
                 } else if (setup.isEmpty()) {
                     boolean ready = true;
                     for (String precondition : preconditionsOf(suite, entry)) {
@@ -371,7 +373,7 @@ public final class ProjectRunner {
                         }
                     }
                     if (ready && options.junit() != null) {
-                        steps = asJUnit(before, levels, reference, entry);
+                        steps = asJUnit(before, levels, reference, entry, output);
                         for (java.util.Map.Entry<String, TestCaseEntry> done : before.entrySet()) {
                             String precondition = done.getKey();
                             TestCaseEntry other = done.getValue();
@@ -386,7 +388,10 @@ public final class ProjectRunner {
                             }
                         }
                     } else if (ready) {
-                        steps = play(entry, sessions, output, "fehler");
+                        TestCase[] read = new TestCase[1];
+                        steps = play(entry, sessions, output, "fehler", testCase -> read[0] = testCase);
+                        // a check saved before passwords were taken out of it: told, the file stays (29.11.)
+                        secretChecks = StoredSecrets.checksWithSecrets(read[0], variables.secrets());
                     }
                 }
             } catch (IOException | RuntimeException failed) {
@@ -400,12 +405,19 @@ public final class ProjectRunner {
             sessions.close();
             pages = new Pages();
             return new CaseRunResult(reference, entry.name(), setup, preconditions, steps, checks, sessions.traces(),
-                    error);
+                    error, secretChecks);
         }
 
         private RunResult play(TestCaseEntry entry, UserSessions sessions, Path output, String screenshotName)
                 throws IOException {
+            return play(entry, sessions, output, screenshotName, testCase -> { });
+        }
+
+        /** As above; {@code read} gets the test case as read for playing (read once, the source counts reads). */
+        private RunResult play(TestCaseEntry entry, UserSessions sessions, Path output, String screenshotName,
+                               java.util.function.Consumer<TestCase> read) throws IOException {
             TestCase testCase = source.read(recorded(entry));
+            read.accept(testCase);
             PlaybackOptions playback = PlaybackOptions.defaults().withActionTimeout(options.actionTimeout())
                     .withScreenshotOnFailure(output == null ? null : output.resolve(screenshotName + ".png"))
                     .withScreenshotReferences(source.screenshotReferences(entry));
@@ -419,7 +431,7 @@ public final class ProjectRunner {
          */
         private RunResult asJUnit(java.util.Map<String, TestCaseEntry> preconditions,
                                   java.util.Map<String, RunVariables.Level> levels, String reference,
-                                  TestCaseEntry entry) throws IOException {
+                                  TestCaseEntry entry, Path output) throws IOException {
             JUnitExport.Launch launch = options.junit();
             JUnitExport.Result exported = export(project, source, List.copyOf(preconditions.keySet()), reference,
                     entry, new JUnitExport.Launch(launch.firefox(), launch.channel(), launch.executable(),
@@ -428,7 +440,10 @@ public final class ProjectRunner {
             long started = System.nanoTime();
             // the level of the precondition whose steps run now sits on the case's, as when its steps are played
             boolean[] entered = {false};
+            // whose reference images a screenshot comparison uses: the test case the following steps come from
+            TestCaseEntry[] part = {entry};
             java.util.function.Consumer<String> partOf = name -> {
+                part[0] = preconditions.getOrDefault(name, entry);
                 if (entered[0]) {
                     variables.leave();
                     entered[0] = false;
@@ -440,7 +455,7 @@ public final class ProjectRunner {
                 }
             };
             try {
-                JUnitExport.run(exported, hooks(partOf));
+                JUnitExport.run(exported, hooks(partOf, () -> part[0], output));
                 return new RunResult(entry.name(), List.of(new StepResult(0, description, StepResult.Status.PASSED,
                         (System.nanoTime() - started) / 1_000_000L, null)), null, null);
             } catch (Throwable failed) {
@@ -453,16 +468,25 @@ public final class ProjectRunner {
         }
 
         /** A test case written in Java: its class, run with this run's values; one result per test method. */
-        private RunResult asJava(TestCaseEntry entry) throws IOException {
+        private RunResult asJava(TestCaseEntry entry, Path output) throws IOException {
             String code = source.java(entry);
             String description = "Java-Test " + JavaTestClass.className(code);
             long started = System.nanoTime();
             try {
                 List<StepResult> results = new ArrayList<>();
-                for (JavaTestClass.Outcome outcome : JavaTestClass.run(code, hooks(null))) {
-                    String message = outcome.passed() ? null : message(outcome.failure());
-                    results.add(new StepResult(results.size(), description + " · " + outcome.method(),
-                            outcome.passed() ? StepResult.Status.PASSED : StepResult.Status.FAILED,
+                for (JavaTestClass.Outcome outcome : JavaTestClass.run(code, hooks(null, () -> entry, output))) {
+                    String message = switch (outcome.result()) {
+                        case PASSED -> null;
+                        case FAILED -> message(outcome.failure());
+                        case SKIPPED, ABORTED -> outcome.reason();
+                    };
+                    StepResult.Status status = switch (outcome.result()) {
+                        case PASSED -> StepResult.Status.PASSED;
+                        case FAILED -> StepResult.Status.FAILED;
+                        case SKIPPED -> StepResult.Status.SKIPPED;
+                        case ABORTED -> StepResult.Status.ABORTED;
+                    };
+                    results.add(new StepResult(results.size(), description + " · " + outcome.method(), status,
                             outcome.millis(), message == null ? null : variables.redact(message.strip())));
                 }
                 return new RunResult(entry.name(), results, null, null);
@@ -471,15 +495,24 @@ public final class ProjectRunner {
             }
         }
 
-        /** What Space Harvester hands into a JUnit class: values as the steps would get them (from the vault). */
-        private JUnitExport.Hooks hooks(java.util.function.Consumer<String> partOf) {
+        /**
+         * What Space Harvester hands into a JUnit class: values as the steps would get them (from the vault), and the
+         * screenshot comparison as the playback does it, with the reference images of {@code shown} (the test case the
+         * running steps come from); mismatches go to {@code output}.
+         */
+        private JUnitExport.Hooks hooks(java.util.function.Consumer<String> partOf,
+                                        java.util.function.Supplier<TestCaseEntry> shown, Path output) {
             return new JUnitExport.Hooks((text, user) -> {
                 try {
                     return variables.resolve(text, project.user(user));
                 } catch (ExpressionException missing) {
                     throw new IllegalStateException(missing.getMessage(), missing);
                 }
-            }, partOf, options.junitStarted());
+            }, partOf, options.junitStarted(), browser -> {
+                Screenshots compare = new Screenshots(source.screenshotReferences(shown.get()), output,
+                        options.actionTimeout()).bind(browser);
+                return compare::expect;
+            });
         }
 
         private RunResult failedRun(TestCaseEntry entry, String description, long started, Throwable failed) {

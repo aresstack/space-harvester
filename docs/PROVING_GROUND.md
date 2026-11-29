@@ -25,7 +25,7 @@ proving-ground ──► browser-runtime ──► Playwright Java 1.62 + playwr
 | Projektdatei | `store.ProjectFile` | `projekt.json` neben den JSONL-Dateien |
 | Ablauf | `run.ProjectRunner` | Hooks in WD4J-Reihenfolge, Vorbedingungen, je Benutzer ein Browserkontext, Prüfungen |
 | Übersetzer | `compile.InMemoryCompiler`, `compile.LoaderClassPath` | Der eine Übersetzer für Java zur Laufzeit (ADR 0050, Abschnitt 5), auch im ausgelieferten App-Paket |
-| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und ihre `@Test`-Methoden ausführen |
+| JUnit-Klassen | `player.JUnitExport`, `player.JavaTestClass` | Export eines Testfalls als JUnit-Test; eine JUnit-Klasse (exportiert oder von Hand) übersetzen und über die echte JUnit Platform ausführen (Jupiter-Engine direkt am Launcher, `selectClass` auf die geladene Klasse; übersprungene und abgebrochene Tests erscheinen als solche) |
 
 **Java-Code in der Mitte (ADR 0050, Schritt 1):** Ist ein Testfall gewählt, steht sein Java-Code links groß im Editor
 des Command Deck, die Schritte rechts. Bei einem aufgenommenen Testfall ist es sein JUnit-Export samt Vorbedingungen;
@@ -117,6 +117,34 @@ Im Projektlauf ist das das Passwort des Benutzers, als der der Schritt läuft, a
 Testfall nimmt es aus `PlaybackOptions.variables`. Ergebnisse und Protokolle zeigen nur den Namen.
 Kann der Recorder das Feld nicht mehr prüfen (Element oder Tab weg), gilt es vorsichtshalber als Passwort. Fehlermeldungen
 der Wiedergabe ersetzen den Wert jeder `secret.*`-Variable durch ihren Namen.
+Auch der Seitenzustand (ARIA-Schnappschuss), den Playwright mit jeder folgenden Aktion aufnimmt, behält nichts davon:
+Der Wert wird dort zu `{{secret.<Feld>}}`, auch wo die Seite ihn als Text oder in einem Namen zeigt (Überschrift,
+Zelle, Knopf). Tippt man später genau dasselbe Passwort in ein normales Feld oder erwartet es als ganzen Text oder
+Wert (`fill`, `assertText`, `assertValue`), wird dort die Variable gespeichert, und oben steht „In Schritt N wurde ein Text, der einem Passwort gleicht, durch
+die Variable ersetzt. Bitte prüfen.“ (das kann Zufall sein, etwa eine Menge „1234“ bei PIN „1234“); ein Text, der das
+Passwort nur enthält, bleibt Text. Der Schritt, der ins Passwortfeld
+tippt, behält keinen Seitenzustand (Playwright nimmt ihn mitten im Tippen auf, eine Seite könnte dort einen Teil des
+Passworts zeigen). In einer Prüfung des Seitenzustands (`assertSnapshot`) wird das Passwort in einem Muster zu `.+`;
+gefunden wird es so, wie Playwright es schreibt: in YAML-Anführungszeichen, als Text im Muster oder als das Muster, das
+Playwright aus Ziffern und Einheiten rät (`convertToBestGuessRegex`, aus Playwright 1.62 übernommen in
+`recorder.AriaSecrets`). Weil Playwright für den Seitentext rät, kann ein Rand des Passworts mit dem Nachbarn zu einer
+Ersetzung verschmelzen (vor „kb“, „ms“, „,5“, nach Ziffern oder Buchstaben). Erkannt wird daher aus den Regeln: Jedes
+Zeichen des Passworts steht im Muster wörtlich oder ist von einer der acht Ersetzungen verschluckt, die am Rand auch
+in den Nachbarn reichen darf; mindestens ein Zeichen steht wörtlich (sonst verrät die Stelle nichts). Eine verborgene Stelle `.+` ist eine Grenze;
+Stellen, die sich überlappen, werden zusammen verborgen. Die Schlussprüfung nutzt dieselbe Erkennung. Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
+dass dort etwas steht. Nicht abgedeckt: Werte, die nie in ein Passwortfeld getippt wurden (etwa ein Einmalcode in einem
+normalen Textfeld); das kommt mit der Testsitzung (Auftrag 3).
+Ein Passwort kann kurz sein (PIN „1234“), deshalb wird nach der Folge unterschieden: Locator, Adresse und der übrige
+Code eines Schritts werden nie geändert, und kein Schritt entfällt deswegen. Enthält so ein Feld den Wert, bleibt der
+Schritt, und oben steht „Schritt N enthält eine Zeichenfolge, die einem Passwort gleicht. Bitte prüfen.“, ohne den
+Wert. Schlussprüfung des Seitenzustands: Nach dem Ersetzen werden Seitenzustand und Prüfwert auf den Wert und seine
+Formen geprüft (nicht der Locator der Prüfung). Bleibt etwas, entfällt ein nur gezeigter Seitenzustand; eine Prüfung
+wird nicht übernommen, die Meldung oben sagt das, ohne den Wert zu nennen.
+Gespeicherte Testfälle von vorher: Enthält eine Prüfung im Lauf das Passwort, das der Lauf getippt hat, meldet der
+Lauf „Prüfung in Schritt N enthält ein Passwort“ (`run.StoredSecrets`) und läuft weiter wie bisher. „Bereinigen“ in
+der Meldung ersetzt auf Klick (Passwörter aus dem Tresor, nur im Speicher). Lässt sich eine Prüfung nicht sicher
+bereinigen, fragt derselbe Klick mit Nennung des Schritts, ob sie entfernt wird. Ohne Klick ändert sich die Datei
+nicht.
 
 Pause: Playwright schaltet einen einmal angemeldeten Recorder im Programm-Modus nicht wieder ein (ein zweites
 `enableRecorder` registriert die Meldungen doppelt). `Recorder.pause()/resume()` lässt Meldungen daher auf Java-Seite
@@ -183,6 +211,15 @@ geheime Wert und Einmalcode wird in Meldungen und Prüfwerten durch `{{secret}}`
 
 Nachweis: `ProjectRunLiveTest` (zwei Benutzer, Anmeldung mit Passwort und Einmalcode als Vorbedingung, Benutzerwechsel,
 Prüfungen über die Seite, Fehlerfall ohne Passwort in der Meldung) und `ProjectRunnerTest` (Reihenfolge ohne Browser).
+
+### Wechsel zu Java ohne verlorene Prüfschritte (Nachtrag 1b, C)
+
+Ein Bildvergleich bleibt im Java-Testfall erhalten: Die Klasse hat das Feld `screenshots` (Browser → Name und Bild,
+nur JDK-Typen, damit sie ohne Space Harvester übersetzt) und die Konstante `BROWSER`. Führt Space Harvester den Test
+aus, setzt es das Feld mit demselben Vergleich wie beim Abspielen (Referenzbilder aus `<Testfall>-snapshots`, gleiche
+Dateinamen); ohne das Feld läuft kein Vergleich, und ein Kommentar an der Stelle sagt das. „Als Java-Testfall
+kopieren“ nimmt die Referenzbilder mit. Bleiben Schritte nur als Kommentar im Code (Ausdrücke mit Seitenfunktionen),
+nennt die Statuszeile sie sofort beim Umstellen, beim Kopieren und beim Einfügen einer Aufnahme.
 
 ## 7. Webseiten, Rollen und Anmelde-Adapter (ADR 0050, Schritt 2)
 

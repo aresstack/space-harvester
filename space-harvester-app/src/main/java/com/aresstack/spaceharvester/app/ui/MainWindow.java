@@ -124,6 +124,12 @@ public final class MainWindow implements AppContext.Navigator {
     private static final java.util.List<String> SIDE_MODES = java.util.List.of(SIDE_CHAT, SIDE_JOBS, SIDE_ANALYSES);
     static final String ANALYSES_TOOLTIP = "Analysen zur Auswahl links ein- oder ausklappen";
     private com.aresstack.spaceharvester.app.ui.content.AnalysesSidebar analysesSidebar;
+    /** Die Analysen im Command Deck: die Programmanalyse des gezeigten Editors (Angelo 28.11.2026). */
+    private final com.aresstack.spaceharvester.app.ui.content.ProgramAnalyses programAnalyses =
+            new com.aresstack.spaceharvester.app.ui.content.ProgramAnalyses();
+    /** Die Analysen der Perspektiven ohne offene Datei. */
+    private final com.aresstack.spaceharvester.app.ui.content.NoAnalyses noAnalyses =
+            new com.aresstack.spaceharvester.app.ui.content.NoAnalyses();
 
     /** Die rechte Seitenleiste zeigt entweder den Chat oder die Aufträge (Angelo 22.11.2026). */
     private final java.awt.CardLayout sideModes = new java.awt.CardLayout();
@@ -415,6 +421,8 @@ public final class MainWindow implements AppContext.Navigator {
             return new com.aresstack.spaceharvester.app.ui.deck.visual.DiagramLabels.Target(
                     runtime.workspace().aiChat(use), model, null, budget, null, settings.ai().parallel());
         });
+        // Diagramm-Podcast (Angelo 28.11.2026): derselbe Erklär-Podcast wie bei den Seiten, mit dem Programm als Stoff.
+        com.aresstack.spaceharvester.app.ui.deck.visual.VisualAction.podcasts(new ProgramPodcastPort(context));
         statusView = new StatusView(context);
         sources = new SourcesView(context);
         content = new ContentView(context);
@@ -779,6 +787,11 @@ public final class MainWindow implements AppContext.Navigator {
             }
         });
         analysesSidebar.enlargeButton().addActionListener(e -> chatLarge(!chatLarge));
+        // Die Analysen beziehen sich immer auf die Datei der aktiven Perspektive: im Command Deck auf den gezeigten
+        // Editor, nie auf die Seite, die im Space Harvester offen ist (Angelo 28.11.2026).
+        if (commandDeck != null) {
+            com.aresstack.spaceharvester.app.ui.deck.DeckProgramAnalyses.bind(commandDeck, programAnalyses);
+        }
         sideDeck.setBackground(Comic.SURFACE);
         sideDeck.add(chatSidebar, SIDE_CHAT);
         sideDeck.add(activities.component(), SIDE_JOBS);
@@ -2038,6 +2051,9 @@ public final class MainWindow implements AppContext.Navigator {
             chatSidebar.chat().toolScope(deck ? commandDeck::chatScope : null, deck ? commandDeck::chatHints : null);
         }
         stageCards.show(stage, next.id());
+        if (analysesSidebar != null) {
+            analysesSidebar.use(analysesOf(next));
+        }
         if (!harvester) {
             // Stand und Aktionen der Bereiche gehören zum Space Harvester; Aufträge und Copyright bleiben.
             // Eine Perspektive mit eigenem Stand zeigt ihn an derselben Stelle.
@@ -2069,6 +2085,24 @@ public final class MainWindow implements AppContext.Navigator {
         refreshDrawerToggle();
         top.revalidate();
         top.repaint();
+    }
+
+    /** Worauf sich die Analysen rechts in dieser Perspektive beziehen. */
+    private com.aresstack.spaceharvester.app.ui.content.AnalysesSource analysesOf(Perspective perspective) {
+        if (Perspectives.HARVESTER.equals(perspective.id())) {
+            return analysesSidebar.harvester();
+        }
+        return Perspectives.COMMAND_DECK.equals(perspective.id()) ? programAnalyses : noAnalyses;
+    }
+
+    /** Für Tests: die Programmanalyse des Command Deck. */
+    com.aresstack.spaceharvester.app.ui.content.ProgramAnalyses programAnalyses() {
+        return programAnalyses;
+    }
+
+    /** Für Tests: die Analysen-Leiste rechts. */
+    com.aresstack.spaceharvester.app.ui.content.AnalysesSidebar analysesSidebar() {
+        return analysesSidebar;
     }
 
     /** Die Perspektiven (für Tests und künftige Aufrufer). */

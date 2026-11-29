@@ -732,7 +732,8 @@ class ChatPanelTest {
         java.util.List<String> labels = new java.util.ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             ChatPanel panel = new ChatPanel(context);
-            panel.showApproval("Bestätigung nötig", "example.org möchte geöffnet werden", true, answers::add);
+            // Die Browser-Rückfrage kommt nur im Whitelist-Modus: kein „Immer verbieten“, dort ist ohnehin alles verboten.
+            panel.showApproval("Bestätigung nötig", "example.org möchte geöffnet werden", true, false, answers::add);
             java.util.List<javax.swing.JButton> buttons = new java.util.ArrayList<>();
             collect(panel, buttons);
             buttons.forEach(button -> labels.add(button.getText()));
@@ -741,10 +742,32 @@ class ChatPanelTest {
             buttons.stream().filter(b -> ChatPanel.REJECT_TEXT.equals(b.getText())).findFirst()
                     .orElseThrow().doClick();
         });
-        assertThat(labels).contains(ChatPanel.APPROVE_ONCE_TEXT, ChatPanel.APPROVE_ALWAYS_TEXT,
-                ChatPanel.REJECT_ALWAYS_TEXT, ChatPanel.REJECT_TEXT);
+        assertThat(labels).containsExactly(ChatPanel.APPROVE_ONCE_TEXT, ChatPanel.APPROVE_ALWAYS_TEXT,
+                ChatPanel.REJECT_TEXT);
         assertThat(answers).containsExactly(
                 com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.APPROVED_ALWAYS);
+    }
+
+    @Test
+    void theAnalysisQuestionHasOnlyIndexAndNotNow() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        java.util.List<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answers =
+                new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            panel.showApproval("Analyse fehlt", "Für 4 Seiten gibt es noch keine Analyse", false, false,
+                    com.aresstack.spaceharvester.app.chat.AreaAnalysisChatTools.INDEX,
+                    com.aresstack.spaceharvester.app.chat.AreaAnalysisChatTools.NOT_NOW, answers::add);
+            java.util.List<javax.swing.JButton> buttons = new java.util.ArrayList<>();
+            collect(panel, buttons);
+            buttons.forEach(button -> labels.add(button.getText()));
+            buttons.stream().filter(b -> "Nicht jetzt".equals(b.getText())).findFirst().orElseThrow().doClick();
+        });
+        assertThat(labels).containsExactly("Indexieren", "Nicht jetzt");
+        assertThat(answers).containsExactly(com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.REJECTED);
     }
 
     private static void collect(java.awt.Container container, java.util.List<javax.swing.JButton> into) {

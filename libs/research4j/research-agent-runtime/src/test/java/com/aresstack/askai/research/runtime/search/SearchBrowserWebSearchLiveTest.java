@@ -141,6 +141,69 @@ public class SearchBrowserWebSearchLiveTest {
         }
     }
 
+    /**
+     * Angelo 28.11.2026: an intranet portal lists ITS OWN documents as hits, grouped in categories shown at the same
+     * time; its category tabs and pager lead back to the search page. The hits are the documents, never the portal's
+     * own search links.
+     */
+    @Test
+    public void anIntranetPortalsOwnDocumentsInSeveralCategoriesAreItsHits() throws Exception {
+        TestBrowserLauncher launcher = TestBrowserLauncher.fromEnvironment();
+        assumeTrue("SKIPPED (environment-gated): " + launcher.readiness().render(),
+                launcher.readiness().render().startsWith("READY"));
+        HttpServer portal = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        portal.createContext("/", exchange -> {
+            if (exchange.getRequestURI().getPath().startsWith("/suche")) {
+                respond(exchange, "<!doctype html><html><head><title>Suche</title></head><body>"
+                        + "<nav><a href='/'>Startseite</a><a href='/hilfe'>Hilfe</a></nav>"
+                        + "<div role='tablist'><a href='/suche?text=Trennungsgeld&amp;cat=alle'>Alle</a>"
+                        + "<a href='/suche?text=Trennungsgeld&amp;cat=dokumente'>Dokumente</a>"
+                        + "<a href='/suche?text=Trennungsgeld&amp;cat=formulare'>Formulare</a></div><main>"
+                        + "<section><h2>Dokumente</h2><ul>"
+                        + "<li><h3><a href='/dokumente/trennungsgeld-merkblatt'>Trennungsgeld Merkblatt</a></h3>"
+                        + "<p>Wann Trennungsgeld gezahlt wird und welche Fristen gelten.</p></li>"
+                        + "<li><h3><a href='/dokumente/trennungsgeld-verordnung'>Trennungsgeldverordnung Hinweise</a>"
+                        + "</h3><p>Erläuterungen zur Verordnung mit Beispielen aus der Praxis.</p></li>"
+                        + "<li><h3><a href='/dokumente/trennungsgeld-faq'>Trennungsgeld häufige Fragen</a></h3>"
+                        + "<p>Antworten auf die häufigsten Fragen zu Anspruch und Höhe.</p></li></ul></section>"
+                        + "<section><h2>Formulare</h2><ul>"
+                        + "<li><h3><a href='/formulare/trennungsgeld-antrag'>Antrag auf Trennungsgeld</a></h3>"
+                        + "<p>Formular für den Erstantrag mit Ausfüllhinweisen.</p></li>"
+                        + "<li><h3><a href='/formulare/trennungsgeld-abrechnung'>Abrechnung Trennungsgeld</a></h3>"
+                        + "<p>Formular für die monatliche Abrechnung der Ansprüche.</p></li></ul></section>"
+                        + "</main><a href='/suche?text=Trennungsgeld&amp;seite=2'>Weiter</a></body></html>");
+            } else {
+                respond(exchange, "<!doctype html><html><head><title>Portal</title></head><body>"
+                        + "<header><form action='/suche' method='get'><input type='search' name='text' "
+                        + "aria-label='Suche'><button>Suchen</button></form></header>"
+                        + "<main><p>Willkommen im Portal.</p></main></body></html>");
+            }
+        });
+        portal.start();
+        String page = "http://127.0.0.1:" + portal.getAddress().getPort() + "/";
+        BrowserSearchEngineSelection selection = new BrowserSearchEngineSelection(Collections.singletonList(
+                new BrowserSearchEngineSelection.Entry(page, true, 1, 0, 0, Collections.<String>emptyList(),
+                        Collections.<String>emptyList())), EngineAcquisitionMode.FIRST_USABLE);
+        SearchBrowserWebSearch search = new SearchBrowserWebSearch(launcher, () -> true,
+                LegacyBrowserSearchDefaults::create, chat -> selection);
+        BrowserInstance chatBrowser = chatBrowser(launcher);
+        try {
+            String hits = search.search(new ChatConversationId("chat-1"), chatBrowser, "Trennungsgeld", null,
+                    url -> false);
+            for (String document : new String[]{"/dokumente/trennungsgeld-merkblatt",
+                    "/dokumente/trennungsgeld-verordnung", "/formulare/trennungsgeld-antrag"}) {
+                assertTrue(document + " in: " + hits, hits.contains(page + document.substring(1)));
+            }
+            assertFalse("the portal's own search links are no hits: " + hits, hits.contains("cat=")
+                    || hits.contains("seite=2"));
+            assertFalse("the portal's menu is no hit: " + hits, hits.contains(page + "hilfe"));
+        } finally {
+            chatBrowser.stop();
+            search.close();
+            portal.stop(0);
+        }
+    }
+
     /** A chat's browser as the chat runtime starts it, on a profile folder of its own. */
     private static BrowserInstance chatBrowser(TestBrowserLauncher launcher) throws Exception {
         return new PlaywrightChatEngine(launcher, true, 30_000L).start(

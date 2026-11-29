@@ -3824,6 +3824,16 @@ public final class Workspace {
     }
 
     /**
+     * Wie weit die Seiten {@code pages} Aussagen-Analysen des eingestellten Analysators haben (aktuell, fehlend, erst
+     * zu laden, bewusst ausgelassen); nur aus Bestand und Cache, rechnet nie. Für die Chat-Werkzeuge der Analysen,
+     * die vor dem Lesen fragen, ob indexiert werden soll. Nie auf dem EDT.
+     */
+    public StatementAnalysisJobs.Coverage statementCoverage(
+            com.aresstack.spaceharvester.application.snapshot.PageSet pages) {
+        return harvester.statementAnalysisJobs().coverage(caller, pages, harvester.statementAnalysisJobs().selected());
+    }
+
+    /**
      * Die Status-quo-Sicht der Auswahl links (ADR 0032, FL6): alle Aussagen mit Stand, fertig sortiert und gezählt.
      * Reine Auswertung im Core; trotzdem nie auf dem EDT rufen. {@code cancelled} bricht mit
      * {@link java.util.concurrent.CancellationException} ab.
@@ -4115,6 +4125,35 @@ public final class Workspace {
     /** Startet den Podcast zum Buch eines Ordners oder setzt ihn fort. */
     public JobStatus startBookPodcast(com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book) {
         return harvester.pagePodcasts().startBook(caller, book);
+    }
+
+    /** Der Schlüssel des Podcasts zu einem Programm (Diagramm-Podcast), ohne Lesen. */
+    public String programPodcastKey(String programId) {
+        return com.aresstack.spaceharvester.application.podcast.PagePodcasts.programKey(caller, programId);
+    }
+
+    /** Der Stand des Podcasts zu einem Programm; leer ohne gültigen Podcast. Nie auf dem EDT. */
+    public java.util.Optional<com.aresstack.spaceharvester.application.podcast.Podcast> programPodcast(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program) {
+        return harvester.pagePodcasts().programPodcast(caller, program);
+    }
+
+    /** Der gesprochene Text des Programm-Podcasts, soweit geschrieben. Nie auf dem EDT. */
+    public java.util.Optional<String> programPodcastTranscript(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program) {
+        return harvester.pagePodcasts().programTranscript(caller, program);
+    }
+
+    /** Was während eines Themas des Programm-Podcasts zu sehen ist. Nie auf dem EDT. */
+    public java.util.Optional<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Scene> programPodcastScene(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program, int topic) {
+        return harvester.pagePodcasts().programScene(caller, program, topic);
+    }
+
+    /** Startet den Podcast zu einem Programm oder setzt ihn fort (nur auf Klick). */
+    public JobStatus startProgramPodcast(
+            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Program program) {
+        return harvester.pagePodcasts().startProgram(caller, program);
     }
 
     /**

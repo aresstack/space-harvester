@@ -97,7 +97,7 @@ class ChatTurnWebSearchTest {
         List<ApprovalDecision.Outcome> outcomes = new CopyOnWriteArrayList<>();
         List<String> executed = new CopyOnWriteArrayList<>();
         // Die Fläche zeigt die Frage, aber niemand antwortet.
-        ChatApprovalPrompt prompt = new ChatApprovalPrompt((title, description, always, answer) -> {
+        ChatApprovalPrompt prompt = new ChatApprovalPrompt((title, description, always, alwaysForbid, answer) -> {
             asked.countDown();
             return (approved, outcome) -> { };
         }, Runnable::run);

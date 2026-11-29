@@ -176,6 +176,15 @@ public final class ProvingGroundRuns implements AutoCloseable {
      */
     public Recording record(TestCase target, String startUrl, Supplier<Setup> setup, Consumer<List<TestStep>> steps,
                             Consumer<TestCase> done, Consumer<String> failed) {
+        return record(target, startUrl, setup, steps, notice -> { }, done, failed);
+    }
+
+    /**
+     * Wie oben; {@code notices} erhält im Lauf-Thread, was der Recorder nicht übernommen hat, weil ein Passwort darin
+     * geblieben wäre (der Text nennt den Wert nie).
+     */
+    public Recording record(TestCase target, String startUrl, Supplier<Setup> setup, Consumer<List<TestStep>> steps,
+                            Consumer<String> notices, Consumer<TestCase> done, Consumer<String> failed) {
         Recording recording = new Recording();
         if (busy) {
             failed.accept("Es läuft schon ein Test oder eine Aufnahme");
@@ -196,6 +205,7 @@ public final class ProvingGroundRuns implements AutoCloseable {
                             recorder.pause();
                         }
                         recorder.onStep(step -> steps.accept(List.copyOf(target.steps())));
+                        recorder.onNotice(notices);
                         com.microsoft.playwright.Page page = context.newPage();
                         if (startUrl != null && !startUrl.isBlank()) {
                             try {

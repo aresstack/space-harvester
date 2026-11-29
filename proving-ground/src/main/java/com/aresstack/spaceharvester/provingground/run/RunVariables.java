@@ -129,6 +129,11 @@ public final class RunVariables {
         }
     }
 
+    /** The secrets handed out so far (in memory only, for {@link StoredSecrets}). */
+    java.util.Set<String> secrets() {
+        return java.util.Set.copyOf(secrets);
+    }
+
     /** {@code text} with every secret handed out so far replaced by "{{secret}}". */
     public String redact(String text) {
         if (text == null) {

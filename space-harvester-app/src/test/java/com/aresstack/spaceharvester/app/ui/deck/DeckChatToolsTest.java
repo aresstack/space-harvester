@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.deck;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.aresstack.spaceharvester.ai.AiChat;
+import com.aresstack.spaceharvester.app.chat.ProgramReadingChatTools;
 import com.aresstack.spaceharvester.app.chat.DeckChatTools;
 import com.aresstack.spaceharvester.app.chat.FilesChatTools;
 import com.aresstack.spaceharvester.app.ui.AppState;
@@ -183,7 +184,8 @@ class DeckChatToolsTest {
         assertThat(scope.get().area()).isEqualTo("Command Deck › Dateien (Ordner " + root + ")");
         assertThat(scope.get().system()).contains("notiz.txt", FilesChatTools.READ, "Inhalt des offenen Ordners");
         assertThat(scope.get().tools().definitions()).extracting(AiChat.Tool::name).containsExactly(
-                DeckChatTools.VIEW, DeckChatTools.TEXT, FilesChatTools.LIST, FilesChatTools.READ);
+                DeckChatTools.VIEW, DeckChatTools.TEXT, FilesChatTools.LIST, FilesChatTools.READ,
+                ProgramReadingChatTools.DATA, ProgramReadingChatTools.IDENTIFIERS, ProgramReadingChatTools.RULES);
         assertThat(scope.get().tools().run(new AiChat.ToolCall("1", FilesChatTools.READ,
                 "{\"pfad\":\"notiz.txt\"}"))).contains("Grüße an Bord");
         for (DeckArea area : DeckArea.values()) {
