@@ -158,9 +158,9 @@ class ProgramPodcastTest {
         PodcastPlan plan = new PodcastPlan("T", List.of(new Topic("E", "", 0.5, List.of(), List.of(), "Mindmap",
                 List.of("SUB")), new Topic("S", "", 0.5, List.of(), List.of(1))), List.of());
 
-        store.savePlan("k", plan);
+        store.savePlan("0123abcd", plan);
 
-        PodcastPlan read = store.plan("k").orElseThrow();
+        PodcastPlan read = store.plan("0123abcd").orElseThrow();
         assertThat(read.topics().get(0).view()).isEqualTo("Mindmap");
         assertThat(read.topics().get(0).marks()).containsExactly("SUB");
         assertThat(read.topics().get(1).view()).isNull();
