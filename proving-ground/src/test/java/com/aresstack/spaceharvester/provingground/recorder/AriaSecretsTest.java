@@ -31,6 +31,76 @@ class AriaSecretsTest {
                 AriaSecrets.convertToBestGuessRegex("550e8400-e29b-41d4-a716-446655440000 20ms 2,5mb"));
     }
 
+    /**
+     * Review of #1836 (29.11.): next to word characters, digits, comma, point or unit letters Playwright guesses
+     * another pattern for the page text than for the password alone (a border of the password melts with its
+     * neighbour into one replacement). Whatever it guesses, no part of the password stays in the check or in a shown
+     * state, the check still matches the page, and the safeguard finds what the replacement would have missed.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', ignoreLeadingAndTrailingWhitespace = false, value = {
+            "Zebra-7319|Bestand |kb", "Zebra-7319|Dauer |ms", "Zebra-7319|Wert |,5", "Zebra-7319|Preis |.50",
+            "Zebra-7319|42|", "Zebra-7319|x|", "Zebra-7319|_|_", "12-ab-34|x|", "12-ab-34|Nr. |kb",
+            "ab12cd34-56||ms", "ab12cd34-56|Q|,75", "ab-7.5|Dauer |ms", "ab-7|Wert |,5", "ab-7|Preis |.50",
+            "7-ab|1|", "7-ab|_|_"})
+    void noPartOfThePasswordStaysWhateverItsNeighbours(String password, String before, String after) {
+        String page = (before == null ? "" : before) + password + (after == null ? "" : after);
+        String guessed = AriaSecrets.convertToBestGuessRegex(page);
+        AriaSecrets.Secret secret = new AriaSecrets.Secret(password, "{{secret.Passwort}}");
+        String check = "- paragraph: " + AriaSecrets.yamlEscapeValueIfNeeded(guessed);
+        String hidden = AriaSecrets.checked(check, List.of(secret));
+        String value = AriaSecrets.unquoted(hidden.substring("- paragraph: ".length()));
+        assertFalse(AriaSecrets.leaks(hidden, password), guessed + " -> " + hidden);
+        for (String part : parts(password)) {
+            assertFalse(literals(value).contains(part), "part „" + part + "“ of the password stays: " + guessed
+                    + " -> " + hidden);
+        }
+        assertTrue(java.util.regex.Pattern.compile(value.substring(1, value.length() - 1).replace("\\/", "/"))
+                .matcher(page).find(), "the check still matches the page: " + value);
+        // the safeguard alone (before replacing) sees the password in the guessed pattern
+        assertTrue(AriaSecrets.leaks(check, password), "safeguard: " + check);
+        String shown = AriaSecrets.shown(check, List.of(secret));
+        for (String part : parts(password)) {
+            assertFalse(literals(AriaSecrets.unquoted(shown.substring("- paragraph: ".length()))).contains(part),
+                    "shown: " + shown);
+        }
+    }
+
+    /** The counter-test: patterns without the password stay as Playwright wrote them. */
+    @Test
+    void aPatternWithoutThePasswordStays() {
+        String check = String.join("\n", "- paragraph: /Bestellung \\d+ vom \\d+\\.\\d+/",
+                "- text: /Bestand [\\d,.]+[bkmBKM]+/", "- cell: /Zebra-Streifen \\d+/", "- cell: /ra-\\d+/");
+        assertEquals(check, AriaSecrets.checked(check, List.of(SECRET)));
+        assertEquals(check, AriaSecrets.checked(check, List.of(new AriaSecrets.Secret("1234", "{{secret.PIN}}"))));
+        assertFalse(AriaSecrets.leaks(check, "1234"), "a pattern of digits gives no digit away");
+    }
+
+    /** The parts of {@code password} of two characters and more that hold a letter or a digit. */
+    private static List<String> parts(String password) {
+        List<String> parts = new java.util.ArrayList<>();
+        for (int i = 0; i < password.length(); i++) {
+            for (int j = i + 2; j <= password.length(); j++) {
+                String part = password.substring(i, j);
+                if (part.chars().anyMatch(Character::isLetterOrDigit)) {
+                    parts.add(part);
+                }
+            }
+        }
+        return parts;
+    }
+
+    /** The text a pattern source keeps literally (escapes resolved, the replacements of Playwright and .+ taken out). */
+    private static String literals(String pattern) {
+        String source = pattern.startsWith("/") && pattern.endsWith("/") && pattern.length() > 1
+                ? pattern.substring(1, pattern.length() - 1) : pattern;
+        for (String token : List.of("[0-9a-fA-F-]+", "[\\d,.]+[bkmBKM]+", "[\\d,.]+[hmsp]+", "\\d+[hmsp]+",
+                "\\d+\\.\\d+", "\\d+,\\d+", "\\d+", ".+")) {
+            source = source.replace(token, "\u0000");
+        }
+        return source.replaceAll("\\\\(.)", "$1");
+    }
+
     @Test
     void playwrightsYamlQuoting() {
         assertEquals("Zebra-7319", AriaSecrets.yamlEscapeValueIfNeeded("Zebra-7319"));

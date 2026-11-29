@@ -127,7 +127,11 @@ tippt, behält keinen Seitenzustand (Playwright nimmt ihn mitten im Tippen auf, 
 Passworts zeigen). In einer Prüfung des Seitenzustands (`assertSnapshot`) wird das Passwort in einem Muster zu `.+`;
 gefunden wird es so, wie Playwright es schreibt: in YAML-Anführungszeichen, als Text im Muster oder als das Muster, das
 Playwright aus Ziffern und Einheiten rät (`convertToBestGuessRegex`, aus Playwright 1.62 übernommen in
-`recorder.AriaSecrets`). Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
+`recorder.AriaSecrets`). Weil Playwright für den Seitentext rät, kann ein Rand des Passworts mit dem Nachbarn zu einer
+Ersetzung verschmelzen (vor „kb“, „ms“, „,5“, nach Ziffern oder Buchstaben). Erkannt wird daher aus den Regeln: Jedes
+Zeichen des Passworts steht im Muster wörtlich oder ist von einer der acht Ersetzungen verschluckt, die am Rand auch
+in den Nachbarn reichen darf; mindestens ein Zeichen steht wörtlich (sonst verrät die Stelle nichts). Die
+Schlussprüfung nutzt dieselbe Erkennung. Die Prüfung bleibt gültig, vergleicht den Rest wie aufgenommen und verlangt an der Stelle nur,
 dass dort etwas steht. Nicht abgedeckt: Werte, die nie in ein Passwortfeld getippt wurden (etwa ein Einmalcode in einem
 normalen Textfeld); das kommt mit der Testsitzung (Auftrag 3).
 Ein Passwort kann kurz sein (PIN „1234“), deshalb wird nach der Folge unterschieden: Locator, Adresse und der übrige

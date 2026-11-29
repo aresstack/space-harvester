@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.provingground.recorder;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -278,7 +279,9 @@ public final class AriaSecrets {
                 return true;
             }
         }
-        return false;
+        // in a pattern, whatever Playwright made of the password and its neighbours; also YAML's or JSON's escaping
+        return !spans(text, typed).isEmpty()
+                || !spans(text.replace("\\\\", "\\").replace("\\\"", "\""), typed).isEmpty();
     }
 
     private static final com.google.gson.Gson QUOTE = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
@@ -292,10 +295,7 @@ public final class AriaSecrets {
         String typed = secret.typed();
         if (isPattern(value)) {
             String source = value.substring(1, value.length() - 1);
-            String clean = source;
-            for (String form : patternForms(typed)) {
-                clean = clean.replace(form, secret.variable());
-            }
+            String clean = replaceSpans(source, typed, secret.variable());
             return clean.equals(source) ? value : "/" + clean + "/";
         }
         return value.replace(typed, secret.variable());
@@ -304,10 +304,7 @@ public final class AriaSecrets {
     private static String hidden(String value, String typed) {
         if (isPattern(value)) {
             String source = value.substring(1, value.length() - 1);
-            String clean = source;
-            for (String form : patternForms(typed)) {
-                clean = clean.replace(form, HIDDEN);
-            }
+            String clean = replaceSpans(source, typed, HIDDEN);
             return clean.equals(source) ? value : "/" + clean + "/";
         }
         if (!value.contains(typed)) {
@@ -353,6 +350,157 @@ public final class AriaSecrets {
         // the longer form first: the guessed pattern may contain the escaped text of a part
         forms.sort((a, b) -> b.length() - a.length());
         return forms;
+    }
+
+    private static final String DIGITS = "0123456789";
+
+    /**
+     * What each replacement can stand for, longest first: the characters its pattern matches. A replacement may also
+     * take in characters of a neighbour (a border of the password melts with it), so only the characters count.
+     */
+    private static final List<Map.Entry<String, String>> SWALLOWS = List.of(
+            Map.entry("[\\d,.]+[bkmBKM]+", DIGITS + ",.bkmBKM"),
+            Map.entry("[\\d,.]+[hmsp]+", DIGITS + ",.hmsp"),
+            Map.entry("[0-9a-fA-F-]+", DIGITS + "abcdefABCDEF-"),
+            Map.entry("\\d+[hmsp]+", DIGITS + "hmsp"),
+            Map.entry("\\d+\\.\\d+", DIGITS + "."),
+            Map.entry("\\d+,\\d+", DIGITS + ","),
+            Map.entry("\\d+", DIGITS),
+            Map.entry(HIDDEN, ""));
+
+    /** {@code source} cut into its pieces (an unknown escape counts as its character). */
+    private static List<Token> tokens(String source) {
+        List<Token> tokens = new ArrayList<>();
+        int i = 0;
+        while (i < source.length()) {
+            Map.Entry<String, String> found = null;
+            for (Map.Entry<String, String> swallow : SWALLOWS) {
+                if (source.startsWith(swallow.getKey(), i)) {
+                    found = swallow;
+                    break;
+                }
+            }
+            if (found != null) {
+                int end = i + found.getKey().length();
+                tokens.add(new Token(i, end, '\0', found.getKey().equals(HIDDEN) ? null : found.getValue(), true));
+                i = end;
+                continue;
+            }
+            char c = source.charAt(i);
+            if (c == '\\' && i + 1 < source.length()) {
+                char next = source.charAt(i + 1);
+                if (next == 'u' && i + 6 <= source.length() && source.substring(i + 2, i + 6).matches("[0-9a-fA-F]{4}")) {
+                    tokens.add(new Token(i, i + 6, (char) Integer.parseInt(source.substring(i + 2, i + 6), 16), null,
+                            false));
+                    i += 6;
+                    continue;
+                }
+                char literal = next == 'n' ? '\n' : next == 'r' ? '\r' : next == 't' ? '\t' : next;
+                tokens.add(new Token(i, i + 2, literal, null, false));
+                i += 2;
+                continue;
+            }
+            tokens.add(new Token(i, i + 1, c, null, false));
+            i++;
+        }
+        return tokens;
+    }
+
+    /**
+     * A piece of a pattern source: a literal character, or a replacement ({@code swallows}: the characters it stands
+     * for, {@code null} for {@link #HIDDEN}: any).
+     */
+    private record Token(int start, int end, char literal, String swallows, boolean replacement) {
+        boolean takes(char c) {
+            return swallows == null || swallows.indexOf(c) >= 0;
+        }
+    }
+
+    /**
+     * Where {@code typed} stands in the pattern source {@code source}, derived from Playwright's rules: each of its
+     * characters is either there literally or taken in by one of the replacements of {@code dynamicContent}, at any
+     * place, and a replacement at either border may reach into the neighbours. A place made only of replacements gives
+     * no character away and is not counted (other numbers of the check stay). Answers {start, end} in the source.
+     */
+    static List<int[]> spans(String source, String typed) {
+        List<int[]> spans = new ArrayList<>();
+        if (source == null || typed == null || typed.isEmpty()) {
+            return spans;
+        }
+        List<Token> tokens = tokens(source);
+        int i = 0;
+        while (i < tokens.size()) {
+            int end = matchFrom(tokens, i, typed);
+            if (end < 0) {
+                i++;
+                continue;
+            }
+            spans.add(new int[]{tokens.get(i).start(), tokens.get(end).end()});
+            i = end + 1;
+        }
+        return spans;
+    }
+
+    /**
+     * The last piece of the shortest place from piece {@code first} that holds all of {@code typed} with at least one
+     * literal character, or -1. States: how much of {@code typed} is placed, and whether a literal was among it.
+     */
+    private static int matchFrom(List<Token> tokens, int first, String typed) {
+        int n = typed.length();
+        // reached[p][l]: p characters placed, l = 1 when a literal was among them
+        boolean[][] reached = new boolean[n + 1][2];
+        reached[0][0] = true;
+        for (int k = first; k < tokens.size(); k++) {
+            Token token = tokens.get(k);
+            boolean[][] next = new boolean[n + 1][2];
+            boolean any = false;
+            for (int p = 0; p < n; p++) {
+                for (int l = 0; l < 2; l++) {
+                    if (!reached[p][l]) {
+                        continue;
+                    }
+                    if (!token.replacement()) {
+                        if (typed.charAt(p) == token.literal()) {
+                            next[p + 1][1] = true;
+                            any = true;
+                        }
+                        continue;
+                    }
+                    for (int q = p; q < n && token.takes(typed.charAt(q)); q++) {
+                        next[q + 1][l] = true;
+                        any = true;
+                    }
+                }
+            }
+            if (next[n][1]) {
+                return k;
+            }
+            if (!any) {
+                return -1;
+            }
+            reached = next;
+        }
+        return -1;
+    }
+
+    /** {@code source} with every place of {@code typed} ({@link #spans}) replaced by {@code by}. */
+    private static String replaceSpans(String source, String typed, String by) {
+        List<int[]> spans = spans(source, typed);
+        if (spans.isEmpty()) {
+            return source;
+        }
+        StringBuilder clean = new StringBuilder();
+        int from = 0;
+        for (int[] span : spans) {
+            clean.append(source, from, span[0]).append(by);
+            from = span[1];
+        }
+        String result = clean.append(source.substring(from)).toString();
+        // two hidden places next to each other are one
+        while (result.contains(HIDDEN + HIDDEN)) {
+            result = result.replace(HIDDEN + HIDDEN, HIDDEN);
+        }
+        return result;
     }
 
     // --- Playwright 1.62, ported ---
