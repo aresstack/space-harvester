@@ -160,6 +160,24 @@ public final class Recorder implements AutoCloseable {
         stop();
     }
 
+    /** The name Playwright gives {@code page} in its events ({@link TestStep#pageGuid()}). */
+    public static String pageGuid(Page page) {
+        return RecorderBridge.guid(page);
+    }
+
+    /** The address the page {@code pageGuid} of the recorded context shows now, or null when it is gone. */
+    public String pageUrl(String pageGuid) {
+        if (pageGuid == null) {
+            return null;
+        }
+        try {
+            Page page = RecorderBridge.page(context, pageGuid);
+            return page == null || page.isClosed() ? null : page.url();
+        } catch (PlaywrightException gone) {
+            return null;
+        }
+    }
+
     /** Whether the element of a recorded {@code fill} is a password input (read once, right after the typing). */
     private boolean isPasswordField(TestStep step) {
         if (step.selector() == null || step.pageGuid() == null) {

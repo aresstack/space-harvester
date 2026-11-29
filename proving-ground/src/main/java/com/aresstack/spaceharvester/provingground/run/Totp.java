@@ -30,29 +30,11 @@ public final class Totp {
 
     /** The code valid at {@code now}. */
     public static String code(String secretOrUri, Instant now) {
-        String secret = secretOrUri.trim();
-        int digits = DEFAULT_DIGITS;
-        int period = DEFAULT_PERIOD_SECONDS;
-        String algorithm = DEFAULT_ALGORITHM;
-        if (secret.toLowerCase(Locale.ROOT).startsWith("otpauth://")) {
-            String query = URI.create(secret).getRawQuery();
-            secret = "";
-            for (String pair : query == null ? new String[0] : query.split("&")) {
-                int equals = pair.indexOf('=');
-                if (equals < 0) {
-                    continue;
-                }
-                String key = pair.substring(0, equals).toLowerCase(Locale.ROOT);
-                String value = URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8);
-                switch (key) {
-                    case "secret" -> secret = value;
-                    case "digits" -> digits = Integer.parseInt(value);
-                    case "period" -> period = Integer.parseInt(value);
-                    case "algorithm" -> algorithm = value.toUpperCase(Locale.ROOT);
-                    default -> { }
-                }
-            }
-        }
+        Parameters parameters = Parameters.of(secretOrUri);
+        String secret = parameters.secret();
+        int digits = parameters.digits();
+        int period = parameters.period();
+        String algorithm = parameters.algorithm();
         String clean = secret.replace(" ", "").replace("-", "").replace("=", "").toUpperCase(Locale.ROOT);
         if (clean.isEmpty() || !clean.matches("[A-Z2-7]+")) {
             throw new IllegalArgumentException("OTP-Geheimnis ist kein Base32");
@@ -65,6 +47,42 @@ public final class Totp {
                 .build());
         int code = authenticator.getTotpPassword(clean, now.toEpochMilli());
         return String.format("%0" + digits + "d", code);
+    }
+
+    /** The seconds one code is valid ({@code period} of an {@code otpauth://} URI, else the default). */
+    public static int period(String secretOrUri) {
+        return Parameters.of(secretOrUri).period();
+    }
+
+    /** What a secret or an {@code otpauth://} URI says. */
+    private record Parameters(String secret, int digits, int period, String algorithm) {
+
+        static Parameters of(String secretOrUri) {
+            String secret = secretOrUri.trim();
+            int digits = DEFAULT_DIGITS;
+            int period = DEFAULT_PERIOD_SECONDS;
+            String algorithm = DEFAULT_ALGORITHM;
+            if (secret.toLowerCase(Locale.ROOT).startsWith("otpauth://")) {
+                String query = URI.create(secret).getRawQuery();
+                secret = "";
+                for (String pair : query == null ? new String[0] : query.split("&")) {
+                    int equals = pair.indexOf('=');
+                    if (equals < 0) {
+                        continue;
+                    }
+                    String key = pair.substring(0, equals).toLowerCase(Locale.ROOT);
+                    String value = URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8);
+                    switch (key) {
+                        case "secret" -> secret = value;
+                        case "digits" -> digits = Integer.parseInt(value);
+                        case "period" -> period = Integer.parseInt(value);
+                        case "algorithm" -> algorithm = value.toUpperCase(Locale.ROOT);
+                        default -> { }
+                    }
+                }
+            }
+            return new Parameters(secret, digits, period, algorithm);
+        }
     }
 
     private static HmacHashFunction function(String algorithm) {

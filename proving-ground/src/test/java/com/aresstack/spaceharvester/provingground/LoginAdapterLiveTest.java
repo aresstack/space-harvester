@@ -43,6 +43,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -76,6 +77,17 @@ class LoginAdapterLiveTest {
               <label>Code <input name="otp"></label>
               <button type="submit">Anmelden</button>
             </form></body></html>
+            """;
+
+    /** Task 3: user name, one-time code and password typed into the application again, then a note. */
+    private static final String FORM = """
+            <!doctype html><html lang="de"><head><meta charset="utf-8"><title>Formular</title></head><body>
+            <label>Benutzer <input name="kennung"></label>
+            <label>Code <input name="code"></label>
+            <label>Passwort <input name="kennwort" type="password"></label>
+            <label>Notiz <input name="notiz"></label>
+            <button type="button" onclick="document.getElementById('ok').textContent='Gespeichert'">Speichern</button>
+            <p id="ok"></p></body></html>
             """;
 
     @TempDir
@@ -114,8 +126,10 @@ class LoginAdapterLiveTest {
             }
             send(exchange, 200, "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>Konto</title>"
                     + "</head><body><h1 id=\"status\">Angemeldet als " + cookie.substring("session=".length())
-                    + "</h1></body></html>", null);
+                    + "</h1><a href=\"/formular\">Formular</a></body></html>", null);
         });
+        // task 3: a form where the tester types the role's values again (as a careless application might ask)
+        server.createContext("/formular", exchange -> send(exchange, 200, FORM, null));
         // back from the central login server with its ticket: the app sets its own session
         server.createContext("/rueckkehr", exchange -> {
             String query = exchange.getRequestURI().getQuery();
@@ -455,6 +469,147 @@ class LoginAdapterLiveTest {
         assertFalse(result.passed(), report);
         assertEquals(0, logins.get(), "nobody logs in: " + report);
         assertTrue(report.contains("Angemeldet als"), "fails at the check on the login page: " + report);
+    }
+
+    /**
+     * A limit of the handler on body (review of #1842): Playwright runs it before an action and before a waiting
+     * check, also one on the page ({@code assertThat(page).hasURL}, seen here: it logs in). A call that does not wait
+     * ({@code page.title()}) right after the redirect still sees the login page.
+     */
+    @Test
+    void aCallThatDoesNotWaitRightAfterTheRedirectSeesTheLoginPage() throws Exception {
+        ProjectRunResult url = runWithFirst("assertThat(page).hasURL(java.util.regex.Pattern.compile(\".*/konto$\"));");
+        assertTrue(url.passed(), url.render());
+        assertEquals(1, logins.get(), "the waiting check on the page logs in: " + url.render());
+
+        logins.set(0);
+        ProjectRunResult title = runWithFirst("org.junit.jupiter.api.Assertions.assertEquals(\"Konto\", page.title());");
+        assertFalse(title.passed(), title.render());
+        assertTrue(title.render().contains("but was: <Anmeldung>"), title.render());
+        assertEquals(0, logins.get(), title.render());
+    }
+
+    /** The account case as a Java test case whose first call after opening the page is {@code probe}. */
+    private ProjectRunResult runWithFirst(String probe) throws Exception {
+        TestProject project = javaCase(project("sb", null), source -> source.replaceFirst(
+                "(assertThat\\(page\\.locator\\(\"#status\"\\)\\)\\.hasText\\()",
+                java.util.regex.Matcher.quoteReplacement(probe + "\n    ") + "$1"));
+        assertTrue(Files.readString(data.resolve("tests/konto/KontoTest.java")).contains(probe));
+        ProjectRunResult result = new ProjectRunner().run(project, data.resolve("tests"), user -> {
+            throw new AssertionError("the Java test opens its own browser");
+        }, vault(), RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+        System.out.println(result.render());
+        return result;
+    }
+
+    /**
+     * Task 3, acceptance: a test session logged in by the adapter, several actions, feedback passed and failed with a
+     * reason, a remark typed and one spoken; times in order on one clock; user name and one-time code as
+     * placeholders, no secret value in the file (also not in any page state after the password field was filled);
+     * readable while the session is still open (as after a crash); a section cut from it plays as a test case.
+     */
+    @Test
+    void aTestSessionLogsInRecordsAndCutsAPlayableTestCase() throws Exception {
+        TestProject project = project("sb", null);
+        TestUser sb = project.user("sb");
+        Credentials vault = vault(base + "konto");
+        Path file = data.resolve("sitzung" + com.aresstack.spaceharvester.provingground.session.SessionLog.EXTENSION);
+        java.time.Clock clock = java.time.Clock.systemUTC();
+        String code;
+        List<com.aresstack.spaceharvester.provingground.session.SessionEntry> whileOpen;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false);
+             com.microsoft.playwright.BrowserContext context = browser.browser().newContext()) {
+            var log = com.aresstack.spaceharvester.provingground.session.SessionLog.open(file, 0, null);
+            var placeholders = new com.aresstack.spaceharvester.provingground.session.Placeholders(vault.of(sb),
+                    List.of(), clock, com.aresstack.spaceharvester.provingground.session.Placeholders.DEFAULT_OTP_WINDOWS);
+            var session = com.aresstack.spaceharvester.provingground.session.TestSession.start(context, log, clock,
+                    placeholders, "Testseite", "sb", null, failed -> { throw new AssertionError(failed); });
+            com.microsoft.playwright.Page page = new ProjectRunner().logIn(project, sb, context, vault,
+                    RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+            assertEquals(1, logins.get(), "logged in by the adapter");
+            session.recorder().processPending();
+            session.record(page);
+            page.getByText("Formular").click();
+            page.waitForURL("**/formular");
+            session.recorder().processPending();
+            // from field to field with Tab: a click of this test into a field right after typing waits for
+            // Playwright's recorder (seen with the plain recorder too; whether the tester's own mouse does is not
+            // checked yet)
+            page.getByLabel("Benutzer").click();
+            type(session, page, "sb.login");
+            code = Totp.code(SB_SECRET, clock.instant());
+            type(session, page, code);
+            type(session, page, "pw-sb");
+            type(session, page, "Zweiter Versuch");
+            page.getByText("Speichern").click();
+            session.recorder().processPending();
+            session.feedback(true, null);
+            long opened = clock.millis();
+            session.feedback(false, "Eine Bestätigung mit Datum");
+            session.remark("Speichern dauert lange");
+            var speech = new com.aresstack.spaceharvester.provingground.session.SpeechTime(opened);
+            session.spoken(speech.at(10), speech.at(20), "Das Feld Notiz ist zu kurz");
+            whileOpen = com.aresstack.spaceharvester.provingground.session.SessionLog.read(file);
+            session.end();
+        }
+        String stored = java.nio.file.Files.readString(file);
+        System.out.println(stored);
+        assertFalse(stored.contains("pw-sb") || stored.contains(code) || stored.contains("sb.login"),
+                "no value of the role in the file");
+        assertTrue(stored.contains("{{user.login}}") && stored.contains("{{otp()}}")
+                && stored.contains("{{secret.Passwort}}"), stored);
+        var entries = com.aresstack.spaceharvester.provingground.session.SessionLog.read(file);
+        assertTrue(whileOpen.size() >= entries.size() - 2, "written while the session runs: " + whileOpen.size());
+        assertTrue(entries.get(0) instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Started);
+        assertTrue(entries.get(entries.size() - 1)
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Ended);
+        for (int i = 1; i < entries.size(); i++) {
+            assertTrue(entries.get(i - 1).at() <= entries.get(i).at(), "in the order of the one clock: " + stored);
+        }
+        assertEquals(2, entries.stream().filter(entry -> entry
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Feedback).count());
+        assertEquals(2, entries.stream().filter(entry -> entry
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Remark).count());
+
+        // the section from the click on „Formular“ to the end plays as a test case, logged in by the adapter
+        int from = -1;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i) instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Action action
+                    && "click".equals(action.step().name())) {
+                from = i;
+                break;
+            }
+        }
+        assertTrue(from > 0, stored);
+        TestCase cut = com.aresstack.spaceharvester.provingground.session.SessionCut.testCase("Formular", entries,
+                from, entries.size() - 1);
+        cut = new TestCase("Formular", new java.util.ArrayList<>(cut.steps()));
+        cut.add(TestStep.assertText(cut.step(1).pageGuid(), "#ok", "Gespeichert", false)
+                .withCode("assertThat(page.locator(\"#ok\")).hasText(\"Gespeichert\");"));
+        Path directory = data.resolve("schnitt");
+        TestCaseFile.write(cut, directory.resolve("formular/formular.jsonl"));
+        ProjectFile.write(new TestProject("Live", Scope.EMPTY, List.of(), List.of(new TestUser("sb", "Test/SB", "")),
+                "sb", List.of(TestSuite.of("formular", "Formular", List.of(TestCaseEntry.of("formular", "Formular",
+                        "formular/formular.jsonl"))))), directory);
+        logins.set(0);
+        ProjectRunResult played;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            played = new ProjectRunner().run(ProjectFile.read(directory), directory,
+                    user -> browser.browser().newContext(), vault, RunOptions.defaults()
+                            .withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+        }
+        System.out.println(played.render());
+        assertTrue(played.passed(), played.render());
+        assertEquals(1, logins.get(), played.render());
+    }
+
+    /** Types {@code text} into the focused field and goes on to the next one, as a tester does. */
+    private static void type(com.aresstack.spaceharvester.provingground.session.TestSession session,
+                             com.microsoft.playwright.Page page, String text) {
+        page.keyboard().type(text);
+        session.recorder().processPending();
+        page.keyboard().press("Tab");
+        session.recorder().processPending();
     }
 
     /** {@code project}'s case made a Java test case: its exported class, changed by {@code edit}, as its source. */
