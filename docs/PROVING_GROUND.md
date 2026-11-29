@@ -230,7 +230,7 @@ Webseite benutzt, für die Rückfrage beim Löschen). `projekt.json` nennt nur d
 | Feld | Bedeutung |
 |---|---|
 | Rollen | Name, KeePass-Eintrag, Beschreibung; eine Rolle ist Standard (früher Benutzer und Standardbenutzer) |
-| Erkennung | Pfade der Anmeldeseite (Vorgabe `/login /signin`) und Statuscodes der Weiterleitung (Vorgabe `301 302 303 307 308`); der Rechner kommt aus dem URL-Feld des KeePass-Eintrags der Rolle (`{{user.url}}`) |
+| Erkennung | Pfade der Anmeldeseite (Vorgabe `/login /signin`) und Statuscodes der Weiterleitung (Vorgabe `301 302 303 307 308`); der Rechner kommt aus dem URL-Feld des KeePass-Eintrags der Rolle (`{{user.url}}`); Häkchen „Anmeldeseite darf auf einem anderen Server liegen“ (Vorgabe aus) |
 | Adapter | Keiner, Über Felder (vier Playwright-Selektoren, Vorgaben in `LoginFields`), Aufgenommener Testfall (Projekt und Testfall), Eigenes Java (`LoginStrategy`, zur Laufzeit übersetzt) |
 | Freigaben | Chat darf sich anmelden; Aufzeichnungen dürfen an die KI |
 
@@ -239,6 +239,11 @@ der Hauptseite. Leitet ein Seitenaufruf mit einem der Statuscodes auf eine Anmel
 die Seite einmal je Weiterleitungskette markiert. Nach dem Schritt meldet der Adapter die Rolle an (Werte aus KeePass,
 nie aus Dateien), währenddessen ignoriert der Wächter Antworten, danach wartet er, bis die Anmeldeseite verlassen ist.
 Bleibt sie, schlägt der Schritt mit „Anmeldung als Rolle X fehlgeschlagen“ fehl. Geheime Werte erscheinen nirgends.
+Mit dem Häkchen „Anmeldeseite darf auf einem anderen Server liegen“ (zentraler Anmeldeserver) zählt eine Anmeldeseite
+auf einem anderen Rechner nur, wenn die Weiterleitungskette beim Rechner der Anwendung begann (erste Anfrage der
+Kette); eine solche Seite, die nicht über die Anwendung erreicht wurde, wird nie angemeldet. Keine Adresse des
+Anmeldeservers wird gespeichert. Warten und Fehlermeldung folgen derselben Regel. Die Sperre während der Anmeldung
+gilt je Rolle (Kontext): Eine Weiterleitung einer anderen Rolle in der Zeit geht nicht verloren.
 
 Ein eigener Adapter implementiert `LoginStrategy.performLogin(Page, LoginUser)`; `LoginUser` gibt Login, Passwort,
 Einmalcode und weitere Felder des Eintrags erst auf Anfrage heraus. Übersetzungsfehler nennen die Zeile
@@ -254,7 +259,8 @@ testen“ (Schlüssel oben neben Start/Stopp) öffnet die Adresse der Standardro
 Seite /pfad“.
 
 Nachweis: `LoginAdapterLiveTest` (erfundene Anmeldeseite: Felder mit zwei Rollen und Standardrolle, eigenes Java,
-aufgenommener Testfall, falsches Passwort, ohne Adapter, Anmeldung testen), `LoginAdaptersTest`,
+aufgenommener Testfall, falsches Passwort, ohne Adapter, Anmeldung testen, Weiterleitung einer anderen Rolle während
+einer Anmeldung, Anmeldeserver auf anderem Rechner mit und ohne Häkchen, fremde Anmeldeseite nicht über die Anwendung), `LoginAdaptersTest`,
 `WebsiteLibraryTest` (Migration, Wiederverwendung, alte Datei bleibt lesbar), `ProvingGroundWebsiteTest`.
 
 Offen: Java-Testfälle und der JUnit-Modus laufen noch ohne Wächter; automatischer Passwortwechsel nicht gebaut.

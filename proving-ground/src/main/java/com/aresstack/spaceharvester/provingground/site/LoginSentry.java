@@ -10,7 +10,7 @@ import com.microsoft.playwright.Response;
 import java.net.URI;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -39,7 +39,8 @@ public final class LoginSentry {
         final Supplier<String> hostOf;
         String host;
         boolean hostKnown;
-        final Set<Page> pending = Collections.newSetFromMap(new IdentityHashMap<>());
+        /** Pages sent to the login page, with the address their redirect chain began at. */
+        final Map<Page, String> pending = new IdentityHashMap<>();
         final Set<Request> handled = Collections.newSetFromMap(new IdentityHashMap<>());
         /** The adapter runs in this context: its own redirects are not marked (per context, 2b C). */
         boolean loggingIn;
@@ -92,10 +93,10 @@ public final class LoginSentry {
         if (watched == null || watched.pending.isEmpty()) {
             return;
         }
-        for (Page page : new LinkedHashSet<>(watched.pending)) {
-            watched.pending.remove(page);
+        for (Page page : new ArrayList<>(watched.pending.keySet())) {
+            String chainStart = watched.pending.remove(page);
             if (!page.isClosed()) {
-                login(page, watched);
+                login(page, watched, chainStart);
             }
         }
     }
@@ -122,32 +123,34 @@ public final class LoginSentry {
                 return;
             }
             String target = redirect ? target(response.url(), response.headerValue("location")) : response.url();
-            if (!detection.isLoginPage(target, watched.host())) {
-                return;
-            }
             Request first = request;
             while (first.redirectedFrom() != null) {
                 first = first.redirectedFrom();
             }
+            // a login page on another server counts only when the chain began on the application (2b B)
+            if (!detection.isLoginPage(target, watched.host(), first.url())) {
+                return;
+            }
             if (watched.handled.add(first)) {
-                watched.pending.add(frame.page());
+                watched.pending.put(frame.page(), first.url());
             }
         } catch (PlaywrightException gone) {
             // the page closed meanwhile: nothing to log in
         }
     }
 
-    private void login(Page page, Watched watched) {
+    private void login(Page page, Watched watched, String chainStart) {
         if (strategy == null) {
             return;
         }
         watched.loggingIn = true;
+        // waiting and the message follow the rule of the marking: the chain that led here began at chainStart
         try {
             strategy.performLogin(page, watched.user);
-            page.waitForURL(url -> !detection.isLoginPage(url, watched.host()));
+            page.waitForURL(url -> !detection.isLoginPage(url, watched.host(), chainStart));
         } catch (PlaywrightException failed) {
             throw new IllegalStateException("Anmeldung als " + watched.user + " fehlgeschlagen: "
-                    + (detection.isLoginPage(safeUrl(page), watched.host())
+                    + (detection.isLoginPage(safeUrl(page), watched.host(), chainStart)
                     ? "die Anmeldeseite " + path(safeUrl(page)) + " erscheint weiter" : firstLine(failed)), failed);
         } finally {
             watched.loggingIn = false;

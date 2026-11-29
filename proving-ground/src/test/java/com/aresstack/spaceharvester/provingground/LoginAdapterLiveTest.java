@@ -83,6 +83,11 @@ class LoginAdapterLiveTest {
     private BrowserRuntime runtime;
     private HttpServer server;
     private String base;
+    /** A central login server (2b B): the same loopback, under its other name, so on another host than the app. */
+    private HttpServer central;
+    private String centralBase;
+    /** Whether the app sends to the central login server instead of its own login page. */
+    private volatile boolean viaCentral;
     private final AtomicInteger logins = new AtomicInteger();
 
     @BeforeEach
@@ -99,7 +104,7 @@ class LoginAdapterLiveTest {
         server.createContext("/konto", exchange -> {
             String cookie = exchange.getRequestHeaders().getFirst("Cookie");
             if (cookie == null || !cookie.startsWith("session=")) {
-                exchange.getResponseHeaders().set("Location", "/login?next=/konto");
+                exchange.getResponseHeaders().set("Location", (viaCentral ? centralBase : "/") + "login?next=/konto");
                 send(exchange, 302, "", null);
                 return;
             }
@@ -107,14 +112,33 @@ class LoginAdapterLiveTest {
                     + "</head><body><h1 id=\"status\">Angemeldet als " + cookie.substring("session=".length())
                     + "</h1></body></html>", null);
         });
+        // back from the central login server with its ticket: the app sets its own session
+        server.createContext("/rueckkehr", exchange -> {
+            String query = exchange.getRequestURI().getQuery();
+            String ticket = query == null ? "" : query.replaceFirst("^ticket=", "");
+            exchange.getResponseHeaders().set("Location", "/konto");
+            send(exchange, 303, "", "session=" + ticket + "; Path=/");
+        });
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+        central = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        central.createContext("/login", this::login);
+        // a page of the login server that sends to its login page by itself, not reached via the app
+        central.createContext("/weiter", exchange -> {
+            exchange.getResponseHeaders().set("Location", "/login?next=/konto");
+            send(exchange, 302, "", null);
+        });
+        central.start();
+        centralBase = "http://localhost:" + central.getAddress().getPort() + "/";
     }
 
     @AfterEach
     void stop() {
         if (server != null) {
             server.stop(0);
+        }
+        if (central != null) {
+            central.stop(0);
         }
     }
 
@@ -137,7 +161,10 @@ class LoginAdapterLiveTest {
                 && (code.equals(Totp.code(SB_SECRET, now))
                 || code.equals(Totp.code(SB_SECRET, now.minusSeconds(Totp.DEFAULT_PERIOD_SECONDS))));
         boolean pruefer = "pruefer.login".equals(form.get("username")) && "pw-pruefer".equals(form.get("password"));
-        if (sb || pruefer) {
+        if ((sb || pruefer) && exchange.getHttpContext().getServer() == central) {
+            exchange.getResponseHeaders().set("Location", base + "rueckkehr?ticket=" + form.get("username"));
+            send(exchange, 303, "", null);
+        } else if (sb || pruefer) {
             exchange.getResponseHeaders().set("Location", "/konto");
             send(exchange, 303, "", "session=" + form.get("username") + "; Path=/");
         } else {
@@ -243,6 +270,50 @@ class LoginAdapterLiveTest {
         assertEquals(2, logins.get(), result.render());
     }
 
+    /**
+     * 2b B: the app sends to a central login server on another host. With „Anmeldeseite darf auf einem anderen
+     * Server liegen“ the run logs in there exactly once (the chain began at the app, the host of the KeePass entry);
+     * without it, the login page on the other host is not the app's and nobody logs in.
+     */
+    @Test
+    void aLoginPageOnAnotherServerCountsOnlyWhenAllowed() throws Exception {
+        viaCentral = true;
+        SiteLogin allowed = new SiteLogin(LoginDetection.DEFAULTS.withOtherServer(true),
+                new FieldLogin(LoginFields.DEFAULTS), null);
+        ProjectRunResult result = run(project("sb", null), allowed);
+        assertTrue(result.passed(), result.render());
+        assertEquals(1, logins.get(), "one login on the central server: " + result.render());
+
+        logins.set(0);
+        ProjectRunResult notAllowed = run(project("sb", null), new SiteLogin(LoginDetection.DEFAULTS,
+                new FieldLogin(LoginFields.DEFAULTS), null));
+        assertFalse(notAllowed.passed(), notAllowed.render());
+        assertEquals(0, logins.get(), notAllowed.render());
+    }
+
+    /**
+     * 2b B: a page with /login on another host that was not reached via the app is not logged in, even with the
+     * checkbox: neither when a page of that server sends there by itself, nor when a step opens it directly.
+     */
+    @Test
+    void aForeignLoginPageNotReachedViaTheAppIsNotLoggedIn() throws Exception {
+        for (String address : List.of(centralBase + "weiter", centralBase + "login")) {
+            logins.set(0);
+            Path directory = data.resolve("fremd-" + address.length() + address.charAt(address.length() - 1));
+            ProjectRunResult result;
+            try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+                result = new ProjectRunner().run(project("sb", null, directory, address), directory,
+                        user -> browser.browser().newContext(), vault(), RunOptions.defaults()
+                                .withActionTimeout(Duration.ofSeconds(3)).withLogin(new SiteLogin(
+                                        LoginDetection.DEFAULTS.withOtherServer(true),
+                                        new FieldLogin(LoginFields.DEFAULTS), null, true)));
+            }
+            System.out.println(result.render());
+            assertFalse(result.passed(), address + ": " + result.render());
+            assertEquals(0, logins.get(), address + ": " + result.render());
+        }
+    }
+
     @Test
     void aWrongPasswordFailsOnceWithoutShowingIt() throws Exception {
         ProjectRunResult result = run(project("falsch", null), new SiteLogin(LoginDetection.DEFAULTS,
@@ -318,14 +389,19 @@ class LoginAdapterLiveTest {
      * role; every page call is redirected to the login page until the role is logged in.
      */
     private TestProject project(String defaultRole, String second) throws IOException {
-        Path directory = data.resolve("tests");
+        return project(defaultRole, second, data.resolve("tests"), base + "konto");
+    }
+
+    /** As above, the page called being {@code address}. */
+    private TestProject project(String defaultRole, String second, Path directory, String address)
+            throws IOException {
         String login = defaultRole.equals("falsch") ? "sb.login" : defaultRole + ".login";
         List<TestStep> steps = new java.util.ArrayList<>(List.of(
                 step("page@1", "openPage", null, null,
-                        "Page page = context.newPage();\npage.navigate(\"{{start}}konto\");"),
+                        "Page page = context.newPage();\npage.navigate(\"{{konto}}\");"),
                 TestStep.assertText("page@1", "#status", "Angemeldet als " + login, false).withCode(
                         "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet als " + login + "\");"),
-                step("page@1", "navigate", null, null, "page.navigate(\"{{start}}konto\");"),
+                step("page@1", "navigate", null, null, "page.navigate(\"{{konto}}\");"),
                 TestStep.assertText("page@1", "#status", "Angemeldet als " + login, false).withCode(
                         "assertThat(page.locator(\"#status\")).hasText(\"Angemeldet als " + login + "\");")));
         if (second != null) {
@@ -343,7 +419,7 @@ class LoginAdapterLiveTest {
                     .withBinding(konto.step(5).id(), StepBinding.NONE.withUser(second));
         }
         TestProject model = new TestProject("Live", Scope.EMPTY.withBeforeAll(List.of(
-                ScopeEntry.variable("start", base))), List.of(),
+                ScopeEntry.variable("start", base), ScopeEntry.variable("konto", address))), List.of(),
                 List.of(new TestUser("sb", "Test/SB", ""), new TestUser("pruefer", "Test/Pruefer", ""),
                         new TestUser("falsch", "Test/Falsch", "")), defaultRole,
                 List.of(TestSuite.of("konto", "Konto", List.of(entry))));

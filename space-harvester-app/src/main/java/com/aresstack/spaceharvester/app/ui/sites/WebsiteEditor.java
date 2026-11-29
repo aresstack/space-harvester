@@ -111,6 +111,7 @@ public final class WebsiteEditor extends JPanel {
     private final JTextField submitField = Comic.field(18);
     private final JTextField prefixes = Comic.field(18);
     private final JTextField statusCodes = Comic.field(18);
+    private final JCheckBox otherServer = Comic.checkBox("Anmeldeseite darf auf einem anderen Server liegen");
     private final JCheckBox chatMayLogin = Comic.checkBox("Chat darf sich anmelden");
     private final JCheckBox recordingsToAi = Comic.checkBox("Aufzeichnungen dürfen an die KI");
 
@@ -178,6 +179,11 @@ public final class WebsiteEditor extends JPanel {
                 }
             });
         }
+        otherServer.addActionListener(event -> {
+            if (!filling && shown != null) {
+                changed(shown.withDetection(shown.detection().withOtherServer(otherServer.isSelected())));
+            }
+        });
         chatMayLogin.addActionListener(event -> {
             if (!filling && shown != null) {
                 changed(shown.withChatMayLogin(chatMayLogin.isSelected()));
@@ -223,6 +229,11 @@ public final class WebsiteEditor extends JPanel {
         row = line(row, "Knopf Anmelden", submitField, "Playwright-Selektor; Vorgabe " + LoginFields.DEFAULT_SUBMIT);
         row = line(row, "Pfade der Anmeldeseite", prefixes, "Pfade, mit Leerzeichen getrennt; der Rechner kommt aus "
                 + "dem URL-Feld des KeePass-Eintrags; Vorgabe " + String.join(" ", LoginDetection.DEFAULT_PATH_PREFIXES));
+        otherServer.setToolTipText("Für einen zentralen Anmeldeserver: Die Anmeldeseite zählt auf einem anderen Rechner "
+                + "nur, wenn die Weiterleitung bei der Anwendung begann; keine Adresse wird gespeichert");
+        form.add(otherServer, fieldAt(row, 2));
+        advancedContent.add(otherServer);
+        row++;
         row = line(row, "Statuscodes der Weiterleitung", statusCodes, "Mit Leerzeichen getrennt; Vorgabe "
                 + LoginDetection.DEFAULTS.statusText());
         JPanel boxes = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -339,7 +350,7 @@ public final class WebsiteEditor extends JPanel {
             recorded.setEnabled(editable);
             java.setEnabled(editable);
             for (JComponent field : List.of(userField, passwordField, otpField, submitField, prefixes, statusCodes,
-                    chatMayLogin, recordingsToAi)) {
+                    otherServer, chatMayLogin, recordingsToAi)) {
                 field.setEnabled(editable);
             }
             if (current == null) {
@@ -373,6 +384,7 @@ public final class WebsiteEditor extends JPanel {
         submitField.setText(fields.submit());
         prefixes.setText(String.join(" ", detection.pathPrefixes()));
         statusCodes.setText(detection.statusText());
+        otherServer.setSelected(detection.otherServer());
         chatMayLogin.setSelected(chat);
         recordingsToAi.setSelected(ai);
     }
@@ -404,7 +416,7 @@ public final class WebsiteEditor extends JPanel {
         LoginDetection detection;
         try {
             detection = new LoginDetection(LoginDetection.pathPrefixes(prefixes.getText()),
-                    LoginDetection.statusCodes(statusCodes.getText()));
+                    LoginDetection.statusCodes(statusCodes.getText()), otherServer.isSelected());
         } catch (IllegalArgumentException invalid) {
             host.problem(invalid.getMessage());
             statusCodes.setText(shown.detection().statusText());
