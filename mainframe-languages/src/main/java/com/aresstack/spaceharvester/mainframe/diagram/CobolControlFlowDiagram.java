@@ -163,7 +163,8 @@ public final class CobolControlFlowDiagram {
                     : labels.titleLines(id, heading, from, to, FlowLabels.BLOCK_TITLE_PURPOSE,
                             FlowLabels.BLOCK_PURPOSE);
         }
-        out.append("  ").append(id).append("[\"").append(title != null ? lines(labels, title) : escape(fact))
+        out.append("  ").append(id).append("[\"").append(title != null ? lines(labels, title)
+                : labels == null ? escape(fact) : labels.numbered(id, escape(fact)))
                 .append("\"]\n");
         out.append("  style ").append(id).append(" fill:#f5f5f5,stroke:#9e9e9e,stroke-dasharray: 5 5\n");
     }

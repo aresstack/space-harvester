@@ -53,4 +53,18 @@ class SessionCutTest {
         assertEquals(1, SessionCut.testCase("Anfang", entries, 0, 1).steps().stream()
                 .filter(step -> "navigate".equals(step.name())).count(), "begins with its own navigate");
     }
+
+    @Test
+    void notesBelongToASectionByTheirTime() {
+        List<SessionEntry> entries = List.of(new SessionEntry.Started(1, "Testseite", null),
+                new SessionEntry.Remark(5, 12, "über den Anfang hinweg gesprochen", true),
+                new SessionEntry.Action(10, fill("A")),
+                new SessionEntry.Feedback(15, false, "mehr Treffer"),
+                new SessionEntry.Action(20, fill("B")),
+                new SessionEntry.Remark(21, 22, "danach", false),
+                new SessionEntry.Feedback(25, true, null),
+                new SessionEntry.Remark(3, 4, "davor", false));
+        assertEquals(List.of(entries.get(1), entries.get(3)), SessionCut.notes(entries, 2, 4),
+                "a remark whose span meets the section counts, one before or after does not");
+    }
 }

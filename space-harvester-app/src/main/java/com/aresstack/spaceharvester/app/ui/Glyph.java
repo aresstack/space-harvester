@@ -29,6 +29,10 @@ public enum Glyph implements Icon {
 
     REFRESH, PENCIL, TRASH, KEY, MORE, EXPAND, COLLAPSE, ACCEPT, CANCEL, EXPORT, COLLAPSE_ALL, CROSSHAIR, FIT, TABLE,
     GRAPH, FILTER, BACK, NEIGHBOURS, BROOM, BOUNCE, EXPAND_ALL, PULSE,
+    /** „Testsitzung starten“ (Proving Ground): ein Browserfenster mit Aufnahmepunkt. */
+    SESSION,
+    /** „Abschnitt als Testfall übernehmen“: eine Schere. */
+    SCISSORS,
     /** „Alles auswählen“ (Kasten mit Haken, dahinter ein zweiter Kasten): neben der Überschrift des Explorers. */
     SELECT_ALL,
     /** Gegenstück zu {@link #SELECT_ALL}: derselbe Doppelkasten, vorne leer (nichts gewählt). */
@@ -206,6 +210,17 @@ public enum Glyph implements Icon {
                     spark.quadTo(12.1, 2.9, 12.5, 0.8);
                     spark.closePath();
                     g.fill(spark);
+                }
+                case SESSION -> {
+                    g.draw(new RoundRectangle2D.Double(1.5, 2.5, 13, 10.5, 2, 2));
+                    g.draw(new Line2D.Double(1.5, 5.3, 14.5, 5.3));
+                    g.fill(new Ellipse2D.Double(5.4, 6.8, 5.2, 5.2));
+                }
+                case SCISSORS -> {
+                    g.draw(new Ellipse2D.Double(1.8, 9.6, 4.4, 4.4));
+                    g.draw(new Ellipse2D.Double(9.8, 9.6, 4.4, 4.4));
+                    g.draw(new Line2D.Double(5.4, 10.2, 12.4, 1.8));
+                    g.draw(new Line2D.Double(10.6, 10.2, 3.6, 1.8));
                 }
                 case PULSE -> {
                     // Pulslinie für die Diagnose: flach, Ausschlag hoch und tief, flach.

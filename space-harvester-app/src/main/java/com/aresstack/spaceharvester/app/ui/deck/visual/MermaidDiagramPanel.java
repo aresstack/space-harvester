@@ -310,6 +310,7 @@ public class MermaidDiagramPanel extends JPanel {
      * Render (or re-render) the given Mermaid source code.
      */
     public void setMermaidSource(String source) {
+        dropPending();
         render(source, false, null);
     }
 
@@ -328,20 +329,51 @@ public class MermaidDiagramPanel extends JPanel {
             }
             return;
         }
-        // Steht noch kein Bild (das erste wird noch gezeichnet oder scheiterte), wird ganz normal gezeichnet
+        if (loading && diagram == null && !renderError) {
+            // Das erste Bild wird noch gezeichnet: erst muss es stehen (sonst überholte die neue Fassung es und das
+            // Diagramm erschiene nicht sofort), dann kommt die neue Fassung dazu
+            Runnable earlier = pendingWhenDrawn;
+            pendingSource = source;
+            pendingWhenDrawn = earlier == null ? whenDrawn : whenDrawn == null ? earlier : () -> {
+                earlier.run();
+                whenDrawn.run();
+            };
+            return;
+        }
+        // Scheiterte das erste Bild, wird ganz normal gezeichnet
         render(source, diagram != null && !loading && !renderError, whenDrawn);
+    }
+
+    /** Neue Fassung, die auf das erste Bild wartet ({@link #updateMermaidSource}); {@code null} = keine. */
+    private String pendingSource;
+    private Runnable pendingWhenDrawn;
+
+    private void dropPending() {
+        Runnable waiting = pendingWhenDrawn;
+        pendingSource = null;
+        pendingWhenDrawn = null;
+        if (waiting != null) {
+            waiting.run();
+        }
+    }
+
+    /** Zeichnet die neue Fassung, die auf das erste Bild gewartet hat. */
+    private void drawPending() {
+        String next = pendingSource;
+        Runnable then = pendingWhenDrawn;
+        pendingSource = null;
+        pendingWhenDrawn = null;
+        if (next != null) {
+            updateMermaidSource(next, then);
+        } else if (then != null) {
+            then.run();
+        }
     }
 
     private void render(String source, boolean keep, Runnable whenDrawn) {
         final long generation = ++renderGeneration;
         this.mermaidSource = source;
-        final String keepSelected = keep && selectedNode != null ? selectedNode.getId() : null;
-        final List<String> keepHits = new ArrayList<String>();
-        if (keep) {
-            for (DiagramNode hit : lastSearchResults) {
-                keepHits.add(hit.getId());
-            }
-        } else {
+        if (!keep) {
             this.selectedNode = null;
         }
         this.selectedEdge = null;
@@ -473,6 +505,14 @@ public class MermaidDiagramPanel extends JPanel {
                 final DiagramNode anchor = keep ? anchorNode() : null;
                 final String anchorId = anchor == null ? null : anchor.getId();
                 final java.awt.geom.Point2D anchorAt = anchor == null ? null : screenCenter(anchor);
+                // Auswahl und Treffer von jetzt, nicht vom Start: währenddessen konnte der Nutzer weiter klicken
+                final String keepSelected = keep && selectedNode != null ? selectedNode.getId() : null;
+                final List<String> keepHits = new ArrayList<String>();
+                if (keep) {
+                    for (DiagramNode hit : lastSearchResults) {
+                        keepHits.add(hit.getId());
+                    }
+                }
                 loading = false;
                 loadingMessage = "";
                 renderError = error;
@@ -559,6 +599,7 @@ public class MermaidDiagramPanel extends JPanel {
                 if (whenDrawn != null) {
                     whenDrawn.run();
                 }
+                drawPending();
             }
         };
         worker.execute();
@@ -809,8 +850,8 @@ public class MermaidDiagramPanel extends JPanel {
 
     /**
      * Markiert die Knoten mit diesen IDs wie Suchtreffer: der erste ist gewählt (sein Detail erscheint wie nach einem
-     * Klick), die übrigen hell hinterlegt; das Diagramm rollt zum ersten, ohne die Vergrößerung zu ändern, außer er
-     * läge außerhalb. Leer hebt die Markierung auf.
+     * Klick), die übrigen hell hinterlegt; das Diagramm zoomt auf den ersten, bis er lesbar ist, und rollt ihn in die
+     * Mitte. Leer hebt die Markierung auf.
      *
      * @return wie viele der Knoten es gibt
      */
@@ -843,12 +884,12 @@ public class MermaidDiagramPanel extends JPanel {
         selectedEdge = null;
         updateDetailArea();
         updateEditPanel();
-        if (isNodeVisibleInViewport(first)) {
-            panToNode(first);
-        } else {
-            zoomToNode(first);
-        }
+        // Immer heranzoomen (Angelo 30.11.2026): Nach dem Einpassen ist jeder Block im Bild, nur zu klein zum Lesen;
+        // bloß hinrollen ließe den Podcast bei 9 % stehen. zoomToNode vergrößert nur, verkleinert nie.
+        zoomToNode(first);
         imagePanel.repaint();
+        scheduleAutoRefreshCheck();
+        if (tiledMode) scheduleVisibleTileRefresh();
         if (nodeSelectionListener != null) nodeSelectionListener.onNodeSelected(first);
         return found.size();
     }
@@ -1759,10 +1800,11 @@ public class MermaidDiagramPanel extends JPanel {
             return;
         }
 
-        // Check edges (prefer smallest bounding box)
+        // Pfeile nur beim Bearbeiten wählbar (Angelo 30.11.2026): sonst traf ein Klick neben einen Block den Pfeil,
+        // hob ein Rechteck um ihn hervor und zeigte seine Interna statt Quelltext. Ein Klick daneben hebt die Wahl auf.
         DiagramEdge foundEdge = null;
         double bestEdgeArea = Double.MAX_VALUE;
-        for (DiagramEdge edge : diagram.getEdges()) {
+        for (DiagramEdge edge : editable ? diagram.getEdges() : java.util.List.<DiagramEdge>of()) {
             if (edge.containsApprox(svgX, svgY)) {
                 double area = edge.getWidth() * edge.getHeight();
                 if (area < bestEdgeArea) {
@@ -2174,8 +2216,8 @@ public class MermaidDiagramPanel extends JPanel {
         double targetZoomW = (pw * 0.3) / Math.max(nodeImgW, 1);
         double targetZoomH = (ph * 0.3) / Math.max(nodeImgH, 1);
         double targetZoom = Math.min(targetZoomW, targetZoomH);
-        targetZoom = Math.max(targetZoom, zoom);
-        targetZoom = Math.min(targetZoom, 8.0);
+        // nie verkleinern, auch nicht über der Obergrenze des Heranzoomens
+        targetZoom = Math.max(Math.min(targetZoom, 8.0), zoom);
 
         zoom = targetZoom;
         panOffsetX = pw / 2.0 - nodeCenterImgX * zoom;

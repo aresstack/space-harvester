@@ -70,6 +70,11 @@ class ProvingGroundWebsiteTest {
             assertThat(workspace.get().loginTest().isEnabled()).isFalse();
             assertThat(workspace.get().loginTest().getToolTipText())
                     .isEqualTo(ProvingGroundWorkspace.LOGIN_TEST_NO_ADAPTER);
+            // die Testsitzung braucht dasselbe und sagt denselben Grund
+            assertThat(workspace.get().sessionBar().start.isEnabled()).isFalse();
+            assertThat(workspace.get().sessionBar().start.getToolTipText())
+                    .isEqualTo("Testsitzung starten: die Webseite hat keinen Anmelde-Adapter");
+            assertThat(workspace.get().sessionBar().cut.isEnabled()).as("Schneiden geht auch ohne Sitzung").isTrue();
             assertThat(workspace.get().site().wayRow().isVisible()).isFalse();
             workspace.get().site().kind().setSelectedItem(LoginAdapter.Kind.FIELDS);
         });
@@ -78,6 +83,8 @@ class ProvingGroundWebsiteTest {
         SwingUtilities.invokeAndWait(() -> {
             assertThat(workspace.get().site().wayRow().isVisible()).as("über Felder: nichts darunter").isFalse();
             assertThat(workspace.get().loginTest().isEnabled()).as("Standardrolle hat einen Eintrag").isTrue();
+            assertThat(workspace.get().sessionBar().start.isEnabled()).isTrue();
+            assertThat(workspace.get().sessionBar().start.getToolTipText()).isEqualTo(SessionBar.START_TIP);
             // ein ungültiger Statuscode wird nicht übernommen
             workspace.get().site().statusCodes().setText("302 weiter");
             workspace.get().site().statusCodes().postActionEvent();

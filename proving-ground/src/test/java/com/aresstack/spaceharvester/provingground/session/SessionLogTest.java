@@ -50,6 +50,25 @@ class SessionLogTest {
     }
 
     @Test
+    void aSpokenRemarkWrittenLateStandsWhereItWasSaid() throws IOException {
+        Path file = folder.resolve("spaet" + SessionLog.EXTENSION);
+        SessionEntry.Remark spoken = new SessionEntry.Remark(3, 5, "Das dauert", true);
+        try (SessionLog log = SessionLog.open(file, 0, null)) {
+            log.append(new SessionEntry.Started(1, "Testseite", null));
+            log.append(new SessionEntry.Action(2, click("Weiter")));
+            log.append(new SessionEntry.Action(4, click("Senden")));
+            log.append(new SessionEntry.Feedback(4, true, null)); // same time: stays after the action
+            log.append(spoken); // recognized only now
+            log.append(new SessionEntry.Ended(6));
+        }
+        List<SessionEntry> entries = SessionLog.read(file);
+        assertEquals(List.of(1L, 2L, 3L, 4L, 4L, 6L), entries.stream().map(SessionEntry::at).toList());
+        assertEquals(spoken, entries.get(2));
+        assertInstanceOf(SessionEntry.Action.class, entries.get(3));
+        assertInstanceOf(SessionEntry.Feedback.class, entries.get(4));
+    }
+
+    @Test
     void aLineCutOffByACrashIsLeftOutTheRestStaysReadable() throws IOException {
         Path file = folder.resolve("b" + SessionLog.EXTENSION);
         try (SessionLog log = SessionLog.open(file, 0, null)) {

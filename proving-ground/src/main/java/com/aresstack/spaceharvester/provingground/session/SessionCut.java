@@ -53,12 +53,28 @@ public final class SessionCut {
         return null;
     }
 
-    /** The feedback and remarks among the entries {@code from} to {@code to}. */
+    /**
+     * The feedback and remarks of the section {@code from} to {@code to}, by time: its time runs from the first to the
+     * last of its entries; a feedback belongs to it when given within, a remark when its span (start to end) meets it.
+     * In the order of the entries ({@link SessionLog#read} orders them by time).
+     */
     public static List<SessionEntry> notes(List<SessionEntry> entries, int from, int to) {
+        int first = Math.max(0, from);
+        int last = Math.min(to, entries.size() - 1);
         List<SessionEntry> notes = new ArrayList<>();
-        for (int i = Math.max(0, from); i <= to && i < entries.size(); i++) {
-            if (entries.get(i) instanceof SessionEntry.Feedback || entries.get(i) instanceof SessionEntry.Remark) {
-                notes.add(entries.get(i));
+        if (first > last) {
+            return notes;
+        }
+        long begins = entries.get(first).at();
+        long ends = entries.get(last).at();
+        for (SessionEntry entry : entries) {
+            boolean within = switch (entry) {
+                case SessionEntry.Feedback feedback -> feedback.at() >= begins && feedback.at() <= ends;
+                case SessionEntry.Remark remark -> remark.at() <= ends && remark.end() >= begins;
+                default -> false;
+            };
+            if (within) {
+                notes.add(entry);
             }
         }
         return notes;

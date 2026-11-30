@@ -525,6 +525,46 @@ class RemoteAiTest {
         assertThat(chats.get(3)).contains("\"think\":\"medium\"");
     }
 
+    /** Angelo 30.11.2026: Eine Antwort ohne Text (etwa nur Nachdenken bis zum Tokenlimit) endet sichtbar, nie leer. */
+    @Test
+    void anAnswerWithoutTextFailsWithTheReasonOfTheService() throws Exception {
+        server.createContext("/api/ps", exchange -> respond(exchange, """
+                {"models":[{"name":"text-model","model":"text-model"}]}"""));
+        server.createContext("/api/chat", exchange -> respond(exchange, """
+                {"message":{"role":"assistant","content":"","thinking":"Ich überlege lange …"},"done":true,\
+                "done_reason":"length"}"""));
+        AiServiceSettings settings = new AiServiceSettings(ollama(), null, "text-model", null, null, null, null,
+                Set.of()).withProvider(AiProvider.OLLAMA);
+        java.util.concurrent.CompletableFuture<String> done = new java.util.concurrent.CompletableFuture<>();
+        remote(settings).chat().stream(new com.aresstack.spaceharvester.ai.AiChat.Request(
+                List.of(com.aresstack.spaceharvester.ai.AiChat.Message.user("Hallo?")), "text-model", "medium"),
+                new com.aresstack.spaceharvester.ai.AiChat.Listener() {
+                    @Override
+                    public void delta(String text) {
+                    }
+
+                    @Override
+                    public void completed(String text) {
+                        done.complete(text);
+                    }
+
+                    @Override
+                    public void failed(com.aresstack.spaceharvester.ai.AiChatException error) {
+                        done.completeExceptionally(error);
+                    }
+
+                    @Override
+                    public void cancelled() {
+                        done.cancel(false);
+                    }
+                });
+
+        assertThat(done).failsWithin(java.time.Duration.ofSeconds(30))
+                .withThrowableOfType(java.util.concurrent.ExecutionException.class)
+                .havingCause().isInstanceOf(com.aresstack.spaceharvester.ai.AiChatException.class)
+                .withMessageContaining("keinen Text").withMessageContaining("LENGTH");
+    }
+
     @Test
     void anOpenAiCompatibleServiceGetsTheConfiguredReasoningEffortAndNothingWhenOff() {
         ChatRequest plain = new ChatRequest(List.of(ChatMessage.user("Hallo")), ChatOptions.defaults());

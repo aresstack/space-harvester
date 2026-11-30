@@ -159,6 +159,64 @@ class FlowLabelsTest {
     }
 
     @Test
+    void decisionsAndCallsWithoutTitleShowTheirSourceLines() {
+        // Angelo 30.11.2026: beim Klick auf eine Raute oder einen Aufruf ohne geladenes Programm erschienen die
+        // Interna des Diagramms (Knoten, Typ, Position); jetzt ihr Quelltext
+        SourceDiagrams.Result result = SourceDiagrams.generate(PROGRAM, "VERTEIL.NSP",
+                Optional.of(SourceLanguage.NATURAL), DiagramType.FLOWCHART, 0, true, false, SOURCES::get, null, false);
+
+        FlowLabels.Detail decision = result.details().get("COND_DECIDE_ON");
+        assertThat(decision.heading()).startsWith("Verzweigung (Zeilen ");
+        assertThat(decision.code()).startsWith("DECIDE ON FIRST VALUE OF #SATZART").endsWith("END-DECIDE")
+                .contains("VALUE 'DT'");
+        assertThat(decision.number()).isZero();
+        assertThat(result.details().get("EXT_FEHLER").code()).isEqualTo("CALLNAT 'FEHLER' #SATZART");
+    }
+
+    @Test
+    void databaseAccessesShowTheirSourceAndNeverTheRestOfTheFile() {
+        // Angelo 30.11.2026: auch der Zylinder „READ 1“ zeigte die Interna; ein READ ohne END-READ ist nur seine Zeile
+        String program = String.join("\n",
+                "DEFINE DATA LOCAL",
+                "1 #NR (N8)",
+                "END-DEFINE",
+                "READ (1) KUNDE BY NR",
+                "  WRITE #NR",
+                "END-READ",
+                "FIND KONTO WITH NR = #NR",
+                "IF #NR = 0",
+                "  WRITE 'LEER'",
+                "END-IF",
+                "END");
+        SourceDiagrams.Result result = SourceDiagrams.generate(program, "LESEN.NSP",
+                Optional.of(SourceLanguage.NATURAL), DiagramType.FLOWCHART, 0, true, false, SOURCES::get, null, false);
+
+        java.util.List<FlowLabels.Detail> reads = result.details().values().stream()
+                .filter(d -> d.heading().startsWith("Datenbankzugriff")).toList();
+        assertThat(reads).extracting(FlowLabels.Detail::code)
+                .contains("READ (1) KUNDE BY NR\n  WRITE #NR\nEND-READ", "FIND KONTO WITH NR = #NR");
+        assertThat(result.details().values()).extracting(FlowLabels.Detail::code)
+                .noneMatch(code -> code.contains("Knoten:") || code.contains("FlowchartNode"));
+    }
+
+    @Test
+    void aSubroutineIsFoundByItsWholeName() {
+        // Codex-Hinweis zu #1857: CALC traf vorher DEFINE SUBROUTINE CALC-TOTAL
+        FlowLabels labels = FlowLabels.of(String.join("\n",
+                "PERFORM CALC",
+                "DEFINE SUBROUTINE CALC-TOTAL",
+                "  ADD 1 TO #SUMME",
+                "END-SUBROUTINE",
+                "DEFINE SUBROUTINE CALC",
+                "  ADD 2 TO #WERT",
+                "END-SUBROUTINE",
+                "END"), null, null, new FlowLabels.Layout(90, 300, 10));
+        labels.subroutine("SUB_CALC", "CALC");
+        assertThat(labels.details().get("SUB_CALC").code())
+                .isEqualTo("DEFINE SUBROUTINE CALC\n  ADD 2 TO #WERT\nEND-SUBROUTINE");
+    }
+
+    @Test
     void theBlocksTheUserSeesAreLabelledFirst() {
         FakeAi ai = new FakeAi(true);
         OutlineToMermaidConverter.blockLabelSummarizer(ai);
@@ -202,6 +260,8 @@ class FlowLabelsTest {
         String flow = flow(true, true);
 
         assertThat(flow).contains("\"Wert von #SATZART?\"").contains("ruft: SCHREIB");
+        // Die Nummer, die ein Block beim ersten Bild bekam, bleibt auch ohne Titel stehen (Codex-Hinweis zu #1855)
+        assertThat(flow).contains(FlowLabels.mark(1) + " ");
     }
 
     @Test

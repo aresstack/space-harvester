@@ -34,6 +34,7 @@ import java.util.logging.Logger;
 public final class Dictation implements DictationControl {
 
     private static final Logger LOG = Logger.getLogger(Dictation.class.getName());
+    private static final long MILLIS_PER_SECOND = 1000L;
 
     private final List<Listener> listeners = new CopyOnWriteArrayList<Listener>();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -50,6 +51,8 @@ public final class Dictation implements DictationControl {
     private ScheduledFuture<?> livePolling;
     /** „live mitschreiben“ an; vom EDT gesetzt, vom Worker gelesen. */
     private volatile boolean liveMode;
+    /** Die Aufnahme meldet ihre Abschnitte einzeln mit Zeiten ({@link #startSegments}); immer „live“. */
+    private volatile boolean segments;
     private LiveDictationSettings.Tuning tuning = LiveDictationSettings.Tuning.DEFAULT;
     /** Die zuletzt fehlgeschlagene Aufnahme (für „Erneut“); weg nach Erfolg, Verwerfen oder neuer Aufnahme. */
     private RecordedSpeech failedSpeech;
@@ -72,11 +75,24 @@ public final class Dictation implements DictationControl {
 
     @Override
     public void setLive(boolean live) {
-        liveMode = live;
+        liveMode = live || segments;
     }
 
     @Override
     public void start(Result result) {
+        start(result, false);
+    }
+
+    /**
+     * Nur „live mitschreiben“ kennt Segmente mit Zeiten ({@link LiveTranscript.Segment}); „erst komplett“ erkennt
+     * 30-Sekunden-Fenster ohne sie. Daher läuft diese Aufnahme immer live.
+     */
+    @Override
+    public void startSegments(Result result) {
+        start(result, true);
+    }
+
+    private void start(Result result, boolean withSegments) {
         cancel();
         if (service == null) {
             result.failed(description);
@@ -92,7 +108,8 @@ public final class Dictation implements DictationControl {
         }
         final JavaSoundRecorder active = recorder;
         final long expected = generation;
-        liveMode = LiveDictationSettings.live();
+        segments = withSegments;
+        liveMode = withSegments || LiveDictationSettings.live();
         tuning = LiveDictationSettings.tuning();
         final LiveDictationSettings.Tuning current = tuning;
         livePolling = worker.scheduleWithFixedDelay(() -> decodeWhileRecording(active, result, expected, current),
@@ -125,6 +142,7 @@ public final class Dictation implements DictationControl {
                 LiveTranscript.Window window = live.next(source.sampleCount());
                 if (window != null) {
                     live.accept(window, service.decode(source, window.start(), window.end()));
+                    segments(result, expected, live.takeFresh());
                     String committed = live.committed();
                     String provisional = live.provisional();
                     edt(result, expected, () -> result.live(committed, provisional));
@@ -157,6 +175,21 @@ public final class Dictation implements DictationControl {
                 action.run();
             }
         });
+    }
+
+    /** Meldet {@code fresh} einzeln mit Zeiten in Millisekunden ab Beginn der Aufnahme, nur nach {@link #startSegments}. */
+    private void segments(Result result, long expected, java.util.List<LiveTranscript.Segment> fresh) {
+        if (!segments) {
+            return;
+        }
+        for (LiveTranscript.Segment segment : fresh) {
+            long start = segment.start() * MILLIS_PER_SECOND / LiveTranscript.RATE;
+            long end = segment.end() * MILLIS_PER_SECOND / LiveTranscript.RATE;
+            String text = segment.text().strip();
+            if (!text.isEmpty()) {
+                edt(result, expected, () -> result.segment(start, end, text));
+            }
+        }
     }
 
     private java.util.function.Consumer<String> partial(Result result, long expected) {
@@ -241,6 +274,7 @@ public final class Dictation implements DictationControl {
                 if (ours && !session.failed && session.live != null) {
                     LiveTranscript live = session.live;
                     text = live.finish(current.decode(speech, live.start(), speech.sampleCount()));
+                    segments(result, expected, live.takeFresh());
                     String done = text;
                     edt(result, expected, () -> result.liveDone(done));
                 } else if (ours && !session.failed && session.transcription != null) {
@@ -255,6 +289,12 @@ public final class Dictation implements DictationControl {
                         from = session.offset; // was davor lag, steht schon im Entwurf
                     }
                     text = current.transcribe(speech, from, partial(result, expected));
+                    if (segments && continueLive && text != null && !text.isBlank()) {
+                        // ohne Segmente erkannt (Erkennung während der Aufnahme fehlgeschlagen): ein Abschnitt vom
+                        // ersten noch nicht gemeldeten Abtastwert bis zum Ende
+                        segments(result, expected, java.util.List.of(new LiveTranscript.Segment(from,
+                                speech.sampleCount(), text.strip())));
+                    }
                 }
                 LOG.info("Spracheingabe: " + speech.durationMillis() + " ms Audio, nach dem Stopp "
                         + (System.currentTimeMillis() - started) + " ms bis zum Ergebnis");

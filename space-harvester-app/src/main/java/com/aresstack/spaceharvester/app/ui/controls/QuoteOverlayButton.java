@@ -38,9 +38,9 @@ public final class QuoteOverlayButton extends JButton {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 12));
         Cursors.set(this, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        Font base = getFont();
-        if (base != null) {
-            setFont(base.deriveFont(Font.BOLD, Math.max(11f, base.getSize2D() - 1f)));
+        Font font = pillFont(getFont());
+        if (font != null) {
+            setFont(font);
         }
         setSize(getPreferredSize());
     }
@@ -70,17 +70,34 @@ public final class QuoteOverlayButton extends JButton {
 
     @Override
     protected void paintComponent(Graphics graphics) {
+        paintPill(graphics, getWidth(), getHeight(), pillFill(getModel()));
+        super.paintComponent(graphics);
+    }
+
+    /** Die Füllung der Pille im Zustand von {@code model}: gedrückt, unter der Maus oder ruhend. */
+    public static Color pillFill(javax.swing.ButtonModel model) {
+        boolean pressed = model.isArmed() && model.isPressed();
+        return pressed ? ResearchUiPalette.ACCENT_BLUE
+                : model.isRollover() ? ResearchUiPalette.SECONDARY_HOVER
+                : ResearchUiPalette.SECONDARY_SURFACE;
+    }
+
+    /**
+     * Malt die dunkle, abgerundete Pille dieses Knopfs, damit andere Zitat-Flächen (die Zitat-Anhänge über der
+     * Chat-Eingabe, Angelo 30.11.2026) genauso aussehen.
+     */
+    public static void paintPill(Graphics graphics, int width, int height, Color fill) {
         Graphics2D g2 = ResearchUiPainter.prepare(graphics);
         try {
-            boolean pressed = getModel().isArmed() && getModel().isPressed();
-            Color fill = pressed ? ResearchUiPalette.ACCENT_BLUE
-                    : getModel().isRollover() ? ResearchUiPalette.SECONDARY_HOVER
-                    : ResearchUiPalette.SECONDARY_SURFACE;
-            ResearchUiPainter.fillRound(g2, 0, 0, getWidth(), getHeight(), RADIUS, fill);
-            ResearchUiPainter.strokeRound(g2, 0, 0, getWidth(), getHeight(), RADIUS, ResearchUiPalette.BORDER_DARK);
+            ResearchUiPainter.fillRound(g2, 0, 0, width, height, RADIUS, fill);
+            ResearchUiPainter.strokeRound(g2, 0, 0, width, height, RADIUS, ResearchUiPalette.BORDER_DARK);
         } finally {
             g2.dispose();
         }
-        super.paintComponent(graphics);
+    }
+
+    /** Die Schrift der Pille, aus der Grundschrift {@code base} abgeleitet. */
+    public static Font pillFont(Font base) {
+        return base == null ? null : base.deriveFont(Font.BOLD, Math.max(11f, base.getSize2D() - 1f));
     }
 }

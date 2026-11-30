@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Kein Tofu: Texte in Anführungszeichen nutzen nur Zeichen, die jede Windows-Standardschrift (Segoe UI, Tahoma, Arial;
- * Zeichensatz WGL4) trägt. Andere Symbole (✕ ✓ ▶ ▾ ⚠ Emoji …) erscheinen dort als Kästchen: sie werden gezeichnet
+ * Zeichensatz WGL4) trägt. Andere Symbole (✕ ✓ ► ▼ ⚠ Emoji …) erscheinen dort als Kästchen: sie werden gezeichnet
  * ({@code Glyph}) oder durch ein sicheres Zeichen ersetzt (× ► ▼ …). Die Schlüssel der {@code NavigationTreeIcons}
  * (Emoji aus Quellen, die zu gezeichneten Symbolen werden) sind ausgenommen.
  */

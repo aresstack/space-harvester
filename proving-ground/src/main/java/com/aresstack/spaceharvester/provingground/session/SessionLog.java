@@ -81,8 +81,10 @@ public final class SessionLog implements AutoCloseable {
     }
 
     /**
-     * All entries of {@code file}, in order; a last line cut off by a crash (also in the middle of a character) is left
-     * out, any other bad line fails.
+     * All entries of {@code file} in the order of their time (stable: entries of the same time keep their order in the
+     * file); a last line cut off by a crash (also in the middle of a character) is left out, any other bad line fails.
+     * A spoken remark is written once it is recognized, after actions that came while it was spoken; by its time it
+     * stands where it was said.
      */
     public static List<SessionEntry> read(Path file) throws IOException {
         List<byte[]> lines = new ArrayList<>();
@@ -119,6 +121,7 @@ public final class SessionLog implements AutoCloseable {
                 throw new IOException(file + ", Zeile " + (i + 1) + ": " + broken.getMessage(), broken);
             }
         }
+        entries.sort(java.util.Comparator.comparingLong(SessionEntry::at));
         return entries;
     }
 }

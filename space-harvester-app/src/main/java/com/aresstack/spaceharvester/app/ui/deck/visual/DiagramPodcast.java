@@ -76,6 +76,7 @@ final class DiagramPodcast {
             control.events(port::publish);
         }
         control.followTopic(this::topic);
+        control.followLine(this::line);
     }
 
     /** Der runde Knopf der Podcast-Ansicht. */
@@ -102,8 +103,68 @@ final class DiagramPodcast {
     /** Zählt die Szenen-Anfragen; nur die jüngste wird gezeigt (auf dem EDT). */
     private int sceneRequest;
 
+    /** Das laufende Thema, -1 ohne. */
+    private int currentTopic = -1;
+    /** Das Thema, in dem schon ein Beitrag seine Zeilen markiert hat; dann markiert die Szene keinen Schritt mehr. */
+    private int codeTopic = -1;
+
+    /**
+     * Ein Beitrag beginnt (Angelo 30.11.2026): Nennt er die Programmzeilen, die er erklärt, zeigt die Ansicht der
+     * Schritte den Schritt mit diesen Zeilen und markiert sie gelb in seinem Quelltext.
+     */
+    private void line(Podcast.Line line) {
+        if (line == null || subject == null) {
+            return;
+        }
+        line.codeLines().ifPresent(range -> {
+            codeTopic = currentTopic;
+            Runnable mark = () -> tools.markCode(range[0], range[1]);
+            String steps = tools.stepView();
+            if (steps.equalsIgnoreCase(tools.view())) {
+                mark.run();
+            } else if (!tools.showView(steps, mark)) {
+                mark.run();
+            }
+        });
+    }
+
+    /**
+     * Der Benutzer hat einen Schritt angeklickt (Angelo 30.11.2026): Die laufende Wiedergabe springt zum ersten
+     * Beitrag, der Zeilen dieses Schritts erklärt, sonst an den Anfang des Themas, das ihn erzählt; vor und zurück.
+     * Ohne laufende Wiedergabe geschieht nichts.
+     */
+    void jumpToStep(int step) {
+        Subject current = subject;
+        VisualAction.ProgramPodcasts port = VisualAction.podcasts();
+        if (current == null || port == null || current.program().isEmpty()) {
+            return;
+        }
+        PagePodcasts.Program program = current.program().get();
+        Background.run(() -> {
+            // die Themen, die den Schritt erzählen (aus dem gespeicherten Plan)
+            java.util.Set<Integer> topics = new java.util.HashSet<>();
+            for (int topic = 0; ; topic++) {
+                Optional<PagePodcasts.Scene> scene = port.scene(program, topic);
+                if (scene.isEmpty()) {
+                    break;
+                }
+                if (scene.get().steps().contains(step)) {
+                    topics.add(topic);
+                }
+            }
+            return topics;
+        }, topics -> {
+            if (subject == current) {
+                control.jump(line -> line.codeLines().map(range -> tools.stepOf(range[0], range[1]) == step)
+                        .orElse(false), topics::contains);
+            }
+        }, failure -> LOG.log(System.Logger.Level.INFO, "Sprung zum Schritt nicht möglich ({0})",
+                failure.getClass().getName()));
+    }
+
     /** Das Thema wechselt: Ansicht zeigen, dann Schritte oder Knoten markieren. */
     private void topic(int topic) {
+        currentTopic = topic;
         Subject current = subject;
         VisualAction.ProgramPodcasts port = VisualAction.podcasts();
         if (topic < 0 || current == null || port == null || current.program().isEmpty()) {
@@ -113,7 +174,8 @@ final class DiagramPodcast {
         int request = ++sceneRequest;
         Background.run(() -> port.scene(program, topic), scene -> {
             // eine überholte Antwort (inzwischen weitergesprungen) darf die Ansicht nicht zurückdrehen
-            if (subject == current && request == sceneRequest) {
+            // hat schon ein Beitrag dieses Themas seine Zeilen gezeigt, folgt die Ansicht ihm, nicht der Szene
+            if (subject == current && request == sceneRequest && codeTopic != topic) {
                 scene.ifPresent(this::stage);
             }
         }, failure -> LOG.log(System.Logger.Level.INFO, "Podcast-Szene nicht gelesen ({0})",

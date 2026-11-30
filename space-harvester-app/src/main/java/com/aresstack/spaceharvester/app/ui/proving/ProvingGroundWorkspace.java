@@ -275,6 +275,13 @@ public final class ProvingGroundWorkspace extends JPanel {
     /** Die Webseiten der Bibliothek, gelesen beim Öffnen eines Projekts. */
     private List<Website> library = List.of();
     private final IconButton loginTest = new IconButton(Glyph.KEY, LOGIN_TEST_TIP).compact();
+    /** Die Knöpfe der Testsitzung (Auftrag 3). */
+    private final SessionBar sessionBar = new SessionBar(this, note -> status.show(note),
+            com.aresstack.spaceharvester.app.speech.Dictation::new);
+    /** Die laufende Testsitzung, oder null. */
+    private ProvingGroundRuns.Session session;
+    /** Das Protokoll der letzten Sitzung in diesem Lauf der App; die Schere schlägt es zuerst vor. */
+    private Path lastSessionLog;
     private final JComboBox<String> caseUser = Comic.combo();
     private final CardLayout cards = new CardLayout();
     /** Die Leiste mit der Lupe unter der Arbeitsfläche, wie überall in Space Harvester; sucht im gezeigten Reiter. */
@@ -354,6 +361,8 @@ public final class ProvingGroundWorkspace extends JPanel {
         stop.addActionListener(event -> {
             if (recording != null) {
                 recording.stop();
+            } else if (session != null) {
+                session.stop();
             } else {
                 runs.stop();
             }
@@ -362,6 +371,8 @@ public final class ProvingGroundWorkspace extends JPanel {
         record.setForeground(Comic.RED);
         record.addActionListener(event -> startRecording());
         loginTest.addActionListener(event -> testLogin());
+        sessionBar.start.addActionListener(event -> startSession());
+        sessionBar.cut.addActionListener(event -> cutSection());
         loginTest.setEnabled(false);
         loginTest.setToolTipText(LOGIN_TEST_NO_WEBSITE);
         site.roles().rows().addTableModelListener(event -> updateLoginTest());
@@ -501,6 +512,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         tools.add(delete);
         tools.add(record);
         tools.add(pause);
+        sessionBar.buttons().forEach(tools::add);
         tools.add(loginTest);
         tools.add(run);
         tools.add(stop);
@@ -858,7 +870,14 @@ public final class ProvingGroundWorkspace extends JPanel {
                 : role == null || role.vaultEntry().isEmpty() ? LOGIN_TEST_NO_ENTRY : null;
         loginTest.setEnabled(why == null && run.isEnabled());
         loginTest.setToolTipText(why == null ? LOGIN_TEST_TIP : why);
+        String sessionWhy = why == null ? null : SESSION_PREFIX + why.substring(why.indexOf(':') + 1).strip();
+        sessionBar.start.setEnabled(sessionWhy == null && directory != null && run.isEnabled());
+        sessionBar.start.setToolTipText(sessionWhy == null ? SessionBar.START_TIP : sessionWhy);
+        sessionBar.cut.setEnabled(project != null && directory != null);
     }
+
+    /** Vor dem Grund, warum keine Testsitzung starten kann (derselbe wie beim Schlüssel). */
+    static final String SESSION_PREFIX = "Testsitzung starten: ";
 
     /** Die Rolle für „Anmeldung testen“: die gewählte Zeile im Reiter Webseite, sonst die Standardrolle. */
     private TestUser loginRole(Website current) {
@@ -882,6 +901,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         run.setEnabled(false);
         record.setEnabled(false);
         loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
         stop.setEnabled(true);
         siteBusy.setText("Anmeldung als Rolle " + role.name() + " wird getestet …");
         siteBusy.setBusy(true);
@@ -1483,6 +1503,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         run.setEnabled(false);
         record.setEnabled(false);
         loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
         stop.setEnabled(true);
         offer.offer(false);
         status.show(StatusNote.plain("Test läuft …"));
@@ -1626,6 +1647,8 @@ public final class ProvingGroundWorkspace extends JPanel {
     }
 
     private void finishedRun() {
+        session = null;
+        sessionBar.recording(null);
         run.setEnabled(true);
         record.setEnabled(true);
         stop.setEnabled(false);
@@ -1827,12 +1850,160 @@ public final class ProvingGroundWorkspace extends JPanel {
         return loginTest;
     }
 
+    SessionBar sessionBar() {
+        return sessionBar;
+    }
+
     WebsiteEditor site() {
         return site;
     }
 
     TestProject project() {
         return project;
+    }
+
+    // ---- Testsitzung (Auftrag 3) ----
+
+    /**
+     * „Testsitzung starten“: die Webseite des Projekts, als die gewählte Rolle (sonst die Standardrolle); der Browser
+     * öffnet die Adresse aus KeePass, der Adapter meldet an, dann nimmt der Recorder auf, bis ■ oder das Schließen des
+     * Browsers. Das Protokoll liegt im Projekt unter {@code sitzungen/}.
+     */
+    void startSession() {
+        Website current = currentSite();
+        TestUser role = loginRole(current);
+        if (project == null || directory == null || current == null || role == null) {
+            return;
+        }
+        if (runs.busy()) {
+            return; // ein Test, eine Aufnahme oder eine Sitzung läuft; deren Knöpfe bleiben, wie sie sind
+        }
+        TestProject running = project;
+        Path base = directory;
+        Path log = SessionCutPanel.newLog(base.resolve(SessionCutPanel.FOLDER), LocalDateTime.now());
+        SessionSettings settings = SessionSettings.shared();
+        run.setEnabled(false);
+        record.setEnabled(false);
+        loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
+        stop.setEnabled(true);
+        offer.offer(false);
+        status.show(StatusNote.plain("Testsitzung startet: Anmeldung als Rolle " + role.name() + " …"));
+        io.execute(() -> {
+            java.util.Set<String> fields = secretFields(running, base);
+            SwingUtilities.invokeLater(() -> session = runs.session(running, current.name(), role, log, this::setup,
+                    () -> new KeePassTestCredentials(keePass), () -> book.login(current, true), fields,
+                    settings.otpWindows(), settings.warnAt(), null,
+                    size -> SwingUtilities.invokeLater(() -> status.show(new StatusNote("Das Sitzungsprotokoll ist "
+                            + Texts.bytes(size) + " groß. Die Aufnahme läuft weiter.", StatusNote.Tone.WARNING, null,
+                            null))),
+                    notice -> SwingUtilities.invokeLater(() -> status.show(new StatusNote(notice,
+                            StatusNote.Tone.WARNING, null, null))),
+                    () -> SwingUtilities.invokeLater(this::sessionRecording),
+                    () -> SwingUtilities.invokeLater(sessionBar::stopping),
+                    file -> SwingUtilities.invokeLater(() -> sessionEnded(file)),
+                    problem -> SwingUtilities.invokeLater(() -> {
+                        finishedRun();
+                        status.show(new StatusNote("Testsitzung beendet: " + problem, StatusNote.Tone.ERROR, null,
+                                null));
+                    })));
+        });
+    }
+
+    private void sessionRecording() {
+        if (session == null) {
+            return;
+        }
+        sessionBar.recording(session);
+        title.setText((project == null ? "" : project.name() + " · ") + "Testsitzung");
+        status.show(StatusNote.plain(SessionBar.TOOLBAR_HINT));
+    }
+
+    private void sessionEnded(Path file) {
+        lastSessionLog = file;
+        finishedRun();
+        selected();
+        status.show(new StatusNote("Testsitzung beendet. Das Protokoll liegt unter " + SessionCutPanel.FOLDER + "/"
+                + file.getFileName() + ".", StatusNote.Tone.PLAIN, SessionBar.CUT_TIP, this::cutSection));
+    }
+
+    /**
+     * Die Namen geheimer Felder des KeePass-Eintrags, die die aufgenommenen Testfälle des Projekts als Passwort
+     * tippen; ihre Werte ersetzt die Sitzung wie das Passwort. Ein unlesbarer Testfall zählt nicht (im Hintergrund).
+     */
+    private static java.util.Set<String> secretFields(TestProject running, Path base) {
+        java.util.Set<String> fields = new java.util.LinkedHashSet<>();
+        for (TestSuite suite : running.suites()) {
+            for (TestCaseEntry entry : suite.cases()) {
+                if (entry.java()) {
+                    continue;
+                }
+                try {
+                    fields.addAll(StoredSecrets.fields(TestCaseFile.read(ProjectFile.caseFile(base, entry))));
+                } catch (IOException | RuntimeException unreadable) {
+                    // ohne diesen Testfall; das Passwort der Rolle ersetzt die Sitzung immer
+                }
+            }
+        }
+        return fields;
+    }
+
+    /** Wie groß das Fenster „Abschnitt als Testfall übernehmen“ ohne gemerkte Größe ist (Anteil am Bildschirm). */
+    private static final double CUT_SHARE = 0.6;
+    static final String CUT_SIZE_KEY = "provingGround.cut";
+
+    /** „Abschnitt als Testfall übernehmen“: aus einem Protokoll des Projekts, auch nach der Sitzung. */
+    void cutSection() {
+        if (project == null || directory == null) {
+            return;
+        }
+        Path folder = directory.resolve(SessionCutPanel.FOLDER);
+        // Ordner und Protokoll werden im Hintergrund gelesen, nie auf dem Swing-Thread
+        io.execute(() -> {
+            List<Path> files;
+            try {
+                files = SessionCutPanel.logs(folder);
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Sitzungsprotokolle nicht lesbar: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+                return;
+            }
+            SwingUtilities.invokeLater(() -> cutFrom(files));
+        });
+    }
+
+    private void cutFrom(List<Path> files) {
+        if (project == null || directory == null) {
+            return;
+        }
+        if (files.isEmpty()) {
+            status.show(new StatusNote("Noch kein Sitzungsprotokoll in diesem Projekt. Starte zuerst eine "
+                    + "Testsitzung.", StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        SessionCutPanel panel = new SessionCutPanel(files, lastSessionLog, java.time.ZoneId.systemDefault(), io);
+        if (Dialogs.formOverlaySized(this, SessionBar.CUT_TIP, panel, SessionCutPanel.ACCEPT, CUT_SIZE_KEY,
+                CUT_SHARE, panel::accept)) {
+            TestCase cut = panel.testCase();
+            if (cut != null) {
+                takeOver(cut, panel.role());
+            }
+        }
+    }
+
+    /** Legt {@code cut} als neuen Testfall in der gewählten Suite an (sonst in der ersten), als {@code role}. */
+    private void takeOver(TestCase cut, String role) {
+        Node node = selectedNode();
+        TestSuite suite = node != null && node.suite() != null ? node.suite()
+                : project.suites().isEmpty() ? TestSuite.of(TestProject.newId(FIRST_SUITE, List.of()), FIRST_SUITE,
+                List.of()) : project.suites().get(0);
+        TestCaseEntry entry = newCase(suite, cut.name());
+        if (role != null && project.user(role) != null) {
+            entry = entry.withUser(role);
+        }
+        TestSuite base = project.suite(suite.id()) != null ? project.suite(suite.id()) : suite;
+        saveCase(entry, cut, project.withSuite(base.withCase(entry)), "Aus der Sitzung übernommen: "
+                + Texts.count(cut.size(), "Schritt", "Schritte"), suite.id(), entry.id());
     }
 
     // ---- Aufnehmen ----
@@ -1900,6 +2071,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         run.setEnabled(false);
         record.setEnabled(false);
         loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
         stop.setEnabled(true);
         pause.setEnabled(true);
         title.setText(entry.name() + " · Aufnahme");
