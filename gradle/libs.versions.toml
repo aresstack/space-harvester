@@ -38,6 +38,8 @@ winTrust = "0.1.0"
 lucene = "10.5.2"
 # PDF-Ausgabe (#30); dieselbe Fassung wie Tika (tika-parent 3.3.3: pdfbox.version 3.0.8), damit nur eine im Klassenpfad liegt
 pdfbox = "3.0.8"
+# Unicode-Schriften für die PDF-Ausgabe (DejaVu Sans/Mono als TTF, keine weiteren Abhängigkeiten)
+jasperreportsFonts = "7.1.1"
 # space-harvester-core (#100): ohne die Spring-Boot-BOM, deshalb hier fest; abgestimmt auf Spring Boot 4.1.1,
 # der Server erzwingt über die BOM dieselben Versionen
 jackson = "3.1.5"
@@ -138,6 +140,7 @@ lucene-core = { module = "org.apache.lucene:lucene-core", version.ref = "lucene"
 spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "springCloud" }
 spring-cloud-azure-dependencies = { module = "com.azure.spring:spring-cloud-azure-dependencies", version.ref = "springCloudAzure" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+jasperreports-fonts = { module = "net.sf.jasperreports:jasperreports-fonts", version.ref = "jasperreportsFonts" }
 maltparser = { module = "org.maltparser:maltparser", version.ref = "maltparser" }
 reload4j = { module = "ch.qos.reload4j:reload4j", version.ref = "reload4j" }
 opennlp-tools = { module = "org.apache.opennlp:opennlp-tools", version.ref = "opennlp" }

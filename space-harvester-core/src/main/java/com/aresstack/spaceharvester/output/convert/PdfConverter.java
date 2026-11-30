@@ -26,15 +26,15 @@ import java.util.Set;
  * Seiten desselben Exports springen. Bilder, die nur als Anhang oder Adresse vorliegen, gelten nicht als eingebettet:
  * an ihrer Stelle steht „Abbildung nicht verfügbar“.
  *
- * <p>Schrift: ohne Konfiguration die Standardschriften Helvetica und Courier (WinAnsi, deckt westeuropäische Sprachen
- * ab); Zeichen außerhalb erscheinen als {@code ?}. Mit {@code space-harvester.export.pdf.font} wird eine
- * TrueType-Schrift eingebettet, die dann alle ihre Zeichen darstellt. Die Datei hat feste Kennungen und keine
+ * <p>Schrift: ohne Konfiguration DejaVu Sans und DejaVu Sans Mono, eingebettet als Teilmenge, mit Ersatzschriften
+ * für fehlende Zeichen; nur Zeichen, die keine Schrift kennt, erscheinen als {@code ?}. Mit
+ * {@code space-harvester.export.pdf.font} wird eine eigene TrueType-Schrift eingebettet, DejaVu bleibt Ersatz. Die Datei hat feste Kennungen und keine
  * Zeitstempel, damit gleicher Input dieselben Bytes ergibt.
  */
 public final class PdfConverter implements ExportConverter {
 
     public static final String FORMAT = "pdf";
-    public static final String VERSION = "pdf/6";
+    public static final String VERSION = "pdf/7";
 
     /**
      * Höchste Seitenzahl einer PDF-Datei (#90): Seitenbaum, Gliederung und Verweise wachsen im Speicher, bevor
