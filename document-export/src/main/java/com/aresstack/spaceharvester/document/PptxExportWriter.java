@@ -33,15 +33,35 @@ public final class PptxExportWriter {
      *
      * @param image PNG oder JPEG des Folienbilds
      * @param title Titel für die Gliederung (etwa die Position im Video), oder {@code null}
-     * @param notes Vortragstext für die Notizen, oder {@code null}/leer ohne Notiz
+     * @param notes      Vortragstext für die Notizen, oder {@code null}/leer ohne Notiz
+     * @param paragraphs  derselbe Text in Absätzen mit Hervorhebung (etwa Frage fett, Antwort darunter); leer, wenn
+     *                    {@code notes} als ein Text gilt
      */
-    public record Slide(byte[] image, String title, String notes) {
+    public record Slide(byte[] image, String title, String notes, List<Paragraph> paragraphs) {
 
         public Slide {
             Objects.requireNonNull(image, "image");
             if (image.length == 0) {
                 throw new IllegalArgumentException("Folie ohne Bild");
             }
+            paragraphs = paragraphs == null ? List.of() : List.copyOf(paragraphs);
+        }
+
+        public Slide(byte[] image, String title, String notes) {
+            this(image, title, notes, List.of());
+        }
+    }
+
+    /**
+     * Ein Absatz des Vortragstexts.
+     *
+     * @param text     der Text
+     * @param emphasis ob er hervorgehoben (fett) steht, etwa eine Frage
+     */
+    public record Paragraph(String text, boolean emphasis) {
+
+        public Paragraph {
+            text = text == null ? "" : text.strip();
         }
     }
 
@@ -80,14 +100,37 @@ public final class PptxExportWriter {
         if (content.title() != null && !content.title().isBlank()) {
             picture.setName(content.title().strip());
         }
-        if (content.notes() != null && !content.notes().isBlank()) {
+        boolean paragraphs = content.paragraphs().stream().anyMatch(paragraph -> !paragraph.text().isEmpty());
+        if (paragraphs || content.notes() != null && !content.notes().isBlank()) {
             XSLFNotes notes = show.getNotesSlide(slide);
             for (XSLFTextShape placeholder : notes.getPlaceholders()) {
                 if (placeholder.getTextType() == org.apache.poi.sl.usermodel.Placeholder.BODY) {
-                    placeholder.setText(content.notes().strip());
+                    if (paragraphs) {
+                        paragraphs(placeholder, content.paragraphs());
+                    } else {
+                        placeholder.setText(content.notes().strip());
+                    }
                     break;
                 }
             }
+        }
+    }
+
+    /** Je Absatz ein Absatz der Notiz, hervorgehobene fett; vor jedem hervorgehobenen (außer dem ersten) eine Leerzeile. */
+    private static void paragraphs(XSLFTextShape placeholder, List<Paragraph> paragraphs) {
+        placeholder.clearText();
+        boolean first = true;
+        for (Paragraph paragraph : paragraphs) {
+            if (paragraph.text().isEmpty()) {
+                continue;
+            }
+            if (paragraph.emphasis() && !first) {
+                placeholder.addNewTextParagraph();
+            }
+            org.apache.poi.xslf.usermodel.XSLFTextRun run = placeholder.addNewTextParagraph().addNewTextRun();
+            run.setText(paragraph.text());
+            run.setBold(paragraph.emphasis());
+            first = false;
         }
     }
 

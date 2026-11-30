@@ -1,4 +1,4 @@
-package com.aresstack.spaceharvester.app.ui.content;
+package com.aresstack.spaceharvester.app.podcast;
 
 import com.aresstack.spaceharvester.application.podcast.Podcast;
 
@@ -10,7 +10,7 @@ import java.util.List;
  * Stelle im Abschnitt wird nach der Textlänge geschätzt, denn die Stimmen sprechen etwa gleich schnell. Jeder Beitrag
  * bekommt dazu ein kleines Gewicht für die Pause beim Sprecherwechsel.
  */
-final class PodcastSubtitles {
+public final class PodcastSubtitles {
 
     /** Gewicht der Pause vor einem Beitrag, in Zeichen. */
     static final int TURN_PAUSE = 12;
@@ -21,8 +21,8 @@ final class PodcastSubtitles {
      * @param text  der ganze Satz
      * @param share wie weit er gesprochen ist, 0 bis 1
      */
-    record Cue(String text, double share) {
-        static final Cue NONE = new Cue("", 0);
+    public record Cue(String text, double share) {
+        public static final Cue NONE = new Cue("", 0);
     }
 
     private PodcastSubtitles() {
@@ -36,7 +36,7 @@ final class PodcastSubtitles {
      * Vertonen gemessen, bestimmen sie den Beitrag genau; nur die Stelle innerhalb des Beitrags wird nach der
      * Textlänge geschätzt. Sonst (älteres Audio) gilt die Schätzung über den ganzen Abschnitt.
      */
-    static Cue at(List<Podcast.Line> lines, long millis, long length) {
+    public static Cue at(List<Podcast.Line> lines, long millis, long length) {
         List<Podcast.Line> spoken = lines.stream().filter(line -> !line.text().isBlank()).toList();
         boolean measured = !spoken.isEmpty() && spoken.stream().allMatch(line -> line.startMillis() >= 0);
         for (int i = 1; measured && i < spoken.size(); i++) {
@@ -63,7 +63,7 @@ final class PodcastSubtitles {
      * Startzeiten genau, sonst nach der Textlänge geschätzt (Diagramm-Podcast: der Beitrag sagt, welche Zeilen er
      * erklärt).
      */
-    static Podcast.Line lineAt(List<Podcast.Line> lines, long millis, long length) {
+    public static Podcast.Line lineAt(List<Podcast.Line> lines, long millis, long length) {
         List<Podcast.Line> spoken = lines.stream().filter(line -> !line.text().isBlank()).toList();
         if (spoken.isEmpty()) {
             return null;
@@ -98,7 +98,7 @@ final class PodcastSubtitles {
      * Wo der Beitrag {@code wanted} im Abschnitt der Länge {@code length} beginnt: gemessen genau, sonst nach der
      * Textlänge geschätzt wie {@link #lineAt}; {@code -1}, wenn er nicht dazugehört.
      */
-    static long startOf(List<Podcast.Line> lines, Podcast.Line wanted, long length) {
+    public static long startOf(List<Podcast.Line> lines, Podcast.Line wanted, long length) {
         List<Podcast.Line> spoken = lines.stream().filter(line -> !line.text().isBlank()).toList();
         int index = spoken.indexOf(wanted);
         if (index < 0) {
@@ -119,7 +119,7 @@ final class PodcastSubtitles {
     }
 
     /** Der Satz an der Stelle {@code share} (0 bis 1) des Abschnitts mit den Beiträgen {@code lines}. */
-    static Cue at(List<Podcast.Line> lines, double share) {
+    public static Cue at(List<Podcast.Line> lines, double share) {
         List<String> sentences = new ArrayList<>();
         List<Integer> weights = new ArrayList<>();
         long total = 0;
@@ -155,7 +155,7 @@ final class PodcastSubtitles {
     }
 
     /** Teilt einen Beitrag nach Satzzeichen; Abkürzungen mit Punkt mitten im Satz („z. B.“) bleiben zusammen. */
-    static List<String> sentences(String text) {
+    public static List<String> sentences(String text) {
         List<String> sentences = new ArrayList<>();
         if (text == null || text.isBlank()) {
             return sentences;

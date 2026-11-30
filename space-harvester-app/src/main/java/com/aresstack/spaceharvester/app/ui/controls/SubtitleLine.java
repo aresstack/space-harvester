@@ -74,7 +74,7 @@ public final class SubtitleLine extends JPanel {
     }
 
     /** Bricht {@code text} an Wortgrenzen auf {@code width} um und fasst je {@link #LINES} Zeilen zu einer Seite. */
-    static List<List<String>> pages(String text, FontMetrics metrics, int width) {
+    public static List<List<String>> pages(String text, FontMetrics metrics, int width) {
         List<String> lines = new ArrayList<>();
         StringBuilder line = new StringBuilder();
         for (String word : text.isBlank() ? new String[0] : text.strip().split("\\s+")) {
@@ -97,7 +97,7 @@ public final class SubtitleLine extends JPanel {
     }
 
     /** Die Seite, auf der die Stelle {@code share} des Satzes steht; gewichtet nach der Länge der Seiten. */
-    static int page(List<List<String>> pages, double share) {
+    public static int page(List<List<String>> pages, double share) {
         int total = 0;
         for (List<String> page : pages) {
             total += length(page);

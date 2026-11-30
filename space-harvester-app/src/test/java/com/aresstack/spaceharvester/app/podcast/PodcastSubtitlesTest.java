@@ -1,4 +1,4 @@
-package com.aresstack.spaceharvester.app.ui.content;
+package com.aresstack.spaceharvester.app.podcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

@@ -42,8 +42,12 @@ public final class PodcastExport {
     public enum Format {
         /** Der Ton allein als WAV. */
         WAV("wav", "WAV"),
-        /** Der Ton mit den Bildern als Diashow, H.264 in MP4. */
-        VIDEO("mp4", "Video");
+        /** Der Ton mit den Bildern als Diashow und auf Wunsch den Untertiteln, H.264 in MP4. */
+        VIDEO("mp4", "Video"),
+        /** Die Bilder als PDF-Folien, darunter der gesprochene Text als Frage und Antwort (Angelo 30.11.2026). */
+        PDF("pdf", "PDF-Folien"),
+        /** Die Bilder als PowerPoint-Folien, der gesprochene Text in den Notizen (Angelo 30.11.2026). */
+        PPTX("pptx", "PowerPoint");
 
         private final String extension;
         private final String label;
@@ -58,9 +62,14 @@ public final class PodcastExport {
             return extension;
         }
 
-        /** Für Menschen, etwa in der Auftragsliste: „WAV“ oder „Video“. */
+        /** Für Menschen, etwa in der Auftragsliste: „WAV“, „Video“, „PDF-Folien“ oder „PowerPoint“. */
         public String label() {
             return label;
+        }
+
+        /** Ob es Folien sind; dafür braucht der Podcast nur Text, kein Audio. */
+        public boolean slides() {
+            return this == PDF || this == PPTX;
         }
 
         /** Das Format zu einer Angabe; unbekannt oder fehlend heißt WAV. */
@@ -79,6 +88,11 @@ public final class PodcastExport {
     private PodcastExport() {
     }
 
+    /** Ob sich der Podcast in {@code format} exportieren lässt: Folien brauchen Text, Ton und Video jedes Audio. */
+    public static boolean exportable(Podcast podcast, Format format) {
+        return format.slides() ? PodcastSlides.exportable(podcast) : exportable(podcast);
+    }
+
     /** Ob jeder Abschnitt des Podcasts sein Audio hat; erst dann lässt er sich als Ganzes exportieren. */
     public static boolean exportable(Podcast podcast) {
         return podcast != null && !podcast.parts().isEmpty()
@@ -86,8 +100,8 @@ public final class PodcastExport {
     }
 
     /**
-     * Die Arbeit des Auftrags {@code PODCAST_EXPORT}: der Podcast im Stand beim Klick als WAV oder als Video nach
-     * {@code target}.
+     * Die Arbeit des Auftrags {@code PODCAST_EXPORT}: der Podcast im Stand beim Klick als WAV, als Video oder als
+     * Folien nach {@code target}.
      */
     public static JobTask task(Podcast podcast, Path target, Format format, PodcastVideo.Options options) {
         Objects.requireNonNull(podcast, "podcast");
@@ -97,10 +111,10 @@ public final class PodcastExport {
             if (podcast.title() != null) {
                 context.rootTitle(podcast.title());
             }
-            if (format == Format.VIDEO) {
-                PodcastVideo.write(podcast, target, options, context);
-            } else {
-                writeWav(podcast, target, context);
+            switch (format) {
+                case VIDEO -> PodcastVideo.write(podcast, target, options, context);
+                case PDF, PPTX -> PodcastSlides.write(podcast, target, format == Format.PDF, options, context);
+                case WAV -> writeWav(podcast, target, context);
             }
         });
     }
