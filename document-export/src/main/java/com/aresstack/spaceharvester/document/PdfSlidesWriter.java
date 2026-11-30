@@ -167,13 +167,17 @@ public final class PdfSlidesWriter {
                     line.setLength(0);
                 }
                 String rest = word;
-                while (fonts.width(rest, font, size) > width && rest.length() > 1) {
-                    int cut = rest.length() - 1;
-                    while (cut > 1 && fonts.width(rest.substring(0, cut), font, size) > width) {
-                        cut--;
+                while (fonts.width(rest, font, size) > width && rest.codePointCount(0, rest.length()) > 1) {
+                    int cut = rest.offsetByCodePoints(rest.length(), -1);
+                    while (cut > 0 && fonts.width(rest.substring(0, cut), font, size) > width) {
+                        int shorter = rest.offsetByCodePoints(cut, -1);
+                        if (shorter == 0) {
+                            break;
+                        }
+                        cut = shorter;
                     }
-                    if (cut > 1 && Character.isLowSurrogate(rest.charAt(cut))) {
-                        cut--;
+                    if (cut == 0) {
+                        cut = rest.offsetByCodePoints(0, 1);
                     }
                     lines.add(rest.substring(0, cut));
                     rest = rest.substring(cut);

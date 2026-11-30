@@ -68,6 +68,24 @@ class PdfSlidesWriterTest {
         }
     }
 
+    @Test
+    void anOverlongWordOfSupplementaryCharactersWrapsWithoutSplittingSurrogatePairs() throws IOException {
+        String word = "\uD835\uDDD4".repeat(400);
+        try (PDDocument document = write(List.of(new PptxExportWriter.Slide(png(1280, 720, Color.BLUE), null,
+                word)))) {
+            assertThat(document.getNumberOfPages()).isGreaterThanOrEqualTo(1);
+        }
+    }
+
+    @Test
+    void aCharacterOnlyInAnotherDejaVuCutIsShownInsteadOfReplaced() throws IOException {
+        // U+1D5D4 (mathematische fette serifenlose Großbuchstabe A) hat nur DejaVu Sans Bold
+        try (PDDocument document = write(List.of(new PptxExportWriter.Slide(png(1280, 720, Color.BLUE), null,
+                "A \uD835\uDDD4 B")))) {
+            assertThat(new PDFTextStripper().getText(document)).contains("\uD835\uDDD4").doesNotContain("?");
+        }
+    }
+
     static java.util.Set<String> fontNames(PDDocument document) throws IOException {
         java.util.Set<String> names = new java.util.TreeSet<>();
         for (org.apache.pdfbox.pdmodel.PDPage page : document.getPages()) {

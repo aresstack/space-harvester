@@ -1154,7 +1154,7 @@ public final class PdfExportWriter {
             String ellipsis = "...";
             String shortened = text;
             while (shortened.length() > 1 && width(shortened + ellipsis, font, size) > width) {
-                shortened = shortened.substring(0, shortened.length() - 1);
+                shortened = shortened.substring(0, shortened.offsetByCodePoints(shortened.length(), -1));
             }
             return shortened.trim() + ellipsis;
         }

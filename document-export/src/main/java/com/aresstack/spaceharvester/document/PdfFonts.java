@@ -71,7 +71,7 @@ final class PdfFonts {
         PDFont italic = load(document, SANS_OBLIQUE);
         PDFont boldItalic = load(document, SANS_BOLD_OBLIQUE);
         PDFont mono = load(document, MONO);
-        return new PdfFonts(document, regular, bold, italic, boldItalic, mono, List.of(regular, mono));
+        return new PdfFonts(document, regular, bold, italic, boldItalic, mono, List.of(regular, bold, italic, boldItalic, mono));
     }
 
     /** Eine eigene TrueType-Schrift für allen Text; DejaVu bleibt Ersatz für Zeichen, die ihr fehlen. */
@@ -162,6 +162,9 @@ final class PdfFonts {
         for (int i = 0; i < text.length(); ) {
             int codePoint = text.codePointAt(i);
             i += Character.charCount(codePoint);
+            if (Character.isSurrogate((char) codePoint) && Character.charCount(codePoint) == 1) {
+                continue;
+            }
             PDFont target = fontFor(codePoint, font);
             if (target == null) {
                 target = font;
