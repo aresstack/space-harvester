@@ -1,0 +1,368 @@
+package com.aresstack.spaceharvester.app.ui.content;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel;
+import com.aresstack.enterpriseai.ui.comic.bubble.BubbleMessageRow;
+import com.aresstack.spaceharvester.app.settings.AppSettingsLoader;
+import com.aresstack.spaceharvester.app.settings.Placeholders;
+import com.aresstack.spaceharvester.app.ui.AppContext;
+import com.aresstack.spaceharvester.app.ui.markdown.AssistantMarkdownMessage;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.awt.Component;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import javax.swing.SwingUtilities;
+import javax.swing.text.JTextComponent;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Angelo 30.11.2026: „Der Chat antwortet einfach nicht … ohne irgendeine Meldung.“ Jede Frage endet sichtbar in genau
+ * einem Endzustand: Antwort, Fehler mit Ursache oder „Abgebrochen“, nie als leere Fläche oder ohne Antwortblase. Wie
+ * bei Angelo: nichts gewählt, interne Suche an, Websuche aus. Das Modell ist ein erfundener lokaler Dienst, der jede
+ * Art von Ende liefert, die ein echter Dienst oder Proxy liefern kann.
+ */
+class ChatEndStateTest {
+
+    @TempDir
+    Path home;
+
+    private AppContext context;
+    private HttpServer model;
+
+    @AfterEach
+    void shutdown() {
+        if (context != null) {
+            context.shutdown();
+        }
+        if (model != null) {
+            model.stop(0);
+        }
+    }
+
+    /** Was der Dienst auf die n-te Anfrage tut. */
+    private interface Behavior {
+        void answer(HttpExchange exchange, int call) throws IOException;
+    }
+
+    @Test
+    void aNormalAnswerIsShown() throws Exception {
+        assertEndsVisibly(stream(content("Die Antwort.")), "Die Antwort.");
+    }
+
+    /**
+     * Die Antwort hängt nicht am Platzen der gelben Blase: Das Platzen läuft über Swing-Timer, und stehen die (Angelo
+     * 30.11.2026: auch der Beenden-Knopf reagierte nicht mehr), blieb die fertige Antwort unsichtbar hinter einer leeren
+     * Fläche. Sobald der Zug endet, steht die Antwort da, auch während die Blase noch platzt.
+     */
+    @Test
+    void theAnswerIsShownAtTheEndWithoutWaitingForTheBurstAnimation() throws Exception {
+        ChatPanel panel = start((exchange, call) -> {
+            if (call == 0) {
+                sse(exchange, toolCall("wissensquellen_durchsuchen", "{\\\"text\\\":\\\"Giraffe\\\"}"),
+                        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
+            } else {
+                sse(exchange, content("Sofort da."));
+            }
+        });
+        String[] shown = {null};
+        await(() -> onEdt(() -> {
+            if (!ChatPanel.SEND.equals(panel.sendButton().getText())) {
+                return false;
+            }
+            List<Component> rows = panel.transcriptRows();
+            assertThat(rows.stream().anyMatch(row -> thought(row) != null && thought(row).getVisualState()
+                    != com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.FINISHED))
+                    .as("die Blase platzt noch").isTrue();
+            Component last = rows.get(rows.size() - 1);
+            assertThat(last).isInstanceOf(AssistantMarkdownMessage.class);
+            shown[0] = ((AssistantMarkdownMessage) last).view().getMarkdown();
+            return true;
+        }));
+        assertThat(shown[0]).isEqualTo("Sofort da.");
+    }
+
+    /**
+     * Was das Modell wirklich denkt (delta.reasoning_content), steht in der Gedankenzeile, nie in der Antwort; die
+     * Zeile bleibt nach der Antwort aufklappbar stehen und schimmert nicht mehr (Angelo 30.11.2026).
+     */
+    @Test
+    void theModelsOwnThoughtsGoToTheThoughtLineNeverIntoTheAnswer() throws Exception {
+        ChatPanel panel = start(stream("{\"choices\":[{\"delta\":{\"reasoning_content\":\"Der Nutzer fragt nach "
+                + "der Giraffe.\"}}]}", content("Akazienblätter.")));
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Akazienblätter.");
+        String[] thought = {null, null};
+        SwingUtilities.invokeAndWait(() -> {
+            for (Component row : panel.transcriptRows()) {
+                if (row instanceof ThoughtLine line) {
+                    thought[0] = line.text();
+                }
+            }
+            List<Component> rows = panel.transcriptRows();
+            thought[1] = ((AssistantMarkdownMessage) rows.get(rows.size() - 1)).view().getMarkdown();
+        });
+        assertThat(thought[0]).isEqualTo("Der Nutzer fragt nach der Giraffe.");
+        assertThat(thought[1]).doesNotContain("Der Nutzer fragt");
+    }
+
+    @Test
+    void anAnswerAfterTheInternalSearchIsShown() throws Exception {
+        assertEndsVisibly((exchange, call) -> {
+            if (call == 0) {
+                sse(exchange, toolCall("wissensquellen_durchsuchen", "{\\\"text\\\":\\\"Giraffe\\\"}"),
+                        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
+            } else {
+                sse(exchange, content("Nach der Suche."));
+            }
+        }, "Nach der Suche.");
+    }
+
+    @Test
+    void aServiceErrorIsShownWithItsCause() throws Exception {
+        assertEndsVisibly((exchange, call) -> {
+            byte[] body = "{\"error\":{\"message\":\"Bad gateway vom Proxy\",\"code\":\"proxy\"}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(502, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        }, "502");
+    }
+
+    @Test
+    void aStreamThatBreaksOffWithoutAnyTextEndsVisibly() throws Exception {
+        assertEndsVisibly((exchange, call) -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().flush();
+            exchange.close();
+        }, null);
+    }
+
+    @Test
+    void aStreamThatEndsWithoutFinishOrDoneEndsVisibly() throws Exception {
+        assertEndsVisibly((exchange, call) -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(("data: {\"choices\":[{\"delta\":{\"content\":\"Halb\"}}]}\n\n")
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+        }, "Halb");
+    }
+
+    @Test
+    void aStreamWithOnlyAnEmptyAnswerEndsVisibly() throws Exception {
+        assertEndsVisibly(stream(), null);
+    }
+
+    @Test
+    void aBrokenConnectionAfterTheInternalSearchEndsVisibly() throws Exception {
+        assertEndsVisibly((exchange, call) -> {
+            if (call == 0) {
+                sse(exchange, toolCall("wissensquellen_durchsuchen", "{\\\"text\\\":\\\"Giraffe\\\"}"),
+                        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
+            } else {
+                exchange.close();
+            }
+        }, null);
+    }
+
+    @Test
+    void anUnreachableServiceEndsVisibly() throws Exception {
+        assertEndsVisibly(null, null);
+    }
+
+    @Test
+    void stoppingShowsCancelled() throws Exception {
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ChatPanel panel = start((exchange, call) -> {
+            asked.countDown();
+            try {
+                release.await(60, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        assertThat(asked.await(60, TimeUnit.SECONDS)).isTrue();
+        SwingUtilities.invokeAndWait(panel::send); // derselbe Knopf: Stopp
+        try {
+            awaitEnd(panel);
+            assertVisibleAnswer(panel, ChatPanel.CANCELLED);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    private void assertEndsVisibly(Behavior behavior, String expected) throws Exception {
+        ChatPanel panel = start(behavior);
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, expected);
+    }
+
+    /** Wartet, bis der Knopf wieder „Senden“ zeigt und die gelbe Blase geplatzt und weg ist. */
+    private static void awaitEnd(ChatPanel panel) throws Exception {
+        await(() -> onEdt(() -> ChatPanel.SEND.equals(panel.sendButton().getText())
+                && panel.transcriptRows().stream().noneMatch(row -> thought(row) != null)));
+    }
+
+    private static void assertVisibleAnswer(ChatPanel panel, String expected) throws Exception {
+        String[] shown = new String[1];
+        SwingUtilities.invokeAndWait(() -> {
+            List<Component> rows = panel.transcriptRows();
+            Component last = rows.get(rows.size() - 1);
+            assertThat(last).as("die letzte Zeile ist die Antwort, keine leere Fläche: %s", rows)
+                    .isInstanceOf(AssistantMarkdownMessage.class);
+            assertThat(last.isVisible()).isTrue();
+            assertThat(rows.stream().noneMatch(row -> row instanceof ThoughtLine line && line.thinking()))
+                    .as("am Ende schimmert nichts mehr").isTrue();
+            shown[0] = ((AssistantMarkdownMessage) last).view().getMarkdown();
+        });
+        assertThat(shown[0]).as("die Antwortblase sagt etwas").isNotBlank().isNotEqualTo("…");
+        if (expected != null) {
+            assertThat(shown[0]).contains(expected);
+        }
+    }
+
+    private ChatPanel start(Behavior behavior) throws Exception {
+        Path files = Files.createDirectories(home.resolve("zoo"));
+        Files.writeString(files.resolve("giraffe.md"), "# Giraffe\n\nDie Giraffe frisst Akazienblätter.\n");
+        int port;
+        if (behavior == null) {
+            // Ein Port, an dem niemand lauscht: Verbindung abgelehnt.
+            try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {
+                port = probe.getLocalPort();
+            }
+        } else {
+            AtomicInteger calls = new AtomicInteger();
+            model = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            model.createContext("/v1/chat/completions", exchange -> {
+                exchange.getRequestBody().readAllBytes();
+                behavior.answer(exchange, calls.getAndIncrement());
+            });
+            model.createContext("/", exchange -> {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+            });
+            model.setExecutor(Executors.newCachedThreadPool());
+            model.start();
+            port = model.getAddress().getPort();
+        }
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                space-harvester:
+                  ai:
+                    base-url: http://127.0.0.1:%d/v1
+                    chat-model: test-chat
+                    external-processing-sources:
+                      - zoo
+                  sources:
+                    - id: zoo
+                      type: files
+                      title: Zoo
+                      options:
+                        directory: %s
+                """.formatted(home.resolve("data"), port, files));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+
+        ChatPanel[] panel = new ChatPanel[1];
+        SwingUtilities.invokeAndWait(() -> {
+            panel[0] = new ChatPanel(context);
+            panel[0].setSize(460, 760);
+            panel[0].appSearch(true);
+        });
+        await(() -> onEdt(() -> panel[0].sendButton().isEnabled()));
+        SwingUtilities.invokeAndWait(() -> {
+            ((JTextComponent) panel[0].editor()).setText("Was frisst die Giraffe?");
+            panel[0].send();
+            // Sofort nach dem Senden arbeitet der Chat sichtbar: schimmernde Gedankenzeile und Stopp-Knopf; die gelbe
+            // Blase gehört nur Werkzeugaufrufen (Angelo 30.11.2026).
+            assertThat(panel[0].sendButton().getText()).isEqualTo(ChatPanel.STOP);
+            assertThat(panel[0].transcriptRows().stream().anyMatch(row -> row instanceof ThoughtLine line
+                    && line.thinking())).as("Arbeitsanzeige gleich nach dem Senden").isTrue();
+            assertThat(panel[0].transcriptRows().stream().noneMatch(row -> thought(row) != null))
+                    .as("ohne Werkzeugaufruf keine gelbe Blase").isTrue();
+        });
+        return panel[0];
+    }
+
+    private static Behavior stream(String... chunks) {
+        return (exchange, call) -> {
+            String[] all = java.util.Arrays.copyOf(chunks, chunks.length + 1);
+            all[chunks.length] = "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+            sse(exchange, all);
+        };
+    }
+
+    private static String content(String text) {
+        return "{\"choices\":[{\"delta\":{\"content\":\"" + text + "\"}}]}";
+    }
+
+    private static String toolCall(String name, String args) {
+        return "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"" + name
+                + "\",\"arguments\":\"" + args + "\"}}]},\"finish_reason\":null}]}";
+    }
+
+    private static void sse(HttpExchange exchange, String... chunks) throws IOException {
+        exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, 0);
+        try (OutputStream out = exchange.getResponseBody()) {
+            for (String chunk : chunks) {
+                out.write(("data: " + chunk + "\n\n").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static AgentActivityBubblePanel thought(Component row) {
+        if (row instanceof BubbleMessageRow message) {
+            for (Component child : message.getComponents()) {
+                if (child instanceof AgentActivityBubblePanel bubble) {
+                    return bubble;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean onEdt(Supplier<Boolean> probe) throws Exception {
+        boolean[] result = new boolean[1];
+        SwingUtilities.invokeAndWait(() -> result[0] = probe.get());
+        return result[0];
+    }
+
+    private interface Probe {
+        boolean test() throws Exception;
+    }
+
+    private static void await(Probe probe) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (!probe.test()) {
+            assertThat(System.nanoTime()).as("kein Endzustand").isLessThan(until);
+            Thread.sleep(50);
+        }
+    }
+}

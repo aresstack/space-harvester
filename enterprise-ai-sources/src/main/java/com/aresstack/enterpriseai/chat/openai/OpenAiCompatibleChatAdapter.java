@@ -203,6 +203,9 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
                 break;
             }
             OpenAiResponseParser.Chunk chunk = parser.parseChunk(payload);
+            if (chunk.reasoning != null && !chunk.reasoning.isEmpty()) {
+                task.reasoning(chunk.reasoning);
+            }
             if (chunk.content != null && !chunk.content.isEmpty()) {
                 text.append(chunk.content);
                 task.delta(chunk.content);
@@ -414,6 +417,12 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         void delta(String text) {
             if (!cancelRequested && text != null && !text.isEmpty()) {
                 listener.onDelta(text);
+            }
+        }
+
+        void reasoning(String text) {
+            if (!cancelRequested && text != null && !text.isEmpty()) {
+                listener.onReasoningDelta(text);
             }
         }
 

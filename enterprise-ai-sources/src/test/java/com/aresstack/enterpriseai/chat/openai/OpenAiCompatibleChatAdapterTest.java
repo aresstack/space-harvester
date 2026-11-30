@@ -108,6 +108,21 @@ public class OpenAiCompatibleChatAdapterTest {
     }
 
     @Test
+    public void reasoningIsDeliveredSeparatelyAndNeverPartOfTheAnswer() throws Exception {
+        server.respond(200, "text/event-stream",
+                data("{\"choices\":[{\"delta\":{\"reasoning_content\":\"Erst \"},\"finish_reason\":null}]}"),
+                data("{\"choices\":[{\"delta\":{\"reasoning\":\"nachdenken.\"},\"finish_reason\":null}]}"),
+                deltaChunk("\"Antwort\"", "\"stop\""),
+                data("[DONE]"));
+        RecordingStreamListener listener = new RecordingStreamListener();
+        adapter.stream(request("x"), listener);
+        listener.awaitTerminal();
+        assertEquals(Arrays.asList("start", "reasoning:Erst ", "reasoning:nachdenken.", "delta:Antwort", "complete"),
+                listener.events());
+        assertEquals("Antwort", listener.response.content());
+    }
+
+    @Test
     public void textAfterDoneIsIgnored() throws Exception {
         server.respond(200, "text/event-stream", deltaChunk("\"a\"", "null"), data("[DONE]"),
                 deltaChunk("\"zu spät\"", "null"));

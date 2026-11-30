@@ -44,7 +44,7 @@ class KnowledgeCardTest {
         });
 
         assertThat(opened).containsExactly(KnowledgeCard.KNOWLEDGE_TITLE);
-        assertThat(body[0]).startsWith("Wissen: Space Handbuch · 3 Seiten").contains(KnowledgeCard.STARTING)
+        assertThat(body[0]).as("nur die Wissenszeile, kein fester Satz").isEqualTo("Wissen: Space Handbuch · 3 Seiten")
                 .as("ohne Treffer kein Balken").doesNotContain("[[bar:");
         assertThat(body[1]).contains("Sucht im Bereich", "2 Seiten für KI freigegeben")
                 .as("die Quellen stehen nur als blaue Links darunter").doesNotContain("Quellen:", "Nachtlauf")
@@ -57,7 +57,11 @@ class KnowledgeCardTest {
     void withoutKnowledgeTheCardOnlyPreparesTheAnswer() {
         KnowledgeCard card = new KnowledgeCard(false, (title, text) -> null);
         assertThat(card.title()).isEqualTo(KnowledgeCard.TITLE);
-        assertThat(card.body()).startsWith(KnowledgeCard.THINKING);
+        // Angelo 30.11.2026: keine pauschalen Sätze wie „Überlegt …“; ohne Tätigkeit steht nichts darin.
+        assertThat(card.body()).isEmpty();
+        card.step("Interne Suche nach „Spool“");
+        card.idle();
+        assertThat(card.body()).isEmpty();
     }
 
     @Test
@@ -75,4 +79,6 @@ class KnowledgeCardTest {
         card.searching(0, 0);
         assertThat(card.body()).endsWith("[[bar:1/66]]");
     }
+    // Dass der Titel der gelben Blase nie abgeschnitten wird, auch bei 125/150/200 %, prüft ActivityBubbleTitleTest in
+    // comic-controls nach dem Auslegen gegen die gezeichnete Breite (UX 30.11.2026).
 }

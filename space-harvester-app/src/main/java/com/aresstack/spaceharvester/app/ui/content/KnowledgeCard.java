@@ -15,17 +15,15 @@ import java.util.function.BiFunction;
  * die Schritte und einen Balken über die Arbeitsschritte (die Quellen stehen nur als blaue Links darunter, Angelo
  * 24.11.2026), und platzt, sobald die Antwort schreibt. Vorher
  * steht keine vorläufige Antwortblase und keine Zeile über dem Eingabefeld. Bereichssuche und interne Suche zeigen sie
- * gleich; ohne Wissen heißt sie „Antwort wird vorbereitet“. Nur auf dem EDT.
+ * gleich; ohne Wissen heißt sie „Werkzeugaufrufe“. Seit Angelo 30.11.2026 gehört sie nur den Werkzeugaufrufen: Sie
+ * erscheint mit dem ersten Schritt; die Arbeitsanzeige davor und die Gedanken zeigt {@link ThoughtLine}. Nur auf dem EDT.
  */
 final class KnowledgeCard {
 
     /** Wie im EAC, wenn die Frage Wissen aus dem Bestand bekommt (Bereich oder interne Suche). */
     static final String KNOWLEDGE_TITLE = "Internes Wissen durchsuchen";
-    /** Ohne Wissen aus dem Bestand. */
-    static final String TITLE = "Antwort wird vorbereitet";
-    static final String STARTING = "Suche startet …";
-    static final String THINKING = "Überlegt …";
-    static final String PREPARING = "Antwort wird erstellt …";
+    /** Ohne Wissen aus dem Bestand: nur Werkzeugaufrufe (etwa der Perspektive). */
+    static final String TITLE = "Werkzeugaufrufe";
     /** So viele erledigte Schritte stehen höchstens in der Blase; ältere fallen heraus, die Bilanz zählt alle. */
     static final int SHOWN_STEPS = 8;
 
@@ -51,7 +49,8 @@ final class KnowledgeCard {
      */
     KnowledgeCard(boolean withKnowledge, BiFunction<String, String, AgentActivityBubblePanel> open) {
         this.title = withKnowledge ? KNOWLEDGE_TITLE : TITLE;
-        this.current = withKnowledge ? STARTING : THINKING;
+        // Keine festen Sätze wie „Überlegt …“ (Angelo 30.11.2026): Die Blase zeigt nur, was tatsächlich läuft.
+        this.current = "";
         this.open = open;
     }
 
@@ -72,10 +71,22 @@ final class KnowledgeCard {
         }
     }
 
-    /** Was gerade läuft. */
+    /** Nichts läuft gerade (das Modell arbeitet an der nächsten Runde): keine Zeile statt eines festen Satzes. */
+    void idle() {
+        current = "";
+        update();
+    }
+
+    /**
+     * Was gerade läuft. Die gelbe Blase gehört nur den Werkzeugaufrufen (Angelo 30.11.2026): Sie erscheint mit dem
+     * ersten Schritt, nicht schon beim Senden.
+     */
     void step(String what) {
         if (what != null && !what.isBlank()) {
             current = what.strip();
+            if (bubble == null) {
+                open();
+            }
             update();
         }
     }
@@ -122,12 +133,6 @@ final class KnowledgeCard {
     void searching(int finished, int total) {
         searchTotal = Math.max(0, total);
         searchDone = Math.max(0, Math.min(finished, searchTotal));
-        update();
-    }
-
-    /** Das Wissen steht, das Modell schreibt gleich. */
-    void preparing() {
-        current = PREPARING;
         update();
     }
 

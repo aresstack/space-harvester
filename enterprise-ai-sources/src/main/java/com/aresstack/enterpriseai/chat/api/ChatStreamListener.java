@@ -15,6 +15,13 @@ public interface ChatStreamListener {
     /** Ein nicht leeres Textstück der Antwort, in Empfangsreihenfolge. */
     void onDelta(String text);
 
+    /**
+     * Ein Stück der Gedanken des Modells ({@code reasoning_content} bzw. {@code reasoning} im Delta), sofern der
+     * Dienst sie mitschickt; gehört nie zur Antwort. Ohne Überschreiben werden sie ignoriert.
+     */
+    default void onReasoningDelta(String text) {
+    }
+
     /** Die Antwort ist vollständig; {@code response.content()} ist die Verkettung aller Deltas. */
     void onComplete(ChatResponse response);
 
