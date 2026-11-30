@@ -44,6 +44,34 @@ public final class ApplicationIcons {
         }
     }
 
+    private static boolean everyWindow;
+
+    /**
+     * Sorgt dafür, dass jedes Fenster der App, das sich öffnet oder aktiviert wird, ein Symbol trägt: Fenster ohne
+     * eigenes Symbol und ohne Besitzer (etwa das Video-Vollbild oder ein Dialog ohne Besitzerfenster) zeigen in der
+     * Taskleiste sonst die Java-Tasse. Einmal beim Start aufrufen.
+     */
+    public static synchronized void ensureOnEveryWindow() {
+        if (everyWindow) {
+            return;
+        }
+        everyWindow = true;
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+            if (event instanceof java.awt.event.WindowEvent window
+                    && (window.getID() == java.awt.event.WindowEvent.WINDOW_OPENED
+                    || window.getID() == java.awt.event.WindowEvent.WINDOW_ACTIVATED)) {
+                ensure(window.getWindow());
+            }
+        }, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+    }
+
+    /** Setzt das Symbol, wenn das Fenster keins hat (weder eigenes noch das seines Besitzers). */
+    static void ensure(Window window) {
+        if (window != null && window.getIconImages().isEmpty()) {
+            apply(window);
+        }
+    }
+
     /** Das kleine Logo für die eigene Titelleiste; bei 150 % oder 200 % Skalierung in voller Schärfe. */
     public static Icon titleLogo() {
         return new ImageIcon(new BaseMultiResolutionImage(BrandImages.icon(TITLE_SIZE),
