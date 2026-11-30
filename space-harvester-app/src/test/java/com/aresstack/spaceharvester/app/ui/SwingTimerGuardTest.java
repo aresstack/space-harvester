@@ -20,6 +20,8 @@ class SwingTimerGuardTest {
     private static final int WAIT_SECONDS = 10;
     /** So lange darf ein Zeitgeber ohne lebenden Thread nicht feuern, um den Stillstand zu zeigen. */
     private static final int STILL_MILLIS = 600;
+    private static final int MENU_WIDTH = 120;
+    private static final int MENU_HEIGHT = 20;
 
     @Test
     void aDeadTimerThreadStopsEveryTimerUntilTheGuardRestartsIt() throws Exception {
@@ -54,6 +56,84 @@ class SwingTimerGuardTest {
         oneShot(fired);
         assertThat(fired.await(WAIT_SECONDS, TimeUnit.SECONDS))
                 .as("der Wächter startet den Thread beim Sterben neu, ohne dass jemand nachsieht").isTrue();
+    }
+
+    /**
+     * Angelo 30.11.2026, genau beobachtet: Drüberfahren öffnet „Exportieren“ nie, egal wie lange, ein Klick auch nicht;
+     * nur mit gedrückter Taste und Bewegung (gleich welche Richtung) erscheint das Untermenü. Das ist Swings eigener
+     * Code ({@code BasicMenuUI}): Drüberfahren und Klick öffnen ein Untermenü erst über einen Zeitgeber (200 ms),
+     * nur ein Ziehen ({@code MOUSE_DRAGGED}) öffnet es sofort, ohne Zeitgeber. Feuern die Zeitgeber nicht, sieht man
+     * also genau Angelos Bild; mit dem Wächter öffnet Drüberfahren wieder.
+     */
+    @Test
+    void withoutTimersOnlyDraggingOpensTheSubmenuAndTheGuardBringsHoverBack() throws Exception {
+        javax.swing.JPopupMenu[] root = new javax.swing.JPopupMenu[1];
+        javax.swing.JMenu[] export = new javax.swing.JMenu[1];
+        SwingUtilities.invokeAndWait(() -> {
+            root[0] = new javax.swing.JPopupMenu();
+            export[0] = new javax.swing.JMenu("Exportieren");
+            export[0].add(new javax.swing.JMenuItem("Als Markdown"));
+            root[0].add(export[0]);
+            // Swing prüft beim Ziehen, ob die Maus auf der Zeile steht; dafür braucht die Zeile eine Größe.
+            export[0].setSize(MENU_WIDTH, MENU_HEIGHT);
+        });
+        Thread.UncaughtExceptionHandler installed = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> { });
+        try {
+            killTimerThread();
+            hover(root[0], export[0]);
+            Thread.sleep(STILL_MILLIS);
+            assertThat(submenuOpen(export[0])).as("Drüberfahren ohne Zeitgeber: nichts").isFalse();
+            click(root[0], export[0]);
+            Thread.sleep(STILL_MILLIS);
+            assertThat(submenuOpen(export[0])).as("Klick ohne Zeitgeber: nichts").isFalse();
+            SwingUtilities.invokeAndWait(() -> export[0].processMenuDragMouseEvent(new javax.swing.event.MenuDragMouseEvent(
+                    export[0], java.awt.event.MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(),
+                    java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 5, 5, 0, false,
+                    new javax.swing.MenuElement[] {root[0], export[0]},
+                    javax.swing.MenuSelectionManager.defaultManager())));
+            assertThat(submenuOpen(export[0])).as("Ziehen öffnet sofort, ohne Zeitgeber").isTrue();
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(installed);
+            SwingUtilities.invokeAndWait(() -> javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath());
+            // Auch wenn eine Prüfung oben scheitert: die übrigen Tests brauchen laufende Zeitgeber.
+            assertThat(SwingTimerGuard.restartTimerQueue()).isTrue();
+        }
+
+        hover(root[0], export[0]);
+        long until = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(WAIT_SECONDS);
+        while (!submenuOpen(export[0]) && System.currentTimeMillis() < until) {
+            Thread.sleep(20);
+        }
+        assertThat(submenuOpen(export[0])).as("mit laufenden Zeitgebern öffnet Drüberfahren wieder").isTrue();
+        SwingUtilities.invokeAndWait(() -> javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath());
+    }
+
+    private static void hover(javax.swing.JPopupMenu root, javax.swing.JMenu menu) throws Exception {
+        mouse(root, menu, java.awt.event.MouseEvent.MOUSE_ENTERED, 0);
+    }
+
+    private static void click(javax.swing.JPopupMenu root, javax.swing.JMenu menu) throws Exception {
+        mouse(root, menu, java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+    }
+
+    private static void mouse(javax.swing.JPopupMenu root, javax.swing.JMenu menu, int id, int modifiers)
+            throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            // Das Hauptmenü ist offen, „Exportieren“ ist die Zeile unter der Maus.
+            javax.swing.MenuSelectionManager.defaultManager().setSelectedPath(new javax.swing.MenuElement[] {root});
+            menu.dispatchEvent(new java.awt.event.MouseEvent(menu, id, System.currentTimeMillis(), modifiers, 5, 5, 1,
+                    false, java.awt.event.MouseEvent.BUTTON1));
+        });
+    }
+
+    private static boolean submenuOpen(javax.swing.JMenu menu) throws Exception {
+        boolean[] open = new boolean[1];
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.MenuElement[] path = javax.swing.MenuSelectionManager.defaultManager().getSelectedPath();
+            open[0] = path.length > 0 && path[path.length - 1] == menu.getPopupMenu();
+        });
+        return open[0];
     }
 
     /** Lässt den Thread der Swing-Zeitgeber mit einem Fehler sterben und wartet, bis er weg ist. */
