@@ -122,13 +122,22 @@ final class NdvBrowser extends JPanel {
     private final IconButton collapseAll = new IconButton(Glyph.COLLAPSE_ALL, "Alles zuklappen");
     /** Das eine Zurück wie im Space Harvester; gedrückt halten zeigt den Verlauf, Vor per Pfeil rechts/Maustaste. */
     private final com.aresstack.spaceharvester.app.ui.controls.BackButton backButton = new com.aresstack.spaceharvester.app.ui.controls.BackButton("Zurück (Pfeil links in der Liste)");
-    private final PlaceholderField pathField = new PlaceholderField(20, "host:port/BIBLIOTHEK");
+    private final PlaceholderField pathField = new PlaceholderField(20, "host:port/BIBLIOTHEK/OBJEKT");
     static final String SIDE_FAVORITES = "Favoriten";
     private final com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites =
             new com.aresstack.spaceharvester.app.ui.controls.FavoritesList(
-                    "Noch keine Favoriten: mit dem Stern an der Adresszeile merken");
-    private final IconButton bookmarkStar = new IconButton(Glyph.STAR, "Lesezeichen für diese Bibliothek");
-    private final IconButton bookmarkMenu = new IconButton(Glyph.MORE, "Lesezeichen");
+                    "Noch keine Favoriten: mit dem Stern an einem Objekt merken");
+    /**
+     * Rechts an der Adresszeile wie in der Leseansicht der Wissensquellen (Angelo 30.11.2026): Inhalt kopieren, neu
+     * laden, Lesezeichen für das geöffnete Objekt (Lesezeichen für Bibliotheken entfallen).
+     */
+    private final IconButton copyButton = new IconButton(EditorIcons.copy(),
+            "Quelltext des geöffneten Objekts in die Zwischenablage kopieren");
+    private final IconButton reloadButton = new IconButton(Glyph.REFRESH,
+            "Objekt neu vom Server laden; ungespeicherte Änderungen gehen verloren");
+    private final IconButton bookmarkStar = new IconButton(Glyph.STAR, "Lesezeichen für das geöffnete Objekt");
+    /** Umschalter der Ansicht des gezeigten Quelltexts (Text | Podcast, Visuell), vor Kopieren. */
+    private final EditorViewSlot viewSlot = new EditorViewSlot();
     private final NdvNameFilter nameFilter = new NdvNameFilter();
     private final Set<Integer> hiddenTypes = new LinkedHashSet<>();
     private final NdvHistory history = new NdvHistory();
@@ -140,8 +149,13 @@ final class NdvBrowser extends JPanel {
     private final JPanel right;
     /** Die Navigation steht links (Angelo 29.11.2026), die Mitte gehört dem Quelltext. */
     private final JPanel navigation = new JPanel(new BorderLayout());
-    private final JLabel sourceTitle = Comic.caption("Quelltext – Objekt anklicken");
-    private final JLabel sourceDetails = Comic.muted(" ");
+    /**
+     * Unauffällig über dem Quelltext, was am geöffneten Objekt interessiert (Angelo 30.11.2026): Zeilen, Größe,
+     * Benutzer, Datum, dazu Laden/ungespeichert. Bibliothek und Name stehen in der Adresse; alle Angaben des Servers
+     * im Tooltip.
+     */
+    private final JLabel sourceInfo = Comic.muted(SOURCE_HINT);
+    static final String SOURCE_HINT = "Objekt im Baum anklicken";
     /** Laden über dem Baum: erst die Bibliotheken, dann die Objekte einer Bibliothek (abbrechbar). */
     private final BusyOverlay busy;
     /** Ob gerade Objekte geladen werden (sonst Bibliotheken oder nichts). */
@@ -160,6 +174,9 @@ final class NdvBrowser extends JPanel {
     private final IconButton reconnect = new IconButton(Glyph.SYNC, "Neu verbinden: Verbindung neu aufbauen");
     private final JPanel tools = com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons();
     private final JPanel foot = new JPanel(new BorderLayout());
+    /** Die Werkzeugknöpfe je Editor ({@link DocumentEditor#detachTools}), gezeigt die des gezeigten Quelltexts. */
+    private final CardLayout editorToolCards = new CardLayout();
+    private final JPanel editorTools = new JPanel(editorToolCards);
     /** Zwischenspeicher, Abhängigkeiten und Sperrliste dieses Servers (wie NdvSourceCacheService in MainframeMate). */
     private NdvAnalysis analysis;
     private final NdvAccessRules rules = NdvAnalysisSettings.rules();
@@ -245,7 +262,8 @@ final class NdvBrowser extends JPanel {
         tree = new NdvLibraryTree(state.expandedTypes(), state::expandedTypes);
         tree.details(showDetails);
         tree.onExpand(path -> {
-            if (NdvLibraryTree.item(path) instanceof NdvLibraryTree.Library lib && !lib.name().equals(library)) {
+            if (!tree.rebuilding() && NdvLibraryTree.item(path) instanceof NdvLibraryTree.Library lib
+                    && !lib.name().equals(library)) {
                 openLibrary(lib.name());
             }
         });
@@ -260,6 +278,31 @@ final class NdvBrowser extends JPanel {
                 }
                 case NdvObject object -> open(object);
                 case null, default -> tree.toggle(path);
+            }
+        });
+        // Der Stern am Objekt wie in den Wissensquellen (Angelo 30.11.2026); Bibliotheken bekommen keinen.
+        tree.stars(new com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars() {
+            @Override
+            public boolean starrable(Object node) {
+                return NdvLibraryTree.itemOf(node) instanceof NdvObject;
+            }
+
+            @Override
+            public boolean favorite(Object node) {
+                return NdvLibraryTree.itemOf(node) instanceof NdvObject object && bookmarked(object);
+            }
+
+            @Override
+            public void toggle(Object node) {
+                if (NdvLibraryTree.itemOf(node) instanceof NdvObject object) {
+                    toggleBookmark(NdvBookmark.of(object));
+                }
+            }
+
+            @Override
+            public String tip(Object node) {
+                return NdvLibraryTree.itemOf(node) instanceof NdvObject object
+                        ? bookmarkTip(object, bookmarked(object)) : null;
             }
         });
         tree.onPopup(event -> {
@@ -308,31 +351,25 @@ final class NdvBrowser extends JPanel {
         javax.swing.JButton go = pathFrame.addButton(InputFrame.flatButton("Öffnen", "Pfad öffnen (Eingabe)"));
         go.addActionListener(e -> navigateToPath());
         backButton.navigator(com.aresstack.spaceharvester.app.ui.controls.BackButton.Navigator.of(this::visits, this::jump));
-        bookmarkStar.addActionListener(e -> toggleLibraryBookmark());
-        bookmarkMenu.addActionListener(e -> bookmarkMenu().show(bookmarkMenu, 0, bookmarkMenu.getHeight()));
+        bookmarkStar.addActionListener(e -> toggleShownBookmark());
+        copyButton.addActionListener(e -> copyShown());
+        reloadButton.addActionListener(e -> reloadShown());
         JPanel pathBar = new JPanel(new BorderLayout(4, 0));
         pathBar.setOpaque(false);
         pathBar.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
         pathBar.add(backButton, BorderLayout.WEST);
         pathBar.add(pathFrame, BorderLayout.CENTER);
         // Filter, Arten und Namens-Ausdruck wirken auf den Baum und stehen deshalb über ihm (Angelo 30.11.2026).
-        pathBar.add(Comic.row(bookmarkStar, bookmarkMenu), BorderLayout.EAST);
+        pathBar.add(Comic.row(viewSlot, copyButton, reloadButton, bookmarkStar), BorderLayout.EAST);
 
-        // Rechts unten: Quelltext im gemeinsamen Editor, darüber die Angaben des Servers (wie der Kopf in NaturalONE).
+        // Rechts unten: Quelltext im gemeinsamen Editor; die Adresse ist sein Titel, darunter nur eine leise Zeile.
         sourceStage.setOpaque(false);
         JPanel empty = new JPanel();
         empty.setOpaque(false);
         sourceStage.add(empty, HINT);
-        JPanel heading = new JPanel();
-        heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
-        heading.setOpaque(false);
-        heading.add(sourceTitle);
-        heading.add(sourceDetails);
-        sourceDetails.setVisible(false);
         JPanel sourcePanel = new JPanel(new BorderLayout(0, 4));
         sourcePanel.setOpaque(false);
-        sourcePanel.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
-        sourcePanel.add(heading, BorderLayout.NORTH);
+        sourcePanel.add(sourceInfo, BorderLayout.NORTH);
         sourcePanel.add(sourceStage, BorderLayout.CENTER);
 
         // Die Mitte: Adresszeile und Quelltext. Die Objekte stehen links in der Seitenleiste.
@@ -379,7 +416,7 @@ final class NdvBrowser extends JPanel {
             }
         });
         linkToggle.marked(linkWithEditor);
-        expandAll.addActionListener(e -> tree.expandAll());
+        expandAll.addActionListener(e -> tree.expandGroups());
         collapseAll.addActionListener(e -> tree.collapseAll());
         hideBlockedToggle.addActionListener(e -> {
             hideBlocked = !hideBlocked;
@@ -423,8 +460,20 @@ final class NdvBrowser extends JPanel {
             beforeReconnect.run(); // vom Menschen ausgelöst: darf auch mit gesperrtem Eintrag
             sessions.reconnect(session);
         });
+        // Links bündig rechts neben der Lupe (Angelo 30.11.2026): erst die Knöpfe des gezeigten Editors, dann Öffnen,
+        // Speichern, Neu verbinden. Die Leiste füllt dafür die Zeile rechts der Lupe (NdvWorkspace).
         foot.setOpaque(false);
-        foot.add(DeckBars.tools(open, save, reconnect), BorderLayout.CENTER);
+        editorTools.setOpaque(false);
+        JPanel noEditor = new JPanel();
+        noEditor.setOpaque(false);
+        editorTools.add(noEditor, HINT);
+        JPanel actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        actions.setOpaque(false);
+        actions.add(editorTools);
+        actions.add(open);
+        actions.add(save);
+        actions.add(reconnect);
+        foot.add(actions, BorderLayout.WEST);
 
         state.restoreFilter(nameFilter, session.profile().host(), session.user(), scope());
         applyDetails();
@@ -638,14 +687,26 @@ final class NdvBrowser extends JPanel {
         tree.requestFocusInWindow();
     }
 
-    /** Pfadleiste wie {@code navigateToPath}: leer oder {@code host:port} = Bibliotheken, sonst die Bibliothek. */
+    /**
+     * Pfadleiste wie {@code navigateToPath}: leer oder {@code host:port} = Bibliotheken, {@code BIBLIOTHEK} = die
+     * Bibliothek, {@code BIBLIOTHEK/OBJEKT} (Endung darf fehlen) öffnet das Objekt darin (Angelo 30.11.2026).
+     */
     void navigateToPath() {
-        String wanted = session.profile().libraryFromPath(pathField.getText());
-        if (wanted.isEmpty()) {
+        String text = pathField.getText().trim();
+        String label = session.profile().label();
+        String rest = text.equals(label) ? "" : text.startsWith(label + "/") ? text.substring(label.length() + 1) : text;
+        NdvBookmark target = NdvBookmark.parse(rest).orElse(null);
+        if (target == null) {
             showLibraries();
             history.add("");
+        } else if (target.object().isEmpty()) {
+            openLibrary(target.library());
+        } else if (target.library().equals(library) && !objectsLoading) {
+            pendingObject = target.object();
+            pendingLibrary = library;
+            openPending();
         } else {
-            openLibrary(wanted);
+            openLibraryAndObject(target.library(), target.object());
         }
         updatePath();
     }
@@ -706,18 +767,47 @@ final class NdvBrowser extends JPanel {
     private void updatePath() {
         libraryChanged.run();
         updateIndex();
-        pathField.setText(session.profile().label() + (library != null ? "/" + library : ""));
         backButton.refresh();
-        boolean marked = library != null && state.bookmarks(session.profile().host())
-                .contains(new NdvBookmark(library, ""));
+        updateAddress();
+    }
+
+    /** Das geöffnete Objekt, wenn es in der offenen Bibliothek liegt: dann steht es in der Adresse. */
+    private NdvObject addressed() {
+        return shown != null && library != null && shown.library().equals(library) ? shown : null;
+    }
+
+    /**
+     * Adresse, Stern und Favoriten: Die Adresse zeigt {@code host:port/BIBLIOTHEK/OBJEKT.ENDUNG}, solange ein Objekt der
+     * offenen Bibliothek geöffnet ist, sonst die Bibliothek; der Stern gilt dem Objekt.
+     */
+    private void updateAddress() {
+        bookmarks = Set.copyOf(state.bookmarks(session.profile().host()));
+        NdvObject object = addressed();
+        pathField.setText(session.profile().label() + (library != null ? "/" + library : "")
+                + (object != null ? "/" + NdvBookmark.of(object).object() : ""));
         favorites.show(state.bookmarks(session.profile().host()).stream()
                 .map(bookmark -> new com.aresstack.spaceharvester.app.ui.controls.FavoritesList.Entry(
                         bookmark.label(), bookmark.label(), () -> openBookmark(bookmark)))
                 .toList());
+        boolean marked = object != null && bookmarked(object);
         bookmarkStar.setIcon(marked ? Glyph.STAR_FILLED : Glyph.STAR);
-        bookmarkStar.setEnabled(library != null);
-        bookmarkStar.setToolTipText(marked ? "Lesezeichen für " + library + " entfernen"
-                : "Lesezeichen für " + (library != null ? library : "diese Bibliothek") + " setzen");
+        bookmarkStar.setEnabled(object != null);
+        bookmarkStar.setToolTipText(object == null ? "Lesezeichen: erst ein Objekt öffnen"
+                : bookmarkTip(object, marked));
+        copyButton.setEnabled(object != null);
+        reloadButton.setEnabled(object != null);
+        tree.repaint();
+    }
+
+    /** Die Lesezeichen dieses Servers, nachgeführt bei jeder Änderung; der Baum fragt sie je gezeichneter Zeile. */
+    private Set<NdvBookmark> bookmarks = Set.of();
+
+    private boolean bookmarked(NdvObject object) {
+        return bookmarks.contains(NdvBookmark.of(object));
+    }
+
+    private static String bookmarkTip(NdvObject object, boolean marked) {
+        return "Lesezeichen für " + NdvBookmark.of(object).label() + (marked ? " entfernen" : " setzen");
     }
 
     /** Nach dem Laden das vorgemerkte Objekt öffnen (wie {@code autoOpenPendingObject}). */
@@ -747,11 +837,33 @@ final class NdvBrowser extends JPanel {
 
     // ---- Lesezeichen -----------------------------------------------------------------------------------------------
 
-    private void toggleLibraryBookmark() {
-        if (library == null) {
+    private void toggleShownBookmark() {
+        NdvObject object = addressed();
+        if (object != null) {
+            toggleBookmark(NdvBookmark.of(object));
+        }
+    }
+
+    /** Kopiert den Quelltext des geöffneten Objekts, wie er im Editor steht. */
+    private void copyShown() {
+        DocumentEditor editor = document == null ? null : editorOf.get(document);
+        if (editor != null) {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(editor.text()), null);
+            note("Kopiert: " + document.location(), false);
+        }
+    }
+
+    /** Liest das geöffnete Objekt neu vom Server; ungespeicherte Änderungen erst nach Rückfrage verwerfen. */
+    private void reloadShown() {
+        if (document == null) {
             return;
         }
-        toggleBookmark(new NdvBookmark(library, ""));
+        if (document.dirty() && !Dialogs.confirm(this, "Neu laden",
+                "„" + document.name() + "“ hat ungespeicherte Änderungen. Wirklich neu laden und verwerfen?")) {
+            return;
+        }
+        document.load();
     }
 
     private void toggleBookmark(NdvBookmark bookmark) {
@@ -761,37 +873,6 @@ final class NdvBrowser extends JPanel {
         }
         state.bookmarks(session.profile().host(), all);
         updatePath();
-    }
-
-    /** Lesezeichen dieses Servers: öffnen oder entfernen; das geöffnete Objekt merken. */
-    JPopupMenu bookmarkMenu() {
-        JPopupMenu menu = new JPopupMenu();
-        if (shown != null) {
-            NdvBookmark current = NdvBookmark.of(shown);
-            boolean known = state.bookmarks(session.profile().host()).contains(current);
-            JMenuItem item = new JMenuItem((known ? "Lesezeichen entfernen: " : "Lesezeichen setzen: ")
-                    + current.label());
-            item.addActionListener(e -> toggleBookmark(current));
-            menu.add(item);
-            menu.addSeparator();
-        }
-        List<NdvBookmark> all = state.bookmarks(session.profile().host());
-        if (all.isEmpty()) {
-            JMenuItem none = new JMenuItem("Keine Lesezeichen – Stern neben dem Pfad setzt eins");
-            none.setEnabled(false);
-            menu.add(none);
-        }
-        for (NdvBookmark bookmark : all) {
-            JMenu entry = new JMenu(bookmark.label());
-            JMenuItem go = new JMenuItem("Öffnen");
-            go.addActionListener(e -> openBookmark(bookmark));
-            JMenuItem remove = new JMenuItem("Entfernen");
-            remove.addActionListener(e -> toggleBookmark(bookmark));
-            entry.add(go);
-            entry.add(remove);
-            menu.add(entry);
-        }
-        return menu;
     }
 
     void openBookmark(NdvBookmark bookmark) {
@@ -895,22 +976,40 @@ final class NdvBrowser extends JPanel {
             sideBar.attach(editor);
             editorOf.put(opened, editor);
             sourceStage.add(editor, opened.location());
+            editorTools.add(editor.detachTools(), opened.location());
             opened.observe(changed -> SwingUtilities.invokeLater(() -> documentChanged(changed)));
         }
         document = opened;
         // Neu gezeigt: der geladene Stand wird gemeldet, auch wenn das Laden schon fertig war.
         announcedRevision = -1;
         sourceCards.show(sourceStage, opened.location());
+        editorToolCards.show(editorTools, opened.location());
+        viewSlot.show(editor);
         sideBar.show(editor);
         if (opened.state() == EditorSession.State.LOADING) {
             note("Lade Quelltext: " + opened.location() + " …", false);
         }
-        showDetailsOf(shown);
+        updateAddress();
         documentChanged(opened);
     }
 
+    /** Die leise Zeile über dem Quelltext: Größe, Benutzer, Datum (Angelo 30.11.2026: „einigermaßen interessant“). */
+    static List<String> info(NdvObject object) {
+        List<String> parts = new ArrayList<>();
+        if (object.sourceSize() > 0) {
+            parts.add(object.sourceSize() + " Bytes");
+        }
+        if (!object.user().isEmpty()) {
+            parts.add(object.user());
+        }
+        if (!object.changed().isEmpty()) {
+            parts.add(object.changed());
+        }
+        return parts;
+    }
+
     /**
-     * Die Angaben des Servers über dem Editor, wie der Kopf in MainframeMate ({@code createNdvMetadataBanner}):
+     * Alle Angaben des Servers für den Tooltip der leisen Zeile, wie der Kopf in MainframeMate ({@code createNdvMetadataBanner}):
      * Bibliothek, Art (Modus) [Kind], DBID/FNR, Benutzer, Datum, Codepage; darunter GP, Zugriff und Größe.
      */
     static String[] metadata(NdvObject object) {
@@ -960,37 +1059,29 @@ final class NdvBrowser extends JPanel {
         return new String[] {first.toString(), String.join(sep, second)};
     }
 
-    private void showDetailsOf(NdvObject object) {
-        if (object == null) {
-            sourceDetails.setVisible(false);
-            return;
-        }
-        String[] lines = metadata(object);
-        sourceDetails.setText(lines[1].isEmpty() ? lines[0] : "<html>" + escape(lines[0]) + "<br>"
-                + escape(lines[1]) + "</html>");
-        sourceDetails.setToolTipText(lines[0] + (lines[1].isEmpty() ? "" : " – " + lines[1]));
-        sourceDetails.setVisible(true);
-    }
-
-    private static String escape(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
     private void documentChanged(EditorSession changed) {
         if (changed != document) {
             return;
         }
         EditorSession.State docState = changed.state();
-        String title = changed.location();
+        List<String> parts = new ArrayList<>();
         if (docState == EditorSession.State.LOADING || docState == EditorSession.State.SAVING) {
-            title += " · " + docState.label() + " …";
+            parts.add(docState.label() + " …");
         } else {
-            title += changed.text().map(text -> " · " + lines(text)).orElse("");
-            if (changed.dirty()) {
-                title += " · ungespeichert";
-            }
+            changed.text().ifPresent(text -> parts.add(lines(text)));
         }
-        sourceTitle.setText(title);
+        NdvObject object = objectOf.get(changed.location());
+        if (object != null) {
+            parts.addAll(info(object));
+        }
+        if (changed.dirty() && docState != EditorSession.State.LOADING) {
+            parts.add("ungespeichert");
+        }
+        sourceInfo.setText(String.join(" · ", parts));
+        if (object != null) {
+            String[] all = metadata(object);
+            sourceInfo.setToolTipText(all[0] + (all[1].isEmpty() ? "" : "  |  " + all[1]));
+        }
         if (changed.revision() != announcedRevision && docState == EditorSession.State.READY) {
             announcedRevision = changed.revision();
             String text = changed.text().orElse("");
@@ -1219,12 +1310,10 @@ final class NdvBrowser extends JPanel {
     /** Pfade der Auswahl für die Sperrliste; ohne Auswahl die Bibliothek (wie {@code getSelectedPrefixedPaths}). */
     List<String> selectedPaths() {
         List<String> paths = new ArrayList<>();
-        if (library == null) {
-            tree.selectedLibraries().forEach(lib -> paths.add(NdvAccessRules.path(lib, "")));
-            return paths;
-        }
+        // Gewählte Bibliotheken zählen auch, wenn eine andere offen ist: im Baum stehen alle Bibliotheken.
+        tree.selectedLibraries().forEach(lib -> paths.add(NdvAccessRules.path(lib, "")));
         selectedObjects().forEach(o -> paths.add(NdvAccessRules.path(o.library(), o.displayName())));
-        if (paths.isEmpty()) {
+        if (paths.isEmpty() && library != null) {
             paths.add(NdvAccessRules.path(library, ""));
         }
         return paths;
@@ -1768,6 +1857,12 @@ final class NdvBrowser extends JPanel {
                 .filter(name -> library != null || nameFilter.matches(name))
                 .filter(name -> !hideBlocked || libraryAccessible(name))
                 .forEach(libraries::add);
+        // Eine ausdrücklich geöffnete Bibliothek, die der Server nicht auflistet (Standard-Bibliothek, Adresse), braucht
+        // trotzdem einen Ordner, sonst hätten ihre Objekte keinen Platz.
+        if (library != null && !allLibraries.contains(library)
+                && (openShown || pattern.matcher(library).find())) {
+            libraries.add(library);
+        }
         tree.libraries(libraries);
     }
 
@@ -1786,7 +1881,7 @@ final class NdvBrowser extends JPanel {
         } else {
             tree.objects(library, visibleObjectList(), groupByType);
         }
-        expandAll.setVisible(groupByType);
+        expandAll.setEnabled(groupByType);
         showState();
     }
 
@@ -1984,8 +2079,14 @@ final class NdvBrowser extends JPanel {
         return pathField;
     }
 
+    /** Die leise Zeile über dem Quelltext. */
+    String sourceInfoText() {
+        return sourceInfo.getText();
+    }
+
+    /** Alle Angaben des Servers (Tooltip der leisen Zeile). */
     String sourceDetailsText() {
-        return sourceDetails.isVisible() ? sourceDetails.getText() : "";
+        return sourceInfo.getToolTipText() == null ? "" : sourceInfo.getToolTipText();
     }
 
     NdvLibraryTree tree() {

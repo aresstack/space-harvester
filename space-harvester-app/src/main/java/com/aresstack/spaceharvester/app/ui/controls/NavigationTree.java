@@ -48,11 +48,13 @@ import java.util.function.Predicate;
  *     das Loslassen auf derselben Zeile trotzdem als Klick (Angelo 20.11.2026).</li>
  *     <li>Aufklappen lädt nach ({@link #onExpand}): der Baum fragt die Quelle erst, wenn jemand aufklappt.</li>
  *     <li>Ein abgeschnittener Titel zeigt sich ganz im Tooltip ({@link TreeTextTip}).</li>
+ *     <li>Der Stern ganz rechts ({@link #stars}): Favorit bzw. Lesezeichen setzen und entfernen, gefüllt als Favorit,
+ *     sonst gedämpft und beim Darüberfahren in Tinte.</li>
  *     <li>Steht die Fußleiste unter dem Baum ({@link #findable}), markiert ihre Lupe ({@link FindBar.Own}) passende
  *     Titel und springt von Treffer zu Treffer, ohne zu filtern und ohne die Auswahl zu ändern.</li>
  * </ul>
  *
- * Was ein Baum darüber hinaus braucht (Stern und Bestandszeichen der Wissensquellen, Kontextmenü), hängt er über die
+ * Was ein Baum darüber hinaus braucht (Bestandszeichen der Wissensquellen, Kontextmenü), hängt er über die
  * Haken an; die Darstellung je Eintrag liefert eine Unterklasse von {@link NavigationTreeRenderer}.
  */
 public class NavigationTree extends JTree implements FindBar.Own {
@@ -63,6 +65,33 @@ public class NavigationTree extends JTree implements FindBar.Own {
         boolean clicked(TreePath path, Point point, int count);
     }
 
+    /**
+     * Der Stern ganz rechts in der Zeile (Angelo 16.11.2026 für die Wissensquellen, 30.11.2026 „auch in dem Baum, genau
+     * wie wir das im Space Harvester haben“). Bekommt den Knoten des Baums, nicht das Objekt darin.
+     */
+    public interface Stars {
+
+        /** Ob dieser Knoten einen Stern trägt. */
+        boolean starrable(Object node);
+
+        /** Ob er gerade Favorit ist (Stern gefüllt). */
+        boolean favorite(Object node);
+
+        /** Favorit setzen oder entfernen. */
+        void toggle(Object node);
+
+        /** Tooltip über dem Stern. */
+        default String tip(Object node) {
+            return favorite(node) ? "Lesezeichen entfernen" : "Lesezeichen setzen";
+        }
+    }
+
+    /** Breite der Spalte des Sterns ganz rechts. */
+    public static final int STAR_WIDTH = 30;
+
+    private Stars stars;
+    /** Zeile, über deren Stern die Maus steht; -1 sonst (Angelo, 16.11.2026: Hervorhebung nur auf dem Stern). */
+    private int hoverStarRow = -1;
     private Consumer<TreePath> activation = path -> { };
     private Consumer<TreePath> expansion = path -> { };
     private Consumer<MouseEvent> popup = event -> { };
@@ -137,6 +166,53 @@ public class NavigationTree extends JTree implements FindBar.Own {
         return this;
     }
 
+    /**
+     * Stern ganz rechts in jeder Zeile, die {@link Stars#starrable} ist: Jede Zeile ist dann so breit wie der sichtbare
+     * Bereich, ein zu langer Titel wird davor mit „…“ gekürzt; bei neuer Breite vermisst der Baum neu.
+     */
+    public NavigationTree stars(Stars value) {
+        stars = Objects.requireNonNull(value, "stars");
+        addHierarchyBoundsListener(new java.awt.event.HierarchyBoundsAdapter() {
+            @Override
+            public void ancestorResized(java.awt.event.HierarchyEvent event) {
+                remeasure();
+            }
+        });
+        return this;
+    }
+
+    /** Die Sterne des Baums, {@code null} ohne. */
+    public Stars stars() {
+        return stars;
+    }
+
+    /** Ob der Punkt auf dem Stern der Zeile liegt (ganz rechts). */
+    public boolean onStar(TreePath path, Point point) {
+        Rectangle bounds = path == null || stars == null ? null : getPathBounds(path);
+        return bounds != null && point != null && stars.starrable(path.getLastPathComponent())
+                && point.x >= bounds.x + bounds.width - STAR_WIDTH;
+    }
+
+    /** Zeile, über deren Stern die Maus gerade steht, sonst -1. */
+    public int hoverStarRow() {
+        return hoverStarRow;
+    }
+
+    /** Vermisst alle Zeilen neu, etwa nach einer neuen Breite des sichtbaren Bereichs. */
+    public void remeasure() {
+        javax.swing.tree.TreeCellRenderer renderer = getCellRenderer();
+        setCellRenderer(new javax.swing.tree.DefaultTreeCellRenderer());
+        setCellRenderer(renderer);
+    }
+
+    /** Linker Rand einer Zeile dieser Tiefe, wie {@code BasicTreeUI} ihn ohne sichtbare Wurzel legt. */
+    public int indent(int depth) {
+        if (getUI() instanceof javax.swing.plaf.basic.BasicTreeUI basic) {
+            return (basic.getLeftChildIndent() + basic.getRightChildIndent()) * depth;
+        }
+        return 0;
+    }
+
     /** Eine Stelle der Zeile, die den Klick selbst behandelt (Stern, Bestandszeichen). */
     public NavigationTree clickZone(ClickZone value) {
         zone = Objects.requireNonNull(value, "zone");
@@ -148,6 +224,9 @@ public class NavigationTree extends JTree implements FindBar.Own {
      * Titel, wenn er abgeschnitten ist.
      */
     public String standardTip(TreePath path, Point point) {
+        if (onStar(path, point)) {
+            return stars.tip(path.getLastPathComponent());
+        }
         String legend = iconTip(path, point);
         return legend != null ? legend : TreeTextTip.fullText(this, path);
     }
@@ -376,12 +455,28 @@ public class NavigationTree extends JTree implements FindBar.Own {
         @Override
         public void mouseClicked(MouseEvent event) {
             if (SwingUtilities.isLeftMouseButton(event)) {
-                clicked(getPathForLocation(event.getX(), event.getY()), event.getPoint(), event.getClickCount());
+                clicked(getPathForLocation(event.getX(), event.getY()), event.getPoint(), event.getClickCount(),
+                        selecting(event));
             }
         }
 
-        private void clicked(TreePath path, Point point, int count) {
-            if (path == null || zone.clicked(path, point, count)) {
+        /** Strg, Umschalt oder Befehlstaste: der Klick baut eine Mehrfachauswahl, er öffnet nichts. */
+        private boolean selecting(MouseEvent event) {
+            return event.isControlDown() || event.isShiftDown() || event.isMetaDown();
+        }
+
+        private void clicked(TreePath path, Point point, int count, boolean selecting) {
+            if (path == null || selecting) {
+                return;
+            }
+            if (onStar(path, point)) {
+                if (count == 1) {
+                    stars.toggle(path.getLastPathComponent());
+                    repaint();
+                }
+                return;
+            }
+            if (zone.clicked(path, point, count)) {
                 return;
             }
             if (count == 1) {
@@ -411,7 +506,7 @@ public class NavigationTree extends JTree implements FindBar.Own {
             showPopup(event);
             TreePath path = getPathForLocation(event.getX(), event.getY());
             if (moved && pressed != null && pressed.equals(path) && SwingUtilities.isLeftMouseButton(event)) {
-                clicked(path, event.getPoint(), pressedCount);
+                clicked(path, event.getPoint(), pressedCount, selecting(event));
             }
             pressed = null;
             moved = false;
@@ -419,7 +514,21 @@ public class NavigationTree extends JTree implements FindBar.Own {
 
         @Override
         public void mouseMoved(MouseEvent event) {
-            setToolTipText(tips.apply(getPathForLocation(event.getX(), event.getY()), event.getPoint()));
+            TreePath path = getPathForLocation(event.getX(), event.getY());
+            setToolTipText(tips.apply(path, event.getPoint()));
+            int starRow = onStar(path, event.getPoint()) ? getRowForPath(path) : -1;
+            if (starRow != hoverStarRow) {
+                hoverStarRow = starRow;
+                repaint();
+            }
+        }
+
+        @Override
+        public void mouseExited(MouseEvent event) {
+            if (hoverStarRow >= 0) {
+                hoverStarRow = -1;
+                repaint();
+            }
         }
 
         private void showPopup(MouseEvent event) {

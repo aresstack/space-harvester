@@ -608,6 +608,12 @@ class NdvWorkspaceTest {
         assertThat(browser.sourceDetailsText()).contains("Library: LAGER").contains("Subprogram (Structured)")
                 .contains("User: PILOT").contains("CP: IBM01141").contains("GP-User: PILOT")
                 .contains("Zugriff: 2026-11-21 08:00");
+        // Die Adresse ist der Titel und nennt das Objekt; darunter nur eine leise Zeile (Angelo 30.11.2026).
+        assertThat(browser.pathField().getText()).isEqualTo("10.0.0.7:8011/LAGER/LAGERN01.NSN");
+        assertThat(browser.sourceInfoText()).contains("Zeile").contains("PILOT").doesNotContain("Library")
+                .doesNotContain("CP:");
+        // Die Knöpfe des Editors stehen unten neben der Lupe, nicht über dem Quelltext.
+        assertThat(SwingUtilities.isDescendingFrom(browser.editor().detachTools(), browser.foot())).isTrue();
         SwingUtilities.invokeAndWait(() -> browser.groupToggle().doClick());
 
         // Details zeigen Modus, Benutzer, DBID und FNR hinter dem Namen im Baum.
@@ -671,14 +677,30 @@ class NdvWorkspaceTest {
         flush();
         assertThat(browser.visibleObjects()).containsExactly("MENU");
 
-        // Lesezeichen: Stern merkt die Bibliothek, ein Objekt-Lesezeichen öffnet nach dem Laden.
+        // Lesezeichen gelten dem Objekt (Angelo 30.11.2026), nicht der Bibliothek: ohne geöffnetes Objekt kein Stern.
+        assertThat(browser.bookmarkStar().isEnabled()).isFalse();
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("MENU");
+            browser.openSelected();
+        });
+        flush();
+        assertThat(browser.pathField().getText()).isEqualTo("10.0.0.7:8011/SYSTEM/MENU.NSP");
         SwingUtilities.invokeAndWait(() -> browser.bookmarkStar().doClick());
         assertThat(new NdvNavigatorState().bookmarks("10.0.0.7"))
-                .containsExactly(new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("SYSTEM", ""));
-        // Angelo 28.11.2026: Die Lesezeichen stehen auch als Reiter „Favoriten“ in der Seitenleiste (als Kugel
-        // herausziehbar); ein Klick öffnet die Bibliothek.
+                .containsExactly(new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("SYSTEM", "MENU.NSP"));
+        // Derselbe Stern steht im Baum am Objekt, wie in den Wissensquellen.
         SwingUtilities.invokeAndWait(() -> {
-            assertThat(browser.favorites().labels()).containsExactly("SYSTEM");
+            browser.selectObject("MENU");
+            javax.swing.tree.TreePath path = browser.tree().getSelectionPath();
+            assertThat(browser.tree().stars().starrable(path.getLastPathComponent())).isTrue();
+            assertThat(browser.tree().stars().favorite(path.getLastPathComponent())).isTrue();
+            assertThat(browser.tree().stars().starrable(browser.tree().libraryPath("SYSTEM")
+                    .getLastPathComponent())).as("Bibliotheken tragen keinen Stern").isFalse();
+        });
+        // Angelo 28.11.2026: Die Lesezeichen stehen auch als Reiter „Favoriten“ in der Seitenleiste (als Kugel
+        // herausziehbar); ein Klick öffnet Bibliothek und Objekt.
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(browser.favorites().labels()).containsExactly("SYSTEM/MENU.NSP");
             browser.selectSide(NdvBrowser.SIDE_FAVORITES);
             assertThat(browser.sideTab()).isEqualTo(NdvBrowser.SIDE_FAVORITES);
             browser.openLibrary("LAGER");
@@ -686,7 +708,19 @@ class NdvWorkspaceTest {
         flush();
         SwingUtilities.invokeAndWait(() -> browser.favorites().open(0));
         flush();
+        flush();
         assertThat(browser.visibleObjects()).containsExactly("MENU");
+        assertThat(browser.shown().path()).isEqualTo("SYSTEM/MENU.NSP");
+        // Händisch eingegebene Adresse BIBLIOTHEK/OBJEKT springt zum Objekt, die Endung darf fehlen.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.pathField().setText("10.0.0.7:8011/LAGER/LAGERN01");
+            browser.navigateToPath();
+        });
+        flush();
+        flush();
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGERN01.NSN");
+        SwingUtilities.invokeAndWait(() -> browser.openLibrary("SYSTEM"));
+        flush();
         SwingUtilities.invokeAndWait(() -> browser.selectSide(NdvBrowser.SIDE_LIBRARIES));
         SwingUtilities.invokeAndWait(() -> browser.openBookmark(
                 new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("KASSE", "KASSE001.NSP")));

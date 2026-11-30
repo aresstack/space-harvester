@@ -19,6 +19,22 @@ import java.awt.RenderingHints;
  */
 public class NavigationTreeRenderer extends ComicTreeRenderer {
 
+    /** Mindestbreite für den Titel vor den Spalten rechts, damit auch bei sehr schmalem Baum wenigstens „…“ bleibt. */
+    private static final int MIN_TITLE_WIDTH = 40;
+    /** Luft zwischen Zeile und rechtem Rand des sichtbaren Bereichs. */
+    private static final int RIGHT_GAP = 4;
+
+    /** Trägt die Farbe des Sterns; die Symbole malen in der Vordergrundfarbe ihres Wirts. */
+    private final javax.swing.JLabel starHost = new javax.swing.JLabel();
+    /** Der Knoten der Zeile, ob sie einen Stern trägt und ob er gefüllt ist. */
+    private Object node;
+    private boolean starred;
+    private boolean favorite;
+    private boolean starHover;
+    /** Breite der Spalten rechts; 0 = die Zeile ist nur so breit wie Symbol und Titel. */
+    private int columns;
+    private int width;
+
     /** Ob die Lupe diese Zeile markiert, und ob sie ihr aktueller Treffer ist. */
     private boolean found;
     private boolean foundCurrent;
@@ -39,7 +55,53 @@ public class NavigationTreeRenderer extends ComicTreeRenderer {
         putClientProperty("html.disable", Boolean.TRUE);
         found = tree instanceof NavigationTree navigation && navigation.findMarked(value);
         foundCurrent = found && ((NavigationTree) tree).findCurrent(value);
+        node = value;
+        NavigationTree.Stars stars = tree instanceof NavigationTree navigation ? navigation.stars() : null;
+        starred = stars != null && stars.starrable(value);
+        favorite = starred && stars.favorite(value);
+        starHover = starred && row == ((NavigationTree) tree).hoverStarRow();
+        columns = columns(value, stars != null);
+        // Die Spalten rechts liegen im rechten Rand des Labels: der Titel endet davor und wird nötigenfalls mit „…“
+        // gekürzt, statt die Symbole aus dem sichtbaren Bereich zu schieben.
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(0, leftInset(value), 0, columns));
+        int depth = value instanceof javax.swing.tree.TreeNode treeNode ? depth(treeNode) : 1;
+        int visible = tree.getParent() == null || !(tree instanceof NavigationTree navigation) ? 0
+                : tree.getParent().getWidth() - navigation.indent(depth) - RIGHT_GAP;
+        width = columns == 0 ? 0 : Math.max(visible, columns + MIN_TITLE_WIDTH);
         return this;
+    }
+
+    private static int depth(javax.swing.tree.TreeNode treeNode) {
+        int depth = 0;
+        for (javax.swing.tree.TreeNode parent = treeNode.getParent(); parent != null; parent = parent.getParent()) {
+            depth++;
+        }
+        return depth;
+    }
+
+    /**
+     * Breite der Spalten rechts in dieser Zeile; Vorgabe: die des Sterns in jeder Zeile eines Baums mit Sternen, damit
+     * die Titel bündig enden. Die Wissensquellen fügen ihr Bestandszeichen hinzu.
+     */
+    protected int columns(Object node, boolean stars) {
+        return stars ? NavigationTree.STAR_WIDTH : 0;
+    }
+
+    /** Linker Rand vor dem Symbol (die Wissensquellen rücken eine Gruppe um ihren Farbstreifen ein). */
+    protected int leftInset(Object node) {
+        return 0;
+    }
+
+    /** Das Symbol des Sterns; die Wissensquellen färben ihn nach der Gruppe des Favoriten. */
+    protected Icon star(Object node, boolean favorite) {
+        return favorite ? com.aresstack.spaceharvester.app.ui.Glyph.STAR_FILLED
+                : com.aresstack.spaceharvester.app.ui.Glyph.STAR;
+    }
+
+    @Override
+    public java.awt.Dimension getPreferredSize() {
+        java.awt.Dimension size = super.getPreferredSize();
+        return width == 0 ? size : new java.awt.Dimension(width, size.height);
     }
 
     /** Der Titel der Zeile; {@code null} lässt den Text des Baums ({@code toString()}). */
@@ -88,5 +150,20 @@ public class NavigationTreeRenderer extends ComicTreeRenderer {
             g.dispose();
         }
         super.paint(graphics);
+        if (starred) {
+            // Der Stern ganz rechts (Angelo, 16.11.2026): immer sichtbar, damit man weiß, wo man klickt – als Favorit
+            // gefüllt in Tinte, sonst als gedämpfter Umriss, beim Darüberfahren in Tinte.
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                starHost.setForeground(favorite || starHover ? Comic.INK : Comic.MUTED);
+                starHost.setBackground(getBackground());
+                Icon star = star(node, favorite);
+                int sx = getWidth() - NavigationTree.STAR_WIDTH;
+                star.paintIcon(starHost, g, sx + (NavigationTree.STAR_WIDTH - star.getIconWidth()) / 2,
+                        (getHeight() - star.getIconHeight()) / 2);
+            } finally {
+                g.dispose();
+            }
+        }
     }
 }

@@ -220,6 +220,8 @@ final class FtpDatasetsView extends JPanel {
         head.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         head.add(back, BorderLayout.WEST);
         head.add(pathFrame, BorderLayout.CENTER);
+        // Rechts an der Adresse die Umschalter der Ansicht des gezeigten Members (Text | Podcast, Visuell).
+        head.add(viewSlot, BorderLayout.EAST);
 
         // „Neu …“ als Zeile über der Liste, mit ✕ (Meldungskästen oben mit ✕).
         newBar.setOpaque(false);
@@ -900,6 +902,9 @@ final class FtpDatasetsView extends JPanel {
         documentPills.repaint();
     }
 
+    /** Umschalter der Ansicht des gezeigten Members rechts an der Adresse ({@link EditorViewSlot}). */
+    private final EditorViewSlot viewSlot = new EditorViewSlot();
+
     private void showDocument(EditorSession session) {
         document = session;
         path.setText(session == null ? current : session.location());
@@ -908,6 +913,7 @@ final class FtpDatasetsView extends JPanel {
             pill.setSelected(true);
         }
         documentCards.show(documents, session == null ? HINT : session.location());
+        viewSlot.show(session == null ? null : editorOf.get(session));
         if (session != null) {
             DocumentEditor editor = editorOf.get(session);
             if (editor != null) {
@@ -963,6 +969,9 @@ final class FtpDatasetsView extends JPanel {
     private void removed(EditorSession session) {
         ComposerToggleButton pill = pillOf.remove(session);
         DocumentEditor editor = editorOf.remove(session);
+        if (editor != null) {
+            viewSlot.forget(editor);
+        }
         if (pill != null) {
             documentGroup.remove(pill);
             documentPills.remove(pill);

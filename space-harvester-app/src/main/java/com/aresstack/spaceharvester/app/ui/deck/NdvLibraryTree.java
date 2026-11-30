@@ -150,6 +150,29 @@ final class NdvLibraryTree extends NavigationTree {
         restore(selected);
     }
 
+    /**
+     * „Alle Gruppen aufklappen“: nur die Gruppen der geöffneten Bibliothek; andere Bibliotheken bleiben zu (ein
+     * {@code expandAll} würde jede öffnen und laden).
+     */
+    void expandGroups() {
+        DefaultMutableTreeNode node = libraryNode(open);
+        if (node == null) {
+            return;
+        }
+        expandPath(new TreePath(node.getPath()));
+        for (int index = 0; index < node.getChildCount(); index++) {
+            expandPath(new TreePath(((DefaultMutableTreeNode) node.getChildAt(index)).getPath()));
+        }
+    }
+
+    /**
+     * Ob der Baum gerade selbst auf- und zuklappt (Neuaufbau nach Filter oder Bibliothekswechsel); das ist keine
+     * Bitte des Menschen, eine Bibliothek zu öffnen.
+     */
+    boolean rebuilding() {
+        return rebuilding;
+    }
+
     /** Hängt die sichtbaren Objekte unter {@code library}, als Liste oder nach Art; die übrigen Bibliotheken leeren. */
     void objects(String library, List<NdvObject> visible, boolean grouped) {
         List<Object> selected = selectedItems();
@@ -357,8 +380,12 @@ final class NdvLibraryTree extends NavigationTree {
 
     /** Der Eintrag eines Pfads: {@link Library}, {@link Group} oder {@link NdvObject}; {@code null} ohne. */
     static Object item(TreePath path) {
-        return path != null && path.getLastPathComponent() instanceof DefaultMutableTreeNode node
-                ? node.getUserObject() : null;
+        return path == null ? null : itemOf(path.getLastPathComponent());
+    }
+
+    /** Das Objekt im Knoten {@code node} (Bibliothek, Gruppe, NDV-Objekt). */
+    static Object itemOf(Object node) {
+        return node instanceof DefaultMutableTreeNode treeNode ? treeNode.getUserObject() : null;
     }
 
     private List<Object> selectedItems() {
