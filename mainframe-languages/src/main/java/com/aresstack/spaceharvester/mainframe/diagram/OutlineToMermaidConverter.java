@@ -858,6 +858,7 @@ public final class OutlineToMermaidConverter {
                 String loopLabel = e.getName() != null ? e.getName() : t.getDisplayName();
                 String loopId = safeId("LOOP_" + loopLabel, usedIds);
                 sb.append("    ").append(loopId).append("{{\"").append(esc(loopLabel)).append("\"}}\n");
+                labels.source(loopId, "Schleife", e.getLineNumber(), true);
                 sb.append("    ").append(prevId).append(" --> ").append(loopId).append("\n");
                 // Self-loop arrow to indicate repetition
                 sb.append("    ").append(loopId).append(" -.-> ").append(loopId).append("\n");
@@ -870,6 +871,7 @@ public final class OutlineToMermaidConverter {
                 String loopLabel = t.getDisplayName() + (file != null ? " " + file : "");
                 String loopId = safeId("DBLOOP_" + loopLabel, usedIds);
                 sb.append("    ").append(loopId).append("[(\"").append(esc(loopLabel)).append("\")]\n");
+                labels.source(loopId, "Datenbankzugriff", e.getLineNumber(), true);
                 sb.append("    ").append(prevId).append(" --> ").append(loopId).append("\n");
                 sb.append("    style ").append(loopId).append(" fill:#e3f2fd,stroke:#1565c0,stroke-width:2px\n");
                 prevId = loopId;
@@ -889,6 +891,7 @@ public final class OutlineToMermaidConverter {
                 if (perfTarget == null) {
                     perfTarget = safeId("SUB_" + target, usedIds);
                     sb.append("    ").append(perfTarget).append("{{\"").append(esc(target)).append("\"}}\n");
+                    labels.subroutine(perfTarget, target);
                 }
                 sb.append("    ").append(prevId).append(" -.->|PERFORM| ").append(perfTarget).append("\n");
             }
@@ -896,6 +899,7 @@ public final class OutlineToMermaidConverter {
             else if (t == JclElementType.NAT_INLINE_SUBROUTINE || t == JclElementType.NAT_SUBROUTINE) {
                 String subId = safeId("SUB_" + e.getName(), usedIds);
                 sb.append("    ").append(subId).append("{{\"").append(esc(e.getName())).append("\"}}\n");
+                labels.source(subId, "Unterprogramm " + e.getName(), e.getLineNumber(), true);
                 sb.append("    ").append(prevId).append(" --> ").append(subId).append("\n");
                 prevId = subId;
             }
@@ -903,6 +907,7 @@ public final class OutlineToMermaidConverter {
             else if (t == JclElementType.NAT_ON_ERROR) {
                 String errId = safeId("ONERR", usedIds);
                 sb.append("    ").append(errId).append("{\"ON ERROR\"}\n");
+                labels.source(errId, "Fehlerbehandlung", e.getLineNumber(), true);
                 sb.append("    ").append(prevId).append(" --> ").append(errId).append("\n");
                 sb.append("    style ").append(errId).append(" fill:#ffcdd2,stroke:#c62828,stroke-width:2px\n");
                 prevId = errId;
@@ -1847,6 +1852,7 @@ public final class OutlineToMermaidConverter {
         String name = e.getName() != null ? e.getName() : e.getType().getDisplayName();
         String id = safeId("COND_" + name, usedIds);
         sb.append("    ").append(id).append("{\"").append(esc(labels.wrap(labels.decision(id, e)))).append("\"}\n");
+        labels.source(id, "Verzweigung", e.getLineNumber(), true);
         sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
         return id;
     }
@@ -1866,6 +1872,8 @@ public final class OutlineToMermaidConverter {
         boolean sysFunc = isSysFunc(target, sysFuncs);
         String branch = labels.branch(e.getLineNumber());
         String about = sysFunc ? null : labels.callee(id, target, e, branch);
+        // Ohne geladenes Programm wenigstens die Aufrufstelle
+        labels.source(id, "Aufruf " + target, e.getLineNumber(), false);
         sb.append("    ").append(id).append(">\"").append(esc(target))
           .append("\\n(").append(esc(t.getDisplayName())).append(")");
         if (about != null) {
@@ -1907,6 +1915,7 @@ public final class OutlineToMermaidConverter {
             String label = e.getName() != null ? e.getName() : t.getDisplayName();
             String id = safeId("LOOP_" + label, usedIds);
             sb.append("    ").append(id).append("{{\"").append(esc(truncate(label, 50))).append("\"}}\n");
+            labels.source(id, "Schleife", e.getLineNumber(), true);
             sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
             sb.append("    ").append(id).append(" -.-> ").append(id).append("\n");
             return id;
@@ -1919,6 +1928,7 @@ public final class OutlineToMermaidConverter {
             String label = t.getDisplayName() + (file != null ? " " + file : "");
             String id = safeId("DB_" + label, usedIds);
             sb.append("    ").append(id).append("[(\"").append(esc(label)).append("\")]\n");
+            labels.source(id, "Datenbankzugriff", e.getLineNumber(), true);
             sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
             sb.append("    style ").append(id).append(" fill:#e3f2fd,stroke:#1565c0,stroke-width:2px\n");
             return id;
@@ -1935,6 +1945,7 @@ public final class OutlineToMermaidConverter {
         if (t == JclElementType.NAT_INLINE_SUBROUTINE || t == JclElementType.NAT_SUBROUTINE) {
             String id = safeId("SUB_" + e.getName(), usedIds);
             sb.append("    ").append(id).append("{{\"").append(esc(e.getName())).append("\"}}\n");
+            labels.source(id, "Unterprogramm " + e.getName(), e.getLineNumber(), true);
             sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
             return id;
         }
@@ -1943,6 +1954,7 @@ public final class OutlineToMermaidConverter {
         if (t == JclElementType.NAT_ON_ERROR) {
             String id = safeId("ONERR", usedIds);
             sb.append("    ").append(id).append("{\"ON ERROR\"}\n");
+            labels.source(id, "Fehlerbehandlung", e.getLineNumber(), true);
             sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
             sb.append("    style ").append(id).append(" fill:#ffcdd2,stroke:#c62828,stroke-width:2px\n");
             return id;
@@ -1956,6 +1968,7 @@ public final class OutlineToMermaidConverter {
             if (perfTarget == null) {
                 perfTarget = safeId("SUB_" + target, usedIds);
                 sb.append("    ").append(perfTarget).append("{{\"").append(esc(target)).append("\"}}\n");
+                labels.subroutine(perfTarget, target);
             }
             sb.append("    ").append(prevId).append(" -.->|PERFORM| ").append(perfTarget).append("\n");
             return prevId; // PERFORM returns, main flow continues
@@ -1965,6 +1978,7 @@ public final class OutlineToMermaidConverter {
         if (t == JclElementType.PARAGRAPH) {
             String id = safeId("PARA_" + e.getName(), usedIds);
             sb.append("    ").append(id).append("[\"").append(esc(e.getName())).append("\"]\n");
+            labels.source(id, "Abschnitt " + e.getName(), e.getLineNumber(), false);
             sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
             return id;
         }
@@ -1979,6 +1993,7 @@ public final class OutlineToMermaidConverter {
             if (pgm != null) sb.append("\\nPGM=").append(esc(pgm));
             else if (proc != null) sb.append("\\nPROC=").append(esc(proc));
             sb.append("\"]\n");
+            labels.source(id, "Schritt " + label, e.getLineNumber(), false);
             if (isSysFunc(pgm, sysFuncs)) styleSysFunc(sb, id);
             sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
             return id;
@@ -1988,6 +2003,7 @@ public final class OutlineToMermaidConverter {
         String label = e.getName() != null ? e.getName() : t.getDisplayName();
         String id = safeId("N_" + label, usedIds);
         sb.append("    ").append(id).append("[\"").append(esc(label)).append("\"]\n");
+        labels.source(id, label, e.getLineNumber(), true);
         sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
         return id;
     }
@@ -2397,7 +2413,7 @@ public final class OutlineToMermaidConverter {
             // Der Code kommt in den Detailbereich des Knotens; im Knoten steht nur die kurze Überschrift.
             String heading = from >= 1 && to >= from ? "Zeilen " + from + "–" + to : "Block";
             String title = labels.title(id, heading, code, FlowLabels.BLOCK_TITLE_PURPOSE, FlowLabels.BLOCK_PURPOSE);
-            if (title == null || title.trim().isEmpty()) return heuristicLabel;
+            if (title == null || title.trim().isEmpty()) return labels.numbered(id, heuristicLabel);
             return esc(labels.wrap(title.trim().replace("\"", "'").replace("\r", " ")));
         } catch (Throwable t) {
             // Niemals die Diagramm-Generierung wegen eines AI-Glitches abbrechen.
