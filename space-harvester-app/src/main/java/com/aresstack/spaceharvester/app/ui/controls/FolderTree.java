@@ -503,6 +503,9 @@ public final class FolderTree<T> {
         if (entry == null || !shape.renamable(entry)) {
             return;
         }
+        if (!tree.isPathSelected(path) || tree.getSelectionCount() != 1) {
+            tree.setSelectionPath(path); // das Feld prüft die Auswahl
+        }
         tree.scrollPathToVisible(path);
         tree.startEditingAtPath(path);
         if (tree.isEditing()) {
