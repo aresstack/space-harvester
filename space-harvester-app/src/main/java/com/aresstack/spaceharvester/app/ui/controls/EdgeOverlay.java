@@ -171,6 +171,18 @@ public final class EdgeOverlay extends JPanel {
         repaint();
     }
 
+    /**
+     * Stellt die Plätze sofort an ihre Stelle und legt aus, was auf ihnen steht, statt auf das nächste Layout zu warten:
+     * Hängt ein Platz an einem Trenner, der gerade gelegt wird ({@link DividerRail}), zeichnet dasselbe Bild beide an
+     * der neuen Stelle.
+     */
+    public void layoutNow() {
+        doLayout();
+        left.validate();
+        right.validate();
+        repaint();
+    }
+
     /** Die Plätze überlappen den Inhalt: Swing muss die Geschwister in ihrer Reihenfolge zeichnen. */
     @Override
     public boolean isOptimizedDrawingEnabled() {

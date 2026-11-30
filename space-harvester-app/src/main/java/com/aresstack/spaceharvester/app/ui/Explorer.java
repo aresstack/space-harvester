@@ -927,14 +927,8 @@ public final class Explorer {
         treeScroll.setOpaque(false);
         treeScroll.getViewport().setOpaque(false);
         // Jede Zeile ist genau so breit wie der sichtbare Bereich: Bestandszeichen und Stern stehen
-        // in festen Spalten ganz rechts, ein zu langer Titel wird davor mit „…“ gekürzt. Bei neuer Breite neu
-        // vermessen (auch beim Verschieben des Teilers).
-        treeScroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override
-            public void componentResized(java.awt.event.ComponentEvent e) {
-                remeasure();
-            }
-        });
+        // in festen Spalten ganz rechts, ein zu langer Titel wird davor mit „…“ gekürzt. Bei neuer Breite (auch beim
+        // Verschieben des Teilers) vermisst der gemeinsame Baum neu ({@code NavigationTree.stars}), einmal je Breite.
         JScrollPane matchScroll = Comic.scroll(matches);
         deck.setOpaque(false);
         deck.add(treeScroll, TREE);
@@ -2768,7 +2762,13 @@ public final class Explorer {
 
     /** Das Bestandszeichen einer Zeile: Quellen über alle ihre Spaces, Spaces nach ihrem Stand, Seiten nach Zustand bzw. Teilbaum. */
     TreeStates.Badge badge(Item item) {
-        return item instanceof KnowledgeNode node ? node.badge(states, treeSpaces()) : TreeStates.Badge.NONE;
+        // Die Spaces des Baums braucht nur das Zeichen einer Quelle; der Renderer fragt das für jede Zeile, und das
+        // Zusammensuchen über den ganzen Baum je Zeile machte das Vermessen großer Bäume quadratisch teuer.
+        return switch (item) {
+            case SourceItem source -> source.badge(states, treeSpaces());
+            case KnowledgeNode node -> node.badge(states, Map.of());
+            case null, default -> TreeStates.Badge.NONE;
+        };
     }
 
     /** Für Tests: der Bestand. */
