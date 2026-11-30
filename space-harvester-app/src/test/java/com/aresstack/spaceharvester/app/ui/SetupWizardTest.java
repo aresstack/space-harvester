@@ -472,7 +472,7 @@ class SetupWizardTest {
             models.setSize(700, Math.max(1800, models.getMinimumSize().height));
             layout(models);
             assertThat(panel.dimensions.isVisible()).isTrue();
-            // Modellfelder tragen ▾ im Feld (InputFrame): verglichen wird die äußere Kante des Felds.
+            // Modellfelder tragen ▼ im Feld (InputFrame): verglichen wird die äußere Kante des Felds.
             java.awt.Component chatFrame = panel.chatModel.getParent();
             int left = javax.swing.SwingUtilities.convertPoint(chatFrame, 0, 0, models).x;
             for (java.awt.Component field : java.util.List.of(panel.embeddingModel.getParent(),
@@ -515,7 +515,7 @@ class SetupWizardTest {
                         .isEqualTo(left);
             }
             assertThat(javax.swing.SwingUtilities.convertPoint(panel.dimensions, panel.dimensions.getWidth(), 0,
-                    models).x).as("gleiche rechte Kante wie Feld mit ▾").isEqualTo(right);
+                    models).x).as("gleiche rechte Kante wie Feld mit ▼").isEqualTo(right);
             assertThat(javax.swing.SwingUtilities.convertPoint(panel.advanced, 0, 0, models).x)
                     .as("„Erweitert“ linksbündig").isLessThan(left);
         });

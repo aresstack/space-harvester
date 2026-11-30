@@ -165,11 +165,11 @@ final class StandingTab extends JPanel {
             + "Punkte für geltende sichere Aussagen, häufige Begriffe der Auswahl, Erwähnungen des Themas und jüngste "
             + "Änderungen und zieht Punkte für Überholtes, Entwürfe und veraltete Analysen ab; die Punktwerte kommen "
             + "aus dem Core und stehen je Seite im Overlay an der Summe. Dort lässt sich auch der Stand der ganzen "
-            + "Seite von Hand setzen; ein Klick auf den Titel öffnet die Seite, ein Thema im Feld oben rechts (▾ für "
+            + "Seite von Hand setzen; ein Klick auf den Titel öffnet die Seite, ein Thema im Feld oben rechts (▼ für "
             + "Vorschläge) zeigt nur Seiten, die es erwähnen.\n\n"
             + "Der Papierkorb löscht die Aussagen-Analysen der Auswahl; die KI-Urteile aus „Aussagen prüfen“ bleiben "
             + "stehen und greifen nach einer neuen Analyse wieder, solange Satz, Zusammenhang, Aussage, Modell und "
-            + "Anweisung gleich sind. „Alles löschen“ im Menü ▾ daneben löscht auch diese Urteile.\n\n"
+            + "Anweisung gleich sind. „Alles löschen“ im Menü ▼ daneben löscht auch diese Urteile.\n\n"
             + "„Mögliche Widersprüche“ ist nur ein Hinweis: sichere Aussagen derselben Sachlage, die beide gelten, "
             + "mit gleicher Verbindlichkeit, eine bejaht, eine verneint. Setzt man eine davon von Hand auf "
             + "„überholt“, verschwindet der Hinweis. „Ablösungen“ stehen getrennt darunter und sind kein Konflikt: "
@@ -555,7 +555,7 @@ final class StandingTab extends JPanel {
                 tool.setVisible(statements);
             }
             topic.setVisible(READING.equals(name));
-            // Fremde Reiter bringen ihre Werkzeuge selbst mit; Papierkorb und ▾ gehören nur zum Stand.
+            // Fremde Reiter bringen ihre Werkzeuge selbst mit; Papierkorb und ▼ gehören nur zum Stand.
             deleteAnalyses.setVisible(!foreign.containsKey(name));
             moreDelete.setVisible(!foreign.containsKey(name));
             foreignTools.forEach((tab, tools) -> tools.forEach(tool -> tool.setVisible(tab.equals(name))));

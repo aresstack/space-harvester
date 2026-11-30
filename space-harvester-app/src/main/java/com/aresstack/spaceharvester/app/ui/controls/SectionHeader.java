@@ -14,7 +14,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
 /**
- * Aufklappbare Überschrift einer Gruppe, etwa je Quellentyp über den Quellenkarten: Winkel (▸ zu, ▾ offen, gezeichnet
+ * Aufklappbare Überschrift einer Gruppe, etwa je Quellentyp über den Quellenkarten: Winkel (▸ zu, ▼ offen, gezeichnet
  * als {@link Glyph}), Titel und rechts gedämpft die Anzahl. Ein Klick auf die Zeile, Leertaste oder Enter klappt um;
  * was darunter steht, zeigt oder versteckt der Aufrufer. Im Stil der App, nicht das Standard-Swing-Aussehen.
  */

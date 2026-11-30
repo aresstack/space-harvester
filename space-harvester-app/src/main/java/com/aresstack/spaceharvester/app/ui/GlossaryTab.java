@@ -75,8 +75,8 @@ public final class GlossaryTab {
     /** Hilfe am ?-Knopf (keine Hinweistexte in der Ansicht); nennt keinen Reiterpfad. */
     public static final String HELP = "Das Fachglossar sammelt die Fachbegriffe der Auswahl links mit Einordnung, "
             + "Wichtigkeit, Status, Herkunft und Erläuterung.\n\n"
-            + "„Fachbegriffe ermitteln“ (▶ oben rechts) schlägt Begriffe aus den Seiten vor und ordnet sie nach Regeln "
-            + "ein; „Fachbegriff hinzufügen“ (＋) legt einen Begriff von Hand an. Vorschläge bestätigst oder lehnst du "
+            + "„Fachbegriffe ermitteln“ (► oben rechts) schlägt Begriffe aus den Seiten vor und ordnet sie nach Regeln "
+            + "ein; „Fachbegriff hinzufügen“ (+) legt einen Begriff von Hand an. Vorschläge bestätigst oder lehnst du "
             + "in ihrer Zeile ab; abgelehnte stehen auf der Sperrliste und kommen nicht wieder.\n\n"
             + "Die Chips filtern nach Einordnung und Status; gefüllt heißt: wird gezeigt. Die Wichtigkeit zählt, auf "
             + "wie vielen Seiten der Auswahl ein Begriff vorkommt; der Tooltip der Spalte nennt die Einzelheiten.";

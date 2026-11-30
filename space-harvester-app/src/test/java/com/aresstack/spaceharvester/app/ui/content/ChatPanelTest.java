@@ -232,7 +232,7 @@ class ChatPanelTest {
             assertThat(panel[0].chat().id()).isEqualTo(earlier.id());
             assertThat(panel[0].bubbles()).isEqualTo(5);
             assertThat(panel[0].knowledge()).startsWith("Wissen: Handbuch · alle Spaces");
-            // Unter ▾ zuerst die Chats des gewählten Bereichs, darunter abgetrennt alle übrigen; der offene mit Haken.
+            // Unter ▼ zuerst die Chats des gewählten Bereichs, darunter abgetrennt alle übrigen; der offene mit Haken.
             assertThat(menuTexts(panel[0])).containsExactly(ChatPanel.CHATS_HERE, "    Ganz andere Frage", "—",
                     ChatPanel.CHATS_ELSEWHERE, "✓ Zugriffsrechte");
             // Ein Chat aus der Liste öffnet sich aus seinem eigenen Bereich und bleibt dort gespeichert.
@@ -618,7 +618,7 @@ class ChatPanelTest {
             trash.doClick();
             enabled[1] = trash.isEnabled();
             assertThat(panel.chat().id()).isNotEqualTo(deletedId[0]);
-            // Bis zum Neustart steht er durchgestrichen unter ▾; ein Klick holt ihn zurück.
+            // Bis zum Neustart steht er durchgestrichen unter ▼; ein Klick holt ihn zurück.
             for (Component item : panel.chatMenuItems()) {
                 if (item instanceof javax.swing.JMenuItem menuItem && menuItem.getText().startsWith("<html><s>")) {
                     struck.add(menuItem.getText());
@@ -779,6 +779,37 @@ class ChatPanelTest {
         });
         assertThat(labels).containsExactly("Indexieren", "Nicht jetzt");
         assertThat(answers).containsExactly(com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.REJECTED);
+    }
+
+    /**
+     * Angelo 30.11.2026: Zwischen Frage und Antwort darf keine leere Fläche stehen. Eine beantwortete Rückfrage platzt
+     * und ist danach leer; ihre Zeile verschwindet wie im EAC ({@code ChatTranscriptPanel.showApproval}), statt mit
+     * ihrer alten Höhe als weißer Block im Verlauf zu bleiben.
+     */
+    @Test
+    void anAnsweredQuestionLeavesNoEmptyRowBehind() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        ChatPanel[] panel = new ChatPanel[1];
+        SwingUtilities.invokeAndWait(() -> {
+            panel[0] = new ChatPanel(context);
+            var handle = panel[0].showApproval("Bestätigung nötig", "example.org möchte geöffnet werden", true, false,
+                    outcome -> { });
+            assertThat(approvalRows(panel[0])).isEqualTo(1);
+            handle.close(true, "Erlaubt");
+        });
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        int[] rows = new int[1];
+        do {
+            Thread.sleep(50);
+            SwingUtilities.invokeAndWait(() -> rows[0] = approvalRows(panel[0]));
+        } while (rows[0] != 0 && System.nanoTime() < until);
+        assertThat(rows[0]).as("die geplatzte Rückfrage steht nicht mehr im Verlauf").isZero();
+    }
+
+    private static int approvalRows(ChatPanel panel) {
+        return (int) panel.transcriptRows().stream().filter(row -> "transcript.approval".equals(row.getName())).count();
     }
 
     private static void collect(java.awt.Container container, java.util.List<javax.swing.JButton> into) {

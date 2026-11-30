@@ -27,7 +27,7 @@ import java.util.Objects;
 
 /**
  * „Aus dieser Seite erzeugt“ (ADR 0047 §5a, Angelo 27.11.2026): die lokalen Artefakte der Auswahl links auf der leeren
- * Seite von „Export“ und dieselben Einträge im ▾-Menü. Eine Seite hat ihren Erklär-Podcast; Ordner, Space und Quelle
+ * Seite von „Export“ und dieselben Einträge im ▼-Menü. Eine Seite hat ihren Erklär-Podcast; Ordner, Space und Quelle
  * haben Bereichszusammenfassung und Bereichs-Podcast, der Ordner zusätzlich den Podcast aus dem Buch. Gelesen,
  * neu erzeugt und gelöscht wird über die vorhandenen Ablagen; neu gelesen wird nur auf ihre Meldung, nie per Zeitgeber.
  * Nur auf dem EDT.
@@ -197,7 +197,7 @@ final class LocalArtifacts {
         root.repaint();
     }
 
-    /** Für Tests und das ▾-Menü: die Einträge, wie sie gerade stehen. */
+    /** Für Tests und das ▼-Menü: die Einträge, wie sie gerade stehen. */
     List<Item> items() {
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < model.size(); i++) {
@@ -212,7 +212,7 @@ final class LocalArtifacts {
     }
 
     /**
-     * Derselbe Abschnitt im ▾-Menü der Seite (ADR 0047 §5a): unter einer Linie die Überschrift und je Eintrag ein
+     * Derselbe Abschnitt im ▼-Menü der Seite (ADR 0047 §5a): unter einer Linie die Überschrift und je Eintrag ein
      * Untermenü mit denselben Aktionen wie der Rechtsklick; ohne Einträge nichts.
      */
     void addTo(JPopupMenu menu) {

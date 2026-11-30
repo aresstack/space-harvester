@@ -151,7 +151,7 @@ final class RelationsPanel extends JPanel {
 
     /** Während die Auswertung läuft. */
     void loading() {
-        placeholder(resourcesRoot, resourcesModel, "⏳ Lade Beziehungen…");
+        placeholder(resourcesRoot, resourcesModel, "Lade Beziehungen…");
         resourcesStatus.setText(" ");
         callees.loading();
         callers.loading();
@@ -410,7 +410,7 @@ final class RelationsPanel extends JPanel {
 
         void loading() {
             data = null;
-            placeholder(root, model, "⏳ Lade Hierarchie…");
+            placeholder(root, model, "Lade Hierarchie…");
             status.setText(" ");
             title(name);
         }

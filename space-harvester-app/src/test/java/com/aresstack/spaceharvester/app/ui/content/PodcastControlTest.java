@@ -209,7 +209,7 @@ class PodcastControlTest {
             assertEquals(List.of(), control.player().topicStarts());
             assertFalse(control.timeline().isEnabled(), "Zeitleiste ohne Länge und Endstand des vorigen");
 
-            // Der neue Podcast entsteht noch (kein Plan): ▶ zeigt die Zeitleiste, aber nicht am Ende des vorigen
+            // Der neue Podcast entsteht noch (kein Plan): ► zeigt die Zeitleiste, aber nicht am Ende des vorigen
             control.orb().doClick();
             assertTrue(control.timelineShown());
             assertEquals(0, control.player().position());

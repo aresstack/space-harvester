@@ -46,7 +46,7 @@ class KnowledgeCardTest {
         assertThat(opened).containsExactly(KnowledgeCard.KNOWLEDGE_TITLE);
         assertThat(body[0]).startsWith("Wissen: Space Handbuch · 3 Seiten").contains(KnowledgeCard.STARTING)
                 .as("ohne Treffer kein Balken").doesNotContain("[[bar:");
-        assertThat(body[1]).contains("✓ Sucht im Bereich", "2 Seiten für KI freigegeben")
+        assertThat(body[1]).contains("Sucht im Bereich", "2 Seiten für KI freigegeben")
                 .as("die Quellen stehen nur als blaue Links darunter").doesNotContain("Quellen:", "Nachtlauf")
                 .as("der Balken geht nie zurück").endsWith("[[bar:1/4]]");
         assertThat(body[2]).isEqualTo("Recherche abgeschlossen · 1 Schritt · 2 Quellen · 2 Seiten für KI freigegeben");

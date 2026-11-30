@@ -46,6 +46,16 @@ final class WebSearchCard {
 
     /** Platzt mit der Bilanz von {@code last}; ohne Browser-Aufruf gibt es keine Karte. */
     void finish(WebExplorationProgress last, boolean cancelled) {
+        finish(last, cancelled, null);
+    }
+
+    /**
+     * Wie {@link #finish(WebExplorationProgress, boolean)}; {@code afterBurst} läuft, sobald die Blase fertig geplatzt
+     * ist (wie {@link KnowledgeCard#finish(boolean, Runnable)} und {@code ChatTranscriptPanel.applyActivity} im EAC),
+     * damit ihre Zeile verschwindet: eine geplatzte Blase zeichnet nichts mehr, behielte aber ihre Höhe. Ohne Karte
+     * läuft {@code afterBurst} sofort. Nur der erste Aufruf zählt.
+     */
+    void finish(WebExplorationProgress last, boolean cancelled, Runnable afterBurst) {
         if (finished) {
             return;
         }
@@ -54,8 +64,15 @@ final class WebSearchCard {
             progress = last;
         }
         if (bubble != null && bubble.getVisualState() == AnimatedThoughtBubblePanel.VisualState.RUNNING) {
-            bubble.completeSuccessfully(summary(progress, cancelled), null);
+            bubble.completeSuccessfully(summary(progress, cancelled), afterBurst);
+        } else if (afterBurst != null) {
+            afterBurst.run();
         }
+    }
+
+    /** Die Blase im Verlauf oder {@code null}, solange kein Browser-Aufruf sie geöffnet hat. */
+    AgentActivityBubblePanel bubble() {
+        return bubble;
     }
 
     /** „Browserrecherche abgeschlossen · 14 Seiten besucht · 37 Links geprüft · 6 relevante Seiten verwendet“. */

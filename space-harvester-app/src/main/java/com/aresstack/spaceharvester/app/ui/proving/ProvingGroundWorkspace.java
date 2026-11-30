@@ -145,7 +145,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             + "Rolle (Given, When, Then) und Beschreibung machen daraus einen lesbaren Ablauf. In der Spalte Benutzer "
             + "lässt sich ein Schritt einem anderen Testbenutzer geben; er läuft dann in dessen eigenem Browser. "
             + "„Testfall läuft als“ legt den Benutzer für alle übrigen Schritte fest.\n\n"
-            + "Oben: ● nimmt weitere Schritte auf, ▶ spielt ab, das Bild fügt einen Bildvergleich ein, der Pfeil "
+            + "Oben: ● nimmt weitere Schritte auf, ► spielt ab, das Bild fügt einen Bildvergleich ein, der Pfeil "
             + "speichert den Testfall als JUnit-Test oder führt ihn als JUnit-Test aus.\n\n"
             + "Werte aus KeePass statt fester Texte: {{user.login}} = Benutzername, {{secret.Passwort}} = Passwort des "
             + "KeePass-Eintrags, {{secret.PIN}} = sein Zusatzfeld „PIN“ (für jedes weitere Passwort ein Zusatzfeld), "
@@ -186,7 +186,7 @@ public final class ProvingGroundWorkspace extends JPanel {
             + "Der Code ist bearbeitbar. Mit der ersten Änderung wird der Testfall ein Java-Testfall: Seine Klasse liegt "
             + "als .java-Datei im Testprojekt und ist ab dann die Quelle; die Schritte rechts zeigen nur noch, was "
             + "aufgenommen war. Gespeichert wird mit Strg+S, vor jedem Lauf von selbst.\n\n"
-            + "● nimmt bei einem Java-Testfall neue Schritte auf und fügt ihren Code an der Schreibmarke ein. ▶ und "
+            + "● nimmt bei einem Java-Testfall neue Schritte auf und fügt ihren Code an der Schreibmarke ein. ► und "
             + "„Als JUnit-Test ausführen“ übersetzen die Klasse und führen ihre @Test-Methoden aus; Fehler des "
             + "Übersetzers sind im Code unterstrichen. Benutzer, Passwörter und Einmalcodes übergibt Space Harvester "
             + "aus KeePass über v(\"{{…}}\"); im Code steht nie ein Wert.\n\n"
@@ -2509,10 +2509,10 @@ public final class ProvingGroundWorkspace extends JPanel {
 
         private static String outcome(StepResult step) {
             return switch (step.status()) {
-                case PASSED -> "✓ " + step.durationMillis() + " ms";
-                case FAILED -> "✗ " + step.error();
-                case SKIPPED -> "○ übersprungen" + (step.error() == null ? "" : ": " + step.error());
-                case ABORTED -> "⊘ abgebrochen" + (step.error() == null ? "" : ": " + step.error());
+                case PASSED -> "OK, " + step.durationMillis() + " ms";
+                case FAILED -> "Fehler: " + step.error();
+                case SKIPPED -> "übersprungen" + (step.error() == null ? "" : ": " + step.error());
+                case ABORTED -> "abgebrochen" + (step.error() == null ? "" : ": " + step.error());
             };
         }
 

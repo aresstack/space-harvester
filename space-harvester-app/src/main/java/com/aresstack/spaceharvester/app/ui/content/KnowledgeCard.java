@@ -83,7 +83,7 @@ final class KnowledgeCard {
             return;
         }
         stepsDone++;
-        steps.addLast("✓ " + what.strip());
+        steps.addLast(what.strip());
         while (steps.size() > SHOWN_STEPS) {
             steps.removeFirst();
         }

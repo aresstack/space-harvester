@@ -30,7 +30,7 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
  * Eingabefeld mit integrierten Knöpfen. Aufbau und Verhalten (Lupe links, flache Knöpfe rechts im Feld, ✕ erscheint
  * bei Text) stammen aus AskAIs {@code ComicSearchBar}/{@code ComicFindBar}; das Aussehen ist das der übrigen
  * Space-Harvester-Felder ({@code Comic.style}), um ein beliebiges vorhandenes Feld gelegt. Knöpfe, die zu einem Feld gehören
- * (Suchoptionen ▾, Löschen ✕, Modelle laden, Durchsuchen, Auge), sitzen so rechts IM Feld statt daneben.
+ * (Suchoptionen ▼, Löschen ✕, Modelle laden, Durchsuchen, Auge), sitzen so rechts IM Feld statt daneben.
  *
  * <pre>
  *   +----------------------------------------------+
@@ -157,7 +157,7 @@ public class InputFrame extends JPanel {
      */
     public JButton addClearButton() {
         JTextComponent text = (JTextComponent) field;
-        JButton clear = flatButton("\u2715", "Eingabe löschen");
+        JButton clear = flatButton("\u00D7", "Eingabe löschen");
         clear.setFocusable(false);
         clear.addActionListener(e -> {
             text.setText("");

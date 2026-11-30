@@ -19,7 +19,7 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 
 /**
  * Der runde Play-Knopf des Podcasts oben rechts im Himmel, nach dem Vorlese-Orb des Enterprise AI Client
- * ({@code ReadAloudOrb}, 36 px): ▶ zum Abspielen, ❚❚ beim Abspielen, ▶ mit kreisendem Ring, solange der nächste Abschnitt
+ * ({@code ReadAloudOrb}, 36 px): ► zum Abspielen, ❚❚ beim Abspielen, ► mit kreisendem Ring, solange der nächste Abschnitt
  * noch entsteht. Bei einem Fehler wird der Knopf selbst zum Wiederholen (Angelo 21.11.2026): blassrot mit den zwei
  * Kreispfeilen; klappt das Wiederholen, ist er wieder blau, scheitert es, blinkt er kurz dunkelrot und bleibt blassrot.
  * Gemalt, keine Emojis. Der Knopf zeigt nur den Zustand; was ein Klick tut, entscheidet sein Besitzer.
@@ -35,11 +35,11 @@ public final class PodcastOrb extends JButton {
 
     /** Was der Knopf zeigt. */
     public enum State {
-        /** ▶: noch nichts gespielt oder angehalten. */
+        /** ►: noch nichts gespielt oder angehalten. */
         PLAY,
         /** ❚❚: spielt gerade. */
         PAUSE,
-        /** ▶ mit kreisendem Ring: wartet auf den nächsten Abschnitt. */
+        /** ► mit kreisendem Ring: wartet auf den nächsten Abschnitt. */
         WAITING,
         /** Kreispfeile auf Blassrot: abgebrochen, ein Klick wiederholt. */
         FAILED

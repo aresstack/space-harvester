@@ -9,7 +9,7 @@ import java.util.function.LongSupplier;
 /**
  * Das Mausrad in allen Betrachtern (Bilder, PDF, Folien, Diagramme) nach einer Regel (Angelo, 20.11.2026):
  * <ul>
- *   <li>Rad allein <b>blättert</b> wie die Pfeile ◀ ▶: nächste bzw. vorige Seite, Folie oder Bild. Nur wenn der Inhalt
+ *   <li>Rad allein <b>blättert</b> wie die Pfeile ◀ ►: nächste bzw. vorige Seite, Folie oder Bild. Nur wenn der Inhalt
  *       hineingezoomt ist und in Radrichtung noch Weg hat, verschiebt das Rad erst den Ausschnitt; am Rand blättert es
  *       wieder.</li>
  *   <li><b>Strg</b>+Rad zoomt am Cursor (auf dem Mac auch Cmd).</li>
@@ -36,7 +36,7 @@ public final class ViewerWheel implements MouseWheelListener {
         /** Wie der Pfeil ◀. */
         void previous();
 
-        /** Wie der Pfeil ▶. */
+        /** Wie der Pfeil ►. */
         void next();
     }
 
