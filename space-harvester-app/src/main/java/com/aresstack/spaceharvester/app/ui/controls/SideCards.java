@@ -2,6 +2,10 @@ package com.aresstack.spaceharvester.app.ui.controls;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.Insets;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +28,7 @@ public final class SideCards extends JPanel implements SideViews {
     private final String kind;
     private final CardLayout cards = new CardLayout();
     private final JPanel stage = new JPanel(cards);
-    private final CardLayout headCards = new CardLayout();
+    private final CardLayout headCards = new ShownCardLayout();
     private final JPanel heads = new JPanel(headCards);
     private final Map<String, View> views = new LinkedHashMap<>();
     private final Map<String, JComponent> headOf = new LinkedHashMap<>();
@@ -128,6 +132,7 @@ public final class SideCards extends JPanel implements SideViews {
         shown = name;
         cards.show(stage, name);
         headCards.show(heads, name);
+        heads.revalidate();
         needed.accept(name);
         shownChanged.run();
         if (other) {
@@ -185,5 +190,29 @@ public final class SideCards extends JPanel implements SideViews {
     @Override
     public void onViews(Runnable changed) {
         viewsChanged = changed == null ? () -> { } : changed;
+    }
+
+    /**
+     * Die Köpfe sind so hoch wie der gezeigte. Ein {@link CardLayout} misst den höchsten aller Köpfe: Unter einem Kopf
+     * ohne Filterfeld (etwa „Diagramm“) blieb so die Höhe des Filterfelds der anderen Reiter leer stehen (Angelo
+     * 30.11.2026: „oben ganz viel Luft“).
+     */
+    private static final class ShownCardLayout extends CardLayout {
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            synchronized (parent.getTreeLock()) {
+                Insets insets = parent.getInsets();
+                Dimension size = new Dimension();
+                for (Component each : parent.getComponents()) {
+                    if (each.isVisible()) {
+                        size = each.getPreferredSize();
+                        break;
+                    }
+                }
+                return new Dimension(size.width + insets.left + insets.right + 2 * getHgap(),
+                        size.height + insets.top + insets.bottom + 2 * getVgap());
+            }
+        }
     }
 }

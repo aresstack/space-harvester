@@ -290,28 +290,21 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         showMarkdown(START_TEXT);
         diagram.setDetailChangeListener(this::detailChanged);
 
-        JPanel foot = new JPanel();
-        foot.setLayout(new BoxLayout(foot, BoxLayout.Y_AXIS));
-        foot.setBorder(new EmptyBorder(4, 4, 6, 4));
-        foot.setOpaque(false);
+        // Unter der Erklärung nur die Felder zum Bearbeiten, und nur solange bearbeitet wird. Keine Statuszeile mehr
+        // („N Knoten, M Kanten“, „Kacheln geladen“): Angelo 30.11.2026, das nimmt nur Platz weg. Was der Nutzer
+        // wissen muss, steht in der Hinweisplatte über dem Diagramm.
         JPanel edit = diagram.getEditPanel();
         edit.setOpaque(false);
-        edit.setAlignmentX(Component.LEFT_ALIGNMENT);
-        foot.add(edit);
-        JLabel status = diagram.getStatusLabel();
-        status.setFont(Comic.regular(12f));
-        status.setForeground(Comic.MUTED);
-        status.setAlignmentX(Component.LEFT_ALIGNMENT);
-        // Abgeschnittener Text der Statuszeile ganz im Tooltip
-        status.addPropertyChangeListener("text", e -> status.setToolTipText(status.getText() == null
-                || status.getText().isBlank() ? null : status.getText()));
-        foot.add(status);
+        edit.setVisible(false);
+        editToggle.addActionListener(e -> edit.setVisible(editToggle.marked()));
 
         JPanel tools = new JPanel(new BorderLayout());
         tools.setOpaque(false);
-        tools.add(header, BorderLayout.NORTH);
+        if (header.getComponentCount() > 0) {
+            tools.add(header, BorderLayout.NORTH);
+        }
         tools.add(detail, BorderLayout.CENTER);
-        tools.add(foot, BorderLayout.SOUTH);
+        tools.add(edit, BorderLayout.SOUTH);
         return tools;
     }
 
@@ -617,9 +610,6 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         // Einmal zeichnen (Angelo 28.11.2026: nicht erst ohne KI und dann alles noch einmal): mit KI wird erst
         // gezeichnet, wenn die Beschriftungen da sind.
         boolean ai = !mermaid && VisualAction.aiAvailable();
-        if (ai) {
-            diagram.getStatusLabel().setText("KI beschriftet das Diagramm …");
-        }
         new SwingWorker<SourceDiagrams.Result, Void>() {
             @Override
             protected SourceDiagrams.Result doInBackground() {
@@ -673,8 +663,6 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 details = result.details();
                 diagram.setMermaidSource(result.mermaid().get());
                 String labelProblem = VisualAction.takeLabelProblem();
-                diagram.getStatusLabel().setText(ai && labelProblem == null
-                        ? "Von der KI beschriftet. Ein Klick auf einen Block erklärt ihn links." : " ");
                 if (result.type() != wanted && language.orElse(null) == SourceLanguage.COBOL
                         && (wanted == DiagramType.FLOWCHART || wanted == DiagramType.SEQUENCE)) {
                     plate.show("COBOL: Statische Struktur und Aufrufbeziehungen – der tatsächliche Ablauf "
@@ -817,7 +805,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private void askInChat() {
         var detail = selected;
         if (detail == null) {
-            diagram.getStatusLabel().setText("Erst einen Block im Diagramm anklicken.");
+            plate.show("Erst einen Block im Diagramm anklicken.", null, null);
             return;
         }
         String question = "Erkläre mir diesen Abschnitt aus " + editor.session().name() + " (" + detail.heading()
@@ -825,7 +813,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 + "die es aufrufen? Hole dir dazu selbst, was du brauchst. "
                 + (detail.purpose() == null ? "" : detail.purpose());
         if (!VisualAction.askInChat(question, detail.code(), editor.session().name() + " – " + detail.heading())) {
-            diagram.getStatusLabel().setText("Der Abschnitt steht als Zitat im Chat; bitte dort fragen.");
+            plate.show("Der Abschnitt steht als Zitat im Chat; bitte dort fragen.", null, null);
         }
     }
 
@@ -846,7 +834,6 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             openWikipedia(function);
             return;
         }
-        diagram.getStatusLabel().setText("Suche „" + name + "“ …");
         new SwingWorker<Boolean, Void>() {
             @Override
             protected Boolean doInBackground() {
@@ -861,15 +848,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 } catch (Exception e) {
                     opened = false;
                 }
-                diagram.getStatusLabel().setText(opened ? "„" + name + "“ geöffnet."
-                        : "„" + name + "“ nicht gefunden (weder offen noch neben dieser Datei).");
+                if (!opened) {
+                    plate.show("„" + name + "“ nicht gefunden (weder offen noch neben dieser Datei).", null, null);
+                }
             }
         }.execute();
     }
 
     private void openWikipedia(com.aresstack.spaceharvester.mainframe.diagram.SystemFunction function) {
         String url = function.wikipediaUrl();
-        diagram.getStatusLabel().setText("Öffne Wikipedia: " + function.name() + " …");
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() {
@@ -893,16 +880,16 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 } catch (Exception e) {
                     problem = e.getMessage();
                 }
-                diagram.getStatusLabel().setText(problem == null
-                        ? function.name() + ": Wikipedia geöffnet."
-                        : "Wikipedia nicht geöffnet: " + problem);
+                if (problem != null) {
+                    plate.show("Wikipedia nicht geöffnet: " + problem, null, null);
+                }
             }
         }.execute();
     }
 
     private void export() {
         if (!diagram.hasDiagram()) {
-            diagram.getStatusLabel().setText("Noch kein Diagramm zum Exportieren.");
+            plate.show("Noch kein Diagramm zum Exportieren.", null, null);
             return;
         }
         String base = editor.session().name();
@@ -924,9 +911,6 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         MermaidExportDialog dialog = new MermaidExportDialog(owner, diagram, base, collapsed, fullRegenerator);
         dialog.setLocationRelativeTo(this);
         dialog.setVisible(true);
-        if (dialog.getResult() == MermaidExportDialog.ExportResult.EXPORTED) {
-            diagram.getStatusLabel().setText("✓ Exportiert");
-        }
     }
 
     private static DiagramType restoreType(AppState state) {
