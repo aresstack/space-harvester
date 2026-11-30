@@ -54,6 +54,31 @@ class ThoughtLineTest {
         });
     }
 
+    /**
+     * Angelo 30.11.2026 („die ganze UI hängt“): Wird der Zug vom Verlauf gelöst, bevor die Antwort schreibt, endet er
+     * ohne {@link ThoughtLine#stop()}. Der Schimmer hält trotzdem an, sobald die Zeile den Verlauf verlässt, und läuft
+     * nur weiter, wenn sie zurückkommt, solange das Modell noch denkt.
+     */
+    @Test
+    void theShimmerStopsWhenTheLineLeavesTheTranscript() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel transcript = new JPanel();
+            ThoughtLine line = new ThoughtLine();
+            transcript.add(line);
+            transcript.addNotify();
+            assertThat(line.shimmering()).isTrue();
+            transcript.remove(line);
+            assertThat(line.shimmering()).as("nach dem Verlassen des Verlaufs kein Zeitgeber mehr").isFalse();
+            transcript.add(line);
+            assertThat(line.shimmering()).as("zurück im Verlauf, das Modell denkt noch").isTrue();
+            line.stop();
+            transcript.remove(line);
+            transcript.add(line);
+            assertThat(line.shimmering()).as("nach dem Ende schimmert nichts mehr").isFalse();
+            transcript.removeNotify();
+        });
+    }
+
     @Test
     void picturesOfTheThreeStates() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

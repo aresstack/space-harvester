@@ -101,6 +101,31 @@ final class ThoughtLine extends JComponent
         return thinking;
     }
 
+    /** Ob der Schimmer gerade läuft (für Tests). */
+    boolean shimmering() {
+        return shimmer.isRunning();
+    }
+
+    /**
+     * Verlässt die Zeile den Verlauf (Chat gewechselt, neuer Chat, Verlauf neu aufgebaut), hält der Schimmer an. Sonst
+     * lief sein Zeitgeber weiter, wenn der Zug vom Verlauf gelöst wurde, bevor die Antwort schrieb: Die Antwort endet
+     * dann ohne {@link #stop()}, und der Zeitgeber feuerte bis zum Neustart 25-mal je Sekunde auf dem Event-Thread.
+     */
+    @Override
+    public void removeNotify() {
+        shimmer.stop();
+        super.removeNotify();
+    }
+
+    /** Kommt die Zeile zurück in einen sichtbaren Verlauf, solange das Modell noch denkt, schimmert sie weiter. */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (thinking) {
+            shimmer.start();
+        }
+    }
+
     /** Der ganze Gedankentext bis jetzt. */
     String text() {
         return text.toString();
