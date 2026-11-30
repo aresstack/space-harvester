@@ -541,6 +541,14 @@ public final class ChatTurn {
     public static final String NO_WEB_TOOLS = "Der KI-Dienst hat die Anfrage mit Werkzeugen abgelehnt; ohne Werkzeuge "
             + "kann der Chat nicht im Web suchen.";
 
+    /**
+     * Die Meldung, wenn der Dienst Werkzeuge ablehnt, der Chat aber Dateianhänge hat: Sie gehen nur als Referenz mit
+     * und sind nur per Werkzeug lesbar (Angelo 30.11.2026); nie still ohne ihren Inhalt antworten.
+     */
+    public static final String NO_ATTACHMENT_TOOLS = "Das gewählte Modell nimmt keine Werkzeuge an; die angehängten "
+            + "Dateien liest der Chat nur per Werkzeug. Bitte unter Einstellungen › KI-Dienst › Modelle ein Modell mit "
+            + "Werkzeugen wählen.";
+
     /** Die Meldung, wenn der Dienst die Anfrage wegen der Kontextlänge des Modells abweist. */
     public static final String TOO_LONG = "Die Anfrage war zu lang für die Kontextlänge des Modells. Bitte die Frage "
             + "neu stellen; ist die Kontextlänge unter Einstellungen › KI-Dienst › Modelle zu groß eingetragen, dort "
@@ -712,6 +720,10 @@ public final class ChatTurn {
 
     /** Ohne Werkzeuge: Wissen aus Suche oder ganzen Seiten im Kontextblock (vor ADR 0033, und als Rückfall). */
     private void runWithSearch() {
+        if (attachments != null) {
+            finish(() -> listener.failed(NO_ATTACHMENT_TOOLS));
+            return;
+        }
         ChatKnowledge.Context context;
         String asked = question;
         if (kind == Kind.WHATS_NEW) {
@@ -1672,6 +1684,9 @@ public final class ChatTurn {
         StringBuilder titles = new StringBuilder();
         int listed = 0;
         for (Root root : roots) {
+            if (withheld(root.sourceId(), root.pageId())) {
+                continue;
+            }
             ChatKnowledge.Excerpt excerpt = page(root.sourceId(), root.pageId(), null,
                     excerptRoom(sources));
             if (excerpt == null) {
@@ -1700,12 +1715,21 @@ public final class ChatTurn {
     private record Root(String sourceId, String pageId, int size) {
     }
 
+    /** Die offene Seite, solange „Aktuelle Seite mitsenden“ aus ist: Sie geht auch ohne Werkzeuge nicht von selbst mit. */
+    private boolean withheld(String sourceId, String pageId) {
+        return !sendOpenPage && openPage != null && openPage.sourceId().equals(sourceId)
+                && openPage.pageId().equals(pageId);
+    }
+
     private List<ChatKnowledge.Excerpt> wholePages() {
         List<ChatKnowledge.Excerpt> excerpts = new ArrayList<>();
         // Die wenigen ganzen Seiten teilen sich den Platz der Anfrage (früher je höchstens 12.000 Zeichen).
         int each = excerptRoom(Math.max(1, scope.size()));
         for (Map.Entry<String, Set<String>> source : scope.pages().asMap().entrySet()) {
             for (String pageId : source.getValue()) {
+                if (withheld(source.getKey(), pageId)) {
+                    continue;
+                }
                 ChatKnowledge.Excerpt excerpt = page(source.getKey(), pageId, null, each);
                 if (excerpt != null) {
                     excerpts.add(excerpt);

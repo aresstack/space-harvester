@@ -791,6 +791,28 @@ class ChatToolsTurnTest {
         assertThat(again.requests.get(0).tools()).extracting(AiChat.Tool::name).contains("browser_navigate");
     }
 
+    /** Angelo 30.11.2026: Anhänge sind nur per Werkzeug lesbar; ohne Werkzeuge endet die Frage mit einer Meldung. */
+    @Test
+    void withAttachmentsARejectionOfToolsIsReportedInsteadOfAnsweringWithoutThem(@org.junit.jupiter.api.io.TempDir
+                                                                                     java.nio.file.Path files)
+            throws Exception {
+        java.nio.file.Path notes = java.nio.file.Files.writeString(files.resolve("notiz.txt"), "Termin Freitag");
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.failed(new AiChatException(AiChatException.Kind.INVALID_REQUEST, 400,
+                        "HTTP 400", null))));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht in der Notiz?\n\n(Anhang: notiz.txt)",
+                space, "Handbuch", events, Runnable::run).knowledgeByTools(null)
+                .attachments(new AttachmentChatTools(List.of(notes), null)).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(events.failed).isEqualTo(ChatTurn.NO_ATTACHMENT_TOOLS);
+        assertThat(port.requests).hasSize(1);
+        assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name)
+                .contains(AttachmentChatTools.READ, AttachmentChatTools.SEARCH);
+        assertThat(port.requests.get(0).messages().get(0).text()).contains("- notiz.txt")
+                .doesNotContain("Termin Freitag");
+    }
+
     @Test
     void aServiceThatRejectsToolsFallsBackToTheSearchAndIsRemembered() throws Exception {
         ScriptedChat port = new ScriptedChat(List.of(
