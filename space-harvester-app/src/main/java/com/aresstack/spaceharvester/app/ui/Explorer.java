@@ -3219,8 +3219,7 @@ public final class Explorer {
                 if (items.isEmpty()) {
                     return null;
                 }
-                String text = String.join("
-", items.stream().map(Explorer::itemTitle).toList());
+                String text = String.join("\n", items.stream().map(Explorer::itemTitle).toList());
                 return new java.awt.datatransfer.Transferable() {
                     @Override
                     public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
