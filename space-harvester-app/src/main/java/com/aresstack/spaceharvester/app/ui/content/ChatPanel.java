@@ -2268,6 +2268,51 @@ public final class ChatPanel extends JPanel {
         scrollDown();
     }
 
+    /**
+     * Nimmt alle Zeilen aus dem Verlauf, deren gelbe Blase nicht mehr läuft: geplatzt, platzend oder schwebend
+     * ({@code onlyFinished = false}), bzw. nur die fertig geplatzten ({@code true}). Das Entfernen hängt so nicht an
+     * der Platz-Animation: Lief sie nicht zu Ende (Angelo 30.11.2026, Bild mit großer weißer Fläche zwischen
+     * Gedankenzeile und Antwort), kam auch ihre Nach-dem-Platzen-Aktion nie, und die leere Blase hielt ihre Höhe.
+     * Betrifft Werkzeugwolken, Wissens- und Browserkarte sowie beantwortete Rückfragen; laufende Blasen bleiben.
+     */
+    private void dropSettledBubbles(boolean onlyFinished) {
+        boolean removed = false;
+        for (Component row : transcript.getComponents()) {
+            var bubble = settledBubble(row);
+            if (bubble != null && (!onlyFinished || bubble.getVisualState()
+                    == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.FINISHED)) {
+                bubble.stopAnimation();
+                transcript.remove(row);
+                removed = true;
+            }
+        }
+        if (removed) {
+            transcript.revalidate();
+            transcript.repaint();
+            scrollDown();
+        }
+    }
+
+    /** Die nicht mehr laufende gelbe Blase einer Verlaufszeile (auch in einer Rückfrage-Zeile), sonst {@code null}. */
+    private static com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel settledBubble(Component row) {
+        if (row instanceof BubbleMessageRow message
+                && message.getBubble() instanceof com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel
+                        thought) {
+            return thought.getVisualState()
+                    == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.RUNNING
+                    ? null : thought;
+        }
+        if (row instanceof JPanel panel && "transcript.approval".equals(panel.getName())) {
+            for (Component child : panel.getComponents()) {
+                var inner = settledBubble(child);
+                if (inner != null) {
+                    return inner;
+                }
+            }
+        }
+        return null;
+    }
+
     /** Tooltip des Kreispfeils hinter „… davon nicht geladen“. */
     static final String RETRY_MISSING = "Nicht geladene Seiten erneut laden";
     /** Tooltip des Fadenkreuzes dahinter. */
@@ -3328,6 +3373,9 @@ public final class ChatPanel extends JPanel {
             if (!detached) {
                 clearClouds();
                 thinkingEnded();
+                // Die Antwort ist fertig: keine leere Blase bleibt zwischen Frage und Antwort, auch wenn ihre
+                // Platz-Animation nicht zu Ende lief.
+                dropSettledBubbles(false);
             }
             reveal();
             MarkdownMessageView view = bubble.view();
@@ -3547,6 +3595,9 @@ public final class ChatPanel extends JPanel {
                 thinkingEnded();
             }
             reveal();
+            if (!detached) {
+                dropSettledBubbles(true); // schon fertig geplatzt, aber ohne Rückmeldung: weg, solange geschrieben wird
+            }
             MarkdownMessageView view = bubble.view();
             if (text.isEmpty()) {
                 // Der Platzhalter „…“ weicht dem ersten Delta; danach wird nur angehängt (gedrosselt gerendert).
