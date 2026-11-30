@@ -257,12 +257,37 @@ public final class CommandDeck {
         com.aresstack.spaceharvester.app.ui.controls.MouseNavigation.install(stage, () -> navigate(true),
                 () -> navigate(false));
         show(DeckArea.HOME);
-        // Angelo, 23.11.2026: Wer ins Deck wechselt, landet auf Home. Die Bereiche verbinden beim Öffnen sofort; das
-        // soll erst passieren, wenn man einen davon anklickt. Schon beim Verlassen auf Home zurück: Beim Wiederkommen
-        // wird die Arbeitsfläche sichtbar, bevor onShown läuft, und der zuletzt gewählte Bereich würde sonst verbinden.
+        // Angelo, 30.11.2026: Nach einem Perspektivwechsel steht das Deck wieder im zuvor offenen Bereich (etwa NDV),
+        // nicht auf Home. Die Bereiche verbinden aber beim Zeigen, solange sie keine Sitzung haben (Angelo, 23.11.:
+        // erst auf Klick verbinden). Deshalb entscheidet schon das Verlassen (keepOnLeave): Beim Wiederkommen wird die
+        // Arbeitsfläche sichtbar, bevor onShown läuft.
         perspective = new Perspective(Perspectives.COMMAND_DECK, "Command Deck",
                 "Interaktiv mit Host-Systemen arbeiten: Terminal, FTP, NDV, BetaView, Dateien, E-Akte", true, navigation,
-                stage, null, tools, () -> show(DeckArea.HOME), () -> show(DeckArea.HOME), status);
+                stage, null, tools, null, this::leaving, status);
+    }
+
+    /**
+     * Das Deck wird verlassen: Der gezeigte Bereich bleibt mit seinen offenen Reitern stehen, solange er beim
+     * Wiederkommen nicht von selbst verbinden würde; sonst geht es auf Home zurück.
+     */
+    private void leaving() {
+        if (!keepOnLeave(area)) {
+            show(DeckArea.HOME);
+        }
+    }
+
+    /**
+     * Ob {@code shown} beim Wiederkommen gefahrlos wieder zu sehen ist. Terminal, FTP und NDV verbinden beim Zeigen,
+     * wenn sie keine Sitzung haben; BetaView und E-Akte versuchen es nur beim ersten Zeigen, Dateien und Home melden
+     * sich nirgends an.
+     */
+    boolean keepOnLeave(DeckArea shown) {
+        return switch (shown) {
+            case TERMINAL -> !sessions.all().isEmpty();
+            case FTP -> !ftpSessions.all().isEmpty();
+            case NDV -> !ndvSessions.all().isEmpty();
+            case HOME, BETAVIEW, FILES, EAKTE -> true;
+        };
     }
 
     /**
