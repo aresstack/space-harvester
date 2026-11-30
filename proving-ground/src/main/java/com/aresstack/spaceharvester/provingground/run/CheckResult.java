@@ -13,7 +13,7 @@ package com.aresstack.spaceharvester.provingground.run;
 public record CheckResult(String hook, String name, String description, String value, boolean passed, String error) {
 
     public String render() {
-        StringBuilder line = new StringBuilder(passed ? "✓ " : "✗ ").append(hook).append(" · ").append(name);
+        StringBuilder line = new StringBuilder(passed ? "OK " : "FEHLER ").append(hook).append(" · ").append(name);
         if (!description.isEmpty()) {
             line.append(" (").append(description).append(')');
         }

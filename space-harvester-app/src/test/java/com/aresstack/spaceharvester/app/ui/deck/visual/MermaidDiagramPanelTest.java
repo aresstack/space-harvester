@@ -46,7 +46,7 @@ class MermaidDiagramPanelTest {
      */
     @Test
     void aNewVersionKeepsZoomAndTheChosenBlockInPlace() throws Exception {
-        MermaidDiagramPanel panel = renderedPanel("graph TD\n  A[\"① …\"] --> B[\"② …\"]\n  B --> C[\"③ …\"]\n");
+        MermaidDiagramPanel panel = renderedPanel("graph TD\n  A[\"(1) …\"] --> B[\"(2) …\"]\n  B --> C[\"(3) …\"]\n");
         SwingUtilities.invokeAndWait(() -> {
             panel.markNodes(java.util.List.of("C"));
             imagePanel0(panel).dispatchEvent(wheel(imagePanel0(panel), InputEvent.CTRL_DOWN_MASK, -1));
@@ -55,8 +55,8 @@ class MermaidDiagramPanelTest {
         double scale = onEdt(panel::scale);
 
         java.util.concurrent.CountDownLatch drawn = new java.util.concurrent.CountDownLatch(1);
-        SwingUtilities.invokeAndWait(() -> panel.updateMermaidSource("graph TD\n  A[\"① Eingabedaten prüfen und "
-                + "zählen\"] --> B[\"② Satzart erkennen und weiterleiten\"]\n  B --> C[\"③ Ergebnis "
+        SwingUtilities.invokeAndWait(() -> panel.updateMermaidSource("graph TD\n  A[\"(1) Eingabedaten prüfen und "
+                + "zählen\"] --> B[\"(2) Satzart erkennen und weiterleiten\"]\n  B --> C[\"(3) Ergebnis "
                 + "schreiben\"]\n", drawn::countDown));
         assertThat(drawn.await(120, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 
@@ -71,11 +71,11 @@ class MermaidDiagramPanelTest {
     @Test
     void aBlockChosenWhileTheNewVersionIsDrawnStaysChosen() throws Exception {
         // Codex-Hinweis zu #1855: die Auswahl vom Start des Zeichnens überschrieb einen späteren Klick
-        MermaidDiagramPanel panel = renderedPanel("graph TD\n  A[\"① …\"] --> B[\"② …\"]\n  B --> C[\"③ …\"]\n");
+        MermaidDiagramPanel panel = renderedPanel("graph TD\n  A[\"(1) …\"] --> B[\"(2) …\"]\n  B --> C[\"(3) …\"]\n");
         java.util.concurrent.CountDownLatch drawn = new java.util.concurrent.CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> {
             panel.markNodes(java.util.List.of("C"));
-            panel.updateMermaidSource("graph TD\n  A[\"① Prüfen\"] --> B[\"② Weiterleiten\"]\n  B --> C[\"③ Schreiben\"]\n",
+            panel.updateMermaidSource("graph TD\n  A[\"(1) Prüfen\"] --> B[\"(2) Weiterleiten\"]\n  B --> C[\"(3) Schreiben\"]\n",
                     drawn::countDown);
             panel.markNodes(java.util.List.of("A"));
         });
@@ -95,8 +95,8 @@ class MermaidDiagramPanelTest {
             panel.setSize(800, 600);
             panel.doLayout();
             panel.setRenderedListener(firstPictures::incrementAndGet);
-            panel.setMermaidSource("graph TD\n  A[\"① …\"] --> B[\"② …\"]\n");
-            panel.updateMermaidSource("graph TD\n  A[\"① Prüfen\"] --> B[\"② Schreiben\"]\n", drawn::countDown);
+            panel.setMermaidSource("graph TD\n  A[\"(1) …\"] --> B[\"(2) …\"]\n");
+            panel.updateMermaidSource("graph TD\n  A[\"(1) Prüfen\"] --> B[\"(2) Schreiben\"]\n", drawn::countDown);
             ref.set(panel);
         });
         assertThat(drawn.await(120, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
@@ -105,6 +105,40 @@ class MermaidDiagramPanelTest {
         assertThat(onEdt(() -> panel.getDiagram().getNodes().stream()
                 .filter(n -> "A".equals(n.getId())).findFirst().orElseThrow().getLabel())).contains("Prüfen");
     }
+
+    /** Die Sanduhr ist gezeichnet (kein Zeichen im Text), dreht sich und rieselt: jede Stellung sieht anders aus. */
+    @Test
+    void theHourglassIsDrawnAndChangesAlongItsTurn() {
+        java.util.Set<String> pictures = new java.util.HashSet<>();
+        for (double phase = 0; phase < 1; phase += 0.1) {
+            java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(32, 32,
+                    java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            java.awt.Graphics2D g = image.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(java.awt.Color.BLACK);
+            MermaidDiagramPanel.paintHourglass(g, 32, phase);
+            g.dispose();
+            int[] pixels = image.getRGB(0, 0, 32, 32, null, 0, 32);
+            assertThat(java.util.Arrays.stream(pixels).filter(p -> (p >>> 24) != 0).count())
+                    .as("Sanduhr bei " + phase + " ist gezeichnet").isGreaterThan(20);
+            pictures.add(java.util.Arrays.toString(pixels));
+        }
+        assertThat(pictures).as("Stellungen der Sanduhr").hasSizeGreaterThan(6);
+    }
+
+    /** Die Sanduhr läuft nur, solange Knoten auf ihre Beschriftung warten. */
+    @Test
+    void theHourglassRunsOnlyWhileNodesAreWaiting() throws Exception {
+        MermaidDiagramPanel panel = renderedPanel(FLOW);
+        assertThat(onEdt(panel::hourglassRunning)).isFalse();
+
+        SwingUtilities.invokeAndWait(() -> panel.setWaitingNodes(java.util.List.of("B")));
+        assertThat(onEdt(panel::hourglassRunning)).isTrue();
+
+        SwingUtilities.invokeAndWait(() -> panel.setWaitingNodes(java.util.List.of()));
+        assertThat(onEdt(panel::hourglassRunning)).isFalse();
+    }
+
 
     private static Component imagePanel0(MermaidDiagramPanel panel) {
         try {
