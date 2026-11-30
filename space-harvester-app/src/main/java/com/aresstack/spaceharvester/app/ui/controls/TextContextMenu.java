@@ -86,12 +86,17 @@ public final class TextContextMenu {
      */
     public static boolean quote(Component source, String text, String reference) {
         QuoteTarget target = quoteTarget.get();
-        if (target == null || text == null || text.isBlank() || source instanceof JPasswordField
-                || !target.accepts(source)) {
+        if (text == null || text.isBlank() || !canQuote(source)) {
             return false;
         }
         target.quote(text, reference);
         return true;
+    }
+
+    /** Ob markierter Text aus {@code source} gerade zitiert werden kann: ein Chat ist da und nimmt ihn an. */
+    public static boolean canQuote(Component source) {
+        QuoteTarget target = quoteTarget.get();
+        return target != null && !(source instanceof JPasswordField) && target.accepts(source);
     }
 
     private static AWTEventListener installed;

@@ -302,6 +302,9 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         JPanel holder = new com.aresstack.spaceharvester.app.ui.controls.ScrollColumn(new BorderLayout());
         holder.setBorder(new EmptyBorder(6, 8, 8, 8));
         holder.add(explanationView, BorderLayout.NORTH);
+        // Markierter Text und Code der Erklärung lassen sich wie im Chat zitieren (Angelo 30.11.2026)
+        explanationView.putClientProperty(com.aresstack.spaceharvester.app.ui.controls.CodeQuoteOverlay.ENABLED,
+                Boolean.TRUE);
         javax.swing.JScrollPane detail = Comic.scroll(holder);
         detail.setBorder(BorderFactory.createEmptyBorder());
         detail.setHorizontalScrollBarPolicy(javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
