@@ -88,6 +88,11 @@ final class SourceForm {
     final JTextField id = Comic.field(24);
     /** Leer mit grauem Vorschlag (aus Adresse oder Ordner); leer gespeichert gilt der Vorschlag. */
     final PlaceholderField title = new PlaceholderField(24, "");
+    /**
+     * Farbe der Trefferzeilen dieser Quelle in der Suche (Angelo, 30.11.2026); ohne eigene Wahl automatisch nach Art
+     * und Stellung unter den Quellen derselben Art.
+     */
+    final SourceColorField color = new SourceColorField(this::automaticColor);
     /** „Erweitert“ am Ende: Kennung und Zertifikate, die automatisch gesetzt sind und selten jemand ändert. */
     final javax.swing.JButton sourceAdvanced = Comic.disclosure("Erweitert",
             "Technische Kennung und Serverzertifikate; alles ist automatisch gesetzt");
@@ -205,6 +210,7 @@ final class SourceForm {
         include.setEnabled(false);
         includeEnabled.addItemListener(e -> include.setEnabled(includeEnabled.isSelected()));
         kind.addActionListener(e -> {
+            color.refresh();
             loadFields();
             refreshAuth();
             if (keePassChosen() && !authPickedInKeePass) {
@@ -296,6 +302,8 @@ final class SourceForm {
         form.row("Dateifilter", includeEnabled, "Aus: alle Dateien berücksichtigen");
         form.row("Dateien", include, "Muster, durch Komma getrennt");
         form.row("Anzeigename", title, "So heißt die Quelle in der App; leer lassen für den Vorschlag");
+        form.row("Farbe in der Suche", color, "Dezenter Hintergrund der Treffer dieser Quelle; ähnliche Quellen "
+                + "bekommen automatisch ähnliche Farbtöne");
         onEdit(baseUrl, this::derive);
         onEdit(directory, this::derive);
         onEdit(id, this::suggestVariable);
@@ -362,6 +370,7 @@ final class SourceForm {
         refreshAuth();
         if (editing != null) {
             prefill(editing.draft());
+            color.color(editing.draft().color());
         }
         // Beim Bearbeiten aufgeklappt, wenn die Quelle eigene Zertifikate hat, damit nichts verborgen wirkt.
         sourceAdvanced(editing != null && (editing.draft().certificateType() != null
@@ -796,12 +805,24 @@ final class SourceForm {
             // Neue Quelle: ob sie zur globalen Suche gehört, gibt ihr Typ vor (F37-11, Angelo 26.11.).
             draft = draft.withUsage(draft.showInExplorer(), selectedDefaults().includeInGlobalSearch());
         }
+        draft = draft.withColor(color.color());
         if (generic && authType == SourceSettingsConfig.AuthType.BASIC && !typed()
                 && !SourceSaving.secretAvailable(context, editing, draft, false)) {
             // Ohne eingegebenes oder hinterlegtes Passwort keine Zeile password: der Core fragt das Programm (ADR 0022).
             draft = draft.withSecretVariable(null);
         }
         return draft;
+    }
+
+    /**
+     * Die automatische Kennfarbe dieser Quelle: Art aus dem Formular, Stellung unter den eingetragenen Quellen derselben
+     * Art; eine neue Quelle zählt als nächste ihrer Art.
+     */
+    private java.awt.Color automaticColor() {
+        AppSettings settings = context.settings();
+        String sourceId = editing != null ? editing.draft().id() : null;
+        return com.aresstack.spaceharvester.app.ui.controls.SourceTints.automatic(
+                settings == null ? java.util.List.of() : settings.sources(), sourceId, typeId());
     }
 
     /** Ob Token bzw. Passwort eingegeben ist (ohne den Wert zu kopieren). */

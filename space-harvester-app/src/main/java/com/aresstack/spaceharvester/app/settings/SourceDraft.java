@@ -32,13 +32,27 @@ import java.util.regex.Pattern;
  *                                    und Java-Laufzeit) oder leer für die Java-Laufzeit
  * @param extraOptions                weitere {@code options} der Quelle, die der Assistent nicht selbst abfragt
  *                                    (z. B. Zeitgrenzen); beim Bearbeiten bleiben sie so erhalten
+ * @param color                       eigene Kennfarbe der Quelle in der Trefferliste ({@code #RRGGBB}) oder
+ *                                    {@code null} für die automatische Farbe ihrer Art; ohne eigene Farbe steht keine
+ *                                    Zeile {@code color} in der Datei
  */
 public record SourceDraft(String id, String type, String title, String baseUrl, String directory, String include,
                           SourceSettingsConfig.AuthType authType, String username, String secretVariable,
                           SourceSettingsConfig.CertificateStoreType certificateType, String certificatePath,
                           String certificatePasswordVariable, String certificateAlias, String thumbprint,
                           String trustBundle, Map<String, String> extraOptions, boolean baseUrlType,
-                          boolean showInExplorer, boolean includeInGlobalSearch) {
+                          boolean showInExplorer, boolean includeInGlobalSearch, String color) {
+
+    public SourceDraft(String id, String type, String title, String baseUrl, String directory, String include,
+                       SourceSettingsConfig.AuthType authType, String username, String secretVariable,
+                       SourceSettingsConfig.CertificateStoreType certificateType, String certificatePath,
+                       String certificatePasswordVariable, String certificateAlias, String thumbprint,
+                       String trustBundle, Map<String, String> extraOptions, boolean baseUrlType,
+                       boolean showInExplorer, boolean includeInGlobalSearch) {
+        this(id, type, title, baseUrl, directory, include, authType, username, secretVariable, certificateType,
+                certificatePath, certificatePasswordVariable, certificateAlias, thumbprint, trustBundle, extraOptions,
+                baseUrlType, showInExplorer, includeInGlobalSearch, null);
+    }
 
     public SourceDraft(String id, String type, String title, String baseUrl, String directory, String include,
                        SourceSettingsConfig.AuthType authType, String username, String secretVariable,
@@ -53,20 +67,35 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     public SourceDraft withOptions(Map<String, String> options) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, options, baseUrlType, showInExplorer, includeInGlobalSearch);
+                trustBundle, options, baseUrlType, showInExplorer, includeInGlobalSearch, color);
     }
 
     /** Derselbe Entwurf mit anderem Anzeigenamen; ID, Typ und Ziel bleiben. */
     public SourceDraft withTitle(String title) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch);
+                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color);
     }
 
     public SourceDraft withUsage(boolean explorer, boolean globalSearch) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, extraOptions, baseUrlType, explorer, globalSearch);
+                trustBundle, extraOptions, baseUrlType, explorer, globalSearch, color);
+    }
+
+    /**
+     * Derselbe Entwurf mit eigener Kennfarbe in der Trefferliste ({@code #RRGGBB}); {@code null} oder leer steht für die
+     * automatische Farbe der Art.
+     */
+    public SourceDraft withColor(String color) {
+        return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
+                certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
+                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color);
+    }
+
+    /** Ob der Text eine Kennfarbe ist, wie sie in der Datei steht ({@code #RRGGBB}). */
+    public static boolean validColor(String color) {
+        return color != null && COLOR.matcher(color.strip()).matches();
     }
 
     public static final String CONFLUENCE = "confluence";
@@ -76,9 +105,10 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     /** Wie {@code ConfiguredSourceCatalog}; andere IDs weist der Core beim Start ab. */
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,62}");
     private static final Pattern VARIABLE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
+    private static final Pattern COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(:[^}]*)?}");
     private static final Set<String> KNOWN = Set.of("id", "type", "title", "baseurl", "auth", "clientcertificate",
-            "trustbundle", "options", "showinexplorer", "includeinglobalsearch");
+            "trustbundle", "options", "showinexplorer", "includeinglobalsearch", "color");
     private static final Set<String> KNOWN_AUTH = Set.of("type", "username", "password", "token");
     private static final Set<String> KNOWN_CERTIFICATE = Set.of("enabled", "type", "path", "alias", "password",
             "thumbprint");
@@ -132,6 +162,7 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
         certificateAlias = trim(certificateAlias);
         thumbprint = trim(thumbprint);
         trustBundle = trim(trustBundle);
+        color = trim(color);
         extraOptions = extraOptions == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(extraOptions));
     }
 
@@ -216,7 +247,8 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
                 authType, text(auth, "username"), secretVariable, certificateType, text(certificate, "path"),
                 certificatePasswordVariable, text(certificate, "alias"), text(certificate, "thumbprint"),
                 text(raw, "trust-bundle"), options, confluence || bscw || text(raw, "base-url") != null,
-                usageFlag(raw, "show-in-explorer"), usageFlag(raw, "include-in-global-search"));
+                usageFlag(raw, "show-in-explorer"), usageFlag(raw, "include-in-global-search"),
+                validColor(text(raw, "color")) ? text(raw, "color") : null);
         return new Editable(draft, plaintext);
     }
 
@@ -287,7 +319,7 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     public SourceDraft withSecretVariable(String variable) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, variable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch);
+                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color);
     }
 
     /** Vorschlag für die Umgebungsvariable des Geheimnisses, z. B. {@code WIKI_TOKEN} für die Quelle {@code wiki}. */
@@ -374,6 +406,9 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
         }
         if (!includeInGlobalSearch) {
             yaml.append(in).append("include-in-global-search: false\n");
+        }
+        if (validColor(color)) {
+            yaml.append(in).append("color: ").append(scalar(color)).append('\n');
         }
         if (serverAddress()) {
             yaml.append(in).append("base-url: ").append(scalar(baseUrl)).append('\n');

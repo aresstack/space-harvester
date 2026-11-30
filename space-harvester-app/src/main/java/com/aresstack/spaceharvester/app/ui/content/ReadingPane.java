@@ -309,6 +309,22 @@ final class ReadingPane extends JPanel {
         hint.setForeground(Comic.TEXT);
     }
 
+    /**
+     * Ohne Leerraum über der Seite, etwa in der Vorschau der Suche (Angelo 30.11.2026): Die Zeile über dem Text steht
+     * nur, solange sie etwas sagt, und kein Abstand trennt sie vom Text. Die Leseansicht bleibt, wie sie ist.
+     */
+    void compact() {
+        ((BorderLayout) getLayout()).setVgap(0);
+        hint.addPropertyChangeListener("text", e -> hint.setVisible(!hint.getText().isBlank()));
+        hint.setVisible(!hint.getText().isBlank());
+        revalidate();
+    }
+
+    /** Für Tests: ob die Zeile über dem Text Platz einnimmt. */
+    boolean hintShown() {
+        return hint.isVisible();
+    }
+
     /** Leert die Ansicht und zeigt den drehenden Ring über dem Textbereich, bis {@link #show} oder {@link #clear}. */
     void loading() {
         clear(" ");

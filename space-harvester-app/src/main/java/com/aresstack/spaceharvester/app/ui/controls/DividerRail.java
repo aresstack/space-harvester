@@ -4,8 +4,6 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Point;
 import java.awt.dnd.DragSource;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.awt.event.HierarchyBoundsAdapter;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
@@ -60,17 +58,12 @@ public final class DividerRail {
         attach();
     }
 
-    private final ComponentAdapter moved = new ComponentAdapter() {
-        @Override
-        public void componentMoved(ComponentEvent event) {
-            follow();
-        }
-
-        @Override
-        public void componentResized(ComponentEvent event) {
-            follow();
-        }
-    };
+    /**
+     * Der Trenner hat eine neue Lage: Die Leiste steht sofort, noch im selben Bild, wieder auf ihm. Über die
+     * Ereigniswarteschlange (ein {@code ComponentListener}) käme das erst nach dem Zeichnen an; dann stand die Linie
+     * schon an der neuen Stelle, die Knöpfe noch an der alten und die Lücke in der Linie offen (Angelo 30.11.2026).
+     */
+    private final Runnable moved = this::followNow;
     private final HierarchyBoundsAdapter around = new HierarchyBoundsAdapter() {
         @Override
         public void ancestorMoved(HierarchyEvent event) {
@@ -87,9 +80,9 @@ public final class DividerRail {
     private void attach() {
         Component divider = divider();
         if (divider != null) {
-            divider.addComponentListener(moved);
             divider.addHierarchyBoundsListener(around);
         }
+        ComicDivider.onMoved(pane, moved);
         pane.addPropertyChangeListener(JSplitPane.DIVIDER_SIZE_PROPERTY, sized);
         ComicDivider.grip(pane, !active);
         gap();
@@ -105,9 +98,9 @@ public final class DividerRail {
         }
         Component divider = divider();
         if (divider != null) {
-            divider.removeComponentListener(moved);
             divider.removeHierarchyBoundsListener(around);
         }
+        ComicDivider.removeOnMoved(pane, moved);
         pane.removePropertyChangeListener(JSplitPane.DIVIDER_SIZE_PROPERTY, sized);
         ComicDivider.grip(pane, true);
         ComicDivider.gap(pane, 0, 0);
@@ -254,6 +247,12 @@ public final class DividerRail {
         gap();
         overlay.revalidate();
         overlay.repaint();
+    }
+
+    /** Wie {@link #follow}, aber die Plätze stehen sofort an ihrer neuen Stelle, nicht erst beim nächsten Layout. */
+    private void followNow() {
+        overlay.layoutNow();
+        gap();
     }
 
     private static void listen(Component part, Drag drag) {

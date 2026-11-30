@@ -56,6 +56,47 @@ class DividerRailTest {
         target.dispatchEvent(new MouseEvent(target, id, 0, mask, 4, 4, screenX, 300, 1, false, MouseEvent.BUTTON1));
     }
 
+    /**
+     * Angelo 30.11.2026: Beim Ziehen zogen die Knöpfe hinter der Linie her, dazwischen war die Lücke der Linie zu
+     * sehen. Die Leiste steht schon in dem Augenblick wieder auf dem Trenner, in dem die Teilung ihn legt, ohne dass
+     * dafür noch ein Ereignis aus der Warteschlange oder ein Layout der Fläche darüber nötig wäre.
+     */
+    @Test
+    void theRailStandsOnTheDividerInTheSameLayoutThatMovesIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            EdgeOverlay overlay = new EdgeOverlay();
+            JPanel bar = new JPanel();
+            bar.setPreferredSize(new java.awt.Dimension(10, 30));
+            overlay.add(bar, BorderLayout.NORTH);
+            overlay.bar(bar);
+            JPanel main = new JPanel();
+            JPanel side = new JPanel();
+            main.setMinimumSize(new java.awt.Dimension(50, 0));
+            side.setMinimumSize(new java.awt.Dimension(50, 0));
+            JSplitPane pane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, main, side);
+            ComicDivider.install(pane, Comic.PALETTE);
+            overlay.add(pane, BorderLayout.CENTER);
+            SegmentedToggle rail = new SegmentedToggle().segment("Chat", ICON).segment("Aufträge", ICON);
+            rail.vertical(true);
+            DividerRail.install(pane, rail, overlay, overlay.right());
+            overlay.place(overlay.right(), rail);
+            overlay.setSize(800, 600);
+            layoutAll(overlay);
+            pane.setDividerLocation(500);
+            layoutAll(overlay);
+
+            for (int location : new int[] {420, 300, 610}) {
+                pane.setDividerLocation(location);
+                // Nur die Teilung legt ihre Seiten, wie beim Ziehen; die Fläche darüber wird nicht neu gelegt.
+                pane.doLayout();
+                Rectangle slot = overlay.right().getBounds();
+                assertThat(slot.x + slot.width / 2).as("die Leiste steht sofort auf der Linie bei " + location)
+                        .isEqualTo(location + ComicDivider.THICKNESS / 2);
+                assertThat(rail.getWidth()).as("und ist schon gelegt").isPositive();
+            }
+        });
+    }
+
     @Test
     void theRailIsTheGripOfItsDividerDragsItAndStillSwitchesOnAClick() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
