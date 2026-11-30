@@ -105,6 +105,9 @@ class ActivitiesStageNotesTest {
                 "Seite 8: jüngster Lauf",
                 "2 weitere aus einem früheren Lauf oder ohne aufgezeichneten Grund, siehe Diagnose");
         assertThat(ActivitiesView.failureLines(List.of("a"), 1)).containsExactly("a");
+        // Codex #1899: ein nach ↻ noch wartender Lauf zählt 0 und zeigt keine alten Gründe.
+        assertThat(ActivitiesView.notes(events, Instant.MAX)).isEmpty();
+        assertThat(ActivitiesView.failureLines(List.of("alt"), 0)).isEmpty();
     }
 
     @Test

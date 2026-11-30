@@ -751,7 +751,9 @@ public final class ActivitiesView implements View {
      * übernommen oder jenseits der Grenze der Diagnose nicht mehr aufgezeichnet), sagt eine Zeile das, statt fremde
      * Gründe zu zeigen.
      */
-    static List<String> failureLines(List<String> reasons, long failed) {
+    static List<String> failureLines(List<String> all, long failed) {
+        // Nie mehr Gründe, als der Lauf Fehlschläge zählt.
+        List<String> reasons = all.subList(0, (int) Math.min(all.size(), Math.max(0, failed)));
         List<String> lines = new ArrayList<>(reasons.subList(0, Math.min(FAILURES_SHOWN, reasons.size())));
         if (reasons.size() > FAILURES_SHOWN) {
             lines.add("und " + (reasons.size() - FAILURES_SHOWN) + " weitere in der Diagnose");
@@ -3190,7 +3192,8 @@ public final class ActivitiesView implements View {
         Instant started = null;
         if (real) {
             JobStatus status = workspace.job(id);
-            started = status.startedAt();
+            // Noch nicht (wieder) gestartet, etwa nach ↻ wartend: der neue Lauf hat noch keine Gründe (Codex #1899).
+            started = status.startedAt() == null ? Instant.MAX : status.startedAt();
             if (!status.state().terminal()) {
                 currentPhase = workspace.events(id).stream().map(JobEvent::phase)
                         .filter(Objects::nonNull).reduce((first, second) -> second).orElse(null);
