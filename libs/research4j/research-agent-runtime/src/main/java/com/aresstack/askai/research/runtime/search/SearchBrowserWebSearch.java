@@ -196,21 +196,36 @@ public final class SearchBrowserWebSearch implements WebSearchPort, AutoCloseabl
         return false;
     }
 
-    /** The hits as text (refused ones left out), then a pending challenge, as the chat's search tool answers. */
+    /**
+     * The hits as text (refused ones left out), then a pending challenge, as the chat's search tool answers. When the
+     * result page files its hits under two or more categories (an intranet portal, Angelo 29.11.2026), the hits are
+     * listed per category, in the order the categories first appear, each under {@link #CATEGORY} and its name.
+     */
     static String render(InitialSearchResult result, Predicate<String> refused) {
-        StringBuilder text = new StringBuilder();
-        int number = 0;
+        Map<String, List<SearchResultCandidate>> byCategory = new java.util.LinkedHashMap<String, List<SearchResultCandidate>>();
         for (SearchResultCandidate candidate : result.candidates) {
-            String url = candidate.resolvedTargetUrl != null && !candidate.resolvedTargetUrl.isEmpty()
-                    ? candidate.resolvedTargetUrl : candidate.rawSearchHref;
-            if (url == null || url.isEmpty() || refused.test(url)) {
+            String url = urlOf(candidate);
+            if (url.isEmpty() || refused.test(url)) {
                 continue;
             }
-            number++;
-            text.append('r').append(number).append(": ").append(candidate.title == null ? "" : candidate.title)
-                    .append(" — ").append(url).append('\n');
-            if (candidate.snippet != null && !candidate.snippet.isEmpty()) {
-                text.append("   ").append(candidate.snippet).append('\n');
+            byCategory.computeIfAbsent(candidate.category.trim(), c -> new java.util.ArrayList<SearchResultCandidate>())
+                    .add(candidate);
+        }
+        boolean grouped = byCategory.size() > 1;
+        StringBuilder text = new StringBuilder();
+        int number = 0;
+        for (Map.Entry<String, List<SearchResultCandidate>> category : byCategory.entrySet()) {
+            if (grouped) {
+                text.append(CATEGORY).append(category.getKey().isEmpty() ? WITHOUT_CATEGORY : category.getKey())
+                        .append(" (").append(category.getValue().size()).append(")\n");
+            }
+            for (SearchResultCandidate candidate : category.getValue()) {
+                number++;
+                text.append('r').append(number).append(": ").append(candidate.title == null ? "" : candidate.title)
+                        .append(" — ").append(urlOf(candidate)).append('\n');
+                if (candidate.snippet != null && !candidate.snippet.isEmpty()) {
+                    text.append("   ").append(candidate.snippet).append('\n');
+                }
             }
         }
         for (com.aresstack.askai.browser.search.repair.SearchChallengeState challenge : result.challenges) {
@@ -223,6 +238,18 @@ public final class SearchBrowserWebSearch implements WebSearchPort, AutoCloseabl
             return "Keine Treffer: " + String.join("; ", result.diagnostics);
         }
         return "Keine Treffer.";
+    }
+
+    /** Starts the hits of one category of the result page. */
+    static final String CATEGORY = "Kategorie: ";
+
+    /** The category of hits the page files under none, beside hits that have one. */
+    static final String WITHOUT_CATEGORY = "Weitere Treffer";
+
+    private static String urlOf(SearchResultCandidate candidate) {
+        String url = candidate.resolvedTargetUrl != null && !candidate.resolvedTargetUrl.isEmpty()
+                ? candidate.resolvedTargetUrl : candidate.rawSearchHref;
+        return url == null ? "" : url;
     }
 
     /** AskAI's search browser (Google), created on first use. */

@@ -322,7 +322,7 @@ public final class LegacySearchResultExtractor {
         }
         return new SearchResultCandidate(candidateId, snapshotId, target, link.rawHref, title, snippet,
                 displayedDomain, rank, organicContainerId, blockContainerId, structuralConfidence,
-                primaryLinkConfidence, siteLinks, "", status, original);
+                primaryLinkConfidence, siteLinks, "", status, original, link.groupLabel);
     }
 
     /** True when the link's host ends in one of the configured excluded (chrome) domains. */

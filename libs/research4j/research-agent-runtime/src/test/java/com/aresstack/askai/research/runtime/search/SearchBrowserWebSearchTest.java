@@ -82,6 +82,40 @@ public class SearchBrowserWebSearchTest {
                 Collections.<String>emptyList()), url -> false));
     }
 
+    private static SearchResultCandidate hitIn(String category, String id, String url) {
+        return new SearchResultCandidate(id, "s", url, url, id, "", "", 1, "", "", 1, 1,
+                Collections.emptyList(), "", com.aresstack.askai.browser.search.UrlResolutionStatus.DIRECT, "",
+                category);
+    }
+
+    /** Angelo 29.11.2026: a portal's hits in any number of categories are listed per category. */
+    @Test
+    public void hitsOfSeveralCategoriesAreListedPerCategoryInTheOrderTheyAppear() {
+        InitialSearchResult result = new InitialSearchResult(Arrays.asList(
+                hitIn("Dokumente", "merkblatt", "https://portal.example/d/1"),
+                hitIn("Formulare", "antrag", "https://portal.example/f/1"),
+                hitIn("Dokumente", "faq", "https://portal.example/d/2"),
+                hitIn("", "sonstiges", "https://portal.example/x"),
+                hitIn("Richtlinien", "richtlinie", "https://portal.example/r/1")), Collections.<String>emptyList(),
+                Collections.<SearchChallengeState>emptyList(), Collections.<String>emptyList());
+        assertEquals("Kategorie: Dokumente (2)\n"
+                        + "r1: merkblatt — https://portal.example/d/1\nr2: faq — https://portal.example/d/2\n"
+                        + "Kategorie: Formulare (1)\nr3: antrag — https://portal.example/f/1\n"
+                        + "Kategorie: Weitere Treffer (1)\nr4: sonstiges — https://portal.example/x\n"
+                        + "Kategorie: Richtlinien (1)\nr5: richtlinie — https://portal.example/r/1\n",
+                SearchBrowserWebSearch.render(result, url -> false));
+    }
+
+    @Test
+    public void hitsOfOneCategoryOnlyAreAPlainList() {
+        InitialSearchResult result = new InitialSearchResult(Arrays.asList(
+                hitIn("Suchergebnisse", "a", "https://portal.example/a"),
+                hitIn("Suchergebnisse", "b", "https://portal.example/b")), Collections.<String>emptyList(),
+                Collections.<SearchChallengeState>emptyList(), Collections.<String>emptyList());
+        assertEquals("r1: a — https://portal.example/a\nr2: b — https://portal.example/b\n",
+                SearchBrowserWebSearch.render(result, url -> false));
+    }
+
     @Test
     public void thePageEngineBrowserTakesPagesAndPauseFromTheChatsTable() {
         String page = "https://portal.example/suche?q={query}&a=1,2";
