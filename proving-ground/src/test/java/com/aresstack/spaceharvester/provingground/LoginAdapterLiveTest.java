@@ -628,6 +628,81 @@ class LoginAdapterLiveTest {
         assertEquals(1, play(cut, "formular", vault), "logged in once by the adapter");
     }
 
+    /**
+     * ADR 0050, step 5: a Gherkin test case on Cucumber-JVM. Its first line plays the recorded test case „Konto“ as a
+     * step, the other lines are Java steps of the project compiled at run time; the steps get the run's pages, logged
+     * in through the adapter, also a second role's page opened in the middle of a line, once each.
+     */
+    @Test
+    void aGherkinTestCaseRunsOnCucumberWithTheRunsLoggedInPages() throws Exception {
+        Path directory = data.resolve("tests");
+        TestProject recorded = project("sb", null);
+        java.nio.file.Files.writeString(directory.resolve("konto/formular.feature"), """
+                # language: de
+                Funktionalität: Formular
+
+                  Szenario: Notiz speichern
+                    Angenommen der Testfall "konto/konto" wurde abgespielt
+                    Wenn ich im Formular die Notiz "Hallo" speichere
+                    Dann steht "Gespeichert" unter dem Formular
+                    Und als pruefer steht "Angemeldet als pruefer.login" auf dem Konto
+                """);
+        java.nio.file.Files.createDirectories(directory.resolve(ProjectFile.STEPS_FOLDER));
+        java.nio.file.Files.writeString(ProjectFile.stepFile(directory, "Formular"), """
+                package schritte;
+
+                import com.aresstack.spaceharvester.provingground.gherkin.Browser;
+                import com.microsoft.playwright.Page;
+                import io.cucumber.java.de.Dann;
+                import io.cucumber.java.de.Wenn;
+
+                import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+
+                public class Formular {
+
+                    @Wenn("ich im Formular die Notiz {string} speichere")
+                    public void speichern(String notiz) {
+                        Page page = Browser.page();
+                        page.navigate(Browser.value("{{start}}formular"));
+                        page.getByLabel("Notiz").fill(notiz);
+                        page.getByText("Speichern").click();
+                    }
+
+                    @Dann("steht {string} unter dem Formular")
+                    public void gespeichert(String text) {
+                        assertThat(Browser.page().locator("#ok")).hasText(text);
+                    }
+
+                    @Dann("als {word} steht {string} auf dem Konto")
+                    public void konto(String rolle, String text) {
+                        Page page = Browser.page(rolle);
+                        page.navigate(Browser.value("{{start}}konto"));
+                        assertThat(page.locator("#status")).hasText(text);
+                    }
+                }
+                """);
+        TestSuite suite = recorded.suites().get(0);
+        TestProject project = new TestProject(recorded.name(), recorded.scope(), recorded.preconditions(),
+                recorded.users(), recorded.defaultUser(), List.of(TestSuite.of(suite.id(), suite.name(),
+                List.of(suite.cases().get(0), TestCaseEntry.of("formular", "Formular", "konto/konto.jsonl")
+                        .withFeatureFile("konto/formular.feature")))));
+        ProjectFile.write(project, directory);
+        ProjectRunResult result;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            result = new ProjectRunner().run(ProjectFile.read(directory), directory,
+                    user -> browser.browser().newContext(), vault(), RunOptions.defaults()
+                            .withActionTimeout(Duration.ofSeconds(5)).withLogin(fields())
+                            .withOnly(List.of("konto/formular")));
+        }
+        String report = result.render();
+        System.out.println(report);
+        assertTrue(result.passed(), report);
+        assertTrue(report.contains("Notiz speichern › Wenn ich im Formular die Notiz \"Hallo\" speichere"), report);
+        assertEquals(2, logins.get(), "sb by the recorded case, pruefer in the middle of a line, once each: "
+                + report);
+        assertFalse(report.contains("pw-sb") || report.contains("pw-pruefer"), report);
+    }
+
     /** Plays {@code cut} as the only case of a project as role sb; passes or fails the test, gives the logins. */
     private int play(TestCase cut, String id, Credentials vault) throws Exception {
         Path directory = data.resolve("schnitt-" + id);

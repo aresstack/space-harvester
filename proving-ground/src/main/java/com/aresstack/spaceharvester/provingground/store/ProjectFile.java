@@ -94,7 +94,7 @@ public final class ProjectFile {
      */
     public static TestCase readCase(Path directory, TestCaseEntry testCase) throws IOException {
         Path file = caseFile(directory, testCase);
-        if (testCase.java() && !Files.exists(file)) {
+        if ((testCase.java() || testCase.gherkin()) && !Files.exists(file)) {
             return new TestCase(testCase.name());
         }
         return TestCaseFile.read(file);
@@ -114,6 +114,69 @@ public final class ProjectFile {
         if (!file.startsWith(directory.normalize())) {
             throw new IOException("Testfall " + testCase.id() + ": Datei außerhalb des Projekts: "
                     + testCase.javaFile());
+        }
+        return file;
+    }
+
+    /** The Gherkin file of a Gherkin test case, {@code <suite>/<case>.feature}. */
+    public static String defaultFeatureFile(String suiteId, String caseId) {
+        return suiteId + "/" + caseId + ".feature";
+    }
+
+    /** The folder of the project's Gherkin steps (Java step definitions of cucumber-java, package {@code schritte}). */
+    public static final String STEPS_FOLDER = "schritte";
+
+    /** The Gherkin file of {@code testCase} in the project directory {@code directory}. */
+    public static Path featureFile(Path directory, TestCaseEntry testCase) throws IOException {
+        if (!testCase.gherkin()) {
+            throw new IOException("Testfall " + testCase.id() + " ist nicht in Gherkin geschrieben");
+        }
+        return inside(directory, testCase.featureFile(), testCase.id());
+    }
+
+    /** The Java sources of the project's Gherkin steps ({@link #STEPS_FOLDER}), sorted by file name; none if missing. */
+    public static List<String> readSteps(Path directory) throws IOException {
+        Path folder = directory.resolve(STEPS_FOLDER);
+        if (!Files.isDirectory(folder)) {
+            return List.of();
+        }
+        try (var files = Files.list(folder)) {
+            List<String> sources = new java.util.ArrayList<>();
+            for (Path file : files.filter(each -> each.getFileName().toString().endsWith(".java")).sorted().toList()) {
+                sources.add(Files.readString(file, StandardCharsets.UTF_8));
+            }
+            return sources;
+        }
+    }
+
+    /** The Java file of the step class {@code simpleName} in the project's steps folder. */
+    public static Path stepFile(Path directory, String simpleName) throws IOException {
+        return inside(directory, STEPS_FOLDER + "/" + simpleName + ".java", simpleName);
+    }
+
+    /** The Gherkin text of a Gherkin test case. */
+    public static String readFeature(Path directory, TestCaseEntry testCase) throws IOException {
+        return Files.readString(featureFile(directory, testCase), StandardCharsets.UTF_8);
+    }
+
+    /** Writes the Gherkin text of a Gherkin test case (its folder is created when missing). */
+    public static void writeFeature(Path directory, TestCaseEntry testCase, String text) throws IOException {
+        Path file = featureFile(directory, testCase);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+    }
+
+    /** Writes the step class {@code simpleName} (its folder is created when missing). */
+    public static void writeStep(Path directory, String simpleName, String source) throws IOException {
+        Path file = stepFile(directory, simpleName);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source, StandardCharsets.UTF_8);
+    }
+
+    private static Path inside(Path directory, String relative, String what) throws IOException {
+        Path file = directory.resolve(relative).normalize();
+        if (!file.startsWith(directory.normalize())) {
+            throw new IOException(what + ": Datei außerhalb des Projekts: " + relative);
         }
         return file;
     }
@@ -228,6 +291,9 @@ public final class ProjectFile {
         if (testCase.java()) {
             entry.addProperty("javaFile", testCase.javaFile());
         }
+        if (testCase.gherkin()) {
+            entry.addProperty("featureFile", testCase.featureFile());
+        }
         putScope(entry, testCase.scope());
         putList(entry, "preconditions", testCase.preconditions());
         if (!testCase.steps().isEmpty()) {
@@ -336,7 +402,7 @@ public final class ProjectFile {
         }
         return new TestCaseEntry(string(json, "id"), string(json, "name"), string(json, "file"), string(json, "user"),
                 scope(json), strings(json, "preconditions"), steps, string(json, "description"),
-                string(json, "javaFile"));
+                string(json, "javaFile"), string(json, "featureFile"));
     }
 
     private static Scope scope(JsonObject json) {

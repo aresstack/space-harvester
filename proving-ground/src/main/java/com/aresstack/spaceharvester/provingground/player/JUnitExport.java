@@ -204,7 +204,7 @@ public final class JUnitExport {
         }
         String browserType = launch.firefox() ? "firefox" : "chromium";
         String source = TEMPLATE.formatted(testCase.name().replace("*/", "* /"), className, browserType,
-                launchOptions(launch), indent(start + steps, "      "), browserType);
+                launchOptions(launch), indent(start + steps, "      "), browserType, VALUES);
         List<Integer> stepLines = new ArrayList<>(java.util.Collections.nCopies(testCase.size(), 0));
         return new Result(className, lines(source, stepLines), notExported, stepLines);
     }
@@ -352,6 +352,83 @@ public final class JUnitExport {
     private static final java.util.regex.Pattern OTHER_FUNCTION =
             java.util.regex.Pattern.compile("\\{\\{\\s*(js|text|url|title)\\s*\\(");
 
+    /**
+     * How an exported test reads its values without Space Harvester (JUnit export and the Cucumber package): {{...}}
+     * of {@code user} from environment variables, one-time codes with googleauth. Static members of the class body.
+     */
+    public static final String VALUES = """
+              private static final Pattern OTP = Pattern.compile("otp\\\\(\\\\s*(?:'([^']*)'|\\"([^\\"]*)\\")?\\\\s*\\\\)");
+
+              private static String value(String name, String user) {
+                Matcher otp = OTP.matcher(name);
+                if (otp.matches()) {
+                  String other = otp.group(1) != null ? otp.group(1) : otp.group(2);
+                  return totp(environment((other != null && !other.isBlank() ? other : user) + "_OTP", name));
+                }
+                if (name.equals("user")) {
+                  return Objects.requireNonNull(user, "{{user}}: Schritt ohne Benutzer");
+                }
+                if (name.equals("user.login")) {
+                  return environment(user + "_LOGIN", name);
+                }
+                return environment(user != null && name.startsWith("secret.") ? user + "_" + name : name, name);
+              }
+
+              private static String environment(String key, String name) {
+                String variable = key.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "_");
+                String value = System.getenv(variable);
+                if (value == null) {
+                  throw new IllegalStateException("Umgebungsvariable " + variable + " fehlt (für {{" + name + "}})");
+                }
+                return value;
+              }
+
+              /** Einmalcode zur jetzigen Zeit mit googleauth (wie TotpService in WD4J); otpauth://-Adressen mit digits, period, algorithm. */
+              private static String totp(String secretOrUri) {
+                String secret = secretOrUri.trim();
+                int digits = 6;
+                int period = 30;
+                String algorithm = "SHA1";
+                if (secret.toLowerCase(Locale.ROOT).startsWith("otpauth://")) {
+                  String query = java.net.URI.create(secret).getRawQuery();
+                  secret = "";
+                  for (String pair : query == null ? new String[0] : query.split("&")) {
+                    int equals = pair.indexOf('=');
+                    if (equals < 0) {
+                      continue;
+                    }
+                    String key = pair.substring(0, equals).toLowerCase(Locale.ROOT);
+                    String value = java.net.URLDecoder.decode(pair.substring(equals + 1), java.nio.charset.StandardCharsets.UTF_8);
+                    switch (key) {
+                      case "secret" -> secret = value;
+                      case "digits" -> digits = Integer.parseInt(value);
+                      case "period" -> period = Integer.parseInt(value);
+                      case "algorithm" -> algorithm = value.toUpperCase(Locale.ROOT);
+                      default -> { }
+                    }
+                  }
+                }
+                String clean = secret.replace(" ", "").replace("-", "").replace("=", "").toUpperCase(Locale.ROOT);
+                if (clean.isEmpty() || !clean.matches("[A-Z2-7]+")) {
+                  throw new IllegalArgumentException("OTP-Geheimnis ist kein Base32");
+                }
+                HmacHashFunction function = switch (algorithm) {
+                  case "SHA1" -> HmacHashFunction.HmacSHA1;
+                  case "SHA256" -> HmacHashFunction.HmacSHA256;
+                  case "SHA512" -> HmacHashFunction.HmacSHA512;
+                  default -> throw new IllegalArgumentException("OTP-Verfahren nicht unterstützt: " + algorithm);
+                };
+                GoogleAuthenticator authenticator = new GoogleAuthenticator(new GoogleAuthenticatorConfig
+                    .GoogleAuthenticatorConfigBuilder()
+                    .setCodeDigits(digits)
+                    .setTimeStepSizeInMillis(TimeUnit.SECONDS.toMillis(period))
+                    .setHmacHashFunction(function)
+                    .build());
+                // googleauth gibt eine Zahl zurück; führende Nullen gehören zum Code
+                return String.format("%0" + digits + "d", authenticator.getTotpPassword(clean));
+              }
+            """;
+
     private static final String TEMPLATE = """
             import com.microsoft.playwright.*;
             import com.microsoft.playwright.options.*;
@@ -431,8 +508,6 @@ public final class JUnitExport {
                 }
               }
 
-              private static final Pattern OTP = Pattern.compile("otp\\\\(\\\\s*(?:'([^']*)'|\\"([^\\"]*)\\")?\\\\s*\\\\)");
-
               /**
                * Wer den Test startet, kann die Werte selbst liefern: {{...}}-Text und Benutzer → Wert. Space Harvester
                * setzt das, wenn es den Test ausführt (Benutzer, Passwörter und Einmalcodes aus seiner KeePass-Anbindung);
@@ -483,80 +558,12 @@ public final class JUnitExport {
                   if (close < 0) {
                     return result.append(text.substring(at)).toString();
                   }
-                  result.append(text, at, open).append(value(text.substring(open + 2, close).strip()));
+                  result.append(text, at, open).append(value(text.substring(open + 2, close).strip(), user));
                   at = close + 2;
                 }
               }
 
-              private String value(String name) {
-                Matcher otp = OTP.matcher(name);
-                if (otp.matches()) {
-                  String other = otp.group(1) != null ? otp.group(1) : otp.group(2);
-                  return totp(environment((other != null && !other.isBlank() ? other : user) + "_OTP", name));
-                }
-                if (name.equals("user")) {
-                  return Objects.requireNonNull(user, "{{user}}: Schritt ohne Benutzer");
-                }
-                if (name.equals("user.login")) {
-                  return environment(user + "_LOGIN", name);
-                }
-                return environment(user != null && name.startsWith("secret.") ? user + "_" + name : name, name);
-              }
-
-              private static String environment(String key, String name) {
-                String variable = key.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "_");
-                String value = System.getenv(variable);
-                if (value == null) {
-                  throw new IllegalStateException("Umgebungsvariable " + variable + " fehlt (für {{" + name + "}})");
-                }
-                return value;
-              }
-
-              /** Einmalcode zur jetzigen Zeit mit googleauth (wie TotpService in WD4J); otpauth://-Adressen mit digits, period, algorithm. */
-              private static String totp(String secretOrUri) {
-                String secret = secretOrUri.trim();
-                int digits = 6;
-                int period = 30;
-                String algorithm = "SHA1";
-                if (secret.toLowerCase(Locale.ROOT).startsWith("otpauth://")) {
-                  String query = java.net.URI.create(secret).getRawQuery();
-                  secret = "";
-                  for (String pair : query == null ? new String[0] : query.split("&")) {
-                    int equals = pair.indexOf('=');
-                    if (equals < 0) {
-                      continue;
-                    }
-                    String key = pair.substring(0, equals).toLowerCase(Locale.ROOT);
-                    String value = java.net.URLDecoder.decode(pair.substring(equals + 1), java.nio.charset.StandardCharsets.UTF_8);
-                    switch (key) {
-                      case "secret" -> secret = value;
-                      case "digits" -> digits = Integer.parseInt(value);
-                      case "period" -> period = Integer.parseInt(value);
-                      case "algorithm" -> algorithm = value.toUpperCase(Locale.ROOT);
-                      default -> { }
-                    }
-                  }
-                }
-                String clean = secret.replace(" ", "").replace("-", "").replace("=", "").toUpperCase(Locale.ROOT);
-                if (clean.isEmpty() || !clean.matches("[A-Z2-7]+")) {
-                  throw new IllegalArgumentException("OTP-Geheimnis ist kein Base32");
-                }
-                HmacHashFunction function = switch (algorithm) {
-                  case "SHA1" -> HmacHashFunction.HmacSHA1;
-                  case "SHA256" -> HmacHashFunction.HmacSHA256;
-                  case "SHA512" -> HmacHashFunction.HmacSHA512;
-                  default -> throw new IllegalArgumentException("OTP-Verfahren nicht unterstützt: " + algorithm);
-                };
-                GoogleAuthenticator authenticator = new GoogleAuthenticator(new GoogleAuthenticatorConfig
-                    .GoogleAuthenticatorConfigBuilder()
-                    .setCodeDigits(digits)
-                    .setTimeStepSizeInMillis(TimeUnit.SECONDS.toMillis(period))
-                    .setHmacHashFunction(function)
-                    .build());
-                // googleauth gibt eine Zahl zurück; führende Nullen gehören zum Code
-                return String.format("%%0" + digits + "d", authenticator.getTotpPassword(clean));
-              }
-            }
+            %s}
             """;
 
     private static String launchOptions(Launch launch) {

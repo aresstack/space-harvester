@@ -1,0 +1,19 @@
+package com.aresstack.spaceharvester.provingground.gherkin;
+
+import io.cucumber.java.After;
+import io.cucumber.java.Before;
+import io.cucumber.java.Scenario;
+
+/** Aus Proving Ground exportiert: öffnet den Browser vor jedem Szenario und schließt ihn danach. */
+public class Ablauf {
+
+  @Before
+  public void browserOeffnen(Scenario scenario) throws java.io.IOException {
+    Browser.open(scenario.getUri());
+  }
+
+  @After
+  public void browserSchliessen() throws java.io.IOException {
+    Browser.close();
+  }
+}
