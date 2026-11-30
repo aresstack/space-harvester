@@ -1164,13 +1164,13 @@ public final class ActivitiesView implements View {
             }
         }
         // Nur die Fehlschläge des jüngsten Laufs: so viele, wie er zählt, die neuesten (nach ↻ zählen frühere nicht).
-        List<Note> current = failures.subList(Math.max(0, failures.size() - (int) Math.min(p.failed(),
+        List<Note> latest = failures.subList(Math.max(0, failures.size() - (int) Math.min(p.failed(),
                 failures.size())), failures.size());
-        for (Note note : current.subList(0, Math.min(FAILURES_SHOWN, current.size()))) {
+        for (Note note : latest.subList(0, Math.min(FAILURES_SHOWN, latest.size()))) {
             facts.add(FAILURE_LABEL, note.text(), Comic.RED);
         }
-        if (current.size() > FAILURES_SHOWN) {
-            facts.add(FAILURE_LABEL, "und " + (current.size() - FAILURES_SHOWN) + " weitere in der Diagnose",
+        if (latest.size() > FAILURES_SHOWN) {
+            facts.add(FAILURE_LABEL, "und " + (latest.size() - FAILURES_SHOWN) + " weitere in der Diagnose",
                     Comic.RED);
         }
         facts.add("Auftrags-ID", status.id());
