@@ -177,6 +177,7 @@ class BottomFollowTest {
                 chat.status.setText("Werkzeug läuft\nnoch eine Zeile");
                 chat.layOut();
             });
+            SwingUtilities.invokeAndWait(() -> { }); // DefaultCaret rollt erst im nächsten Durchlauf
             assertTrue(chat.bar().getValue() > 0, "die Schreibmarke rollt den ungeschützten Verlauf");
         } finally {
             SwingUtilities.invokeAndWait(chat.tool::stopAnimation);
@@ -195,6 +196,42 @@ class BottomFollowTest {
             SwingUtilities.invokeAndWait(() -> BottomFollow.deliberately(() -> chat.status.scrollRectToVisible(
                     new java.awt.Rectangle(0, 0, 1, chat.status.getHeight()))));
             assertTrue(chat.bar().getValue() > 0);
+        } finally {
+            SwingUtilities.invokeAndWait(chat.tool::stopAnimation);
+        }
+    }
+
+    /**
+     * Bewegt der Nutzer selbst die Schreibmarke in einer Blase (Strg+Ende, Markieren), rollt der Verlauf mit, obwohl
+     * {@code DefaultCaret} erst im nächsten Durchlauf des EDT rollt (Codex-Befund zu #1905).
+     */
+    @Test
+    void theUsersOwnCaretMovesStillScrollTheTranscript() throws Exception {
+        Transcript chat = transcript(true);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                chat.status.setText("Zeile\n".repeat(40));
+                chat.status.setCaretPosition(0);
+                chat.layOut();
+                chat.scroll.getViewport().setViewPosition(new java.awt.Point(0, 0));
+                chat.status.addMouseListener(new java.awt.event.MouseAdapter() {
+                    @Override
+                    public void mouseClicked(java.awt.event.MouseEvent event) {
+                        chat.status.setCaretPosition(chat.status.getDocument().getLength());
+                    }
+                });
+            });
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.MouseEvent(
+                    chat.status, java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 1, 1, 1,
+                    false, java.awt.event.MouseEvent.BUTTON1));
+            SwingUtilities.invokeAndWait(() -> { });
+            SwingUtilities.invokeAndWait(() -> { });
+            assertTrue(chat.bar().getValue() > 0, "die Schreibmarke des Nutzers rollt den Verlauf");
+            // Danach gilt die Merkmarke nicht mehr: Text, der per invokeLater kommt, rollt wieder nicht.
+            SwingUtilities.invokeAndWait(() -> chat.scroll.getViewport().setViewPosition(new java.awt.Point(0, 0)));
+            SwingUtilities.invokeAndWait(() -> chat.status.setText("Zeile\n".repeat(41)));
+            SwingUtilities.invokeAndWait(() -> { });
+            assertEquals(0, chat.bar().getValue(), "Streaming rollt nicht");
         } finally {
             SwingUtilities.invokeAndWait(chat.tool::stopAnimation);
         }

@@ -146,12 +146,90 @@ public final class BottomFollow {
      * Sichtfenster, das nur rollt, wenn der Nutzer es will. Programmatisches Rollen über {@code setViewPosition} (die
      * Bildlaufleiste, {@link #follow()}, das Klemmen beim Kürzerwerden) bleibt unberührt; abgewiesen wird nur
      * {@code scrollRectToVisible} aus den Inhalten, wenn es nicht aus einer Eingabe des Nutzers stammt.
+     *
+     * <p>{@code DefaultCaret} rollt zur Schreibmarke erst im nächsten Durchlauf des EDT ({@code invokeLater}); dann
+     * wird kein Eingabeereignis mehr verarbeitet. Deshalb merkt sich das Sichtfenster, wenn eine Schreibmarke im
+     * Verlauf durch den Nutzer wandert (Tasten wie Strg+Ende, Markieren mit Umschalt oder gedrückter Maus), und lässt
+     * das darauf folgende Rollen zu. Die Merkmarke fällt gleich nach diesem Rollen weg.</p>
      */
     private static final class UserOnlyViewport extends JViewport {
+
+        private boolean userCaret;
+        private boolean pressed;
+        private final javax.swing.event.CaretListener carets = event -> {
+            if (pressed || userScroll()) {
+                userCaret = true;
+                // DefaultCaret meldet die Bewegung, bevor es sein Rollen einreiht (changeCaretPosition); der zweite
+                // Durchlauf steht also sicher hinter diesem Rollen, danach gilt die Marke nicht mehr.
+                SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> userCaret = false));
+            }
+        };
+        private final java.awt.event.MouseListener mouse = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent event) {
+                pressed = true;
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent event) {
+                pressed = false;
+            }
+        };
+        private final java.awt.event.ContainerListener tree = new java.awt.event.ContainerListener() {
+            @Override
+            public void componentAdded(java.awt.event.ContainerEvent event) {
+                watch(event.getChild());
+            }
+
+            @Override
+            public void componentRemoved(java.awt.event.ContainerEvent event) {
+                unwatch(event.getChild());
+            }
+        };
+
+        @Override
+        public void setView(Component view) {
+            Component old = getView();
+            if (old != null) {
+                unwatch(old);
+            }
+            super.setView(view);
+            if (view != null) {
+                watch(view);
+            }
+        }
+
         @Override
         public void scrollRectToVisible(Rectangle contentRect) {
-            if (userScroll()) {
+            if (userCaret || userScroll()) {
                 super.scrollRectToVisible(contentRect);
+            }
+        }
+
+        private void watch(Component component) {
+            unwatch(component);
+            if (component instanceof javax.swing.text.JTextComponent text) {
+                text.addCaretListener(carets);
+                text.addMouseListener(mouse);
+            }
+            if (component instanceof java.awt.Container container) {
+                container.addContainerListener(tree);
+                for (Component child : container.getComponents()) {
+                    watch(child);
+                }
+            }
+        }
+
+        private void unwatch(Component component) {
+            if (component instanceof javax.swing.text.JTextComponent text) {
+                text.removeCaretListener(carets);
+                text.removeMouseListener(mouse);
+            }
+            if (component instanceof java.awt.Container container) {
+                container.removeContainerListener(tree);
+                for (Component child : container.getComponents()) {
+                    unwatch(child);
+                }
             }
         }
     }
