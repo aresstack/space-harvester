@@ -211,6 +211,79 @@ class ChatWebBrowserFirefoxLiveTest {
         }
     }
 
+    /**
+     * Angelo 30.11.2026: Mit „Browserfenster wiederverwenden“ bleibt der Browser zwischen den Antworten offen (die zweite
+     * Frage startet keinen neuen); ist er inzwischen beendet, startet er beim nächsten Schritt einfach neu.
+     */
+    @Test
+    void aReusedBrowserStaysOpenBetweenAnswersAndStartsAgainAfterItEnded() throws Exception {
+        String channel = System.getenv(CHANNEL_ENV);
+        assumeTrue(channel != null && !channel.isBlank(), "ohne " + CHANNEL_ENV + " übersprungen");
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        server.createContext("/", exchange -> respond(exchange, "<html><head><title>Seite</title></head><body><p>"
+                + "Inhalt " + exchange.getRequestURI().getPath() + "</p></body></html>"));
+        server.start();
+        Map<String, String> values = new HashMap<>();
+        BrowserSettings settings = new BrowserSettings(new BrowserSettings.Store() {
+            @Override
+            public synchronized String get(String key) {
+                return values.get(key);
+            }
+
+            @Override
+            public synchronized void putAll(Map<String, String> changes) {
+                values.putAll(changes);
+            }
+        });
+        settings.saveChannel(channel);
+        String executable = System.getenv(EXECUTABLE_ENV);
+        if (executable != null && !executable.isBlank()) {
+            settings.saveExecutable(channel, executable);
+        }
+        settings.saveReuseBrowser(true);
+        ChatWebBrowser browser = ChatWebBrowser.start(data, settings);
+        assertThat(browser).as(ChatWebBrowser.unavailable()).isNotNull();
+        ApprovalPromptPort approve = (request, timeout) -> ApprovalDecision.of(request,
+                ApprovalDecision.Outcome.APPROVED);
+        BrowserChatTools tools = new BrowserChatTools(browser.tools("chat-3"), call -> browser.asking(approve, call));
+        JsonMapper json = JsonMapper.builder().build();
+        ExecutorService round = Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "chat-tool");
+            thread.setDaemon(true);
+            return thread;
+        });
+        int before = com.aresstack.spaceharvester.browser.runtime.BrowserRuntime.launches();
+        try {
+            for (String path : new String[]{"/erste", "/zweite"}) {
+                long turn = browser.beginTurn("chat-3", progress -> { });
+                String page = await("browser_navigate", round.submit(() -> tools.run("browser_navigate",
+                        json.readTree("{\"url\":\"" + base + path + "\"}"))));
+                browser.endTurn("chat-3", turn);
+                assertThat(page).contains("Inhalt " + path);
+            }
+            assertThat(com.aresstack.spaceharvester.browser.runtime.BrowserRuntime.launches() - before)
+                    .as("zwei Antworten, ein Browserstart").isEqualTo(1);
+
+            // Der Browser endet zwischen zwei Antworten (wie nach einem Absturz oder Schließen des Fensters).
+            long turn = browser.beginTurn("chat-3", progress -> { });
+            await("browser_close", round.submit(() -> tools.run("browser_close", json.readTree("{}"))));
+            browser.endTurn("chat-3", turn);
+            long next = browser.beginTurn("chat-3", progress -> { });
+            String again = await("browser_navigate", round.submit(() -> tools.run("browser_navigate",
+                    json.readTree("{\"url\":\"" + base + "/dritte\"}"))));
+            browser.endTurn("chat-3", next);
+
+            assertThat(again).as("startet ohne Fehler neu").contains("Inhalt /dritte");
+            assertThat(com.aresstack.spaceharvester.browser.runtime.BrowserRuntime.launches() - before)
+                    .as("nach dem Ende ein neuer Start").isEqualTo(2);
+        } finally {
+            browser.shutdown();
+            round.shutdownNow();
+            server.stop(0);
+        }
+    }
+
     private static String await(String call, Future<String> result) throws Exception {
         try {
             String text = result.get(CALL_SECONDS, TimeUnit.SECONDS);

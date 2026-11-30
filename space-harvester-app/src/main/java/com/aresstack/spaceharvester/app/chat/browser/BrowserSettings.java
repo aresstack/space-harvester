@@ -191,6 +191,36 @@ public final class BrowserSettings implements BrowserPolicyStore, ChangeApproval
         store.putAll(values);
     }
 
+    /**
+     * Ob der Browser des Chats nach einer Antwort offen bleibt und die nächste Frage ihn wiederverwendet (Angelo
+     * 30.11.2026); ist er inzwischen beendet oder abgestürzt, startet er beim nächsten Schritt neu. Vorgabe: aus, er
+     * schließt nach jeder Antwort wie bisher.
+     */
+    static final String REUSE_KEY = "browser.reuse";
+
+    /** Ob der Browser des Chats ohne Fenster startet (Angelo 30.11.2026). Vorgabe: aus, mit Fenster wie bisher. */
+    static final String HEADLESS_KEY = "browser.headless";
+
+    /** Ob der Browser des Chats zwischen den Antworten offen bleibt. */
+    public synchronized boolean reuseBrowser() {
+        return "true".equals(store.get(REUSE_KEY));
+    }
+
+    /** Speichert, ob der Browser des Chats zwischen den Antworten offen bleibt. */
+    public synchronized void saveReuseBrowser(boolean reuse) {
+        store.putAll(Map.of(REUSE_KEY, String.valueOf(reuse)));
+    }
+
+    /** Ob der Browser des Chats ohne Fenster startet; gilt ab seinem nächsten Start. */
+    public synchronized boolean headless() {
+        return "true".equals(store.get(HEADLESS_KEY));
+    }
+
+    /** Speichert, ob der Browser des Chats ohne Fenster startet. */
+    public synchronized void saveHeadless(boolean headless) {
+        store.putAll(Map.of(HEADLESS_KEY, String.valueOf(headless)));
+    }
+
     /** Der Browser des Chats (ADR 0046, research4j#1): firefox (Vorgabe), msedge, chrome oder camoufox. */
     static final String CHANNEL_KEY = "browser.channel";
     /**

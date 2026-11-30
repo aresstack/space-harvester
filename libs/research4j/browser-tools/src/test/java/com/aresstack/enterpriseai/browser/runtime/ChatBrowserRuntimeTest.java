@@ -221,6 +221,33 @@ public class ChatBrowserRuntimeTest {
         assertTrue(engine.starts.isEmpty());
     }
 
+    /** Angelo 30.11.2026: the pages of one batch are admitted together, so the user is asked once for all. */
+    @Test
+    public void openManyAdmitsAllPagesOfTheBatchTogether() throws Exception {
+        final List<List<String>> batches = new java.util.concurrent.CopyOnWriteArrayList<List<String>>();
+        BrowserAccessGuard guard = new BrowserAccessGuard() {
+            @Override
+            public void admit(com.aresstack.enterpriseai.astu.chat.ChatConversationId chat, String url) {
+            }
+
+            @Override
+            public java.util.Map<String, BrowserException> admitAll(
+                    com.aresstack.enterpriseai.astu.chat.ChatConversationId chat, List<String> urls) {
+                batches.add(new java.util.ArrayList<String>(urls));
+                return BrowserAccessGuard.super.admitAll(chat, urls);
+            }
+        };
+        ChatBrowser browser = new ChatBrowserRuntime(engine, new BrowserProfileStore(folder.getRoot().toPath()),
+                guard).browserOf(chatA);
+        browser.navigate(null, "https://start.example/");
+
+        browser.openMany(Arrays.asList("https://a.example/1", "https://b.example/2", "https://a.example/1#top",
+                "ftp://c.example/", "https://c.example/3"), 2, 0);
+
+        assertEquals("one batch with every usable address once", java.util.Collections.singletonList(Arrays.asList(
+                "https://a.example/1", "https://b.example/2", "https://c.example/3")), batches);
+    }
+
     @Test
     public void openManyLoadsInWavesAdmitsEachHostOnceAndClosesItsTabs() throws Exception {
         final List<String> admitted = new java.util.concurrent.CopyOnWriteArrayList<String>();

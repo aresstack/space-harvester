@@ -17,13 +17,13 @@ import java.nio.file.Path;
 public final class PlaywrightChatEngine implements BrowserEngine {
 
     private final BrowserLauncher launcher;
-    private final boolean headless;
+    private final java.util.function.BooleanSupplier headless;
     private final long navigationTimeoutMillis;
     private final com.aresstack.askai.browser.search.LegacyBrowserSearchSettings searchSettings;
 
     /**
      * @param launcher                the host's browser runtime
-     * @param headless                run without a window (tests only; the chat browser is visible)
+     * @param headless                run without a window (fixed for every start)
      * @param navigationTimeoutMillis how long one navigation may take
      */
     public PlaywrightChatEngine(BrowserLauncher launcher, boolean headless, long navigationTimeoutMillis) {
@@ -36,6 +36,19 @@ public final class PlaywrightChatEngine implements BrowserEngine {
      */
     public PlaywrightChatEngine(BrowserLauncher launcher, boolean headless, long navigationTimeoutMillis,
                                 com.aresstack.askai.browser.search.LegacyBrowserSearchSettings searchSettings) {
+        this(launcher, () -> headless, navigationTimeoutMillis, searchSettings);
+    }
+
+    /**
+     * @param headless asked before every start (a host setting, Angelo 30.11.2026): a browser that is already running
+     *                 keeps its mode until it is started again
+     */
+    public PlaywrightChatEngine(BrowserLauncher launcher, java.util.function.BooleanSupplier headless,
+                                long navigationTimeoutMillis,
+                                com.aresstack.askai.browser.search.LegacyBrowserSearchSettings searchSettings) {
+        if (headless == null) {
+            throw new IllegalArgumentException("headless must not be null");
+        }
         if (launcher == null) {
             throw new IllegalArgumentException("a browser launcher is required");
         }
@@ -74,7 +87,7 @@ public final class PlaywrightChatEngine implements BrowserEngine {
             actor = BrowserSessionActor.start(() -> {
                 Playwright4jDriver driver;
                 try {
-                    driver = Playwright4jDriver.launchForChat(launcher, headless, timeout, profileKey,
+                    driver = Playwright4jDriver.launchForChat(launcher, headless.getAsBoolean(), timeout, profileKey,
                             searchSettings.consent, searchSettings.captcha);
                 } catch (com.aresstack.askai.browser.BrowserException e) {
                     throw new IllegalStateException(e.getMessage(), e);

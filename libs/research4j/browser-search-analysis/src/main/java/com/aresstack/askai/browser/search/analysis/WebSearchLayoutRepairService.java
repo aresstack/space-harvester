@@ -238,6 +238,8 @@ public final class WebSearchLayoutRepairService {
                 for (SearchResultCandidate candidate : result.candidates) {
                     if (seenTargets.add(candidate.navigationUrl())) {
                         merged.add(candidate);
+                    } else if (!candidate.category.isEmpty()) {
+                        fileUnderCategory(merged, candidate);
                     }
                 }
                 continue;
@@ -332,5 +334,21 @@ public final class WebSearchLayoutRepairService {
     private static SearchLayoutRepairResult rejected(SearchLayoutRepairStatus status, String reason) {
         return new SearchLayoutRepairResult(status,
                 Collections.<SearchResultCandidate>emptyList(), Collections.singletonList(reason));
+    }
+
+    /**
+     * A hit read again on a page that names its category (a portal's category tab after its "all" page, Angelo
+     * 29.11.2026): the hit kept from the first read takes that category when it had none.
+     */
+    static void fileUnderCategory(List<SearchResultCandidate> merged, SearchResultCandidate again) {
+        for (int i = 0; i < merged.size(); i++) {
+            SearchResultCandidate kept = merged.get(i);
+            if (kept.navigationUrl().equals(again.navigationUrl())) {
+                if (kept.category.isEmpty()) {
+                    merged.set(i, kept.inCategory(again.category));
+                }
+                return;
+            }
+        }
     }
 }

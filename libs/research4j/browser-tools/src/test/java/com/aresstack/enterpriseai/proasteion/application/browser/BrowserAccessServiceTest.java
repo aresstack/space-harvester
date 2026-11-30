@@ -162,6 +162,41 @@ public class BrowserAccessServiceTest {
                 BrowserAccessService.policyOf(blacklistMode).decide("https://public.example/"));
     }
 
+    /** Angelo 30.11.2026: several pages opened together ask ONCE for all unknown sites, naming every address. */
+    @Test
+    public void severalPagesAskOnceForAllUnknownSites() {
+        BrowserAccessService service = service(config(false, "intranet.example", null),
+                ApprovalDecision.Outcome.APPROVED_ALWAYS);
+
+        java.util.Map<String, BrowserException> decisions = service.admitAll(chat, Arrays.asList(
+                "https://intranet.example/a", "https://one.example/x", "https://two.example/y",
+                "https://one.example/z"));
+
+        assertEquals(1, asked.size());
+        assertFalse(asked.get(0).offersAlwaysForbid());
+        String question = asked.get(0).target().description();
+        assertTrue(question, question.startsWith("2 Websites möchten geöffnet werden"));
+        assertTrue(question, question.contains("one.example: https://one.example/x, https://one.example/z")
+                && question.contains("two.example: https://two.example/y"));
+        assertFalse("the whitelisted site is not asked about", question.contains("intranet.example"));
+        for (BrowserException refused : decisions.values()) {
+            assertEquals(null, refused);
+        }
+        assertEquals(Arrays.asList("one.example", "two.example"), allowed);
+    }
+
+    @Test
+    public void aRefusalOfTheOneQuestionRefusesAllItsSitesButNotTheAllowedOnes() {
+        java.util.Map<String, BrowserException> decisions = service(config(false, "intranet.example", null),
+                ApprovalDecision.Outcome.REJECTED).admitAll(chat, Arrays.asList("https://intranet.example/a",
+                "https://one.example/x", "https://two.example/y"));
+
+        assertEquals(1, asked.size());
+        assertEquals(null, decisions.get("https://intranet.example/a"));
+        assertEquals(BrowserException.Kind.BLOCKED, decisions.get("https://one.example/x").kind());
+        assertEquals(BrowserException.Kind.BLOCKED, decisions.get("https://two.example/y").kind());
+    }
+
     @Test
     public void refusesOnlyWhatTheBlockListRefusesAndNeverAsks() {
         // The blacklist applies in its mode (allow by default); a whitelist mode asks instead of refusing.

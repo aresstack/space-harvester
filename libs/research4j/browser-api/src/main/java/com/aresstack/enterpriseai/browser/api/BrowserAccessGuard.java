@@ -24,6 +24,37 @@ public interface BrowserAccessGuard {
         return false;
     }
 
+    /**
+     * Admits several addresses that are opened together ({@code browser_open_many}): an implementation that asks the
+     * user asks ONCE for all unknown sites (Angelo 30.11.2026), not once per site. Returns, per address in the given
+     * order, {@code null} when it may be opened, else the refusal. By default every address is admitted on its own.
+     */
+    default java.util.Map<String, BrowserException> admitAll(ChatConversationId chat, java.util.List<String> urls) {
+        java.util.Map<String, BrowserException> decisions = new java.util.LinkedHashMap<String, BrowserException>();
+        java.util.Map<String, BrowserException> byHost = new java.util.HashMap<String, BrowserException>();
+        for (String url : urls) {
+            if (decisions.containsKey(url)) {
+                continue;
+            }
+            String host = BrowserAccessPolicy.hostOf(url);
+            if (host != null && byHost.containsKey(host)) {
+                decisions.put(url, byHost.get(host)); // one decision per site
+                continue;
+            }
+            BrowserException refused = null;
+            try {
+                admit(chat, url);
+            } catch (BrowserException e) {
+                refused = e;
+            }
+            decisions.put(url, refused);
+            if (host != null) {
+                byHost.put(host, refused);
+            }
+        }
+        return decisions;
+    }
+
     /** A guard that admits every address. */
     static BrowserAccessGuard allowAll() {
         return (chat, url) -> { };

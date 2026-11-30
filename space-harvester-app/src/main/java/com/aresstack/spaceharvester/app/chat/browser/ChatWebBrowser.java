@@ -112,8 +112,9 @@ public final class ChatWebBrowser {
         AtomicReference<ChatWebBrowser> built = new AtomicReference<>();
         SearchBrowserWebSearch webSearch = new SearchBrowserWebSearch(launcher, () -> !settings.searchWindowShown(),
                 LegacyBrowserSearchDefaults::create, chat -> built.get().engines(chat));
-        ChatBrowserRuntime runtime = new ChatBrowserRuntime(new PlaywrightChatEngine(launcher, false,
-                timeouts.get(AppTimeouts.Value.BROWSER_NAVIGATION).toMillis()),
+        // Mit oder ohne Fenster fragt die Einstellung vor jedem Start (Vorgabe: mit Fenster).
+        ChatBrowserRuntime runtime = new ChatBrowserRuntime(new PlaywrightChatEngine(launcher, settings::headless,
+                timeouts.get(AppTimeouts.Value.BROWSER_NAVIGATION).toMillis(), null),
                 new BrowserProfileStore(dataDirectory.resolve(PROFILES_DIRECTORY)), guard, webSearch);
         ChatWebBrowser browser = new ChatWebBrowser(runtime, guard, settings);
         browser.webSearch = webSearch;
@@ -297,7 +298,9 @@ public final class ChatWebBrowser {
 
     /**
      * Beendet die Aufzeichnung und schließt den Browser des Chats wie im Enterprise AI Client nach jeder Antwort,
-     * außer ein Werkzeug hält ihn offen (Anmeldung, Captcha). Das Profil bleibt. Hat im Chat inzwischen ein neuer
+     * außer ein Werkzeug hält ihn offen (Anmeldung, Captcha) oder „Browserfenster wiederverwenden“ ist an; dann bleibt
+     * er für die nächste Frage offen, und ein inzwischen beendeter oder abgestürzter Browser startet beim nächsten
+     * Schritt neu. Das Profil bleibt. Hat im Chat inzwischen ein neuer
      * Turn begonnen ({@code turn} ist nicht mehr der jüngste), bleibt alles, wie es ist, und es kommt {@code null}.
      */
     public synchronized WebExplorationProgress endTurn(String chatId, long turn) {
@@ -307,7 +310,7 @@ public final class ChatWebBrowser {
         }
         turns.remove(chat);
         WebExplorationProgress last = tools.endTurn(chat);
-        if (!tools.keepsBrowserOpen(chat)) {
+        if (!tools.keepsBrowserOpen(chat) && !settings.reuseBrowser()) {
             try {
                 browsers.browserOf(chat).closeBrowser();
             } catch (RuntimeException failed) {

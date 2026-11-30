@@ -337,4 +337,43 @@ final class SearchPageGuards {
         }
         return sb.append(']').toString();
     }
+
+    /** The attribute that marks the controls of collapsed groups for {@link PlaywrightDriver#markCollapsedGroups()}. */
+    static final String EXPAND_MARK = "data-research4j-expand";
+
+    /**
+     * Marks the controls that open the collapsed groups of a result page, numbered from 0, and returns how many: the
+     * summary of a closed {@code <details>} and disclosure buttons ({@code aria-expanded=false} with
+     * {@code aria-controls}) outside the page chrome, never a link, tab, menu or form submit button. The driver then
+     * presses them with real pointer input; the script itself presses nothing.
+     */
+    static final String MARK_COLLAPSED_GROUPS_SCRIPT = "() => {\n"
+            + "  for (const old of document.querySelectorAll('[" + EXPAND_MARK + "]')) old.removeAttribute('"
+            + EXPAND_MARK + "');\n"
+            + "  const chrome = el => !!el.closest('nav,header,footer,form,[role=navigation],[role=banner],"
+            + "[role=contentinfo],[role=search]');\n"
+            + "  const controls = [];\n"
+            + "  for (const d of document.querySelectorAll('details:not([open])')) {\n"
+            + "    const summary = Array.from(d.children).find(c => c.tagName === 'SUMMARY');\n"
+            + "    if (summary && !chrome(d)) controls.push(summary);\n"
+            + "  }\n"
+            + "  for (const t of document.querySelectorAll('[aria-expanded=\"false\"][aria-controls]')) {\n"
+            + "    if (chrome(t) || t.closest('a,[role=tablist],[role=tab],[role=menu],[role=menubar]')) continue;\n"
+            + "    if (t.tagName === 'BUTTON' && t.type === 'submit' && t.form) continue;\n"
+            + "    controls.push(t);\n"
+            + "  }\n"
+            + "  controls.forEach((c, i) => c.setAttribute('" + EXPAND_MARK + "', String(i)));\n"
+            + "  return controls.length;\n"
+            + "}";
+
+    /**
+     * Whether the marked group {@code index} is open, or with a negative index whether every marked group is: a
+     * summary's {@code <details>} is open, a disclosure button says {@code aria-expanded=true}.
+     */
+    static String markedGroupOpenScript(int index) {
+        String select = index < 0 ? "'[" + EXPAND_MARK + "]'" : "'[" + EXPAND_MARK + "=\"" + index + "\"]'";
+        return "() => Array.from(document.querySelectorAll(" + select + ")).every(c => c.tagName === 'SUMMARY'\n"
+                + "    ? !!(c.parentElement && c.parentElement.open)\n"
+                + "    : c.getAttribute('aria-expanded') === 'true')";
+    }
 }
