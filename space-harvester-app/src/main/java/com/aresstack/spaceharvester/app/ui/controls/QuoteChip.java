@@ -75,6 +75,20 @@ public final class QuoteChip extends JPanel {
         add(remove, BorderLayout.EAST);
     }
 
+    private boolean dashed;
+
+    /**
+     * Gestrichelter Rand für einen Anhang, der automatisch dazukam (etwa die aktuelle Seite), statt vom Nutzer.
+     */
+    public void setDashed(boolean dashed) {
+        this.dashed = dashed;
+        repaint();
+    }
+
+    public boolean isDashed() {
+        return dashed;
+    }
+
     /** Das ✕ zum Entfernen. */
     public JButton removeButton() {
         return remove;
@@ -82,7 +96,7 @@ public final class QuoteChip extends JPanel {
 
     @Override
     protected void paintComponent(Graphics graphics) {
-        QuoteOverlayButton.paintPill(graphics, getWidth(), getHeight(), ResearchUiPalette.SECONDARY_SURFACE);
+        QuoteOverlayButton.paintPill(graphics, getWidth(), getHeight(), ResearchUiPalette.SECONDARY_SURFACE, dashed);
         super.paintComponent(graphics);
     }
 }
