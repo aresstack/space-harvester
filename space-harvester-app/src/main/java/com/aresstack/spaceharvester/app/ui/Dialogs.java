@@ -734,6 +734,11 @@ public final class Dialogs {
     }
 
     static void show(JDialog dialog, String title, JComponent body, ComposerButton... buttons) {
+        show(dialog, title, body, dialog::dispose, buttons);
+    }
+
+    /** Wie oben; Escape und ✕ führen {@code cancel} aus statt sofort zu schließen (etwa mit Rückfrage). */
+    static void show(JDialog dialog, String title, JComponent body, Runnable cancel, ComposerButton... buttons) {
         JPanel stack = new JPanel(new BorderLayout(0, 12));
         stack.setOpaque(false);
         stack.add(body, BorderLayout.CENTER);
@@ -743,7 +748,7 @@ public final class Dialogs {
             row.add(button);
         }
         stack.add(row, BorderLayout.SOUTH);
-        frame(dialog, title, stack, dialog::dispose);
+        frame(dialog, title, stack, cancel);
         dialog.getRootPane().setDefaultButton(buttons[buttons.length - 1]);
         dialog.pack();
         present(dialog, new Dimension(460, dialog.getHeight()));

@@ -56,6 +56,11 @@ public final class Dictation implements DictationControl {
     private LiveDictationSettings.Tuning tuning = LiveDictationSettings.Tuning.DEFAULT;
     /** Die zuletzt fehlgeschlagene Aufnahme (für „Erneut“); weg nach Erfolg, Verwerfen oder neuer Aufnahme. */
     private RecordedSpeech failedSpeech;
+    /**
+     * Die Aufnahme, die der Worker gerade erkennt; nur auf dem EDT. Verwerfen schließt sie sofort (löscht ihre Dateien),
+     * statt auf das Ende einer langsamen Erkennung zu warten; der Worker bricht dann mit einem Lesefehler ab.
+     */
+    private RecordedSpeech inFlight;
     /** Jede Aufnahme und jedes Verwerfen zählt hoch; ein altes Ergebnis kommt nicht mehr an. */
     private volatile long generation;
 
@@ -263,6 +268,7 @@ public final class Dictation implements DictationControl {
                             final boolean continueLive) {
         failedSpeech = null;
         final long expected = generation;
+        inFlight = speech;
         worker.execute(() -> {
             String text = null;
             String problem = null;
@@ -299,7 +305,8 @@ public final class Dictation implements DictationControl {
                 LOG.info("Spracheingabe: " + speech.durationMillis() + " ms Audio, nach dem Stopp "
                         + (System.currentTimeMillis() - started) + " ms bis zum Ergebnis");
             } catch (Exception failed) {
-                LOG.log(Level.WARNING, "Spracheingabe fehlgeschlagen", failed);
+                // verworfen: die Aufnahme wurde unter der Erkennung geschlossen, das ist kein Fehler
+                LOG.log(expected == generation ? Level.WARNING : Level.FINE, "Spracheingabe fehlgeschlagen", failed);
                 problem = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
             } catch (OutOfMemoryError memory) {
                 LOG.log(Level.SEVERE, "Spracheingabe: zu wenig Speicher", memory);
@@ -308,6 +315,9 @@ public final class Dictation implements DictationControl {
             final String recognized = text;
             final String message = problem;
             SwingUtilities.invokeLater(() -> {
+                if (inFlight == speech) {
+                    inFlight = null;
+                }
                 if (expected != generation) {
                     speech.close();
                     return;
@@ -331,6 +341,18 @@ public final class Dictation implements DictationControl {
         }
     }
 
+    private void closeInFlight() {
+        if (inFlight != null) {
+            inFlight.close();
+            inFlight = null;
+        }
+    }
+
+    /** Für Tests: {@code speech} gilt als gerade in Erkennung. */
+    void track(RecordedSpeech speech) {
+        inFlight = speech;
+    }
+
     private void discardFailedSpeech() {
         if (failedSpeech != null) {
             failedSpeech.close();
@@ -343,6 +365,7 @@ public final class Dictation implements DictationControl {
         generation++;
         stopLivePolling();
         discardFailedSpeech();
+        closeInFlight();
         if (recorder != null) {
             recorder.close();
             recorder = null;

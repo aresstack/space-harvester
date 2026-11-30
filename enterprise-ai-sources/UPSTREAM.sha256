@@ -1,11 +1,11 @@
-# upstream https://github.com/aresstack/enterprise-ai-client.git a3647ccc7313ff5ccdaedbfde23e59606dad1365
+# upstream https://github.com/aresstack/enterprise-ai-client.git 01abd3ffa637c99b0d21b3c3a194892f293a0dcb
 51b332c97f18977459a53e680970e822e6ea8cfbb12b5fd63ea88ad65eb9c2d4  LICENSE
 09426dae09fca081ecbd3ce1d43ae3f1697bdffd6b615599c3e294aebac58b94  src/main/java/com/aresstack/enterpriseai/adyton/SecretEntry.java
 56bd1f03e6f1c152ec55b70cac06a5cf77164dd32772445fcc938a00692bb865  src/main/java/com/aresstack/enterpriseai/adyton/SecretFunction.java
 f334448369efa13546b0fec8b0b8338701bd4e6669bfb7fadc51345aae5e052a  src/main/java/com/aresstack/enterpriseai/adyton/SecretMaterial.java
 1af8c0f141cbbc510da742154142b3c08d2e49d3d01fb37c988edc4c7a14f460  src/main/java/com/aresstack/enterpriseai/adyton/SecretProvider.java
 25076b25c444720f51472bef8fc35310d59912fd8780f6ff662083e23dd4b1e0  src/main/java/com/aresstack/enterpriseai/adyton/SecretUnavailableException.java
-e1ec09e8e1f0e9400633a8997f7d3aafb0bcdde2ae6a121d1c019edd96833696  src/main/java/com/aresstack/enterpriseai/adyton/SecretVault.java
+6419a085af46f742102d5645807c215f389a8b69e9abb76ae78a6ed3e1180ed4  src/main/java/com/aresstack/enterpriseai/adyton/SecretVault.java
 ce51c89f674911e69ecffe53299d6207d7f6751c5ceb6ba77c7e04fbac0d9756  src/main/java/com/aresstack/enterpriseai/adyton/VaultEntry.java
 fe307b4beee163865e5d78566a55b0b15ead1f992b3992ec1c61f360ea003f84  src/main/java/com/aresstack/enterpriseai/adyton/VaultEntryDraft.java
 e2651046c8eb2783f2b0186b503c798d8a9a8e61cd2116624b0592ec13209bfe  src/main/java/com/aresstack/enterpriseai/adyton/package-info.java

@@ -155,6 +155,15 @@ public final class KeePassLink {
         }
     }
 
+    /**
+     * Ändert nur das Passwort des Eintrags {@code title} (Passwortwechsel einer Rolle, Auftrag 3b): Benutzer, Adresse
+     * und alle Zusatzfelder bleiben, wie sie sind. Koppelt bei Bedarf (mit Dialog), weil der Benutzer es ausgelöst hat.
+     * {@code password} überschreibt der Aufrufer selbst.
+     */
+    public void changePassword(String title, char[] password) throws SecretUnavailableException {
+        interactive.changePassword(title, password);
+    }
+
     /** Die Zugangsdatenquelle zu einem Eintrag, ohne Kopplungsdialog. */
     public AiCredentials credentials(String entry) {
         return new KeePassAiCredentials(silent, entry);

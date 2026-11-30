@@ -243,6 +243,33 @@ public final class KeePassRpcSecretProvider implements SecretProvider, SecretVau
     }
 
     /**
+     * Ändert nur das Passwort des Eintrags (Passwortwechsel, Auftrag 3b): der vollständige Eintrag wird geholt und mit
+     * allen URLs und Feldern zurückgeschrieben, statt über den verkürzten {@link VaultEntryDraft} (der hält nur eine
+     * Adresse) zu gehen.
+     */
+    @Override
+    public synchronized void changePassword(final String title, final char[] password)
+            throws SecretUnavailableException {
+        final SecretRef ref = refOf(title);
+        inSession(ref, new SessionCall<Void>() {
+            @Override
+            public Void run(KeePassRpcTransport.Session session)
+                    throws KeePassRpcException, SecretUnavailableException {
+                try {
+                    if (!session.setPassword(title, new String(password))) {
+                        throw new SecretUnavailableException(Reason.NOT_FOUND, ref,
+                                "kein KeePass-Eintrag mit diesem Titel");
+                    }
+                    LOG.info("KeePass-Passwort geändert: " + title);
+                    return null;
+                } catch (KeePassRpcException e) {
+                    throw rejected(ref, e);
+                }
+            }
+        });
+    }
+
+    /**
      * Create-only: within one session the adapter checks the current KeePass state (title lookup and the full entry
      * list, trimmed and case-insensitive) and on a match calls neither {@code UpdateLogin} nor {@code AddLogin}.
      * KeePassRPC has no atomic create-if-absent; a short window remains between the check and {@code AddLogin} for
