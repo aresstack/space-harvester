@@ -2442,18 +2442,21 @@ public final class ChatPanel extends JPanel {
         }
     }
 
-    /** Merkt eine Datei als Anhang vor: ein Chip mit Namen und ✕ über dem Editor. */
+    /** Merkt eine Datei als Anhang vor: eine Pille mit Büroklammer, Namen und ✕ über dem Editor. */
     void attach(Path file) {
         if (attachments.contains(file)) {
             return;
         }
         attachments.add(file);
         startImageReading(file);
-        addChip(null, file.getFileName().toString(), file.toString(), "Anhang entfernen",
-                () -> {
-                    attachments.remove(file);
-                    earlyImages.remove(file);
-                });
+        // Dieselbe Pille wie die Zitate und der Knopf „Zitieren“, mit Büroklammer (Angelo 30.11.2026)
+        com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
+                new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.attachmentChip",
+                        ComposerIcons.paperclip(), file.getFileName().toString(), file.toString(), "Anhang entfernen");
+        mountChip(chip, chip.removeButton(), () -> {
+            attachments.remove(file);
+            earlyImages.remove(file);
+        });
         attach.setToolTipText(ATTACH + " (" + attachments.size() + " vorgemerkt)");
     }
 
@@ -2535,23 +2538,6 @@ public final class ChatPanel extends JPanel {
 
     private static String ellipsize(String text, int max) {
         return text.length() <= max ? text : text.substring(0, max - 1) + "…";
-    }
-
-    /** Ein Chip über dem Editor (Anhang oder Zitat): Symbol, Name, ✕; das ✕ nimmt ihn mit {@code removed} zurück. */
-    private JPanel addChip(javax.swing.Icon icon, String label, String tooltip, String removeTip, Runnable removed) {
-        JPanel chip = new JPanel(new BorderLayout(4, 0));
-        chip.setOpaque(true);
-        chip.setBackground(Comic.SURFACE);
-        chip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Comic.LINE),
-                BorderFactory.createEmptyBorder(1, 6, 1, 2)));
-        JLabel name = new JLabel(label, icon, JLabel.LEADING);
-        name.setFont(Comic.regular(12f));
-        name.setForeground(Comic.INK);
-        name.setToolTipText(tooltip);
-        ComposerButton remove = ComposerButton.iconButton(ComposerIcons.close(), removeTip);
-        chip.add(name, BorderLayout.CENTER);
-        chip.add(remove, BorderLayout.EAST);
-        return mountChip(chip, remove, removed);
     }
 
     /** Stellt einen Chip über den Editor; {@code remove} nimmt ihn mit {@code removed} wieder weg. */

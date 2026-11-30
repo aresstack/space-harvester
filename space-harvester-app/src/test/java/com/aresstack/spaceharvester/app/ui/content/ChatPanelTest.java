@@ -1045,6 +1045,39 @@ class ChatPanelTest {
                 .isEqualTo("> (Bezug: Dokument D1 \u201EGartenfibel\u201C, Abschnitt a2)\n> Humus.\n\nKürzer, bitte.");
     }
 
+    /** Dateianhänge sehen aus wie die Zitat-Pillen (Angelo 30.11.2026): dieselbe Komponente, ✕ entfernt. */
+    @Test
+    void fileAttachmentsUseTheQuotePill() throws Exception {
+        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        List<java.awt.Component> found = new ArrayList<>();
+        List<Integer> after = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            panel.attach(notes);
+            collectNamed(panel, "chat.attachmentChip", found);
+            ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) found.get(0)).removeButton().doClick();
+            List<java.awt.Component> left = new ArrayList<>();
+            collectNamed(panel, "chat.attachmentChip", left);
+            after.add(left.size());
+        });
+        assertThat(found).singleElement().isInstanceOf(com.aresstack.spaceharvester.app.ui.controls.QuoteChip.class);
+        assertThat(after).containsExactly(0);
+    }
+
+    private static void collectNamed(java.awt.Container root, String name, List<java.awt.Component> into) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (name.equals(child.getName())) {
+                into.add(child);
+            }
+            if (child instanceof java.awt.Container container) {
+                collectNamed(container, name, into);
+            }
+        }
+    }
+
     @Test
     void imageAttachmentsAreReadByTheVisionModel() throws Exception {
         Path png = home.resolve("tafel.png");
