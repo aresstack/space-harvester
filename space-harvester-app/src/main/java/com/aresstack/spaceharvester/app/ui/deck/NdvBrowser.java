@@ -10,7 +10,6 @@ import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.BusyOverlay;
 import com.aresstack.spaceharvester.app.ui.controls.InputFrame;
-import com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle;
 import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
 import com.aresstack.spaceharvester.app.ui.deck.editor.EditorIcons;
 import com.aresstack.spaceharvester.deck.editor.EditorSession;
@@ -33,10 +32,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,33 +45,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
-import javax.swing.DefaultListModel;
 import javax.swing.JCheckBox;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JTable;
-import javax.swing.KeyStroke;
-import javax.swing.ListSelectionModel;
-import javax.swing.RowFilter;
-import javax.swing.RowSorter;
 import javax.swing.ScrollPaneConstants;
-import javax.swing.SortOrder;
 import javax.swing.SwingUtilities;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.TableColumn;
-import javax.swing.table.TableRowSorter;
 
 /**
  * Eine NDV-Sitzung im Command Deck, mit allen Funktionen des NDV-Reiters aus MainframeMate ({@code NdvConnectionTab}):
- * links die Navigation (Angelo 29.11.2026): die aufklappbare Zeile der Bibliothek und darunter die Objekte als Liste
- * oder nach Art gruppiert (Natural Navigator); die Mitte gehört dem Lesen: Pfadleiste mit Zurück/Vorwärts und
+ * links die Navigation als derselbe Baum wie die Wissensquellen ({@link NdvLibraryTree}, Angelo 30.11.2026):
+ * Bibliotheken als Ordner, ihre Objekte direkt darunter als Liste oder nach Art gruppiert (Natural Navigator); die
+ * Mitte gehört dem Lesen: Pfadleiste mit Zurück/Vorwärts und
  * Lesezeichen, darunter der Quelltext im gemeinsamen Editor mit den Angaben des Servers.
  * Rechts neben der Adresszeile Namensfilter, Arten und Namens-Ausdruck; im Fuß der linken Leiste ({@link #tools()}) Ansicht,
  * Details und Neu laden; unten
@@ -90,19 +76,14 @@ final class NdvBrowser extends JPanel {
 
     static final String LIBRARY_KEY = "deck.ndv.library";
     private static final String HINT = "hint";
-    private static final String LIST = "Liste";
-    private static final String GROUPED = "Nach Art";
-    /** Spalten, die „Details“ zeigt (wie die Detailzeile in MainframeMate). */
-    private static final int[] DETAIL_COLUMNS = {5, 6, 7};
 
     private final NdvSession session;
     private final NdvSessions sessions;
     private final Executor background;
     private final NdvNavigatorState state = new NdvNavigatorState();
-    private final DefaultListModel<String> libraries = new DefaultListModel<>();
     private final List<String> allLibraries = new ArrayList<>();
-    private final JList<String> libraryList = new JList<>(libraries);
-    private final PlaceholderField libraryFilter = new PlaceholderField(10, "Bibliothek filtern");
+    /** Die Bibliotheken, die der Filter durchlässt, in der Reihenfolge des Servers. */
+    private final List<String> libraries = new ArrayList<>();
     /**
      * Seitenleiste links (Angelo 24.11.): oben die eine Suche, darunter ein Reiter, unten in der Fußleiste die Reiter.
      * Nichts mehr neben dem Quelltext; Ressourcen, Aufrufe/Daten und Gliederung stehen hier. Den Reiter Callees/Caller
@@ -116,34 +97,47 @@ final class NdvBrowser extends JPanel {
     static final String SIDE_DIAGRAM = EditorSideBar.DIAGRAM;
     /** Die Seitenleiste des Code-Viewers (gemeinsam mit FTP); erster Reiter: Bibliotheken. */
     private EditorSideBar sideBar;
-    private final ObjectModel objects = new ObjectModel();
-    private final JTable objectTable = Comic.table(new JTable(objects));
-    private final TableRowSorter<ObjectModel> sorter = new TableRowSorter<>(objects);
-    private final List<TableColumn> detailColumns = new ArrayList<>();
-    private final NdvObjectTree objectTree;
-    private final CardLayout viewCards = new CardLayout();
-    private final JPanel views = new JPanel(viewCards);
-    /** Breite des Felds „Objekt filtern“ rechts neben der Adresszeile. */
-    private static final int OBJECT_FILTER_WIDTH = 200;
+    /** Die Objekte der geöffneten Bibliothek, wie der Server sie liefert. */
+    private final List<NdvObject> objects = new ArrayList<>();
+    /**
+     * Die Navigation links (Angelo 30.11.2026): ein Baum wie die Wissensquellen, Bibliotheken als Ordner, ihre Objekte
+     * direkt darunter – keine zweite Liste.
+     */
+    private final NdvLibraryTree tree;
+    /**
+     * Der eine Filter über dem Baum (Angelo 30.11.2026): passt der Text auf eine Bibliothek, bleibt sie mit ihrem
+     * ganzen Inhalt stehen; sonst zeigt die geöffnete Bibliothek nur die passenden Objekte.
+     */
     private final PlaceholderField objectFilter = new PlaceholderField(12, "Objekt filtern, * erlaubt");
     private final IconButton typeFilter = new IconButton(Glyph.FILTER, "Arten ein- und ausblenden");
     private final ComposerButton nameFilterButton = Comic.button(".*",
             "Namens-Ausdruck: nur passende Objekte zeigen, je Bibliothek gemerkt");
-    private final SegmentedToggle viewToggle = new SegmentedToggle();
+    /** Nach Art gruppieren an oder aus wie in IntelliJ (Angelo 30.11.2026): an = Zwischenknoten je Art. */
+    private final IconButton groupToggle = new IconButton(EditorIcons.group(),
+            "Nach Art gruppieren (Programme, Subprogramme, … als Ordner in jeder Bibliothek)");
     private final IconButton detailsToggle = new IconButton(Glyph.TABLE, "Details zeigen (Modus, DBID, FNR)");
     private final IconButton linkToggle = new IconButton(Glyph.CROSSHAIR,
             "Mit Editor verknüpfen: das geöffnete Objekt in der Liste markieren");
     private final IconButton expandAll = new IconButton(Glyph.EXPAND_ALL, "Alle Gruppen aufklappen");
-    private final IconButton collapseAll = new IconButton(Glyph.COLLAPSE_ALL, "Alle Gruppen zuklappen");
+    private final IconButton collapseAll = new IconButton(Glyph.COLLAPSE_ALL, "Alles zuklappen");
     /** Das eine Zurück wie im Space Harvester; gedrückt halten zeigt den Verlauf, Vor per Pfeil rechts/Maustaste. */
     private final com.aresstack.spaceharvester.app.ui.controls.BackButton backButton = new com.aresstack.spaceharvester.app.ui.controls.BackButton("Zurück (Pfeil links in der Liste)");
-    private final PlaceholderField pathField = new PlaceholderField(20, "host:port/BIBLIOTHEK");
+    private final PlaceholderField pathField = new PlaceholderField(20, "host:port/BIBLIOTHEK/OBJEKT");
     static final String SIDE_FAVORITES = "Favoriten";
     private final com.aresstack.spaceharvester.app.ui.controls.FavoritesList favorites =
             new com.aresstack.spaceharvester.app.ui.controls.FavoritesList(
-                    "Noch keine Favoriten: mit dem Stern an der Adresszeile merken");
-    private final IconButton bookmarkStar = new IconButton(Glyph.STAR, "Lesezeichen für diese Bibliothek");
-    private final IconButton bookmarkMenu = new IconButton(Glyph.MORE, "Lesezeichen");
+                    "Noch keine Favoriten: mit dem Stern an einem Objekt merken");
+    /**
+     * Rechts an der Adresszeile wie in der Leseansicht der Wissensquellen (Angelo 30.11.2026): Inhalt kopieren, neu
+     * laden, Lesezeichen für das geöffnete Objekt (Lesezeichen für Bibliotheken entfallen).
+     */
+    private final IconButton copyButton = new IconButton(EditorIcons.copy(),
+            "Quelltext des geöffneten Objekts in die Zwischenablage kopieren");
+    private final IconButton reloadButton = new IconButton(Glyph.REFRESH,
+            "Objekt neu vom Server laden; ungespeicherte Änderungen gehen verloren");
+    private final IconButton bookmarkStar = new IconButton(Glyph.STAR, "Lesezeichen für das geöffnete Objekt");
+    /** Umschalter der Ansicht des gezeigten Quelltexts (Text | Podcast, Visuell), vor Kopieren. */
+    private final EditorViewSlot viewSlot = new EditorViewSlot();
     private final NdvNameFilter nameFilter = new NdvNameFilter();
     private final Set<Integer> hiddenTypes = new LinkedHashSet<>();
     private final NdvHistory history = new NdvHistory();
@@ -153,24 +147,19 @@ final class NdvBrowser extends JPanel {
     private final JPanel sourceStage = new JPanel(sourceCards);
     private final Map<EditorSession, DocumentEditor> editorOf = new LinkedHashMap<>();
     private final JPanel right;
-    /**
-     * Die Navigation steht links (Angelo 29.11.2026): oben die Bibliotheken zum Aufklappen, darunter die Objekte der
-     * geöffneten Bibliothek als Liste oder nach Art gruppiert. Die Mitte gehört dem Quelltext.
-     */
+    /** Die Navigation steht links (Angelo 29.11.2026), die Mitte gehört dem Quelltext. */
     private final JPanel navigation = new JPanel(new BorderLayout());
-    private final JPanel headerRow = new JPanel(new BorderLayout());
-    private final javax.swing.JButton libraryHeader = Comic.disclosure(SIDE_LIBRARIES,
-            "Bibliotheken auf- und zuklappen");
-    /** Ob die Bibliotheken über den Objekten aufgeklappt sind; gemerkt. */
-    static final String LIBRARIES_OPEN_KEY = "deck.ndv.libraries.open";
-    /** So viele Bibliotheken zeigt die aufgeklappte Liste über den Objekten, der Rest rollt. */
-    private static final int LIBRARY_ROWS = 8;
-    private boolean librariesOpen;
-    private String arranged;
-    private final JLabel sourceTitle = Comic.caption("Quelltext – Objekt doppelt anklicken");
-    private final JLabel sourceDetails = Comic.muted(" ");
-    private final BusyOverlay libraryBusy;
-    private final BusyOverlay objectBusy;
+    /**
+     * Unauffällig über dem Quelltext, was am geöffneten Objekt interessiert (Angelo 30.11.2026): Zeilen, Größe,
+     * Benutzer, Datum, dazu Laden/ungespeichert. Bibliothek und Name stehen in der Adresse; alle Angaben des Servers
+     * im Tooltip.
+     */
+    private final JLabel sourceInfo = Comic.muted(SOURCE_HINT);
+    static final String SOURCE_HINT = "Objekt im Baum anklicken";
+    /** Laden über dem Baum: erst die Bibliotheken, dann die Objekte einer Bibliothek (abbrechbar). */
+    private final BusyOverlay busy;
+    /** Ob gerade Objekte geladen werden (sonst Bibliotheken oder nichts). */
+    private boolean objectsLoading;
     /**
      * Stand der Sitzung (Angelo 23.11.): steht links in der Statuszeile der App, nicht im Fuß; der Fuß trägt nur noch
      * Aktionen. {@link NdvWorkspace} zeigt den Stand der gewählten Sitzung.
@@ -185,6 +174,9 @@ final class NdvBrowser extends JPanel {
     private final IconButton reconnect = new IconButton(Glyph.SYNC, "Neu verbinden: Verbindung neu aufbauen");
     private final JPanel tools = com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons();
     private final JPanel foot = new JPanel(new BorderLayout());
+    /** Die Werkzeugknöpfe je Editor ({@link DocumentEditor#detachTools}), gezeigt die des gezeigten Quelltexts. */
+    private final CardLayout editorToolCards = new CardLayout();
+    private final JPanel editorTools = new JPanel(editorToolCards);
     /** Zwischenspeicher, Abhängigkeiten und Sperrliste dieses Servers (wie NdvSourceCacheService in MainframeMate). */
     private NdvAnalysis analysis;
     private final NdvAccessRules rules = NdvAnalysisSettings.rules();
@@ -265,187 +257,119 @@ final class NdvBrowser extends JPanel {
             }
         });
 
-        // Links: Bibliotheken mit Filter im Feld (✕ leert).
-        libraryList.setFont(Comic.regular(13f));
-        libraryList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        libraryList.setSelectionBackground(Comic.YELLOW);
-        libraryList.setSelectionForeground(Comic.INK);
-        libraryList.putClientProperty("html.disable", Boolean.TRUE);
-        libraryList.getAccessibleContext().setAccessibleName("Bibliotheken");
-        libraryList.addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting() && libraryList.getSelectedValue() != null
-                    && !libraryList.getSelectedValue().equals(library)) {
-                openLibrary(libraryList.getSelectedValue());
+        // Links: ein Baum wie die Wissensquellen (Angelo 30.11.2026). Bibliotheken sind Ordner; Aufklappen oder ein
+        // Klick öffnet sie, ihre Objekte hängen direkt darunter. Ein Klick auf ein Objekt öffnet den Quelltext.
+        tree = new NdvLibraryTree(state.expandedTypes(), state::expandedTypes);
+        tree.details(showDetails);
+        tree.onExpand(path -> {
+            if (!tree.rebuilding() && NdvLibraryTree.item(path) instanceof NdvLibraryTree.Library lib
+                    && !lib.name().equals(library)) {
+                openLibrary(lib.name());
             }
         });
-        libraryFilter.getDocument().addDocumentListener(changes(this::filterLibraries));
-        libraryBusy = new BusyOverlay(Comic.scroll(libraryList));
-        libraryList.setVisibleRowCount(LIBRARY_ROWS);
-        librariesOpen = AppState.shared().getBoolean(LIBRARIES_OPEN_KEY, false);
-        libraryHeader.addActionListener(e -> librariesOpen(!librariesOpen));
-        // Gruppen auf/zu wirken auf den Baum direkt darunter und stehen deshalb in seiner Kopfzeile; der Fuß der Leiste
-        // hat eine feste Höhe und fasst in der schmalen Leiste nur eine Reihe.
-        headerRow.setOpaque(false);
-        headerRow.add(libraryHeader, BorderLayout.CENTER);
-        headerRow.add(com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(expandAll, collapseAll),
-                BorderLayout.EAST);
-        // Mit der Maus gewählt, klappt die Liste wieder zu: Jetzt zählen die Objekte der Bibliothek.
-        libraryList.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (library != null && SwingUtilities.isLeftMouseButton(event)
-                        && libraryList.locationToIndex(event.getPoint()) >= 0) {
-                    librariesOpen(false);
+        tree.onActivate(path -> {
+            switch (NdvLibraryTree.item(path)) {
+                case NdvLibraryTree.Library lib -> {
+                    if (lib.name().equals(library)) {
+                        tree.expandPath(path);
+                    } else {
+                        openLibrary(lib.name());
+                    }
                 }
+                case NdvObject object -> open(object);
+                case null, default -> tree.toggle(path);
             }
         });
-        // Wer nach einer Bibliothek sucht, will die Liste sehen.
-        libraryFilter.getDocument().addDocumentListener(changes(() -> {
-            if (!libraryFilter.getText().isBlank()) {
-                librariesOpen(true);
+        // Der Stern am Objekt wie in den Wissensquellen (Angelo 30.11.2026); Bibliotheken bekommen keinen.
+        tree.stars(new com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars() {
+            @Override
+            public boolean starrable(Object node) {
+                return NdvLibraryTree.itemOf(node) instanceof NdvObject;
             }
-        }));
-        navigation.setOpaque(false);
-        JPanel left = sideBar();
 
-        // Rechts oben: Objekte als Liste (sortierbar, Mehrfachauswahl) oder nach Art gruppiert.
-        objectTable.setRowSorter(sorter);
-        objectTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        objectTable.getAccessibleContext().setAccessibleName("Objekte");
-        int[] widths = {170, 150, 60, 130, 80, 90, 50, 50};
-        for (int i = 0; i < widths.length; i++) {
-            objectTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
-        }
-        // Zahlen rechtsbündig mit Abstand zur nächsten Spalte; sortiert wird nach der Zahl.
-        javax.swing.table.DefaultTableCellRenderer number = new javax.swing.table.DefaultTableCellRenderer();
-        number.setHorizontalAlignment(javax.swing.SwingConstants.RIGHT);
-        for (int column : new int[] {2, 6, 7}) {
-            objectTable.getColumnModel().getColumn(column).setCellRenderer((table, value, selected, focus, row, col) -> {
-                JLabel label = (JLabel) number.getTableCellRendererComponent(table,
-                        value instanceof Integer n && n <= 0 ? "" : value, selected, false, row, col);
-                label.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 24));
-                return label;
-            });
-        }
-        for (int column : DETAIL_COLUMNS) {
-            detailColumns.add(objectTable.getColumnModel().getColumn(column));
-        }
-        restoreSort();
-        sorter.addRowSorterListener(event -> {
-            if (event.getType() == javax.swing.event.RowSorterEvent.Type.SORT_ORDER_CHANGED) {
-                saveSort();
-                if (groupByType) {
-                    filterObjects();
-                }
-            }
-        });
-        MouseAdapter tableMouse = new MouseAdapter() {
             @Override
-            public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(event)) {
-                    openSelected();
+            public boolean favorite(Object node) {
+                return NdvLibraryTree.itemOf(node) instanceof NdvObject object && bookmarked(object);
+            }
+
+            @Override
+            public void toggle(Object node) {
+                if (NdvLibraryTree.itemOf(node) instanceof NdvObject object) {
+                    toggleBookmark(NdvBookmark.of(object));
                 }
             }
 
             @Override
-            public void mousePressed(MouseEvent event) {
-                popup(event);
+            public String tip(Object node) {
+                return NdvLibraryTree.itemOf(node) instanceof NdvObject object
+                        ? bookmarkTip(object, bookmarked(object)) : null;
             }
-
-            @Override
-            public void mouseReleased(MouseEvent event) {
-                popup(event);
-            }
-        };
-        objectTable.addMouseListener(tableMouse);
-        objectTable.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "ndv-open");
-        objectTable.getActionMap().put("ndv-open", action(this::openSelected));
-        objectTable.getSelectionModel().addListSelectionListener(event -> {
+        });
+        tree.onPopup(event -> {
+            tree.selectRowAt(event);
+            contextMenu().show(tree, event.getX(), event.getY());
+        });
+        tree.addTreeSelectionListener(event -> {
             showState();
             updateFilterState();
         });
-        objectTree = new NdvObjectTree(state.expandedTypes(), state::expandedTypes);
-        objectTree.details(showDetails);
-        objectTree.addMouseListener(tableMouse);
-        objectTree.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "ndv-open");
-        objectTree.getActionMap().put("ndv-open", action(this::openSelected));
-        objectTree.addTreeSelectionListener(event -> {
-            showState();
-            updateFilterState();
+        tree.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent event) {
+                // Wie ListKeyboardNavigation in MainframeMate: oben an der ersten Zeile weiter zur letzten, unten an
+                // der letzten weiter zur ersten. Links und rechts klappen wie in jedem Baum.
+                int size = tree.getRowCount();
+                int[] rows = tree.getSelectionRows();
+                int row = rows == null || rows.length == 0 ? -1 : rows[0];
+                if (size > 0 && event.getKeyCode() == KeyEvent.VK_UP && row == 0) {
+                    selectRow(size - 1);
+                    event.consume();
+                } else if (size > 0 && event.getKeyCode() == KeyEvent.VK_DOWN && row == size - 1) {
+                    selectRow(0);
+                    event.consume();
+                }
+            }
         });
-        installKeys(objectTable, objectTable::getRowCount, objectTable::getSelectedRow,
-                row -> objectTable.setRowSelectionInterval(row, row),
-                row -> objectTable.scrollRectToVisible(objectTable.getCellRect(row, 0, true)));
-        installKeys(objectTree, objectTree::getRowCount, () -> {
-            int[] rows = objectTree.getSelectionRows();
-            return rows == null || rows.length == 0 ? -1 : rows[0];
-        }, objectTree::setSelectionRow, objectTree::scrollRowToVisible);
-        installLibraryKeys();
-        views.setOpaque(false);
-        views.add(Comic.scroll(objectTable), LIST);
-        views.add(Comic.scroll(objectTree), GROUPED);
-        objectBusy = new BusyOverlay(views);
-        objectBusy.onCancel(() -> {
+        installFieldKeys(objectFilter);
+        busy = new BusyOverlay(Comic.scroll(tree));
+        busy.onCancel(() -> {
             listing.incrementAndGet();
-            objectBusy.setBusy(false);
-            note(objects.getRowCount() + " Objekte in " + library + " (abgebrochen, unvollständig)", false);
+            busy.setBusy(false);
+            objectsLoading = false;
+            note(objects.size() + " Objekte in " + library + " (abgebrochen, unvollständig)", false);
         });
+        navigation.setOpaque(false);
+        navigation.add(busy, BorderLayout.CENTER);
+        JPanel left = sideBar();
 
         // Pfadleiste über den Objekten: Zurück, Vorwärts, Pfad mit „Öffnen“ im Feld, Lesezeichen.
         Comic.style(pathField);
         pathField.getAccessibleContext().setAccessibleName("Pfad");
         pathField.addActionListener(e -> navigateToPath());
-        pathField.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent event) {
-                // Wie ListKeyboardNavigation.installFieldNavigation: Pfeil runter = erste Zeile, hoch = letzte.
-                int count = rowCount();
-                if (count == 0) {
-                    return;
-                }
-                if (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP) {
-                    selectRow(event.getKeyCode() == KeyEvent.VK_DOWN ? 0 : count - 1);
-                    activeView().requestFocusInWindow();
-                    event.consume();
-                }
-            }
-        });
+        installFieldKeys(pathField);
         InputFrame pathFrame = new InputFrame(pathField);
         javax.swing.JButton go = pathFrame.addButton(InputFrame.flatButton("Öffnen", "Pfad öffnen (Eingabe)"));
         go.addActionListener(e -> navigateToPath());
         backButton.navigator(com.aresstack.spaceharvester.app.ui.controls.BackButton.Navigator.of(this::visits, this::jump));
-        bookmarkStar.addActionListener(e -> toggleLibraryBookmark());
-        bookmarkMenu.addActionListener(e -> bookmarkMenu().show(bookmarkMenu, 0, bookmarkMenu.getHeight()));
+        bookmarkStar.addActionListener(e -> toggleShownBookmark());
+        copyButton.addActionListener(e -> copyShown());
+        reloadButton.addActionListener(e -> reloadShown());
         JPanel pathBar = new JPanel(new BorderLayout(4, 0));
         pathBar.setOpaque(false);
         pathBar.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
         pathBar.add(backButton, BorderLayout.WEST);
         pathBar.add(pathFrame, BorderLayout.CENTER);
-        // Namensfilter, Arten und Namens-Ausdruck stehen rechts neben der Adresszeile, nicht in der Reiterleiste
-        // (Angelo 28.11.2026): Die Adresszeile ist breit genug und gibt den Platz dafür her.
-        Comic.style(objectFilter);
-        InputFrame filterFrame = InputFrame.search(objectFilter);
-        filterFrame.setPreferredSize(new Dimension(OBJECT_FILTER_WIDTH, filterFrame.getPreferredSize().height));
-        pathBar.add(Comic.row(bookmarkStar, bookmarkMenu, filterFrame, typeFilter, nameFilterButton),
-                BorderLayout.EAST);
-        arrangeNavigation();
+        // Filter, Arten und Namens-Ausdruck wirken auf den Baum und stehen deshalb über ihm (Angelo 30.11.2026).
+        pathBar.add(Comic.row(viewSlot, copyButton, reloadButton, bookmarkStar), BorderLayout.EAST);
 
-        // Rechts unten: Quelltext im gemeinsamen Editor, darüber die Angaben des Servers (wie der Kopf in NaturalONE).
+        // Rechts unten: Quelltext im gemeinsamen Editor; die Adresse ist sein Titel, darunter nur eine leise Zeile.
         sourceStage.setOpaque(false);
         JPanel empty = new JPanel();
         empty.setOpaque(false);
         sourceStage.add(empty, HINT);
-        JPanel heading = new JPanel();
-        heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
-        heading.setOpaque(false);
-        heading.add(sourceTitle);
-        heading.add(sourceDetails);
-        sourceDetails.setVisible(false);
         JPanel sourcePanel = new JPanel(new BorderLayout(0, 4));
         sourcePanel.setOpaque(false);
-        sourcePanel.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
-        sourcePanel.add(heading, BorderLayout.NORTH);
+        sourcePanel.add(sourceInfo, BorderLayout.NORTH);
         sourcePanel.add(sourceStage, BorderLayout.CENTER);
 
         // Die Mitte: Adresszeile und Quelltext. Die Objekte stehen links in der Seitenleiste.
@@ -471,10 +395,10 @@ final class NdvBrowser extends JPanel {
             filterObjects();
         });
         // Angelo 29.11.2026: die Werkzeuge stehen im Fuß der linken Seitenleiste, deshalb als Symbole.
-        viewToggle.segment(LIST, EditorIcons.outline()).segment(GROUPED, EditorIcons.group());
-        viewToggle.select(groupByType ? GROUPED : LIST);
-        viewToggle.onSelect(name -> {
-            groupByType = GROUPED.equals(name);
+        groupToggle.marked(groupByType);
+        groupToggle.addActionListener(e -> {
+            groupByType = !groupByType;
+            groupToggle.marked(groupByType);
             state.groupByType(groupByType);
             filterObjects();
         });
@@ -492,14 +416,13 @@ final class NdvBrowser extends JPanel {
             }
         });
         linkToggle.marked(linkWithEditor);
-        expandAll.addActionListener(e -> objectTree.expandAll());
-        collapseAll.addActionListener(e -> objectTree.collapseAll());
+        expandAll.addActionListener(e -> tree.expandGroups());
+        collapseAll.addActionListener(e -> tree.collapseAll());
         hideBlockedToggle.addActionListener(e -> {
             hideBlocked = !hideBlocked;
             state.hideBlacklisted(hideBlocked);
             hideBlockedToggle.marked(hideBlocked);
             filterObjects();
-            filterLibraries();
         });
         hideBlockedToggle.marked(hideBlocked);
         indexToggle.addActionListener(e -> showIndex(!indexVisible));
@@ -519,7 +442,10 @@ final class NdvBrowser extends JPanel {
         indexPanel.search.getDocument().addDocumentListener(changes(this::searchSource));
         IconButton refresh = new IconButton(Glyph.REFRESH, "Bibliotheken und Objekte neu vom Server laden");
         refresh.addActionListener(e -> refresh());
-        tools.add(viewToggle);
+        // Wie unter den Wissensquellen: „Alles zuklappen“ im Fuß, daneben „Gruppen aufklappen“ für die Ansicht nach Art.
+        tools.add(collapseAll);
+        tools.add(expandAll);
+        tools.add(groupToggle);
         tools.add(detailsToggle);
         tools.add(linkToggle);
         tools.add(hideBlockedToggle);
@@ -534,8 +460,20 @@ final class NdvBrowser extends JPanel {
             beforeReconnect.run(); // vom Menschen ausgelöst: darf auch mit gesperrtem Eintrag
             sessions.reconnect(session);
         });
+        // Links bündig rechts neben der Lupe (Angelo 30.11.2026): erst die Knöpfe des gezeigten Editors, dann Öffnen,
+        // Speichern, Neu verbinden. Die Leiste füllt dafür die Zeile rechts der Lupe (NdvWorkspace).
         foot.setOpaque(false);
-        foot.add(DeckBars.tools(open, save, reconnect), BorderLayout.CENTER);
+        editorTools.setOpaque(false);
+        JPanel noEditor = new JPanel();
+        noEditor.setOpaque(false);
+        editorTools.add(noEditor, HINT);
+        JPanel actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        actions.setOpaque(false);
+        actions.add(editorTools);
+        actions.add(open);
+        actions.add(save);
+        actions.add(reconnect);
+        foot.add(actions, BorderLayout.WEST);
 
         state.restoreFilter(nameFilter, session.profile().host(), session.user(), scope());
         applyDetails();
@@ -623,23 +561,23 @@ final class NdvBrowser extends JPanel {
     }
 
     void loadLibraries() {
-        libraryBusy.setBusy(true);
-        libraryBusy.setText("Lade Bibliotheken …");
+        busy.setBusy(true);
+        busy.setText("Lade Bibliotheken …");
         note("Lade Bibliotheken …", false);
         work(() -> session.libraries("*"), list -> {
-            libraryBusy.setBusy(false);
+            busy.setBusy(objectsLoading);
             allLibraries.clear();
             allLibraries.addAll(list);
             filterLibraries();
             note(list.isEmpty() ? "Keine Bibliotheken gefunden" : list.size() + " Bibliotheken", list.isEmpty());
-            if (library == null && history.canBack() == false && libraryList.getSelectedValue() == null) {
+            if (library == null && history.canBack() == false && tree.selectedLibraries().isEmpty()) {
                 // Erst die Standard-Bibliothek des Formulars, sonst die zuletzt geöffnete.
                 String preferred = session.profile().defaultLibrary();
                 String wanted = !preferred.isEmpty() ? preferred : AppState.shared().get(LIBRARY_KEY);
                 if (wanted != null && allLibraries.contains(wanted)) {
                     // Die Bibliotheksliste zuerst in den Verlauf, damit „Zurück“ dorthin und „Vor“ wieder zurück führt.
                     history.add("");
-                    libraryList.setSelectedValue(wanted, true);
+                    openLibrary(wanted);
                 } else if (wanted != null && wanted.equals(preferred) && !preferred.isEmpty()) {
                     history.add("");
                     openLibrary(preferred);
@@ -649,7 +587,7 @@ final class NdvBrowser extends JPanel {
                 }
             }
         }, error -> {
-            libraryBusy.setBusy(false);
+            busy.setBusy(objectsLoading);
             note("Bibliotheken nicht lesbar: " + ConnectForm.describe(error), true);
         });
     }
@@ -677,21 +615,16 @@ final class NdvBrowser extends JPanel {
             pendingLibrary = null;
         }
         AppState.shared().put(LIBRARY_KEY, library);
-        if (!library.equals(libraryList.getSelectedValue())) {
-            if (libraries.contains(library)) {
-                libraryList.setSelectedValue(library, true);
-            } else {
-                libraryList.clearSelection();
-            }
-        }
+        tree.selectLibrary(library);
         state.restoreFilter(nameFilter, session.profile().host(), session.user(), scope());
         updateFilterButtons();
         int generation = listing.incrementAndGet();
         objects.clear();
         filterObjects();
         String current = library;
-        objectBusy.setText("Lade Objekte aus " + current + " …");
-        objectBusy.setBusy(true);
+        busy.setText("Lade Objekte aus " + current + " …");
+        busy.setBusy(true);
+        objectsLoading = true;
         note("Lade Objekte aus " + current + " …", false);
         updatePath();
         work(() -> session.objects(current, "*", (page, total) -> {
@@ -705,10 +638,10 @@ final class NdvBrowser extends JPanel {
                         // Erste Seite, auch nach einem Wiederholen ab vorn.
                         objects.clear();
                     }
-                    objects.add(copy);
+                    objects.addAll(copy);
                     filterObjects();
-                    objectBusy.setText(objects.getRowCount() + " Objekte aus " + current + " …");
-                    note(objects.getRowCount() + " Objekte in " + current + " (laden …)", false);
+                    busy.setText(objects.size() + " Objekte aus " + current + " …");
+                    note(objects.size() + " Objekte in " + current + " (laden …)", false);
                 }
             });
             return true;
@@ -716,20 +649,22 @@ final class NdvBrowser extends JPanel {
             if (listing.get() != generation) {
                 return;
             }
-            objectBusy.setBusy(false);
-            note(objects.getRowCount() == 0 ? "Keine Objekte in " + current
-                    : objects.getRowCount() + " Objekte in " + current, false);
+            busy.setBusy(false);
+            objectsLoading = false;
+            note(objects.isEmpty() ? "Keine Objekte in " + current
+                    : objects.size() + " Objekte in " + current, false);
             openPending();
             // Wie in MainframeMate: nach dem Auflisten Abhängigkeiten aufbauen und Quelltexte vorab laden.
             NdvAnalysisSettings.searchLink().visited(session.profile(), session.account(),
-                    navigationPaths(current, objects.rows));
-            startAnalysis(current, List.copyOf(objects.rows), false);
+                    navigationPaths(current, objects));
+            startAnalysis(current, List.copyOf(objects), false);
         }, error -> {
             if (listing.get() != generation) {
                 return;
             }
-            objectBusy.setBusy(false);
-            note((objects.getRowCount() > 0 ? objects.getRowCount() + " Objekte (unvollständig) – " : "")
+            busy.setBusy(false);
+            objectsLoading = false;
+            note((!objects.isEmpty() ? objects.size() + " Objekte (unvollständig) – " : "")
                     + "Objekte nicht lesbar: " + ConnectForm.describe(error), true);
         });
     }
@@ -740,25 +675,38 @@ final class NdvBrowser extends JPanel {
         pendingObject = null;
         pendingLibrary = null;
         library = null;
-        libraryList.clearSelection();
+        tree.clearSelection();
         objects.clear();
-        objectBusy.setBusy(false);
+        busy.setBusy(false);
+        objectsLoading = false;
         state.restoreFilter(nameFilter, session.profile().host(), session.user(), scope());
         updateFilterButtons();
         filterObjects();
         note(allLibraries.size() + " Bibliotheken", false);
         updatePath();
-        libraryList.requestFocusInWindow();
+        tree.requestFocusInWindow();
     }
 
-    /** Pfadleiste wie {@code navigateToPath}: leer oder {@code host:port} = Bibliotheken, sonst die Bibliothek. */
+    /**
+     * Pfadleiste wie {@code navigateToPath}: leer oder {@code host:port} = Bibliotheken, {@code BIBLIOTHEK} = die
+     * Bibliothek, {@code BIBLIOTHEK/OBJEKT} (Endung darf fehlen) öffnet das Objekt darin (Angelo 30.11.2026).
+     */
     void navigateToPath() {
-        String wanted = session.profile().libraryFromPath(pathField.getText());
-        if (wanted.isEmpty()) {
+        String text = pathField.getText().trim();
+        String label = session.profile().label();
+        String rest = text.equals(label) ? "" : text.startsWith(label + "/") ? text.substring(label.length() + 1) : text;
+        NdvBookmark target = NdvBookmark.parse(rest).orElse(null);
+        if (target == null) {
             showLibraries();
             history.add("");
+        } else if (target.object().isEmpty()) {
+            openLibrary(target.library());
+        } else if (target.library().equals(library) && !objectsLoading) {
+            pendingObject = target.object();
+            pendingLibrary = library;
+            openPending();
         } else {
-            openLibrary(wanted);
+            openLibraryAndObject(target.library(), target.object());
         }
         updatePath();
     }
@@ -817,21 +765,49 @@ final class NdvBrowser extends JPanel {
     }
 
     private void updatePath() {
-        arrangeNavigation();
         libraryChanged.run();
         updateIndex();
-        pathField.setText(session.profile().label() + (library != null ? "/" + library : ""));
         backButton.refresh();
-        boolean marked = library != null && state.bookmarks(session.profile().host())
-                .contains(new NdvBookmark(library, ""));
+        updateAddress();
+    }
+
+    /** Das geöffnete Objekt, wenn es in der offenen Bibliothek liegt: dann steht es in der Adresse. */
+    private NdvObject addressed() {
+        return shown != null && library != null && shown.library().equals(library) ? shown : null;
+    }
+
+    /**
+     * Adresse, Stern und Favoriten: Die Adresse zeigt {@code host:port/BIBLIOTHEK/OBJEKT.ENDUNG}, solange ein Objekt der
+     * offenen Bibliothek geöffnet ist, sonst die Bibliothek; der Stern gilt dem Objekt.
+     */
+    private void updateAddress() {
+        bookmarks = Set.copyOf(state.bookmarks(session.profile().host()));
+        NdvObject object = addressed();
+        pathField.setText(session.profile().label() + (library != null ? "/" + library : "")
+                + (object != null ? "/" + NdvBookmark.of(object).object() : ""));
         favorites.show(state.bookmarks(session.profile().host()).stream()
                 .map(bookmark -> new com.aresstack.spaceharvester.app.ui.controls.FavoritesList.Entry(
                         bookmark.label(), bookmark.label(), () -> openBookmark(bookmark)))
                 .toList());
+        boolean marked = object != null && bookmarked(object);
         bookmarkStar.setIcon(marked ? Glyph.STAR_FILLED : Glyph.STAR);
-        bookmarkStar.setEnabled(library != null);
-        bookmarkStar.setToolTipText(marked ? "Lesezeichen für " + library + " entfernen"
-                : "Lesezeichen für " + (library != null ? library : "diese Bibliothek") + " setzen");
+        bookmarkStar.setEnabled(object != null);
+        bookmarkStar.setToolTipText(object == null ? "Lesezeichen: erst ein Objekt öffnen"
+                : bookmarkTip(object, marked));
+        copyButton.setEnabled(object != null);
+        reloadButton.setEnabled(object != null);
+        tree.repaint();
+    }
+
+    /** Die Lesezeichen dieses Servers, nachgeführt bei jeder Änderung; der Baum fragt sie je gezeichneter Zeile. */
+    private Set<NdvBookmark> bookmarks = Set.of();
+
+    private boolean bookmarked(NdvObject object) {
+        return bookmarks.contains(NdvBookmark.of(object));
+    }
+
+    private static String bookmarkTip(NdvObject object, boolean marked) {
+        return "Lesezeichen für " + NdvBookmark.of(object).label() + (marked ? " entfernen" : " setzen");
     }
 
     /** Nach dem Laden das vorgemerkte Objekt öffnen (wie {@code autoOpenPendingObject}). */
@@ -844,7 +820,7 @@ final class NdvBrowser extends JPanel {
             return;
         }
         NdvBookmark probe = new NdvBookmark(library, wanted);
-        List<NdvObject> matches = objects.rows.stream()
+        List<NdvObject> matches = objects.stream()
                 .filter(object -> object.displayName().equalsIgnoreCase(probe.objectName())).toList();
         int line = pendingLineByName;
         pendingLineByName = 0;
@@ -861,11 +837,33 @@ final class NdvBrowser extends JPanel {
 
     // ---- Lesezeichen -----------------------------------------------------------------------------------------------
 
-    private void toggleLibraryBookmark() {
-        if (library == null) {
+    private void toggleShownBookmark() {
+        NdvObject object = addressed();
+        if (object != null) {
+            toggleBookmark(NdvBookmark.of(object));
+        }
+    }
+
+    /** Kopiert den Quelltext des geöffneten Objekts, wie er im Editor steht. */
+    private void copyShown() {
+        DocumentEditor editor = document == null ? null : editorOf.get(document);
+        if (editor != null) {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(editor.text()), null);
+            note("Kopiert: " + document.location(), false);
+        }
+    }
+
+    /** Liest das geöffnete Objekt neu vom Server; ungespeicherte Änderungen erst nach Rückfrage verwerfen. */
+    private void reloadShown() {
+        if (document == null) {
             return;
         }
-        toggleBookmark(new NdvBookmark(library, ""));
+        if (document.dirty() && !Dialogs.confirm(this, "Neu laden",
+                "„" + document.name() + "“ hat ungespeicherte Änderungen. Wirklich neu laden und verwerfen?")) {
+            return;
+        }
+        document.load();
     }
 
     private void toggleBookmark(NdvBookmark bookmark) {
@@ -875,37 +873,6 @@ final class NdvBrowser extends JPanel {
         }
         state.bookmarks(session.profile().host(), all);
         updatePath();
-    }
-
-    /** Lesezeichen dieses Servers: öffnen oder entfernen; das geöffnete Objekt merken. */
-    JPopupMenu bookmarkMenu() {
-        JPopupMenu menu = new JPopupMenu();
-        if (shown != null) {
-            NdvBookmark current = NdvBookmark.of(shown);
-            boolean known = state.bookmarks(session.profile().host()).contains(current);
-            JMenuItem item = new JMenuItem((known ? "Lesezeichen entfernen: " : "Lesezeichen setzen: ")
-                    + current.label());
-            item.addActionListener(e -> toggleBookmark(current));
-            menu.add(item);
-            menu.addSeparator();
-        }
-        List<NdvBookmark> all = state.bookmarks(session.profile().host());
-        if (all.isEmpty()) {
-            JMenuItem none = new JMenuItem("Keine Lesezeichen – Stern neben dem Pfad setzt eins");
-            none.setEnabled(false);
-            menu.add(none);
-        }
-        for (NdvBookmark bookmark : all) {
-            JMenu entry = new JMenu(bookmark.label());
-            JMenuItem go = new JMenuItem("Öffnen");
-            go.addActionListener(e -> openBookmark(bookmark));
-            JMenuItem remove = new JMenuItem("Entfernen");
-            remove.addActionListener(e -> toggleBookmark(bookmark));
-            entry.add(go);
-            entry.add(remove);
-            menu.add(entry);
-        }
-        return menu;
     }
 
     void openBookmark(NdvBookmark bookmark) {
@@ -956,7 +923,8 @@ final class NdvBrowser extends JPanel {
         String remembered = EditorSideBar.CALLS.equals(state.sideTab()) ? SIDE_RELATIONS : state.sideTab();
         sideBar = new EditorSideBar(
                 new EditorSideBar.Home(SIDE_LIBRARIES, FilesIcons.folder(), "Bibliotheken",
-                        new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_LIBRARIES, libraryFilter),
+                        new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_LIBRARIES, objectFilter)
+                                .actions(typeFilter, nameFilterButton),
                         navigation, tools),
                 false,
                 List.of(new EditorSideBar.Extra(SIDE_RELATIONS, EditorIcons.relations(), "Aufrufe/Aufrufer/Daten aus "
@@ -971,76 +939,9 @@ final class NdvBrowser extends JPanel {
         return sideBar;
     }
 
-    /** Klappt die Bibliotheken über den Objekten auf oder zu und merkt es. */
-    void librariesOpen(boolean open) {
-        if (librariesOpen != open) {
-            librariesOpen = open;
-            AppState.shared().put(LIBRARIES_OPEN_KEY, open);
-            arrangeNavigation();
-        }
-    }
-
-    boolean librariesOpen() {
-        return librariesOpen;
-    }
-
-    /**
-     * Wer mit den Pfeiltasten durch die Bibliotheken geht, öffnet jede gewählte; die Liste bleibt dabei stehen,
-     * sonst verlöre sie mit dem ersten Schritt den Fokus. Zu klappt sie erst der Mausklick oder die Kopfzeile.
-     */
-    private void keepLibrariesForKeys(KeyEvent event) {
-        if (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP) {
-            librariesOpen(true);
-        }
-    }
-
     /** Die Navigation der Seitenleiste (für Tests). */
     JPanel navigation() {
         return navigation;
-    }
-
-    /** Die Liste der Bibliotheken (für Tests). */
-    JList<String> libraryList() {
-        return libraryList;
-    }
-
-    /** Die Tabelle der Objekte (für Tests). */
-    JTable objectTable() {
-        return objectTable;
-    }
-
-    /**
-     * Stellt die Navigation: Ohne geöffnete Bibliothek füllt die Liste der Bibliotheken die Leiste. Sonst steht oben
-     * die aufklappbare Zeile mit dem Namen der Bibliothek (aufgeklappt mit der Liste darunter) und darunter die
-     * Objekte.
-     */
-    private void arrangeNavigation() {
-        boolean chosen = library != null;
-        String wanted = library + "|" + librariesOpen + "|" + (objectBusy != null);
-        if (wanted.equals(arranged)) {
-            return;
-        }
-        arranged = wanted;
-        navigation.removeAll();
-        libraryHeader.setText(chosen ? "Bibliothek " + library : SIDE_LIBRARIES);
-        Comic.disclose(libraryHeader, !chosen || librariesOpen);
-        if (!chosen) {
-            navigation.add(headerRow, BorderLayout.NORTH);
-            navigation.add(libraryBusy, BorderLayout.CENTER);
-        } else {
-            JPanel top = new JPanel(new BorderLayout());
-            top.setOpaque(false);
-            top.add(headerRow, BorderLayout.NORTH);
-            if (librariesOpen) {
-                top.add(libraryBusy, BorderLayout.CENTER);
-            }
-            navigation.add(top, BorderLayout.NORTH);
-            if (objectBusy != null) {
-                navigation.add(objectBusy, BorderLayout.CENTER);
-            }
-        }
-        navigation.revalidate();
-        navigation.repaint();
     }
 
     /** Zeigt einen Reiter der Seitenleiste samt seiner Suche. */
@@ -1058,7 +959,7 @@ final class NdvBrowser extends JPanel {
     }
 
     PlaceholderField sideFilter(String name) {
-        return name.equals(SIDE_LIBRARIES) ? libraryFilter : sideBar.filter(name);
+        return name.equals(SIDE_LIBRARIES) ? objectFilter : sideBar.filter(name);
     }
 
     /** Schreibt den Quelltext im Editor auf den Server (Konfliktprüfung macht die Ablage). */
@@ -1075,22 +976,40 @@ final class NdvBrowser extends JPanel {
             sideBar.attach(editor);
             editorOf.put(opened, editor);
             sourceStage.add(editor, opened.location());
+            editorTools.add(editor.detachTools(), opened.location());
             opened.observe(changed -> SwingUtilities.invokeLater(() -> documentChanged(changed)));
         }
         document = opened;
         // Neu gezeigt: der geladene Stand wird gemeldet, auch wenn das Laden schon fertig war.
         announcedRevision = -1;
         sourceCards.show(sourceStage, opened.location());
+        editorToolCards.show(editorTools, opened.location());
+        viewSlot.show(editor);
         sideBar.show(editor);
         if (opened.state() == EditorSession.State.LOADING) {
             note("Lade Quelltext: " + opened.location() + " …", false);
         }
-        showDetailsOf(shown);
+        updateAddress();
         documentChanged(opened);
     }
 
+    /** Die leise Zeile über dem Quelltext: Größe, Benutzer, Datum (Angelo 30.11.2026: „einigermaßen interessant“). */
+    static List<String> info(NdvObject object) {
+        List<String> parts = new ArrayList<>();
+        if (object.sourceSize() > 0) {
+            parts.add(object.sourceSize() + " Bytes");
+        }
+        if (!object.user().isEmpty()) {
+            parts.add(object.user());
+        }
+        if (!object.changed().isEmpty()) {
+            parts.add(object.changed());
+        }
+        return parts;
+    }
+
     /**
-     * Die Angaben des Servers über dem Editor, wie der Kopf in MainframeMate ({@code createNdvMetadataBanner}):
+     * Alle Angaben des Servers für den Tooltip der leisen Zeile, wie der Kopf in MainframeMate ({@code createNdvMetadataBanner}):
      * Bibliothek, Art (Modus) [Kind], DBID/FNR, Benutzer, Datum, Codepage; darunter GP, Zugriff und Größe.
      */
     static String[] metadata(NdvObject object) {
@@ -1140,37 +1059,29 @@ final class NdvBrowser extends JPanel {
         return new String[] {first.toString(), String.join(sep, second)};
     }
 
-    private void showDetailsOf(NdvObject object) {
-        if (object == null) {
-            sourceDetails.setVisible(false);
-            return;
-        }
-        String[] lines = metadata(object);
-        sourceDetails.setText(lines[1].isEmpty() ? lines[0] : "<html>" + escape(lines[0]) + "<br>"
-                + escape(lines[1]) + "</html>");
-        sourceDetails.setToolTipText(lines[0] + (lines[1].isEmpty() ? "" : " – " + lines[1]));
-        sourceDetails.setVisible(true);
-    }
-
-    private static String escape(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
     private void documentChanged(EditorSession changed) {
         if (changed != document) {
             return;
         }
         EditorSession.State docState = changed.state();
-        String title = changed.location();
+        List<String> parts = new ArrayList<>();
         if (docState == EditorSession.State.LOADING || docState == EditorSession.State.SAVING) {
-            title += " · " + docState.label() + " …";
+            parts.add(docState.label() + " …");
         } else {
-            title += changed.text().map(text -> " · " + lines(text)).orElse("");
-            if (changed.dirty()) {
-                title += " · ungespeichert";
-            }
+            changed.text().ifPresent(text -> parts.add(lines(text)));
         }
-        sourceTitle.setText(title);
+        NdvObject object = objectOf.get(changed.location());
+        if (object != null) {
+            parts.addAll(info(object));
+        }
+        if (changed.dirty() && docState != EditorSession.State.LOADING) {
+            parts.add("ungespeichert");
+        }
+        sourceInfo.setText(String.join(" · ", parts));
+        if (object != null) {
+            String[] all = metadata(object);
+            sourceInfo.setToolTipText(all[0] + (all[1].isEmpty() ? "" : "  |  " + all[1]));
+        }
         if (changed.revision() != announcedRevision && docState == EditorSession.State.READY) {
             announcedRevision = changed.revision();
             String text = changed.text().orElse("");
@@ -1222,17 +1133,7 @@ final class NdvBrowser extends JPanel {
         if (shown == null) {
             return;
         }
-        if (groupByType) {
-            objectTree.select(shown);
-            return;
-        }
-        for (int i = 0; i < objectTable.getRowCount(); i++) {
-            if (objects.at(objectTable.convertRowIndexToModel(i)).equals(shown)) {
-                objectTable.setRowSelectionInterval(i, i);
-                objectTable.scrollRectToVisible(objectTable.getCellRect(i, 0, true));
-                return;
-            }
-        }
+        tree.select(shown);
     }
 
     /**
@@ -1346,8 +1247,8 @@ final class NdvBrowser extends JPanel {
     void cacheSelectedOrAll() {
         showIndex(true);
         if (library == null) {
-            List<String> libs = libraryList.getSelectedValuesList().isEmpty() ? visibleLibraries()
-                    : List.copyOf(libraryList.getSelectedValuesList());
+            List<String> libs = tree.selectedLibraries().isEmpty() ? visibleLibraries()
+                    : List.copyOf(tree.selectedLibraries());
             indexPanel.place(session.profile().label(), libs.size() == 1 ? "Bibliothek: " + libs.getFirst()
                     : libs.size() + " Bibliotheken");
             for (String lib : libs) {
@@ -1409,12 +1310,10 @@ final class NdvBrowser extends JPanel {
     /** Pfade der Auswahl für die Sperrliste; ohne Auswahl die Bibliothek (wie {@code getSelectedPrefixedPaths}). */
     List<String> selectedPaths() {
         List<String> paths = new ArrayList<>();
-        if (library == null) {
-            libraryList.getSelectedValuesList().forEach(lib -> paths.add(NdvAccessRules.path(lib, "")));
-            return paths;
-        }
+        // Gewählte Bibliotheken zählen auch, wenn eine andere offen ist: im Baum stehen alle Bibliotheken.
+        tree.selectedLibraries().forEach(lib -> paths.add(NdvAccessRules.path(lib, "")));
         selectedObjects().forEach(o -> paths.add(NdvAccessRules.path(o.library(), o.displayName())));
-        if (paths.isEmpty()) {
+        if (paths.isEmpty() && library != null) {
             paths.add(NdvAccessRules.path(library, ""));
         }
         return paths;
@@ -1422,11 +1321,10 @@ final class NdvBrowser extends JPanel {
 
     private void rulesChanged() {
         filterObjects();
-        filterLibraries();
         updateFilterState();
         // Wie securityChangeListener: geänderte Regeln lösen das Vorabladen erneut aus.
-        if (library != null && !objectsLoading() && !objects.rows.isEmpty()) {
-            startAnalysis(library, List.copyOf(objects.rows), false);
+        if (library != null && !objectsLoading() && !objects.isEmpty()) {
+            startAnalysis(library, List.copyOf(objects), false);
         }
     }
 
@@ -1437,7 +1335,7 @@ final class NdvBrowser extends JPanel {
         if (library != null) {
             return List.of(library);
         }
-        return List.copyOf(libraryList.getSelectedValuesList());
+        return List.copyOf(tree.selectedLibraries());
     }
 
     /** Zustand „Globale Suche“ in der Index-Leiste: Regel vorhanden, deckt die Bibliothek ab, oder fehlt. */
@@ -1547,9 +1445,9 @@ final class NdvBrowser extends JPanel {
                     total + " Quelltexte", when) : new NdvIndexPanel.Status("Nicht zwischengespeichert", Comic.MUTED,
                     "-", "-"));
         } else {
-            indexPanel.place(session.profile().label() + "/" + library, objects.getRowCount() + " Objekte");
+            indexPanel.place(session.profile().label() + "/" + library, objects.size() + " Objekte");
             int cached = analysis.cache().size(library);
-            int total = (int) objects.rows.stream().filter(NdvSourceCache::naturalSource).count();
+            int total = (int) objects.stream().filter(NdvSourceCache::naturalSource).count();
             if (analysis.cache().prefetching(library)) {
                 indexPanel.status(new NdvIndexPanel.Status("Wird zwischengespeichert …", Comic.BLUE,
                         cached + " / " + total, "-"));
@@ -1579,8 +1477,8 @@ final class NdvBrowser extends JPanel {
     }
 
     private void openHit(NdvSourceCache.Hit hit) {
-        List<NdvObject> matches = objects.rows.stream().filter(hit::matches).toList();
-        if (matches.size() != 1 || objects.rows.stream()
+        List<NdvObject> matches = objects.stream().filter(hit::matches).toList();
+        if (matches.size() != 1 || objects.stream()
                 .filter(object -> object.path().equalsIgnoreCase(matches.getFirst().path())).count() != 1) {
             note("Quelltextfundstelle nicht eindeutig in der aktuellen Bibliothek auflösbar", true);
             return;
@@ -1630,7 +1528,7 @@ final class NdvBrowser extends JPanel {
         String wanted = name.toUpperCase(Locale.ROOT);
         String lib = inLibrary != null ? inLibrary : library;
         if (lib != null && lib.equals(library)) {
-            List<NdvObject> matches = objects.rows.stream()
+            List<NdvObject> matches = objects.stream()
                     .filter(object -> object.displayName().equalsIgnoreCase(wanted)).toList();
             if (matches.size() > 1) {
                 note("Mehrdeutiger Objektname: " + wanted + " – bitte Objekt in der Liste auswählen", true);
@@ -1707,12 +1605,16 @@ final class NdvBrowser extends JPanel {
         return Dialogs.formOverlay(this, "Natural-Bibliothek zuordnen", body, "Übernehmen") ? field.getText() : null;
     }
 
+    /**
+     * Die Objekte der geöffneten Bibliothek, die durch alle Filter kommen, nach Namen sortiert. Passt der Filtertext
+     * auf den Namen der Bibliothek, zählt er für ihre Objekte nicht: Sie steht dann mit ihrem ganzen Inhalt da.
+     */
     private List<NdvObject> visibleObjectList() {
-        List<NdvObject> list = new ArrayList<>();
-        for (int i = 0; i < objectTable.getRowCount(); i++) {
-            list.add(objects.at(objectTable.convertRowIndexToModel(i)));
-        }
-        return list;
+        Pattern typed = glob(objectFilter.getText());
+        Pattern pattern = library != null && typed.matcher(library).find() ? glob("") : typed;
+        List<NdvObject> visible = new ArrayList<>(objects.stream().filter(object -> visible(object, pattern)).toList());
+        visible.sort(NdvLibraryTree.byName());
+        return visible;
     }
 
     NdvIndexPanel indexPanel() {
@@ -1733,64 +1635,18 @@ final class NdvBrowser extends JPanel {
 
     // ---- Auswahl, Kontextmenü, Tastatur ----------------------------------------------------------------------------
 
-    private JComponent activeView() {
-        return groupByType ? objectTree : objectTable;
-    }
-
-    private int rowCount() {
-        return groupByType ? objectTree.getRowCount() : objectTable.getRowCount();
-    }
-
     private void selectRow(int row) {
-        if (groupByType) {
-            objectTree.setSelectionRow(row);
-            objectTree.scrollRowToVisible(row);
-        } else {
-            objectTable.setRowSelectionInterval(row, row);
-            objectTable.scrollRectToVisible(objectTable.getCellRect(row, 0, true));
-        }
+        tree.setSelectionRow(row);
+        tree.scrollRowToVisible(row);
     }
 
-    /** Die gewählten Objekte der aktiven Ansicht; eine gewählte Gruppe zählt mit allen Objekten. */
+    /** Die gewählten Objekte; eine gewählte Gruppe zählt mit allen Objekten. */
     List<NdvObject> selectedObjects() {
-        if (groupByType) {
-            return objectTree.selectedObjects();
-        }
-        List<NdvObject> result = new ArrayList<>();
-        for (int row : objectTable.getSelectedRows()) {
-            result.add(objects.at(objectTable.convertRowIndexToModel(row)));
-        }
-        return result;
+        return tree.selectedObjects();
     }
 
     private NdvObject leadObject() {
-        if (groupByType) {
-            return objectTree.leadObject();
-        }
-        int row = objectTable.getSelectionModel().getLeadSelectionIndex();
-        if (row < 0 || !objectTable.isRowSelected(row)) {
-            row = objectTable.getSelectedRow();
-        }
-        return row < 0 ? null : objects.at(objectTable.convertRowIndexToModel(row));
-    }
-
-    /** Rechtsklick wie in MainframeMate: nicht gewählte Zeile wählen, dann Öffnen, Alles/Nichts auswählen. */
-    private void popup(MouseEvent event) {
-        if (!event.isPopupTrigger()) {
-            return;
-        }
-        if (event.getComponent() == objectTable) {
-            int row = objectTable.rowAtPoint(event.getPoint());
-            if (row >= 0 && !objectTable.isRowSelected(row)) {
-                objectTable.setRowSelectionInterval(row, row);
-            }
-        } else {
-            int row = objectTree.getRowForLocation(event.getX(), event.getY());
-            if (row >= 0 && !objectTree.isRowSelected(row)) {
-                objectTree.setSelectionRow(row);
-            }
-        }
-        contextMenu().show(event.getComponent(), event.getX(), event.getY());
+        return tree.leadObject();
     }
 
     JPopupMenu contextMenu() {
@@ -1830,135 +1686,32 @@ final class NdvBrowser extends JPanel {
     }
 
     void selectAll() {
-        if (groupByType) {
-            objectTree.setSelectionInterval(0, objectTree.getRowCount() - 1);
-        } else if (objectTable.getRowCount() > 0) {
-            objectTable.setRowSelectionInterval(0, objectTable.getRowCount() - 1);
-        }
+        tree.selectAllObjects();
     }
 
     void selectNone() {
-        if (groupByType) {
-            objectTree.clearSelection();
-        } else {
-            objectTable.clearSelection();
-        }
+        tree.clearSelection();
     }
 
     /**
-     * Tastatur wie {@code ListKeyboardNavigation} in MainframeMate: Pfeil links zurück, rechts vorwärts, oben an der
-     * ersten Zeile weiter zur letzten und unten an der letzten weiter zur ersten.
+     * Ein Eingabefeld über dem Baum wie {@code ListKeyboardNavigation.installFieldNavigation}: Pfeil runter springt
+     * in die erste Zeile, hoch in die letzte.
      */
-    private void installKeys(JComponent view, java.util.function.IntSupplier count,
-                             java.util.function.IntSupplier selected, java.util.function.IntConsumer select,
-                             java.util.function.IntConsumer scroll) {
-        view.addKeyListener(new KeyAdapter() {
+    private void installFieldKeys(JComponent field) {
+        field.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent event) {
-                int size = count.getAsInt();
-                switch (event.getKeyCode()) {
-                    case KeyEvent.VK_LEFT -> {
-                        if (view == objectTable || !(view instanceof NdvObjectTree)) {
-                            navigateBack();
-                            event.consume();
-                        }
-                    }
-                    case KeyEvent.VK_RIGHT -> {
-                        if (view == objectTable) {
-                            navigateForward();
-                            event.consume();
-                        }
-                    }
-                    case KeyEvent.VK_UP -> {
-                        if (size > 0 && selected.getAsInt() == 0) {
-                            select.accept(size - 1);
-                            scroll.accept(size - 1);
-                            event.consume();
-                        }
-                    }
-                    case KeyEvent.VK_DOWN -> {
-                        if (size > 0 && selected.getAsInt() == size - 1) {
-                            select.accept(0);
-                            scroll.accept(0);
-                            event.consume();
-                        }
-                    }
-                    default -> {
-                        // Übrige Tasten wie gewohnt.
-                    }
-                }
-            }
-        });
-    }
-
-    /** Bibliotheksliste: Eingabe oder Pfeil rechts springt in die Objekte, oben/unten im Kreis. */
-    private void installLibraryKeys() {
-        libraryList.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent event) {
-                int size = libraries.size();
-                if (size == 0) {
-                    return;
-                }
-                keepLibrariesForKeys(event);
-                switch (event.getKeyCode()) {
-                    case KeyEvent.VK_ENTER, KeyEvent.VK_RIGHT -> {
-                        if (libraryList.getSelectedValue() != null) {
-                            if (!libraryList.getSelectedValue().equals(library)) {
-                                openLibrary(libraryList.getSelectedValue());
-                            }
-                            activeView().requestFocusInWindow();
-                            event.consume();
-                        }
-                    }
-                    case KeyEvent.VK_UP -> {
-                        if (libraryList.getSelectedIndex() == 0) {
-                            libraryList.setSelectedIndex(size - 1);
-                            libraryList.ensureIndexIsVisible(size - 1);
-                            event.consume();
-                        }
-                    }
-                    case KeyEvent.VK_DOWN -> {
-                        if (libraryList.getSelectedIndex() == size - 1) {
-                            libraryList.setSelectedIndex(0);
-                            libraryList.ensureIndexIsVisible(0);
-                            event.consume();
-                        }
-                    }
-                    default -> {
-                        // Übrige Tasten wie gewohnt.
-                    }
-                }
-            }
-        });
-        libraryFilter.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent event) {
-                int size = libraries.size();
-                if (size > 0 && (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP)) {
-                    int index = event.getKeyCode() == KeyEvent.VK_DOWN ? 0 : size - 1;
-                    keepLibrariesForKeys(event);
-                    libraryList.setSelectedIndex(index);
-                    libraryList.ensureIndexIsVisible(index);
-                    libraryList.requestFocusInWindow();
-                    event.consume();
-                }
-            }
-        });
-        objectFilter.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent event) {
-                int size = rowCount();
+                int size = tree.getRowCount();
                 if (size > 0 && (event.getKeyCode() == KeyEvent.VK_DOWN || event.getKeyCode() == KeyEvent.VK_UP)) {
                     selectRow(event.getKeyCode() == KeyEvent.VK_DOWN ? 0 : size - 1);
-                    activeView().requestFocusInWindow();
+                    tree.requestFocusInWindow();
                     event.consume();
                 }
             }
         });
     }
 
-    // ---- Filter, Ansicht, Sortierung -------------------------------------------------------------------------------
+    // ---- Filter und Ansicht -----------------------------------------------------------------------------------------
 
     /** Bereich des Namensfilters: die Bibliothek oder die Bibliotheksliste (wie {@code currentScope}). */
     private String scope() {
@@ -2029,7 +1782,7 @@ final class NdvBrowser extends JPanel {
         if (library == null) {
             names.addAll(allLibraries);
         } else {
-            objects.rows.forEach(object -> names.add(object.displayName()));
+            objects.forEach(object -> names.add(object.displayName()));
         }
         java.util.SortedSet<String> candidates = NdvNameFilter.candidates(names);
         if (candidates.isEmpty()) {
@@ -2095,17 +1848,22 @@ final class NdvBrowser extends JPanel {
                 : "Namens-Ausdruck: nur passende Objekte zeigen, je Bibliothek gemerkt");
     }
 
+    /** Bibliotheken, deren Name zum Filter passt; die geöffnete auch, wenn eins ihrer Objekte passt. */
     private void filterLibraries() {
-        Pattern pattern = glob(libraryFilter.getText());
-        String selected = libraryList.getSelectedValue();
+        Pattern pattern = glob(objectFilter.getText());
+        boolean openShown = library != null && !visibleObjectList().isEmpty();
         libraries.clear();
-        allLibraries.stream().filter(name -> pattern.matcher(name).find())
+        allLibraries.stream().filter(name -> pattern.matcher(name).find() || openShown && name.equals(library))
                 .filter(name -> library != null || nameFilter.matches(name))
                 .filter(name -> !hideBlocked || libraryAccessible(name))
-                .forEach(libraries::addElement);
-        if (selected != null && libraries.contains(selected)) {
-            libraryList.setSelectedValue(selected, false);
+                .forEach(libraries::add);
+        // Eine ausdrücklich geöffnete Bibliothek, die der Server nicht auflistet (Standard-Bibliothek, Adresse), braucht
+        // trotzdem einen Ordner, sonst hätten ihre Objekte keinen Platz.
+        if (library != null && !allLibraries.contains(library)
+                && (openShown || pattern.matcher(library).find())) {
+            libraries.add(library);
         }
+        tree.libraries(libraries);
     }
 
     /** Ob ein Objekt durch Text-, Arten- und Namensfilter kommt (wie {@code applyFilter}). */
@@ -2117,87 +1875,19 @@ final class NdvBrowser extends JPanel {
     }
 
     private void filterObjects() {
-        Pattern pattern = glob(objectFilter.getText());
-        sorter.setRowFilter(new RowFilter<>() {
-            @Override
-            public boolean include(Entry<? extends ObjectModel, ? extends Integer> entry) {
-                return visible(objects.at(entry.getIdentifier()), pattern);
-            }
-        });
+        filterLibraries();
         if (library == null) {
-            filterLibraries();
+            tree.close();
+        } else {
+            tree.objects(library, visibleObjectList(), groupByType);
         }
-        if (groupByType) {
-            List<NdvObject> visible = new ArrayList<>(objects.rows.stream()
-                    .filter(object -> visible(object, pattern)).toList());
-            visible.sort(sortComparator());
-            objectTree.show(visible);
-        }
-        viewCards.show(views, groupByType ? GROUPED : LIST);
-        expandAll.setVisible(groupByType);
-        collapseAll.setVisible(groupByType);
+        expandAll.setEnabled(groupByType);
         showState();
-    }
-
-    /** Die Sortierung der Liste gilt auch innerhalb der Gruppen. */
-    private Comparator<NdvObject> sortComparator() {
-        List<? extends RowSorter.SortKey> keys = sorter.getSortKeys();
-        if (keys.isEmpty() || keys.getFirst().getSortOrder() == SortOrder.UNSORTED) {
-            return NdvObjectTree.byName();
-        }
-        RowSorter.SortKey key = keys.getFirst();
-        int column = key.getColumn();
-        @SuppressWarnings("unchecked")
-        Comparator<Object> values = (Comparator<Object>) sorter.getComparator(column);
-        Comparator<NdvObject> comparator = (a, b) -> values.compare(objects.valueOf(a, column),
-                objects.valueOf(b, column));
-        comparator = comparator.thenComparing(NdvObjectTree.byName());
-        return key.getSortOrder() == SortOrder.DESCENDING ? comparator.reversed() : comparator;
-    }
-
-    private void restoreSort() {
-        String saved = state.sort();
-        int colon = saved.indexOf(':');
-        if (colon > 0) {
-            try {
-                int column = Integer.parseInt(saved.substring(0, colon));
-                SortOrder order = SortOrder.valueOf(saved.substring(colon + 1));
-                if (column >= 0 && column < objects.getColumnCount()) {
-                    sorter.setSortKeys(List.of(new RowSorter.SortKey(column, order)));
-                    return;
-                }
-            } catch (IllegalArgumentException ignored) {
-                // Alter oder kaputter Wert: Vorgabe.
-            }
-        }
-        sorter.setSortKeys(List.of(new RowSorter.SortKey(0, SortOrder.ASCENDING)));
-    }
-
-    private void saveSort() {
-        List<? extends RowSorter.SortKey> keys = sorter.getSortKeys();
-        state.sort(keys.isEmpty() ? "" : keys.getFirst().getColumn() + ":" + keys.getFirst().getSortOrder().name());
-    }
-
-    /** Sortiert wie über einen Klick auf den Spaltenkopf (für Tests). */
-    void sortBy(int column, SortOrder order) {
-        sorter.setSortKeys(List.of(new RowSorter.SortKey(column, order)));
     }
 
     private void applyDetails() {
         detailsToggle.marked(showDetails);
-        javax.swing.table.TableColumnModel columns = objectTable.getColumnModel();
-        for (TableColumn column : detailColumns) {
-            boolean present = false;
-            for (int i = 0; i < columns.getColumnCount(); i++) {
-                present |= columns.getColumn(i) == column;
-            }
-            if (showDetails && !present) {
-                columns.addColumn(column);
-            } else if (!showDetails && present) {
-                columns.removeColumn(column);
-            }
-        }
-        objectTree.details(showDetails);
+        tree.details(showDetails);
     }
 
     /** Blinkt dreimal gelb hinter einem Knopf (Erinnerung an einen aktiven Filter). */
@@ -2250,8 +1940,9 @@ final class NdvBrowser extends JPanel {
         String head = session.profile().label() + (session.user().isEmpty() ? "" : " · " + session.user()) + " · "
                 + current.label();
         String filtered = "";
-        if (library != null && !groupByType && objectTable.getRowCount() != objects.getRowCount()) {
-            filtered = " · " + objectTable.getRowCount() + " passen zum Filter";
+        int passing = library == null ? 0 : visibleObjectList().size();
+        if (library != null && passing != objects.size()) {
+            filtered = " · " + passing + " passen zum Filter";
         }
         String text = switch (current) {
             case FAILED -> head + session.failure().map(reason -> " – " + oneLine(reason)).orElse("");
@@ -2342,38 +2033,17 @@ final class NdvBrowser extends JPanel {
     }
 
     List<String> visibleLibraries() {
-        List<String> list = new ArrayList<>();
-        for (int i = 0; i < libraries.size(); i++) {
-            list.add(libraries.get(i));
-        }
-        return list;
+        return List.copyOf(libraries);
     }
 
     List<String> visibleObjects() {
-        List<String> list = new ArrayList<>();
-        for (int i = 0; i < objectTable.getRowCount(); i++) {
-            list.add(objects.at(objectTable.convertRowIndexToModel(i)).displayName());
-        }
-        return list;
+        return visibleObjectList().stream().map(NdvObject::displayName).toList();
     }
 
     void selectObject(String name) {
-        if (groupByType) {
-            for (NdvObject object : objects.rows) {
-                if (object.displayName().equals(name)) {
-                    objectTree.select(object);
-                    return;
-                }
-            }
-            throw new IllegalArgumentException(name);
-        }
-        for (int i = 0; i < objectTable.getRowCount(); i++) {
-            if (objects.at(objectTable.convertRowIndexToModel(i)).displayName().equals(name)) {
-                objectTable.setRowSelectionInterval(i, i);
-                return;
-            }
-        }
-        throw new IllegalArgumentException(name);
+        NdvObject object = objects.stream().filter(candidate -> candidate.displayName().equals(name)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(name));
+        tree.select(object);
     }
 
     String sourceText() {
@@ -2405,24 +2075,26 @@ final class NdvBrowser extends JPanel {
         return objectFilter;
     }
 
-    PlaceholderField libraryFilter() {
-        return libraryFilter;
-    }
-
     PlaceholderField pathField() {
         return pathField;
     }
 
+    /** Die leise Zeile über dem Quelltext. */
+    String sourceInfoText() {
+        return sourceInfo.getText();
+    }
+
+    /** Alle Angaben des Servers (Tooltip der leisen Zeile). */
     String sourceDetailsText() {
-        return sourceDetails.isVisible() ? sourceDetails.getText() : "";
+        return sourceInfo.getToolTipText() == null ? "" : sourceInfo.getToolTipText();
     }
 
-    NdvObjectTree tree() {
-        return objectTree;
+    NdvLibraryTree tree() {
+        return tree;
     }
 
-    SegmentedToggle viewToggle() {
-        return viewToggle;
+    IconButton groupToggle() {
+        return groupToggle;
     }
 
     IconButton detailsToggle() {
@@ -2445,78 +2117,7 @@ final class NdvBrowser extends JPanel {
         return history.canForward();
     }
 
-    int visibleColumns() {
-        return objectTable.getColumnCount();
-    }
-
     boolean objectsLoading() {
-        return objectBusy.isBusy();
-    }
-
-    /** Die Objekte als Tabelle: Name, Art, Größe, Geändert, Benutzer und mit Details Modus, DBID, FNR. */
-    static final class ObjectModel extends AbstractTableModel {
-
-        private static final String[] COLUMNS = {"Name", "Art", "Größe", "Geändert", "Benutzer", "Modus", "DBID",
-                "FNR"};
-        private final List<NdvObject> rows = new ArrayList<>();
-
-        void clear() {
-            int size = rows.size();
-            rows.clear();
-            if (size > 0) {
-                fireTableRowsDeleted(0, size - 1);
-            }
-        }
-
-        void add(List<NdvObject> page) {
-            if (page.isEmpty()) {
-                return;
-            }
-            int first = rows.size();
-            rows.addAll(page);
-            fireTableRowsInserted(first, rows.size() - 1);
-        }
-
-        NdvObject at(int row) {
-            return rows.get(row);
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public Class<?> getColumnClass(int column) {
-            return column == 2 || column == 6 || column == 7 ? Integer.class : String.class;
-        }
-
-        @Override
-        public Object getValueAt(int row, int column) {
-            return valueOf(rows.get(row), column);
-        }
-
-        Object valueOf(NdvObject object, int column) {
-            return switch (column) {
-                case 0 -> object.displayName();
-                case 1 -> object.type().label();
-                case 2 -> object.sourceSize();
-                case 3 -> object.changed();
-                case 4 -> object.user().toUpperCase(Locale.ROOT);
-                case 5 -> object.details().mode();
-                case 6 -> object.location().databaseId();
-                default -> object.location().fileNumber();
-            };
-        }
+        return objectsLoading;
     }
 }

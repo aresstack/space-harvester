@@ -163,6 +163,8 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
         // Kein eigener Fuß: die Aktionen der gewählten Sitzung stehen neben der Lupe der gemeinsamen Fußleiste
         // (footTools), der Stand in der Statuszeile der App. Das Formular hat keine Aktionen unten.
         foot.setOpaque(false);
+        // Die Aktionen stehen links bündig rechts neben der Lupe, dazu die Knöpfe des Editors (Angelo 30.11.2026).
+        foot.putClientProperty(com.aresstack.spaceharvester.app.ui.View.TOOLS_FILL, Boolean.TRUE);
         JPanel formFoot = new JPanel();
         formFoot.setOpaque(false);
         foot.add(formFoot, NEW);

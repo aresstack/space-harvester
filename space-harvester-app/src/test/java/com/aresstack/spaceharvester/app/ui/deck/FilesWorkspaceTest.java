@@ -96,7 +96,7 @@ class FilesWorkspaceTest {
             assertThat(tree.pathFor(root.toString())).isNotNull();
             assertThat(tree.pathFor(file)).isNotNull();
             tree.setSelectionPath(tree.pathFor(file));
-            tree.getActionMap().get("open-file").actionPerformed(null);
+            tree.getActionMap().get("navigation-tree-activate").actionPerformed(null);
         });
         flush();
         assertThat(workspace.selected().location()).isEqualTo(file);

@@ -2,7 +2,9 @@ package com.aresstack.spaceharvester.app.ui.deck.editor;
 
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
 import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.controls.InputFrame;
 import com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle;
@@ -15,8 +17,6 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -37,11 +37,9 @@ import javax.swing.JPopupMenu;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
 import javax.swing.JTree;
-import javax.swing.ToolTipManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import com.aresstack.spaceharvester.app.ui.theme.AppColors;
@@ -72,7 +70,7 @@ final class RelationsPanel extends JPanel {
     private final Actions actions;
     private final DefaultMutableTreeNode resourcesRoot = new DefaultMutableTreeNode("Ressourcen");
     private final DefaultTreeModel resourcesModel = new DefaultTreeModel(resourcesRoot);
-    private final JTree resourcesTree = new JTree(resourcesModel);
+    private final NavigationTree resourcesTree = new NavigationTree(resourcesModel, "Ressourcen");
     private final JLabel resourcesStatus = Comic.muted(" ");
     private final SegmentedToggle sides = new SegmentedToggle().segment(CALLEES).segment(CALLERS);
     private final Side callees = new Side(CALLEES, GROUP_CALLEES_KEY, "(keine ausgehenden Aufrufe)");
@@ -90,13 +88,8 @@ final class RelationsPanel extends JPanel {
         setBackground(Comic.SURFACE);
         setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Comic.LINE));
 
-        resourcesTree.setRootVisible(false);
-        resourcesTree.setShowsRootHandles(true);
-        resourcesTree.setFont(Comic.regular(13f));
         resourcesTree.setCellRenderer(new Renderer());
-        resourcesTree.getAccessibleContext().setAccessibleName("Ressourcen");
-        ToolTipManager.sharedInstance().registerComponent(resourcesTree);
-        resourcesTree.addMouseListener(clicks(resourcesTree));
+        clicks(resourcesTree);
         JPanel top = resourcesView = new JPanel(new BorderLayout(0, 6));
         top.setOpaque(false);
         top.setBorder(BorderFactory.createEmptyBorder(8, 8, 6, 8));
@@ -282,59 +275,46 @@ final class RelationsPanel extends JPanel {
 
     // ---- Klicks ----------------------------------------------------------------------------------------------------
 
-    private MouseAdapter clicks(JTree tree) {
-        return new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                TreePath path = tree.getPathForLocation(event.getX(), event.getY());
-                if (path == null || event.isPopupTrigger() || !javax.swing.SwingUtilities.isLeftMouseButton(event)) {
-                    return;
-                }
-                Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
-                if (value instanceof Relation relation) {
-                    activate(relation.line(), null, relation.target(), event.getClickCount());
-                } else if (value instanceof Item item) {
-                    activate(item.line, item.sourceFile, item.target, event.getClickCount());
-                }
+    /**
+     * Klicks wie {@code handleHierarchyClick} auf dem gemeinsamen Baum: auf einem Eintrag einfach = Zeile, doppelt =
+     * Ziel; auf Gruppen klappt der Doppelklick wie überall. Rechtsklick: „Im Browser anzeigen“ bzw. „Öffnen“.
+     */
+    private void clicks(NavigationTree tree) {
+        tree.clickZone((path, point, count) -> {
+            Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            if (value instanceof Relation relation) {
+                activate(relation.line(), null, relation.target(), count);
+                return true;
             }
-
-            @Override
-            public void mousePressed(MouseEvent event) {
-                menu(event);
+            if (value instanceof Item item) {
+                activate(item.line, item.sourceFile, item.target, count);
+                return true;
             }
-
-            @Override
-            public void mouseReleased(MouseEvent event) {
-                menu(event);
+            return false;
+        });
+        tree.onPopup(event -> {
+            TreePath path = tree.getPathForLocation(event.getX(), event.getY());
+            if (path == null) {
+                return;
             }
-
-            private void menu(MouseEvent event) {
-                if (!event.isPopupTrigger()) {
-                    return;
-                }
-                TreePath path = tree.getPathForLocation(event.getX(), event.getY());
-                if (path == null) {
-                    return;
-                }
-                tree.setSelectionPath(path);
-                Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
-                String target = value instanceof Relation relation ? relation.target()
-                        : value instanceof Item item ? item.target : null;
-                JPopupMenu menu = new JPopupMenu();
-                JMenuItem browser = new JMenuItem("Im Browser anzeigen");
-                boolean web = target != null && (target.startsWith("http://") || target.startsWith("https://"));
-                browser.setEnabled(web);
-                browser.addActionListener(e -> actions.open(target));
-                menu.add(browser);
-                if (target != null && !web) {
-                    JMenuItem open = new JMenuItem(target.startsWith("sysfunc://") ? "Wikipedia-Artikel öffnen"
-                            : "Öffnen");
-                    open.addActionListener(e -> actions.open(target));
-                    menu.add(open);
-                }
-                menu.show(tree, event.getX(), event.getY());
+            tree.setSelectionPath(path);
+            Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            String target = value instanceof Relation relation ? relation.target()
+                    : value instanceof Item item ? item.target : null;
+            JPopupMenu menu = new JPopupMenu();
+            JMenuItem browser = new JMenuItem("Im Browser anzeigen");
+            boolean web = target != null && (target.startsWith("http://") || target.startsWith("https://"));
+            browser.setEnabled(web);
+            browser.addActionListener(e -> actions.open(target));
+            menu.add(browser);
+            if (target != null && !web) {
+                JMenuItem open = new JMenuItem(target.startsWith("sysfunc://") ? "Wikipedia-Artikel öffnen"
+                        : "Öffnen");
+                open.addActionListener(e -> actions.open(target));
+                menu.add(open);
             }
-        };
+            menu.show(tree, event.getX(), event.getY());
+        });
     }
 
     /** Wie {@code handleHierarchyClick}: einfach = Zeile (ohne Zeile: Ziel öffnen), doppelt = Ziel öffnen. */
@@ -369,7 +349,7 @@ final class RelationsPanel extends JPanel {
         final Set<String> hidden = new HashSet<>();
         final DefaultMutableTreeNode root = new DefaultMutableTreeNode();
         final DefaultTreeModel model = new DefaultTreeModel(root);
-        final JTree tree = new JTree(model);
+        final NavigationTree tree;
         final JLabel status = Comic.muted(" ");
         final IconButton groupToggle = new IconButton(EditorIcons.group(), "Nach Referenz-Typ gruppieren (CALLNAT, PERFORM, …)");
         final IconButton kindFilter = new IconButton(EditorIcons.filterLines(),
@@ -385,13 +365,9 @@ final class RelationsPanel extends JPanel {
             this.groupKey = groupKey;
             this.emptyText = emptyText;
             this.title = name;
-            tree.setRootVisible(false);
-            tree.setShowsRootHandles(true);
-            tree.setFont(Comic.regular(13f));
+            tree = new NavigationTree(model, name);
             tree.setCellRenderer(new Renderer(CALLERS.equals(name)));
-            tree.getAccessibleContext().setAccessibleName(name);
-            ToolTipManager.sharedInstance().registerComponent(tree);
-            tree.addMouseListener(clicks(tree));
+            clicks(tree);
             groupToggle.marked(AppState.shared().getBoolean(groupKey, false));
             groupToggle.addActionListener(e -> group(!groupToggle.marked()));
             kindFilter.addActionListener(e -> kindMenu().show(kindFilter, 0, kindFilter.getHeight()));
@@ -700,7 +676,7 @@ final class RelationsPanel extends JPanel {
      * Wie {@code RelationTreeCellRenderer}: keine Ordner-Symbole; Natural-Programme fett grün, Systemfunktionen fett
      * blau, sonst das Symbol der Art vor dem Text.
      */
-    private static final class Renderer extends DefaultTreeCellRenderer {
+    private static final class Renderer extends NavigationTreeRenderer {
 
         private static final Color NATURAL = AppColors.of("app.RelationsPanel.natural");
         private static final Color SYSTEM_FUNCTION = AppColors.of("app.RelationsPanel.systemFunction");

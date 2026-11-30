@@ -534,6 +534,8 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
         addressRow.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         addressRow.add(navigation, BorderLayout.WEST);
         addressRow.add(pathFrame, BorderLayout.CENTER);
+        // Rechts an der Adresse die Umschalter der Ansicht des gezeigten Dokuments (Text | Podcast, Visuell).
+        addressRow.add(viewSlot, BorderLayout.EAST);
 
         // Namenszeile zum Anlegen: Feld mit „Anlegen“ im Feld, Esc bricht ab.
         name.getAccessibleContext().setAccessibleName("Name");
@@ -730,6 +732,9 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
     // ---- Reiter ----------------------------------------------------------------------------------------------------
 
     /** Zeigt die Liste ({@code null}) oder ein offenes Dokument. */
+    /** Umschalter der Ansicht des gezeigten Dokuments rechts an der Adresse ({@link EditorViewSlot}). */
+    private final EditorViewSlot viewSlot = new EditorViewSlot();
+
     void select(EditorSession session) {
         selected = session;
         path.setText(session == null ? browser.location().orElse("") : session.location());
@@ -738,6 +743,7 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
             pill.setSelected(true);
         }
         browserTools.setVisible(session == null);
+        viewSlot.show(session == null ? null : editorOf.get(session));
         if (session == null) {
             cards.show(center, BROWSER);
             SwingUtilities.invokeLater(table::requestFocusInWindow);
@@ -824,6 +830,9 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
     private void removed(EditorSession session) {
         ComposerToggleButton pill = pillOf.remove(session);
         DocumentEditor editor = editorOf.remove(session);
+        if (editor != null) {
+            viewSlot.forget(editor);
+        }
         cardOf.remove(session);
         if (pill != null) {
             pillGroup.remove(pill);
