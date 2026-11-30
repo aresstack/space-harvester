@@ -388,6 +388,25 @@ public final class ChatTurn {
 
     /** Schreibumgebung (Schalter „Schreiben“, ADR 0045): die Schreibwerkzeuge; sonst {@code null}. */
     private volatile com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing;
+    /** Die Dateianhänge des Chats als Referenz (Angelo 30.11.2026); {@code null} ohne. */
+    private volatile AttachmentChatTools attachments;
+    /**
+     * Ob die offene Seite im Volltext mitgeht (Composer-Schalter „Aktuelle Seite mitsenden“, Angelo 30.11.2026); aus
+     * bleibt sie Bereich, das Modell liest sie dann nur per Werkzeug.
+     */
+    private boolean sendOpenPage = true;
+
+    /** Die Dateianhänge des Chats: nur ihre Namen gehen mit, lesen kann das Modell sie mit eigenen Werkzeugen. */
+    public ChatTurn attachments(AttachmentChatTools attachments) {
+        this.attachments = attachments == null || attachments.isEmpty() ? null : attachments;
+        return this;
+    }
+
+    /** Ob die offene Seite im Volltext mitgeht (Vorgabe an). */
+    public ChatTurn sendingOpenPage(boolean send) {
+        this.sendOpenPage = send;
+        return this;
+    }
 
     /**
      * Die Schreibwerkzeuge dieses Turns (Composer-Schalter „Schreiben“, ADR 0045): zusätzlich zu den übrigen
@@ -881,7 +900,7 @@ public final class ChatTurn {
         ChatKnowledge.Excerpt open = null;
         int shown = 0;
         int total = 0;
-        if (openPage != null && running.allows(openPage)) {
+        if (openPage != null && sendOpenPage && running.allows(openPage)) {
             ChatTools.Page page = running.page(openPage);
             String spaceKey = page == null ? null : running.spaceOf(openPage);
             if (spaceKey == null && page != null) {
@@ -1965,8 +1984,11 @@ public final class ChatTurn {
      */
     private ChatToolset withModelTools(ChatToolset base) {
         // Leseansicht und Favoriten gehören wie die Spezialmodelle zu jeder Frage, in jeder Perspektive.
-        return ReaderFavoriteChatTools.with(ModelChatTools.with(base, diagrams, appendix::put), readerHost,
+        // Dateianhänge ebenso: in jeder Perspektive und in jedem Modus lesbar, nie nur mit „Schreiben“.
+        ChatToolset all = ReaderFavoriteChatTools.with(ModelChatTools.with(base, diagrams, appendix::put), readerHost,
                 () -> chatId);
+        var attached = attachments;
+        return attached == null ? all : attached.attach(all);
     }
 
     private String drainAppendix() {
@@ -2251,6 +2273,10 @@ public final class ChatTurn {
             if (web.rules() != null && !web.rules().isBlank()) {
                 all = all + "\n\n" + web.rules();
             }
+        }
+        var attached = attachments;
+        if (attached != null) {
+            all = (all == null || all.isBlank() ? "" : all + "\n\n") + attached.rules();
         }
         var tools = writing;
         // Ohne Schreibumgebung kann das Modell kein Artefakt anlegen und soll das auch nicht behaupten (Angelo 27.11.).
