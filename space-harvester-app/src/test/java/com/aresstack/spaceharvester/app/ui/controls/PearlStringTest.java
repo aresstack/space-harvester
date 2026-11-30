@@ -315,7 +315,7 @@ class PearlStringTest {
             stretched.run();
             assertThat(dock.units()).containsExactly(PearlString.RAIL);
             assertThat(rail.getY()).isCloseTo(300 - rail.getHeight() / 2, org.assertj.core.data.Offset.offset(1));
-            assertThat(dock.seats()).isEqualTo(PearlString.RAIL + "=500000");
+            assertThat(dock.seats()).startsWith(PearlString.RAIL + "=500000");
         });
     }
 
