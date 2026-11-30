@@ -40,6 +40,8 @@ public final class Launcher {
     private static final String RELAUNCHED_PROPERTY = "space-harvester.relaunched";
     /** Das Modul der Vector API; Whisper nutzt es für SIMD und rechnet ohne es skalar. */
     private static final String VECTOR_MODULE = "jdk.incubator.vector";
+    /** Öffnung für den Neustart des Swing-Zeitgeber-Threads ({@code SwingTimerGuard} der App). */
+    static final String SWING_OPENS = "java.desktop/javax.swing=ALL-UNNAMED";
 
     private Launcher() {
     }
@@ -117,6 +119,8 @@ public final class Launcher {
             }
         }
         command.add("--add-modules=" + VECTOR_MODULE);
+        // Damit die App den Thread der Swing-Zeitgeber neu starten kann, wenn er stirbt (SwingTimerGuard).
+        command.add("--add-opens=" + SWING_OPENS);
         command.add("-D" + RELAUNCHED_PROPERTY + "=true");
         command.add("-cp");
         command.add(System.getProperty("java.class.path"));
