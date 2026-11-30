@@ -15,14 +15,15 @@ import java.util.function.BiFunction;
  * die Schritte und einen Balken über die Arbeitsschritte (die Quellen stehen nur als blaue Links darunter, Angelo
  * 24.11.2026), und platzt, sobald die Antwort schreibt. Vorher
  * steht keine vorläufige Antwortblase und keine Zeile über dem Eingabefeld. Bereichssuche und interne Suche zeigen sie
- * gleich; ohne Wissen heißt sie „Antwort wird vorbereitet“. Nur auf dem EDT.
+ * gleich; ohne Wissen heißt sie „Werkzeugaufrufe“. Seit Angelo 30.11.2026 gehört sie nur den Werkzeugaufrufen: Sie
+ * erscheint mit dem ersten Schritt; die Arbeitsanzeige davor und die Gedanken zeigt {@link ThoughtLine}. Nur auf dem EDT.
  */
 final class KnowledgeCard {
 
     /** Wie im EAC, wenn die Frage Wissen aus dem Bestand bekommt (Bereich oder interne Suche). */
     static final String KNOWLEDGE_TITLE = "Internes Wissen durchsuchen";
-    /** Ohne Wissen aus dem Bestand. */
-    static final String TITLE = "Antwort wird vorbereitet";
+    /** Ohne Wissen aus dem Bestand: nur Werkzeugaufrufe (etwa der Perspektive). */
+    static final String TITLE = "Werkzeugaufrufe";
     /** So viele erledigte Schritte stehen höchstens in der Blase; ältere fallen heraus, die Bilanz zählt alle. */
     static final int SHOWN_STEPS = 8;
 
@@ -73,10 +74,16 @@ final class KnowledgeCard {
         update();
     }
 
-    /** Was gerade läuft. */
+    /**
+     * Was gerade läuft. Die gelbe Blase gehört nur den Werkzeugaufrufen (Angelo 30.11.2026): Sie erscheint mit dem
+     * ersten Schritt, nicht schon beim Senden.
+     */
     void step(String what) {
         if (what != null && !what.isBlank()) {
             current = what.strip();
+            if (bubble == null) {
+                open();
+            }
             update();
         }
     }

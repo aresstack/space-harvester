@@ -431,10 +431,15 @@ public final class ChatTools {
         };
     }
 
-    /** „‹vorher› „‹Wert›“‹nachher›“; ohne Wert {@code otherwise}. */
+    /** „‹vorher› ‚‹Wert›‘‹nachher›“ (UX 30.11.2026: innen einfache Anführungszeichen); ohne Wert {@code otherwise}. */
     private static String named(String before, String value, String after, String otherwise) {
         String shown = shown(value);
-        return shown.isEmpty() ? otherwise : before + " „" + shown + "“" + after;
+        return shown.isEmpty() ? otherwise : before + " " + quoted(shown) + after;
+    }
+
+    /** Ein Wert in einfachen deutschen Anführungszeichen, für Schritte der Gedankenblase. */
+    static String quoted(String value) {
+        return "‚" + value + "‘";
     }
 
     /** Einzeilig und höchstens {@value #SHOWN_CHARS} Zeichen, für Schritte der Gedankenblase. */

@@ -229,8 +229,8 @@ class ChatToolsTurnTest {
         assertThat(events.context.accepted()).extracting(ChatKnowledge.Excerpt::pageId)
                 .as("die Quellen kennen ihre Seite, für den Verlauf").containsExactly(open.pageId(), other.pageId());
         // Der Schritt nennt die Seite beim Titel (Angelo 30.11.2026: was er gerade tut).
-        assertThat(events.using).contains("Liest „" + workspace.cachedPage(other.sourceId(), other.pageId())
-                .map(page -> page.header().metadata().title()).orElseThrow() + "“");
+        assertThat(events.using).contains("Liest ‚" + workspace.cachedPage(other.sourceId(), other.pageId())
+                .map(page -> page.header().metadata().title()).orElseThrow() + "‘");
     }
 
     @Test
@@ -611,7 +611,7 @@ class ChatToolsTurnTest {
             assertThat(request.messages().get(0).text()).doesNotContain(ChatKnowledge.WEB_SEARCH_PROMPT);
         });
         // Die Blase zeigt, was er gerade tut: die interne Suche mit ihrem Begriff.
-        assertThat(events.using).contains("Interne Suche nach „Spool“");
+        assertThat(events.using).contains("Interne Suche nach ‚Spool‘");
         assertThat(events.completed).isEqualTo("Gefunden.");
     }
 
@@ -632,25 +632,25 @@ class ChatToolsTurnTest {
         });
 
         assertThat(tools.describeWithTitles(new AiChat.ToolCall("r", ChatTools.READ,
-                "{\"kennung\":\"" + ChatTools.ref(other) + "\"}"))).isEqualTo("Liest „" + title + "“");
+                "{\"kennung\":\"" + ChatTools.ref(other) + "\"}"))).isEqualTo("Liest ‚" + title + "‘");
         assertThat(tools.describeWithTitles(new AiChat.ToolCall("u", ChatTools.READ,
                 "{\"kennung\":\"handbuch/fehlt\"}"))).isEqualTo("Liest eine Seite");
         assertThat(ChatTools.describe(new AiChat.ToolCall("a", ChatTools.APP_SEARCH, "{\"text\":\"  Spool   voll \"}")))
-                .isEqualTo("Interne Suche nach „Spool voll“");
+                .isEqualTo("Interne Suche nach ‚Spool voll‘");
         assertThat(ChatTools.describe(new AiChat.ToolCall("a", ChatTools.APP_SEARCH, "{}"))).isEqualTo("Interne Suche");
         assertThat(ChatTools.describe(new AiChat.ToolCall("s", ChatTools.SEARCH, "{\"text\":\"Spool\"}")))
-                .isEqualTo("Sucht im Bereich nach „Spool“");
+                .isEqualTo("Sucht im Bereich nach ‚Spool‘");
         assertThat(ChatTools.describe(new AiChat.ToolCall("t", ChatTools.TERM, "{\"begriff\":\"Spool\"}")))
-                .isEqualTo("Schlägt „Spool“ nach");
+                .isEqualTo("Schlägt ‚Spool‘ nach");
         assertThat(ChatTools.describe(new AiChat.ToolCall("e", ChatTools.EVALUATE,
                 "{\"kennungen\":[\"a/1\",\"a/2\"]}"))).isEqualTo("Wertet 2 Treffer aus");
         assertThat(ChatTools.describe(new AiChat.ToolCall("p", StoredProgramChatTools.SEARCH,
-                "{\"query\":\"KUNDE\"}"))).isEqualTo("Durchsucht gespeicherte Programmanalysen nach „KUNDE“");
+                "{\"query\":\"KUNDE\"}"))).isEqualTo("Durchsucht gespeicherte Programmanalysen nach ‚KUNDE‘");
         assertThat(ChatTools.describe(new AiChat.ToolCall("x", ChatTools.APP_SEARCH, "kein JSON")))
                 .isEqualTo("Interne Suche");
         String longTerm = "Spool ".repeat(ChatTools.SHOWN_CHARS);
         assertThat(ChatTools.describe(new AiChat.ToolCall("l", ChatTools.APP_SEARCH, "{\"text\":\"" + longTerm
-                + "\"}"))).endsWith("…“").hasSizeLessThan("Interne Suche nach „“".length() + ChatTools.SHOWN_CHARS + 2);
+                + "\"}"))).endsWith("…‘").hasSizeLessThan("Interne Suche nach ‚‘".length() + ChatTools.SHOWN_CHARS + 2);
     }
 
     @Test
@@ -1112,7 +1112,7 @@ class ChatToolsTurnTest {
                 }).start();
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(events.using).contains("Schlägt „Spool“ nach");
+        assertThat(events.using).contains("Schlägt ‚Spool‘ nach");
         List<AiChat.Message> messages = port.requests.get(1).messages();
         assertThat(messages.get(messages.size() - 1).text()).contains("Fachbegriff: Spool");
         assertThat(released()).containsExactly(evidence);

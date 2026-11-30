@@ -70,7 +70,14 @@ class ChatEndStateTest {
      */
     @Test
     void theAnswerIsShownAtTheEndWithoutWaitingForTheBurstAnimation() throws Exception {
-        ChatPanel panel = start(stream(content("Sofort da.")));
+        ChatPanel panel = start((exchange, call) -> {
+            if (call == 0) {
+                sse(exchange, toolCall("wissensquellen_durchsuchen", "{\\\"text\\\":\\\"Giraffe\\\"}"),
+                        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
+            } else {
+                sse(exchange, content("Sofort da."));
+            }
+        });
         String[] shown = {null};
         await(() -> onEdt(() -> {
             if (!ChatPanel.SEND.equals(panel.sendButton().getText())) {
@@ -200,6 +207,8 @@ class ChatEndStateTest {
             assertThat(last).as("die letzte Zeile ist die Antwort, keine leere Fläche: %s", rows)
                     .isInstanceOf(AssistantMarkdownMessage.class);
             assertThat(last.isVisible()).isTrue();
+            assertThat(rows.stream().noneMatch(row -> row instanceof ThoughtLine line && line.thinking()))
+                    .as("am Ende schimmert nichts mehr").isTrue();
             shown[0] = ((AssistantMarkdownMessage) last).view().getMarkdown();
         });
         assertThat(shown[0]).as("die Antwortblase sagt etwas").isNotBlank().isNotEqualTo("…");
@@ -264,10 +273,13 @@ class ChatEndStateTest {
         SwingUtilities.invokeAndWait(() -> {
             ((JTextComponent) panel[0].editor()).setText("Was frisst die Giraffe?");
             panel[0].send();
-            // Sofort nach dem Senden arbeitet der Chat sichtbar: gelbe Blase und Stopp-Knopf.
+            // Sofort nach dem Senden arbeitet der Chat sichtbar: schimmernde Gedankenzeile und Stopp-Knopf; die gelbe
+            // Blase gehört nur Werkzeugaufrufen (Angelo 30.11.2026).
             assertThat(panel[0].sendButton().getText()).isEqualTo(ChatPanel.STOP);
-            assertThat(panel[0].transcriptRows().stream().anyMatch(row -> thought(row) != null))
-                    .as("Arbeitsanzeige gleich nach dem Senden").isTrue();
+            assertThat(panel[0].transcriptRows().stream().anyMatch(row -> row instanceof ThoughtLine line
+                    && line.thinking())).as("Arbeitsanzeige gleich nach dem Senden").isTrue();
+            assertThat(panel[0].transcriptRows().stream().noneMatch(row -> thought(row) != null))
+                    .as("ohne Werkzeugaufruf keine gelbe Blase").isTrue();
         });
         return panel[0];
     }

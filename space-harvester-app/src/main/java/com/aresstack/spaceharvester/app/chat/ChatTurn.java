@@ -132,6 +132,10 @@ public final class ChatTurn {
         /** Mit dem bis dahin empfangenen Text. */
         void cancelled(String partial);
 
+        /** Ein Stück der echten Gedanken des Modells, sofern der Dienst sie schickt (Angelo 30.11.2026). */
+        default void reasoning(String text) {
+        }
+
         /** Das Modell wird geladen; die Antwort kommt, sobald es läuft. */
         default void loading() {
         }
@@ -740,6 +744,11 @@ public final class ChatTurn {
             }
 
             @Override
+            public void reasoning(String text) {
+                onUi(() -> listener.reasoning(text));
+            }
+
+            @Override
             public void loading() {
                 onUi(listener::loading);
             }
@@ -1080,6 +1089,11 @@ public final class ChatTurn {
             }
 
             @Override
+            public void reasoning(String text) {
+                onUi(() -> listener.reasoning(text));
+            }
+
+            @Override
             public void loading() {
                 onUi(listener::loading);
             }
@@ -1199,6 +1213,11 @@ public final class ChatTurn {
             @Override
             public void loading() {
                 safely(inner::loading);
+            }
+
+            @Override
+            public void reasoning(String text) {
+                safely(() -> inner.reasoning(text));
             }
 
             private void safely(Runnable step) {

@@ -128,7 +128,7 @@ public final class StoredProgramChatTools {
     public static String describe(String name, JsonNode arguments) {
         String query = arguments == null ? "" : arguments.path("query").asString("").strip();
         return SEARCH.equals(name) && !query.isEmpty()
-                ? "Durchsucht gespeicherte Programmanalysen nach „" + ChatTools.shown(query) + "“" : describe(name);
+                ? "Durchsucht gespeicherte Programmanalysen nach " + ChatTools.quoted(ChatTools.shown(query)) : describe(name);
     }
 
     /** Preserve the tools of the current Command Deck perspective. */

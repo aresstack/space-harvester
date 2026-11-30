@@ -958,8 +958,8 @@ class ChatPanelTest {
                 .isEqualTo("1826 davon nicht geladen");
         KnowledgeCard card = new KnowledgeCard(true, (title, body) -> null);
         card.knowledge(ChatPanel.bubbleKnowledge(null, null));
-        card.step("Interne Suche nach „Spool“");
-        assertThat(card.body()).isEqualTo("Interne Suche nach „Spool“");
+        card.step("Interne Suche nach ‚Spool‘");
+        assertThat(card.body()).isEqualTo("Interne Suche nach ‚Spool‘");
     }
 
     @Test

@@ -2915,7 +2915,9 @@ public final class ChatPanel extends JPanel {
         });
         thinking.knowledge(knowledgeLine);
         listener.card = thinking;
-        thinking.open();
+        // Gleich nach dem Senden arbeitet der Chat sichtbar: die Gedankenzeile schimmert (Angelo 30.11.2026, wie bei
+        // ChatGPT); die gelbe Blase kommt erst mit dem ersten Werkzeugaufruf.
+        listener.thinkingStarted();
         turn = new ChatTurn(runtime.workspace(), port, modelName, effort, history, question, scope, area, kind,
                 listener, SwingUtilities::invokeLater).budget(() -> chatBudget(true, use))
                 // Spezialmodelle (Angelo 27.11.2026): Schaubilder über die Zeilen „Bildgenerierung“.
@@ -3167,6 +3169,8 @@ public final class ChatPanel extends JPanel {
         WebSearchCard webCard;
         /** Die gelbe Gedankenblase dieser Antwort (Wissen, Schritte, Quellen, Balken); {@code null} nur in Tests. */
         KnowledgeCard card;
+        /** Die Gedanken des Modells als schimmernde Zeile; {@code null}, sobald sie ohne Text wieder weg ist. */
+        private ThoughtLine thought;
         /** Laufende Werkzeugaufrufe außer dem Browser: Kennung und Text, für die Schritte der Gedankenblase. */
         private final java.util.Map<String, String> steps = new java.util.LinkedHashMap<>();
         /** Die Browser-Werkzeuge dieser Antwort, {@code null} ohne Websuche. */
@@ -3270,10 +3274,53 @@ public final class ChatPanel extends JPanel {
             bubble.addComponentListener(follow);
         }
 
+        /** Die Gedankenzeile erscheint unter der Frage; die Antwort wartet unsichtbar darunter, bis Text kommt. */
+        void thinkingStarted() {
+            if (detached || thought != null) {
+                return;
+            }
+            behindActivity();
+            thought = new ThoughtLine();
+            thought.setForeground(bubble.view().getForeground());
+            transcript.add(thought);
+            linksBelow();
+            transcript.revalidate();
+            transcript.repaint();
+            scrollDown();
+        }
+
+        /**
+         * Das Modell denkt nicht mehr (die Antwort schreibt oder der Zug endet): der Schimmer hält an. Ohne echten
+         * Gedankentext war die Zeile nur die Arbeitsanzeige und verschwindet.
+         */
+        private void thinkingEnded() {
+            ThoughtLine line = thought;
+            if (line == null || !line.thinking()) {
+                return;
+            }
+            line.stop();
+            if (!line.hasText() && line.getParent() == transcript) {
+                transcript.remove(line);
+                thought = null;
+                transcript.revalidate();
+                transcript.repaint();
+            }
+        }
+
+        @Override
+        public void reasoning(String text) {
+            if (detached || thought == null) {
+                return;
+            }
+            thought.append(text);
+            scrollDown();
+        }
+
         /** Ersetzt den ganzen Text der Antwortblase (Platzhalter, Fehler, Abschluss) und beendet das Streaming. */
         private void show(String markdown) {
             if (!detached) {
                 clearClouds();
+                thinkingEnded();
             }
             reveal();
             MarkdownMessageView view = bubble.view();
@@ -3433,8 +3480,9 @@ public final class ChatPanel extends JPanel {
             if (text.isEmpty()) {
                 bubble.view().setMarkdown(MODEL_LOADING);
             }
-            if (!detached && card != null) {
-                card.step(MODEL_LOADING);
+            if (!detached) {
+                // Kein Werkzeugaufruf, also keine gelbe Blase (Angelo 30.11.2026): die Statuszeile sagt es.
+                status.setText(MODEL_LOADING);
             }
         }
 
@@ -3481,6 +3529,9 @@ public final class ChatPanel extends JPanel {
         public void delta(String delta) {
             // Die Antwort schreibt: Die Gedankenblase platzt mit ihrer Bilanz, danach erscheint die Antwort (wie im EAC).
             burst(false);
+            if (!detached) {
+                thinkingEnded();
+            }
             reveal();
             MarkdownMessageView view = bubble.view();
             if (text.isEmpty()) {

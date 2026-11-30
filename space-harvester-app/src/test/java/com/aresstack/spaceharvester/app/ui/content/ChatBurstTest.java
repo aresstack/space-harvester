@@ -195,8 +195,12 @@ class ChatBurstTest {
             AssistantMarkdownMessage message = (AssistantMarkdownMessage) rows.get(answerRow);
             assertThat(message.sources()).as("Quellen im Antwort-Footer").isInstanceOf(ChatPanel.SourceLinks.class);
             assertThat(message.sources().isVisible()).isTrue();
-            assertThat(rows.get(answerRow).getY()).as("Antwort genau an der Stelle der gelben Blase, ohne Lücke")
-                    .isEqualTo(thoughtY[0]);
+            // Ohne Lücke: Die Antwort steht direkt unter der Frage, wo vorher Gedankenzeile und gelbe Blase standen.
+            Component above = rows.get(answerRow - 1);
+            assertThat(above).as("direkt unter der Frage").isInstanceOf(BubbleMessageRow.class);
+            assertThat(thought(above)).isNull();
+            assertThat(rows.get(answerRow).getY()).as("Antwort an der Stelle der gelben Blase, ohne Lücke")
+                    .isLessThanOrEqualTo(thoughtY[0]);
             shot(panel[0], "3-antwort");
         });
     }
