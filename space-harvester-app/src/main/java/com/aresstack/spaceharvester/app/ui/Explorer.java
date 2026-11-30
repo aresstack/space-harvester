@@ -580,7 +580,8 @@ public final class Explorer {
     private boolean global;
     private List<Scope> externalScopes = List.of();
     private final DefaultTreeModel model = new DefaultTreeModel(top);
-    private final JTree tree = new FindableTree();
+    private final com.aresstack.spaceharvester.app.ui.controls.NavigationTree tree =
+            new com.aresstack.spaceharvester.app.ui.controls.NavigationTree(model, "Wissensquellen");
 
     /** Überschrift und Text der „?“-Hilfe unten rechts in der Fußleiste. */
     static final String HELP_HEADING = "Wissensquellen";
@@ -591,96 +592,9 @@ public final class Explorer {
             + "Mitte unten klappst du alles zu oder zeigst das geöffnete Dokument im Baum. Das Zeichen rechts zeigt "
             + "den Stand aller Quellen; ein Klick darauf aktualisiert alle.";
 
-    /** Die Titel, die die Suche der Fußleiste gerade markiert, in der Reihenfolge des Baums. */
-    private List<Node> findHits = List.of();
-    private Set<Node> findMarked = Set.of();
-    private int findAt = -1;
-
-    /**
-     * Der Baum sucht mit der Lupe der Fußleiste selbst (Angelo 27.11.2026): Er markiert die Titel mit dem Suchtext
-     * und springt von Treffer zu Treffer, filtert aber nicht und ändert die Auswahl nicht. Gesucht wird in den
-     * geladenen Knoten; nachladen würde die Quelle fragen, und das geschieht nur auf Klick.
-     */
-    private final class FindableTree extends JTree implements FindBar.Own {
-
-        FindableTree() {
-            super(model);
-        }
-
-        @Override
-        public boolean ownsFind() {
-            return true;
-        }
-
-        @Override
-        public void find(String query) {
-            String wanted = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
-            List<Node> hits = new ArrayList<>();
-            if (!wanted.isEmpty()) {
-                java.util.Enumeration<javax.swing.tree.TreeNode> all = top.preorderEnumeration();
-                while (all.hasMoreElements()) {
-                    if (all.nextElement() instanceof Node node && node.item() instanceof KnowledgeNode
-                            && String.valueOf(node).toLowerCase(java.util.Locale.ROOT).contains(wanted)) {
-                        hits.add(node);
-                    }
-                }
-            }
-            findHits = hits;
-            findMarked = new java.util.HashSet<>(hits);
-            findAt = hits.isEmpty() ? -1 : 0;
-            showFindHit();
-        }
-
-        @Override
-        public void findStep(int direction) {
-            if (!findHits.isEmpty()) {
-                findAt = Math.floorMod(findAt + direction, findHits.size());
-                showFindHit();
-            }
-        }
-
-        @Override
-        public String findCounter() {
-            return findHits.isEmpty() ? "Keine Treffer" : (findAt + 1) + " / " + findHits.size();
-        }
-
-        @Override
-        public boolean canFold() {
-            return false;
-        }
-
-        @Override
-        public boolean folding() {
-            return false;
-        }
-
-        @Override
-        public void folding(boolean on) {
-            // Die Suche im Baum filtert nicht; dafür gibt es „Titel filtern“.
-        }
-
-        @Override
-        public javax.swing.Icon foldIcon() {
-            return null;
-        }
-
-        @Override
-        public JComponent findCorner() {
-            return allBadge;
-        }
-    }
-
-    /** Rollt zum aktuellen Treffer der Suche im Baum; die Auswahl bleibt, wie sie ist. */
-    private void showFindHit() {
-        if (findAt >= 0 && findAt < findHits.size() && findHits.get(findAt).getParent() != null) {
-            tree.scrollPathToVisible(new TreePath(findHits.get(findAt).getPath()));
-        }
-        tree.repaint();
-    }
-
     /** Die Treffer der Suche im Baum (für Tests). */
-    List<Node> findHits() {
-        return findHits;
+    List<Object> findHits() {
+        return tree.findHits();
     }
 
     /** Die Fußleiste mit Lupe, Aktionen, Bestandszeichen und Hilfe (für Tests). */
@@ -720,8 +634,6 @@ public final class Explorer {
     private int hoverStarRow = -1;
     /** Zeile, über deren Zustandspunkt die Maus steht; dort stehen dann die Kreispfeile zum Nachholen. */
     private int hoverBadgeRow = -1;
-    /** Maus am Baum: Klick, Loslassen nach kleiner Bewegung, Hover (für Tests erreichbar). */
-    private MouseAdapter treeMouse;
     /** „Analysieren“ über den Core ({@code Workspace}); Tests setzen eine eigene Umsetzung. */
     private Analyses analyses = new WorkspaceAnalyses();
     /** Bestätigung großer Analyseumfänge; Tests antworten ohne Dialog. */
@@ -873,28 +785,16 @@ public final class Explorer {
                 ARTIFACTS_HELP, artifacts::filter));
         this.states = new TreeStates(context, this::statesChanged);
         states.onSpaceChanged(this::spaceStructureChanged);
-        tree.setRootVisible(false);
-        tree.setShowsRootHandles(true);
-        tree.setToggleClickCount(0);
-        tree.setOpaque(false);
-        tree.setRowHeight(0);
-        tree.setFont(Comic.regular(13f));
-        tree.getAccessibleContext().setAccessibleName("Wissensquellen");
+        // Aussehen, Klicks, Nachladen, Tooltip und Lupe bringt der gemeinsame Baum mit (NavigationTree); hier hängen
+        // nur noch Stern, Bestandszeichen und Kontextmenü daran.
+        tree.findable(allBadge);
+        tree.searchable(node -> node instanceof Node known && known.item() instanceof KnowledgeNode);
         tree.setCellRenderer(new Renderer());
-        tree.addTreeWillExpandListener(new TreeWillExpandListener() {
-            @Override
-            public void treeWillExpand(TreeExpansionEvent event) {
-                if (event.getPath().getLastPathComponent() instanceof Node node) {
-                    load(node);
-                }
-            }
-
-            @Override
-            public void treeWillCollapse(TreeExpansionEvent event) {
+        tree.onExpand(path -> {
+            if (path.getLastPathComponent() instanceof Node node) {
+                load(node);
             }
         });
-        tree.getSelectionModel().setSelectionMode(
-                javax.swing.tree.TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         tree.addTreeSelectionListener(e -> {
             // Während eines Abgleichs stellt der Baum die Auswahl selbst wieder her; die Mitte sieht nichts davon.
             if (!merging) {
@@ -906,89 +806,34 @@ public final class Explorer {
             // Die Favoritenliste zeigt, welcher Favorit gerade geöffnet bzw. im Baum gewählt ist.
             favorites.markCurrent();
         });
-        MouseAdapter mouse = new MouseAdapter() {
-            /** Die Zeile unter dem Drücken der linken Taste, bis zum Loslassen. */
-            private TreePath pressed;
-            /** Ob die Maus zwischen Drücken und Loslassen gewandert ist: Swing meldet dann keinen Klick. */
-            private boolean moved;
-            /** Klickzahl beim Drücken; beim Loslassen nach Bewegung setzt AWT sie (etwa unter X11) auf 0. */
-            private int pressedCount;
-
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (javax.swing.SwingUtilities.isLeftMouseButton(event)) {
-                    clicked(tree.getPathForLocation(event.getX(), event.getY()), event.getPoint(),
-                            event.getClickCount());
+        // Ein Klick öffnet (Angelo, 17.11.2026: einheitlich für Quelle, Space und Seite, kein Doppelklick zum Lesen);
+        // der Doppelklick klappt auf und zu. Stern und Bestandszeichen behandeln ihren Klick selbst.
+        tree.onActivate(this::activate);
+        tree.onPopup(this::popup);
+        tree.clickZone((path, point, count) -> {
+            if (onStar(path, point)) {
+                if (count == 1) {
+                    toggleFavorite(((Node) path.getLastPathComponent()).item());
                 }
+                return true;
             }
-
-            /**
-             * Ein Klick öffnet (Angelo, 17.11.2026: einheitlich für Quelle, Space und Seite, kein Doppelklick zum
-             * Lesen); der Doppelklick klappt auf und zu, der Griff davor ebenso.
-             */
-            private void clicked(TreePath path, java.awt.Point point, int count) {
-                if (path == null) {
-                    return;
+            if (onBadge(path, point)) {
+                if (count == 1) {
+                    refresh((KnowledgeNode) ((Node) path.getLastPathComponent()).item());
                 }
-                boolean single = count == 1;
-                if (onStar(path, point)) {
-                    if (single) {
-                        toggleFavorite(((Node) path.getLastPathComponent()).item());
-                    }
-                } else if (onBadge(path, point)) {
-                    if (single) {
-                        refresh((KnowledgeNode) ((Node) path.getLastPathComponent()).item());
-                    }
-                } else if (single) {
-                    activate(path);
-                } else if (count == 2) {
-                    toggle(path);
-                }
+                return true;
             }
-
-            @Override
-            public void mousePressed(MouseEvent event) {
-                pressed = javax.swing.SwingUtilities.isLeftMouseButton(event)
-                        ? tree.getPathForLocation(event.getX(), event.getY()) : null;
-                pressedCount = Math.max(1, event.getClickCount());
-                moved = false;
-                if (event.isPopupTrigger()) {
-                    popup(event);
-                }
-            }
-
-            @Override
-            public void mouseDragged(MouseEvent event) {
-                if (pressed != null) {
-                    moved = true;
-                }
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent event) {
-                if (event.isPopupTrigger()) {
-                    popup(event);
-                }
-                // Angelo (20.11.2026): oft erst der zweite Klick öffnete. Wandert die Maus beim Klick auch nur einen
-                // Punkt, markiert Swing die Zeile schon beim Drücken, meldet aber keinen Klick; so blieb die alte Seite
-                // stehen. Losgelassen auf derselben Zeile gilt das als Klick.
-                TreePath path = tree.getPathForLocation(event.getX(), event.getY());
-                if (moved && pressed != null && pressed.equals(path)
-                        && javax.swing.SwingUtilities.isLeftMouseButton(event)) {
-                    clicked(path, event.getPoint(), pressedCount);
-                }
-                pressed = null;
-                moved = false;
-            }
-
+            return false;
+        });
+        // Über dem Titel: ein rechts abgeschnittener Eintrag zeigt seinen vollständigen Text (Angelo, 27.11.2026).
+        tree.tips((path, point) -> onStar(path, point) ? STAR_TIP
+                : onBadge(path, point) ? refreshTip(badgeTip(path)) : TreeTextTip.fullText(tree, path));
+        MouseAdapter hover = new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent event) {
                 TreePath path = tree.getPathForLocation(event.getX(), event.getY());
                 int starRow = onStar(path, event.getPoint()) ? tree.getRowForPath(path) : -1;
                 int badgeRow = onBadge(path, event.getPoint()) ? tree.getRowForPath(path) : -1;
-                // Über dem Titel: ein rechts abgeschnittener Eintrag zeigt seinen vollständigen Text (Angelo, 27.11.2026).
-                tree.setToolTipText(starRow >= 0 ? STAR_TIP : badgeRow >= 0 ? refreshTip(badgeTip(path))
-                        : TreeTextTip.fullText(tree, path));
                 if (starRow != hoverStarRow || badgeRow != hoverBadgeRow) {
                     hoverStarRow = starRow;
                     hoverBadgeRow = badgeRow;
@@ -1005,16 +850,8 @@ public final class Explorer {
                 }
             }
         };
-        treeMouse = mouse;
-        tree.addMouseListener(mouse);
-        tree.addMouseMotionListener(mouse);
-        javax.swing.ToolTipManager.sharedInstance().registerComponent(tree);
-        bindEnter(tree, () -> {
-            TreePath path = tree.getSelectionPath();
-            if (path != null) {
-                activate(path);
-            }
-        });
+        tree.addMouseListener(hover);
+        tree.addMouseMotionListener(hover);
         matches.setOpaque(false);
         matches.setFont(Comic.regular(13f));
         matches.setSelectionBackground(Comic.YELLOW);
@@ -2040,14 +1877,6 @@ public final class Explorer {
     }
 
     /** Doppelklick: den Knoten auf- oder zuklappen (Angelo, 17.11.2026). */
-    private void toggle(TreePath path) {
-        if (tree.isExpanded(path)) {
-            tree.collapsePath(path);
-        } else {
-            tree.expandPath(path);
-        }
-    }
-
     /** Lädt den nächsten Stapel Kinder von {@code parent}; {@code then} läuft danach auf dem EDT (etwa der Abstieg). */
     private void loadMore(Node parent, Node moreNode, MoreItem more, Runnable then) {
         AppRuntime runtime = context.runtime();
@@ -2662,20 +2491,10 @@ public final class Explorer {
      * für Seiten; Hinweise gedämpft), rechtsbündig Bestandszeichen und Stern im Stil der Space-Aktionen
      * ({@link RoundHover}).
      */
-    private final class Renderer extends com.aresstack.spaceharvester.app.ui.controls.ComicTreeRenderer {
+    private final class Renderer extends com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer {
 
         /** Ob die Zeile der hervorgehobene Suchtreffer ist ({@link #hint}). */
         private boolean hinted;
-        /** Ob die Lupe der Fußleiste diesen Titel markiert, und ob er ihr aktueller Treffer ist. */
-        private boolean found;
-        private boolean foundCurrent;
-
-        /** Breite von Symbol und Titel, ohne die Spalten rechts. */
-        private int getPreferredSizeOfText() {
-            java.awt.FontMetrics metrics = getFontMetrics(getFont());
-            int icon = getIcon() == null ? 0 : getIcon().getIconWidth() + getIconTextGap();
-            return icon + metrics.stringWidth(getText() == null ? "" : getText()) + 8;
-        }
 
         /** Ob die Zeile einen Stern trägt (Space oder Seite): gefüllt als Favorit, sonst nur beim Darüberfahren. */
         private boolean columned;
@@ -2720,8 +2539,6 @@ public final class Explorer {
             badge = badge(item);
             this.row = row;
             hinted = value != null && value == hint;
-            found = value != null && findMarked.contains(value);
-            foundCurrent = found && findAt >= 0 && findAt < findHits.size() && findHits.get(findAt) == value;
             int depth = value instanceof Node node ? node.getLevel() : 1;
             // Die Spalten rechts liegen im rechten Rand des Labels: der Titel endet davor und wird nötigenfalls
             // mit „…“ gekürzt, statt die Symbole aus dem sichtbaren Bereich zu schieben.
@@ -2742,19 +2559,6 @@ public final class Explorer {
 
         @Override
         public void paint(java.awt.Graphics graphics) {
-            if (found) {
-                // Treffer der Lupe unten links: gelb unterlegt wie die Treffer im Lesetext, der aktuelle mit Rand.
-                java.awt.Graphics2D g = (java.awt.Graphics2D) graphics.create();
-                g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                int textEnd = Math.min(getWidth() - 1, getPreferredSizeOfText());
-                g.setColor(Comic.YELLOW);
-                g.fillRoundRect(1, 1, textEnd - 2, getHeight() - 3, 8, 8);
-                if (foundCurrent) {
-                    g.setColor(Comic.INK);
-                    g.drawRoundRect(1, 1, textEnd - 2, getHeight() - 3, 8, 8);
-                }
-                g.dispose();
-            }
             super.paint(graphics);
             if (hinted) {
                 // Treffer der Suche: blauer Rahmen um den Titel, keine Auswahl (der Filter bleibt, Angelo 23.11.2026).
@@ -2762,7 +2566,7 @@ public final class Explorer {
                 g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                 g.setColor(Comic.BLUE);
                 g.setStroke(new java.awt.BasicStroke(2f));
-                int textEnd = Math.min(getWidth() - 1, getPreferredSizeOfText());
+                int textEnd = Math.min(getWidth() - 1, textWidth());
                 g.drawRoundRect(1, 1, textEnd - 2, getHeight() - 3, 8, 8);
                 g.dispose();
             }
@@ -3794,7 +3598,7 @@ public final class Explorer {
 
     /** Für Tests: der Maus-Listener des Baums, direkt aufrufbar ohne Fenster. */
     MouseAdapter treeMouse() {
-        return treeMouse;
+        return tree.mouse();
     }
 
 

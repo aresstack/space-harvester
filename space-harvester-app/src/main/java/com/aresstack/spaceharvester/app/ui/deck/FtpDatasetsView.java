@@ -124,12 +124,15 @@ final class FtpDatasetsView extends JPanel {
     private final JPanel listArea = new JPanel(listCards);
     private final JLabel listMessage = new JLabel(" ", JLabel.CENTER);
     private final javax.swing.tree.DefaultMutableTreeNode treeRoot = new javax.swing.tree.DefaultMutableTreeNode();
-    private final javax.swing.JTree tree = new javax.swing.JTree(treeRoot);
+    /** Nach Endung gruppiert: derselbe Baum wie überall, Gruppen als Ordner, Dateien darunter. */
+    private final com.aresstack.spaceharvester.app.ui.controls.NavigationTree tree =
+            new com.aresstack.spaceharvester.app.ui.controls.NavigationTree(
+                    new javax.swing.tree.DefaultTreeModel(treeRoot), "Nach Endung gruppiert");
     private final IconButton sortButton = new IconButton(new DrawnIcon(true), "Sortieren …");
     private final IconButton detailsButton = new IconButton(Glyph.TABLE, "Detailtabelle statt Navigationsbaum (Größe, Datum, RECFM/LRECL)");
     private final IconButton groupButton = new IconButton(new DrawnIcon(false), "Nach Endung gruppieren");
     private final IconButton expandAll = new IconButton(Glyph.EXPAND_ALL, "Alle Gruppen aufklappen");
-    private final IconButton collapseAll = new IconButton(Glyph.COLLAPSE_ALL, "Alle Gruppen zuklappen");
+    private final IconButton collapseAll = new IconButton(Glyph.COLLAPSE_ALL, "Alles zuklappen");
     private EntryList.Sort sort = EntryList.Sort.NAME_ASC;
     private boolean details;
     private boolean grouped;
@@ -210,8 +213,8 @@ final class FtpDatasetsView extends JPanel {
         });
         expandAll.addActionListener(e -> expandTree(true));
         collapseAll.addActionListener(e -> expandTree(false));
-        // Oben nur der Pfad; Filter und Knöpfe der Liste stehen im Kopf der Seitenleiste wie im Space Harvester,
-        // Zuklappen/Aufklappen in ihrer Fußleiste (Angelo 24.11.2026).
+        // Oben nur der Pfad, die Mitte gehört dem Lesen. Der Filter wirkt auf den Baum und steht über ihm, seine
+        // Werkzeuge im Fuß der linken Leiste (Angelo 24. und 30.11.2026).
         JPanel head = new JPanel(new BorderLayout(10, 0));
         head.setOpaque(false);
         head.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
@@ -284,7 +287,7 @@ final class FtpDatasetsView extends JPanel {
         documentsHead.setOpaque(false);
         documentsHead.add(documentsTitle, BorderLayout.WEST);
         documentsHead.add(documentPills, BorderLayout.CENTER);
-        JLabel hint = Comic.muted("Doppelklick oder Enter auf ein Member öffnet es hier zum Bearbeiten.");
+        JLabel hint = Comic.muted("Ein Klick oder Enter auf ein Member öffnet es hier zum Bearbeiten.");
         hint.setHorizontalAlignment(JLabel.CENTER);
         documents.setOpaque(false);
         documents.add(hint, HINT);
@@ -297,37 +300,37 @@ final class FtpDatasetsView extends JPanel {
         readingHead.add(documentsHead, BorderLayout.SOUTH);
         documentPanel.add(readingHead, BorderLayout.NORTH);
         documentPanel.add(documents, BorderLayout.CENTER);
-        tree.setRootVisible(false);
-        tree.setShowsRootHandles(true);
-        tree.setFont(Comic.regular(13f));
-        tree.setCellRenderer(new javax.swing.tree.DefaultTreeCellRenderer() {
+        tree.setCellRenderer(new com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer() {
             @Override
-            public java.awt.Component getTreeCellRendererComponent(javax.swing.JTree t, Object value, boolean selected,
-                                                                   boolean expanded, boolean leaf, int row,
-                                                                   boolean focus) {
-                super.getTreeCellRendererComponent(t, value, selected, expanded, leaf, row, focus);
-                Object item = ((javax.swing.tree.DefaultMutableTreeNode) value).getUserObject();
-                if (item instanceof RemoteEntry entry) {
-                    setText(entry.name() + (entry.size() >= 0 && !entry.directory() ? "  (" + Entries.size(entry.size())
-                            + ")" : ""));
-                    setIcon(entry.directory() ? FilesIcons.folder() : FilesIcons.file());
-                } else {
-                    setIcon(null);
-                }
-                return this;
+            protected String text(Object item) {
+                return item instanceof RemoteEntry entry ? entry.name() + (entry.size() >= 0 && !entry.directory()
+                        ? "  (" + Entries.size(entry.size()) + ")" : "") : null;
+            }
+
+            @Override
+            protected javax.swing.Icon icon(Object item, boolean leaf, boolean expanded) {
+                return item instanceof RemoteEntry entry && !entry.directory()
+                        ? com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons.PAGE
+                        : com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons.FOLDER;
             }
         });
         // Im gruppierten Baum hängt die Auswahl nicht an der Tabelle: Knöpfe auch hier nachführen.
         tree.addTreeSelectionListener(e -> enableActions());
-        tree.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2 && treeEntry() != null) {
-                    open(treeEntry());
-                }
+        // Ein Klick öffnet wie überall; eine Gruppe klappt auf und zu.
+        tree.onActivate(selection -> {
+            if (((javax.swing.tree.DefaultMutableTreeNode) selection.getLastPathComponent()).getUserObject()
+                    instanceof RemoteEntry entry) {
+                open(entry);
+            } else {
+                tree.toggle(selection);
             }
         });
-        tree.getAccessibleContext().setAccessibleName("Nach Endung gruppiert");
+        tree.onPopup(event -> {
+            if (tree.selectRowAt(event) != null) {
+                contextMenu().show(tree, event.getX(), event.getY());
+            }
+        });
+
         listMessage.setFont(Comic.regular(14f));
         listMessage.setForeground(Comic.MUTED);
         listArea.setOpaque(false);
@@ -335,25 +338,13 @@ final class FtpDatasetsView extends JPanel {
         listArea.add(Comic.scroll(tree), TREE);
         listArea.add(Comic.scroll(navigation), NAVIGATION);
         navigation.addTreeSelectionListener(e -> enableActions());
-        navigation.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(event)) {
-                    open(navigation.selectedEntry());
-                }
-            }
-
-            @Override
-            public void mousePressed(MouseEvent event) {
-                navigationPopup(event);
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent event) {
-                navigationPopup(event);
+        // Ein Klick öffnet (Ordner und Datasets als Liste, Members im Editor), der Doppelklick klappt.
+        navigation.onActivate(selection -> open(navigation.selectedEntry()));
+        navigation.onPopup(event -> {
+            if (navigation.selectRowAt(event) != null) {
+                contextMenu().show(navigation, event.getX(), event.getY());
             }
         });
-        bind(navigation, "ENTER", "ftp-open-tree", () -> open(navigation.selectedEntry()));
         bind(navigation, "DELETE", "ftp-delete-tree", this::delete);
         bind(navigation, "ctrl A", "ftp-select-tree", navigation::selectCurrentChildren);
         JPanel messagePanel = new JPanel(new BorderLayout());
@@ -366,9 +357,9 @@ final class FtpDatasetsView extends JPanel {
         // Werkzeuge; unten die gemeinsame Fußleiste mit den Reitern. Unter der Arbeitsfläche rechts die Leiste mit der
         // Lupe (DeckBars.withFind); nichts steht rechts neben Quelltext oder Diagramm.
         sideBar = new EditorSideBar(new EditorSideBar.Home(SIDE_DATASETS, FilesIcons.folder(), "Datasets",
-                new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_DATASETS, filter)
-                        .actions(sortButton, detailsButton, groupButton),
-                listArea, com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll, expandAll)),
+                new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_DATASETS, filter),
+                listArea, com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll, expandAll,
+                        sortButton, detailsButton, groupButton)),
                 true, List.of(),
                 // Angelo 28.11.2026: überall eine Favoriten-Perle; hier die mit dem Stern gemerkten Pfade des Servers.
                 List.of(new EditorSideBar.Extra(SIDE_FAVORITES, Glyph.STAR,
@@ -630,16 +621,11 @@ final class FtpDatasetsView extends JPanel {
     }
 
     private void expandTree(boolean open) {
-        if (navigatingTree) {
-            navigation.expandLoaded(open);
-            return;
-        }
-        for (int row = tree.getRowCount() - 1; row >= 0; row--) {
-            if (open) {
-                tree.expandRow(row);
-            } else {
-                tree.collapseRow(row);
-            }
+        com.aresstack.spaceharvester.app.ui.controls.NavigationTree shown = navigatingTree ? navigation : tree;
+        if (open) {
+            shown.expandAll();
+        } else {
+            shown.collapseAll();
         }
     }
 
@@ -719,20 +705,6 @@ final class FtpDatasetsView extends JPanel {
             table.getSelectionModel().setSelectionInterval(row, row);
         }
         contextMenu().show(table, event.getX(), event.getY());
-    }
-
-    private void navigationPopup(MouseEvent event) {
-        if (!event.isPopupTrigger()) {
-            return;
-        }
-        var selection = navigation.getPathForLocation(event.getX(), event.getY());
-        if (selection == null) {
-            return;
-        }
-        if (!navigation.isPathSelected(selection)) {
-            navigation.setSelectionPath(selection);
-        }
-        contextMenu().show(navigation, event.getX(), event.getY());
     }
 
     /** Kontextmenü der Liste wie MainframeMate. */
