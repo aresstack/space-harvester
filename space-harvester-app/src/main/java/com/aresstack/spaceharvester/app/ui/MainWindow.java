@@ -728,11 +728,11 @@ public final class MainWindow implements AppContext.Navigator {
         side.add(explorer.component(), EXPLORER);
         side.add(bottomGap(sources.drawer()), AppContext.Section.SOURCES.name());
         side.add(bottomGap(settings.drawer()), AppContext.Section.SETTINGS.name());
-        deck.setMinimumSize(new Dimension(320, 0));
+        deck.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         // Aktionszeile und Suche gehören zur Arbeitsfläche: sie reichen nicht unter den Explorer.
         JPanel work = new JPanel(new BorderLayout());
         work.setBackground(Comic.SURFACE);
-        work.setMinimumSize(new Dimension(320, 0));
+        work.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         JPanel workFoot = new JPanel(new BorderLayout());
         workFoot.setOpaque(false);
         workFoot.add(actionDeck, BorderLayout.CENTER);
@@ -846,7 +846,7 @@ public final class MainWindow implements AppContext.Navigator {
         chatSidebar.enlargeButton().addActionListener(e -> chatLarge(!chatLarge));
         // Die Mitte gehört der gewählten Perspektive; die rechte Seitenleiste bleibt dieselbe Instanz für alle (#1141).
         stage.setBackground(Comic.SURFACE);
-        stage.setMinimumSize(new Dimension(320, 0));
+        stage.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         perspectives.add(new Perspective(Perspectives.HARVESTER, "Space Harvester",
                 "Quellen sammeln, suchen, lesen, chatten und analysieren", true, icons, work, side, null, null, null));
         perspectives.add(commandDeck.perspective());
@@ -886,7 +886,7 @@ public final class MainWindow implements AppContext.Navigator {
         chatSplit.setBackground(Comic.SURFACE);
         chatSplit.setResizeWeight(1);
         chatSplit.setContinuousLayout(true);
-        chatSplit.setMinimumSize(new Dimension(320, 0));
+        chatSplit.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         ComicDivider.install(chatSplit, Comic.PALETTE);
         rightRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(chatSplit, sideSwitch, edges,
                 edges.right()).spanning();
@@ -943,7 +943,7 @@ public final class MainWindow implements AppContext.Navigator {
         placeChat();
         leftStack.show(java.util.List.of(side));
         split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
-                leftStack, chatSplit, 200, 520, WindowSizes.recallInt(LEFT_WIDTH_KEY, SIDEBAR_WIDTH));
+                leftStack, chatSplit, WindowSizes.recallInt(LEFT_WIDTH_KEY, SIDEBAR_WIDTH));
         split.setLeftWidthListener(width -> WindowSizes.rememberInt(LEFT_WIDTH_KEY, width));
         leftRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(split, explorer.view, edges,
                 edges.left()).spanning();
@@ -1968,7 +1968,7 @@ public final class MainWindow implements AppContext.Navigator {
             int width = chatSplit.getWidth();
             if (width > 0 && !large) {
                 // Die Arbeitsfläche behält ihre Mindestbreite; in einem schmalen Fenster gibt die Leiste nach.
-                int room = Math.max(0, width - chatSplit.getDividerSize() - 320);
+                int room = Math.max(0, width - chatSplit.getDividerSize() - Comic.WORKSPACE_MIN_WIDTH);
                 int wide = shown ? Math.max(Math.min(min, room), Math.min(chatWidth, room)) : 0;
                 chatSplit.setDividerLocation(width - chatSplit.getDividerSize() - wide);
             }
