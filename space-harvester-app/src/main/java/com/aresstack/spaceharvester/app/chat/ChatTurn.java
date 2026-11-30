@@ -468,6 +468,21 @@ public final class ChatTurn {
         return this;
     }
 
+    /**
+     * Leseansicht und Favoriten ({@link ReaderFavoriteChatTools}, Angelo 30.11.2026); ohne Aufruf bietet der Turn die
+     * Werkzeuge nicht an.
+     *
+     * @param chatId die Kennung des Chats, nach der der Favoritenordner heißt
+     */
+    public ChatTurn readerAndFavorites(ReaderFavoriteChatTools.Host host, String chatId) {
+        this.readerHost = host;
+        this.chatId = chatId;
+        return this;
+    }
+
+    private volatile ReaderFavoriteChatTools.Host readerHost;
+    private volatile String chatId;
+
     /** Die KI-Freigabe dieses Turns; ohne Aufruf trägt er nichts ein. */
     public ChatTurn releasing(Releases releases) {
         this.releases = Objects.requireNonNull(releases, "releases");
@@ -1845,9 +1860,14 @@ public final class ChatTurn {
 
     // ------------------------------------------------------------------ Zustellung
 
-    /** Die Werkzeuge {@code base} samt denen der Spezialmodelle ({@link ModelChatTools}). */
+    /**
+     * Die Werkzeuge {@code base} samt denen der Spezialmodelle ({@link ModelChatTools}), der Leseansicht und der
+     * Favoriten ({@link ReaderFavoriteChatTools}).
+     */
     private ChatToolset withModelTools(ChatToolset base) {
-        return ModelChatTools.with(base, diagrams, appendix::put);
+        // Leseansicht und Favoriten gehören wie die Spezialmodelle zu jeder Frage, in jeder Perspektive.
+        return ReaderFavoriteChatTools.with(ModelChatTools.with(base, diagrams, appendix::put), readerHost,
+                () -> chatId);
     }
 
     private String drainAppendix() {
