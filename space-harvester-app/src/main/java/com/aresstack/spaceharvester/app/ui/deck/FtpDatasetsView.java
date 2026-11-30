@@ -885,9 +885,9 @@ final class FtpDatasetsView extends JPanel {
         DocumentEditor editor = new DocumentEditor(session);
         sideBar.attach(editor);
         if (owner.session().mvs()) {
-            // Wie MainframeMate (FileTabImpl „▶ Ausführen“, nur FTP + MVS + JCL): den Editor-Inhalt einreichen,
+            // Wie MainframeMate (FileTabImpl „► Ausführen“, nur FTP + MVS + JCL): den Editor-Inhalt einreichen,
             // auch ungespeichert.
-            editor.addAction("JCL als Job einreichen (▶ Ausführen)", new PlayIcon(), this::runJcl);
+            editor.addAction("JCL als Job einreichen (► Ausführen)", new PlayIcon(), this::runJcl);
         }
         editorOf.put(session, editor);
         documents.add(editor, session.location());
@@ -1395,7 +1395,7 @@ final class FtpDatasetsView extends JPanel {
                 });
     }
 
-    /** „▶ Ausführen“: den Text im Editor an JES übergeben, sofern er als JCL gelesen wird. */
+    /** „► Ausführen“: den Text im Editor an JES übergeben, sofern er als JCL gelesen wird. */
     void runJcl(DocumentEditor editor) {
         if (editor.language().filter(language -> language == SourceLanguage.JCL).isEmpty()) {
             owner.status("Ausführen geht nur mit JCL – im Editor die Sprache JCL wählen", true);

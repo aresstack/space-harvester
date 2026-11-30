@@ -3521,7 +3521,7 @@ public final class ActivitiesView implements View {
                                                        int row, int column) {
             JobStatus job = row < model.rows.size() ? model.rows.get(row) : null;
             super.getTableCellRendererComponent(table, value, selected, focus, row, column);
-            // Gezeichnete Symbole statt ▸/▾/└: die Swing-Schrift zeigt diese Zeichen als Kästchen (Angelo 11.11.2026).
+            // Gezeichnete Symbole statt ▸/▼/└: die Swing-Schrift zeigt diese Zeichen als Kästchen (Angelo 11.11.2026).
             // Davor das Symbol der Art; in der schmalen Liste steht es allein, der Name im Tooltip (Angelo 22.11.2026).
             setIcon(job == null ? null : new PairIcon(groupIcon(model.group(job), model.collapsed(job),
                     model.child(job)), typeIcon(job.type())));

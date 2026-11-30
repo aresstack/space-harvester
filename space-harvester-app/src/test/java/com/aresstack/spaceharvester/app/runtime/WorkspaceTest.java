@@ -1206,7 +1206,7 @@ class WorkspaceTest {
 
     /**
      * W5 (Auflage 7): Der Kreispfeil hinter einer gescheiterten Stufe setzt nur deren gescheiterte Teile fort, über
-     * denselben Weg wie ▶; vom Benutzer abgebrochene Teile, Teile anderer Stufen, fremde Kennungen und fertige Teile
+     * denselben Weg wie ►; vom Benutzer abgebrochene Teile, Teile anderer Stufen, fremde Kennungen und fertige Teile
      * bleiben, wie sie sind.
      */
     @Test

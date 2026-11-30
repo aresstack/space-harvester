@@ -1663,7 +1663,7 @@ final class SettingDialogs {
                 Background.run(() -> {
                     if (!editor.editable(context.configFile(), source.id()).plaintextSecrets().isEmpty()) {
                         throw new IllegalStateException("Der Eintrag enthält ein Geheimnis im Klartext. Bitte über "
-                                + "⋯ › „Bearbeiten …“ an der Karte ändern; das Formular legt es sicher ab.");
+                                + "… › „Bearbeiten …“ an der Karte ändern; das Formular legt es sicher ab.");
                     }
                     ConfigFileEditor.Draft written = editor.replace(context.configFile(), source);
                     if (keePass != null && (keePass.entry() != null
@@ -1801,7 +1801,7 @@ final class SettingDialogs {
             right.gridy = y;
             right.weightx = 1;
             right.anchor = GridBagConstraints.WEST;
-            // Eingaben (Textfeld, Auswahl, Feld mit ▾) füllen die Spalte und beginnen an derselben Kante; ein
+            // Eingaben (Textfeld, Auswahl, Feld mit ▼) füllen die Spalte und beginnen an derselben Kante; ein
             // einzelner Knopf behält seine Breite.
             right.fill = field instanceof javax.swing.AbstractButton ? GridBagConstraints.NONE
                     : GridBagConstraints.HORIZONTAL;

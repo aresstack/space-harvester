@@ -16,7 +16,7 @@ public final class NavigationTreeIcons {
     private static final Map<String, Icon> LEGACY = Map.ofEntries(
             Map.entry("📂", FOLDER), Map.entry("📁", FOLDER), Map.entry("📦", FOLDER),
             Map.entry("📋", STRUCTURE), Map.entry("📄", PAGE), Map.entry("📝", PAGE),
-            Map.entry("📞", OUTGOING), Map.entry("🚀", OUTGOING), Map.entry("▶", OUTGOING),
+            Map.entry("📞", OUTGOING), Map.entry("🚀", OUTGOING), Map.entry("►", OUTGOING),
             Map.entry("🔄", Glyph.REFRESH), Map.entry("📎", INCOMING), Map.entry("🔗", INCOMING),
             Map.entry("📚", FOLDER), Map.entry("📖", PAGE), Map.entry("🌿", PAGE),
             Map.entry("🔢", Glyph.TABLE), Map.entry("📊", Glyph.TABLE), Map.entry("🗄", Glyph.TABLE),

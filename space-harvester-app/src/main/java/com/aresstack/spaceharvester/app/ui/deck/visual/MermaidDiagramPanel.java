@@ -1971,7 +1971,7 @@ public class MermaidDiagramPanel extends JPanel {
 
         JPanel actRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         actRow.setOpaque(false);
-        JButton reverseBtn = new JButton("\u21C4 Umkehren");
+        JButton reverseBtn = new JButton("Umkehren");
         reverseBtn.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {

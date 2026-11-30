@@ -663,7 +663,7 @@ final class SummaryReport {
         JPanel box = new JPanel();
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
         box.setOpaque(false);
-        // Pfeil gezeichnet wie bei „Erweitert“ (Comic.disclosure): die Schrift hat ▸/▾ nicht und zeigte ein Kästchen.
+        // Pfeil gezeichnet wie bei „Erweitert“ (Comic.disclosure): die Schrift hat ▸/▼ nicht und zeigte ein Kästchen.
         javax.swing.JButton head = Comic.disclosure(label, "Auf- oder zuklappen");
         head.setName("summary-toggle");
         head.setForeground(Comic.BLUE);

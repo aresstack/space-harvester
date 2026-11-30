@@ -34,8 +34,8 @@ import java.util.function.Supplier;
  * und die Zeitleiste über der Suchleiste.
  *
  * <ul>
- *   <li>▶ startet den Auftrag „Podcast erzeugen“ oder setzt ihn fort und spielt, sobald der erste Abschnitt da ist;
- *       bis dahin kreist ein Ring. ❚❚ hält an, ▶ spielt weiter.</li>
+ *   <li>► startet den Auftrag „Podcast erzeugen“ oder setzt ihn fort und spielt, sobald der erste Abschnitt da ist;
+ *       bis dahin kreist ein Ring. ❚❚ hält an, ► spielt weiter.</li>
  *   <li>Solange gespielt wird, steht statt des Trenners über der Suchleiste die Zeitleiste aus dem Video-Viewer, mit
  *       gelben Marken an den Themenanfängen; sie wächst mit, wenn Abschnitte nachkommen.</li>
  *   <li>Bricht die Wiedergabe ab oder fehlen Abschnitte, wird der Knopf selbst zum Wiederholen (blassrot, zwei

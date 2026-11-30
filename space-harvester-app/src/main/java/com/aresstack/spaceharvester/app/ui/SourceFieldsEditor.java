@@ -169,7 +169,7 @@ final class SourceFieldsEditor {
             JTextField text = Comic.field(28);
             text.setText(value);
             text.setEditable(false);
-            ComposerButton choose = Comic.button("Bibliotheken auswählen ▾", null);
+            ComposerButton choose = Comic.button("Bibliotheken auswählen ▼", null);
             choose.addActionListener(event -> chooseLibraries.accept(text, choose));
             add(label, Comic.fieldWithButton(text, choose), hint, advanced);
             return text;

@@ -7,7 +7,7 @@ import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
-/** „Zugangsdaten ändern“ (Angelo, 24.11.2026): dasselbe Menü ▾ und derselbe Menüeintrag in jedem Bereich. */
+/** „Zugangsdaten ändern“ (Angelo, 24.11.2026): dasselbe Menü ▼ und derselbe Menüeintrag in jedem Bereich. */
 class DeckCredentialsTest {
 
     @Test

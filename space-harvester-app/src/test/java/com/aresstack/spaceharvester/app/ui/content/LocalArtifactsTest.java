@@ -12,7 +12,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** „Aus dieser Seite erzeugt“ unter „Export“ und im ▾-Menü (ADR 0047 §5a); erfundene Auswahl „wiki/DEMO“. */
+/** „Aus dieser Seite erzeugt“ unter „Export“ und im ▼-Menü (ADR 0047 §5a); erfundene Auswahl „wiki/DEMO“. */
 class LocalArtifactsTest {
 
     private final List<String> done = new ArrayList<>();
@@ -87,7 +87,7 @@ class LocalArtifactsTest {
             assertThat(((JMenuItem) busy.getComponent(1)).isEnabled()).isFalse();
             assertThat(((JMenuItem) busy.getComponent(3)).isEnabled()).isFalse();
 
-            // Das ▾-Menü: dieselben Einträge mit denselben Aktionen
+            // Das ▼-Menü: dieselben Einträge mit denselben Aktionen
             JPopupMenu more = new JPopupMenu();
             more.add(new JMenuItem(PageDetailPanel.NEW_EXPORT));
             section.addTo(more);

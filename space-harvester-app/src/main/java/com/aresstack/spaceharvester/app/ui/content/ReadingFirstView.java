@@ -127,7 +127,7 @@ final class ReadingFirstView extends JPanel {
             }
         });
         topicField = InputFrame.search(topic);
-        suggest = topicField.addButton(InputFrame.flatButton("▾", SUGGEST_TIP));
+        suggest = topicField.addButton(InputFrame.flatButton("▼", SUGGEST_TIP));
         suggest.setFocusable(false);
         suggest.setEnabled(false);
         suggest.addActionListener(e -> {
