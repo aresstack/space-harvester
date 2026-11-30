@@ -98,11 +98,23 @@ public final class FlowLabels {
      * @param heading Überschrift (etwa „Zeilen 12–30“ oder „SATZSW – aufgerufen mit …“)
      * @param code    Quelltext, den der Knoten zusammenfasst
      * @param purpose Zweck der Erklärung
-     * @param number  Nummer des Schritts (im Knoten vor dem Titel), 0 ohne KI-Titel
+     * @param number  Nummer des Schritts (im Knoten vor dem Titel), 0 ohne KI
      * @param title   kurzer Titel der KI, {@code null} ohne
+     * @param waiting ob der Titel noch kommt (die KI ist noch nicht dran gewesen)
      */
-    public record Detail(String heading, String code, String purpose, int number, String title) {
+    public record Detail(String heading, String code, String purpose, int number, String title, boolean waiting) {
+
+        public Detail(String heading, String code, String purpose, int number, String title) {
+            this(heading, code, purpose, number, title, false);
+        }
     }
+
+    /**
+     * Steht im Knoten hinter der Nummer, solange sein Titel noch kommt (Angelo 30.11.2026: erst Blöcke und Nummern,
+     * die Texte später). Die Sanduhr dazu zeichnet die Ansicht über den Knoten; das Auslassungszeichen hat jede
+     * Schrift, ein Sanduhr-Zeichen nicht.
+     */
+    public static final String WAITING = "\u2026";
 
     private static final Pattern BRANCH = Pattern.compile(
             "^\\s*(VALUE|WHEN|NONE|ANY|ALL|ELSE)\\b\\s*(?:VALUE\\b\\s*)?(.*)$", Pattern.CASE_INSENSITIVE);
@@ -122,6 +134,8 @@ public final class FlowLabels {
     private final Layout layout;
     private final Map<String, String> sources = new java.util.LinkedHashMap<>();
     private final Map<String, Detail> details = new java.util.LinkedHashMap<>();
+    /** Knoten, deren Beschriftung von der KI noch kommt. */
+    private final Set<String> waiting = new LinkedHashSet<>();
 
     private FlowLabels(String content, SourceResolver resolver, BlockLabelSummarizer ai, Layout layout) {
         this.lines = content == null ? new String[0] : content.split("\\r?\\n", -1);
@@ -204,17 +218,24 @@ public final class FlowLabels {
         if (code == null || code.isBlank()) {
             return null;
         }
-        String title = ask(code, titlePurpose, false);
+        String title = ask(id, code, titlePurpose, false);
+        boolean open = id != null && waiting.contains(id);
         int number = 0;
         String plain = title;
-        if (title != null) {
+        // Mit KI hat jeder Block seine Nummer, auch solange sein Titel noch kommt oder wenn die KI keinen liefert:
+        // so bleiben die Nummern stehen, während die Titel nach und nach eintreffen.
+        if (title != null || id != null && ai()) {
             Detail known = id == null ? null : details.get(id);
             number = known != null && known.number() > 0 ? known.number()
                     : details.values().stream().mapToInt(Detail::number).max().orElse(0) + 1;
-            title = mark(number) + " " + title;
+            if (title != null) {
+                title = mark(number) + " " + title;
+            } else if (open) {
+                title = mark(number) + " " + WAITING;
+            }
         }
         if (id != null) {
-            details.put(id, new Detail(heading, code.strip(), detailPurpose, number, plain));
+            details.put(id, new Detail(heading, code.strip(), detailPurpose, number, plain, open));
         }
         return title;
     }
@@ -229,12 +250,17 @@ public final class FlowLabels {
         return java.util.Collections.unmodifiableMap(details);
     }
 
+    /** Die Mermaid-IDs der Knoten, deren Beschriftung von der KI noch kommt. */
+    public Set<String> waiting() {
+        return java.util.Collections.unmodifiableSet(waiting);
+    }
+
     /** Die Verzweigung der Zeilen {@code from}…{@code to} als Frage (KI), sonst {@code fact}. */
-    String question(String fact, int from, int to) {
+    String question(String id, String fact, int from, int to) {
         if (!ai() || lines.length == 0 || from < 1) {
             return fact;
         }
-        String question = ask(range(from, Math.min(Math.max(from, to), lines.length)), DECISION_PURPOSE, false);
+        String question = ask(id, range(from, Math.min(Math.max(from, to), lines.length)), DECISION_PURPOSE, false);
         return question == null ? fact : question;
     }
 
@@ -242,14 +268,14 @@ public final class FlowLabels {
     // ---- Verzweigungen ---------------------------------------------------------------------------------------------
 
     /** Beschriftung einer Verzweigung (IF, DECIDE): mit KI eine Frage, sonst die Bedingung aus dem Quelltext. */
-    String decision(JclElement e) {
+    String decision(String id, JclElement e) {
         String fallback = decisionFact(e);
         if (!ai()) {
             return fallback;
         }
         int line = e.getLineNumber();
         String code = lines.length >= line && line >= 1 ? range(line, closing(line)) : e.getRawText();
-        String question = ask(code, DECISION_PURPOSE, false);
+        String question = ask(id, code, DECISION_PURPOSE, false);
         return question == null ? fallback : question;
     }
 
@@ -428,13 +454,26 @@ public final class FlowLabels {
 
     // ---- Hilfen ----------------------------------------------------------------------------------------------------
 
-    private String ask(String code, String purpose, boolean sentence) {
+    /**
+     * Fragt die KI für den Knoten {@code id} ({@code null} = keiner). Kommt die Antwort erst später (die Fragen werden
+     * nach dem ersten Zeichnen gestellt, {@link ParallelLabels}), merkt sich der Knoten das ({@link #waiting()}).
+     */
+    private String ask(String id, String code, String purpose, boolean sentence) {
         if (!ai() || code == null || code.isBlank()) {
             return null;
         }
         try {
-            String answer = sentence ? ai.explain(code, layout.length(), purpose)
-                    : ai.summarize(code, layout.length(), purpose);
+            String answer;
+            if (ai instanceof ParallelLabels parallel) {
+                answer = parallel.ask(id, sentence, code, layout.length(), purpose);
+                if ((answer == null || answer.isBlank()) && id != null
+                        && parallel.open(sentence, code, layout.length(), purpose)) {
+                    waiting.add(id);
+                }
+            } else {
+                answer = sentence ? ai.explain(code, layout.length(), purpose)
+                        : ai.summarize(code, layout.length(), purpose);
+            }
             return answer == null || answer.isBlank() ? null : answer.trim();
         } catch (RuntimeException e) {
             return null;

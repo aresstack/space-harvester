@@ -310,9 +310,40 @@ public class MermaidDiagramPanel extends JPanel {
      * Render (or re-render) the given Mermaid source code.
      */
     public void setMermaidSource(String source) {
+        render(source, false, null);
+    }
+
+    /**
+     * Zeichnet eine neue Fassung desselben Diagramms (etwa mit den nachträglich gekommenen Titeln der KI, Angelo
+     * 30.11.2026): Das bisherige Bild bleibt stehen, bis das neue fertig ist, Vergrößerung und Ausschnitt bleiben, der
+     * gewählte Knoten bleibt gewählt. Ohne Ladeanzeige.
+     *
+     * @param whenDrawn danach (auf dem EDT), auch wenn nichts zu zeichnen war oder das Zeichnen scheiterte; darf
+     *                  {@code null} sein
+     */
+    public void updateMermaidSource(String source, Runnable whenDrawn) {
+        if (source == null || source.trim().isEmpty() || source.equals(mermaidSource)) {
+            if (whenDrawn != null) {
+                whenDrawn.run();
+            }
+            return;
+        }
+        // Steht noch kein Bild (das erste wird noch gezeichnet oder scheiterte), wird ganz normal gezeichnet
+        render(source, diagram != null && !loading && !renderError, whenDrawn);
+    }
+
+    private void render(String source, boolean keep, Runnable whenDrawn) {
         final long generation = ++renderGeneration;
         this.mermaidSource = source;
-        this.selectedNode = null;
+        final String keepSelected = keep && selectedNode != null ? selectedNode.getId() : null;
+        final List<String> keepHits = new ArrayList<String>();
+        if (keep) {
+            for (DiagramNode hit : lastSearchResults) {
+                keepHits.add(hit.getId());
+            }
+        } else {
+            this.selectedNode = null;
+        }
         this.selectedEdge = null;
         this.renderError = false;
         this.dragging = false;
@@ -326,16 +357,21 @@ public class MermaidDiagramPanel extends JPanel {
             this.loading = false;
             imagePanel.repaint();
             statusLabel.setText("Kein Diagramm-Quelltext.");
+            if (whenDrawn != null) {
+                whenDrawn.run();
+            }
             return;
         }
 
-        this.loading = true;
-        this.image = null;
-        this.tiledRenderer = null;
-        this.tiledMode = false;
-        this.loadingMessage = "SVG wird erzeugt (Mermaid-Engine)\u2026";
-        imagePanel.repaint();
-        statusLabel.setText("Rendering\u2026");
+        if (!keep) {
+            this.loading = true;
+            this.image = null;
+            this.tiledRenderer = null;
+            this.tiledMode = false;
+            this.loadingMessage = "SVG wird erzeugt (Mermaid-Engine)\u2026";
+            imagePanel.repaint();
+            statusLabel.setText("Rendering\u2026");
+        }
 
         SwingWorker<Void, String> worker = new SwingWorker<Void, String>() {
             private BufferedImage renderedImage;
@@ -402,8 +438,8 @@ public class MermaidDiagramPanel extends JPanel {
 
             @Override
             protected void process(List<String> chunks) {
-                if (generation != renderGeneration) {
-                    return; // ein neuerer Quelltext wird gerendert
+                if (generation != renderGeneration || keep) {
+                    return; // ein neuerer Quelltext wird gerendert, oder das alte Bild bleibt bis zum Ende stehen
                 }
                 // Show the latest progress message
                 String msg = chunks.get(chunks.size() - 1);
@@ -415,8 +451,22 @@ public class MermaidDiagramPanel extends JPanel {
             @Override
             protected void done() {
                 if (generation != renderGeneration) {
+                    if (whenDrawn != null) {
+                        whenDrawn.run();
+                    }
                     return; // überholt: der aktuelle Quelltext gehört einem neueren Auftrag
                 }
+                if (keep && error) {
+                    // Die neue Fassung ließ sich nicht zeichnen: die bisherige bleibt stehen
+                    if (whenDrawn != null) {
+                        whenDrawn.run();
+                    }
+                    return;
+                }
+                // Maßstab und Lage der bisherigen Fassung, damit die neue genauso groß an derselben Stelle steht
+                final double oldScale = keep ? screenScale() : 0;
+                final double oldViewX = keep ? viewBoxX() : 0;
+                final double oldViewY = keep ? viewBoxY() : 0;
                 loading = false;
                 loadingMessage = "";
                 renderError = error;
@@ -441,7 +491,26 @@ public class MermaidDiagramPanel extends JPanel {
                     }
                 }
 
-                if (!error) {
+                if (keep) {
+                    // Derselbe Maßstab, derselbe Ausschnitt; Auswahl und Treffer gehören jetzt zu den Knoten der
+                    // neuen Fassung
+                    if (diagram != null && baseW > 0 && oldScale > 0) {
+                        zoom = tiledMode ? oldScale : oldScale * diagram.getViewBoxWidth() / baseW;
+                        panOffsetX += (viewBoxX() - oldViewX) * oldScale;
+                        panOffsetY += (viewBoxY() - oldViewY) * oldScale;
+                        lastRefreshZoom = zoom;
+                    }
+                    selectedNode = keepSelected == null ? null : nodeById(keepSelected);
+                    List<DiagramNode> hits = new ArrayList<DiagramNode>();
+                    for (String id : keepHits) {
+                        DiagramNode hit = nodeById(id);
+                        if (hit != null) {
+                            hits.add(hit);
+                        }
+                    }
+                    lastSearchResults = hits;
+                    lastSearchIndex = Math.min(lastSearchIndex, Math.max(0, hits.size() - 1));
+                } else if (!error) {
                     if (imagePanel.getWidth() > 0 && imagePanel.getHeight() > 0) {
                         fitToPanel();
                         fitDone = true;
@@ -471,12 +540,145 @@ public class MermaidDiagramPanel extends JPanel {
                     scheduleVisibleTileRefresh();
                 }
                 Runnable rendered = renderedListener;
-                if (!error && rendered != null) {
+                if (!error && !keep && rendered != null) {
                     rendered.run();
+                }
+                if (whenDrawn != null) {
+                    whenDrawn.run();
                 }
             }
         };
         worker.execute();
+    }
+
+    /** Bildschirmpunkte je SVG-Einheit. */
+    private double screenScale() {
+        if (diagram == null || baseW <= 0 || tiledMode || diagram.getViewBoxWidth() <= 0) {
+            return zoom;
+        }
+        return zoom * baseW / diagram.getViewBoxWidth();
+    }
+
+    private double viewBoxX() {
+        if (tiledMode && tiledRenderer != null) {
+            return tiledRenderer.getViewBoxX();
+        }
+        return diagram == null ? 0 : diagram.getViewBoxX();
+    }
+
+    private double viewBoxY() {
+        if (tiledMode && tiledRenderer != null) {
+            return tiledRenderer.getViewBoxY();
+        }
+        return diagram == null ? 0 : diagram.getViewBoxY();
+    }
+
+    private DiagramNode nodeById(String id) {
+        if (diagram == null || id == null) {
+            return null;
+        }
+        for (DiagramNode node : diagram.getNodes()) {
+            if (!(node instanceof SequenceFragment) && id.equals(node.getId())) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    /** Knoten, deren Beschriftung noch kommt: sie tragen eine kleine Sanduhr. */
+    private volatile java.util.Set<String> waitingNodes = java.util.Set.of();
+
+    /**
+     * Zeichnet über jeden dieser Knoten eine kleine Sanduhr, solange seine Beschriftung noch kommt (Angelo
+     * 30.11.2026). Gezeichnet statt als Zeichen im Text, denn ein Sanduhr-Zeichen fehlt manchen Schriften.
+     */
+    public void setWaitingNodes(java.util.Collection<String> ids) {
+        waitingNodes = ids == null ? java.util.Set.of() : java.util.Set.copyOf(ids);
+        imagePanel.repaint();
+    }
+
+    /** Die Knoten mit Sanduhr (für Tests). */
+    java.util.Set<String> waitingNodes() {
+        return waitingNodes;
+    }
+
+    /** Die Knoten, die gerade im Ausschnitt zu sehen sind; nach jedem Zeichnen neu, aus jedem Faden lesbar. */
+    private volatile java.util.Set<String> visibleNodes = java.util.Set.of();
+
+    /**
+     * Die Mermaid-IDs der Knoten, die der Nutzer gerade sieht (Stand des letzten Zeichnens, also nach jedem Rollen
+     * und Zoomen neu). Darf aus jedem Faden gerufen werden; die KI beschriftet diese Knoten zuerst.
+     */
+    public java.util.Set<String> visibleNodeIds() {
+        return visibleNodes;
+    }
+
+    /** Merkt sich nach dem Zeichnen, welche Knoten im Ausschnitt liegen. */
+    private void noteVisibleNodes() {
+        if (diagram == null) {
+            visibleNodes = java.util.Set.of();
+            return;
+        }
+        java.util.Set<String> seen = new java.util.LinkedHashSet<String>();
+        for (DiagramNode node : diagram.getNodes()) {
+            if (!(node instanceof SequenceFragment) && node.getId() != null && isNodeVisibleInViewport(node)) {
+                seen.add(node.getId());
+            }
+        }
+        visibleNodes = java.util.Set.copyOf(seen);
+    }
+
+    /** Die kleine Sanduhr rechts neben jedem Knoten, dessen Beschriftung noch kommt; so groß wie eine Textzeile. */
+    private void paintWaiting(Graphics2D g2, int ox, int oy) {
+        java.util.Set<String> waiting = waitingNodes;
+        if (waiting.isEmpty() || diagram == null) {
+            return;
+        }
+        int size = g2.getFontMetrics(imagePanel.getFont()).getAscent();
+        int inset = size;
+        Graphics2D g = (Graphics2D) g2.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(AppColors.of("app.MermaidDiagramPanel.mutedText"));
+        for (DiagramNode node : diagram.getNodes()) {
+            if (node instanceof SequenceFragment || !waiting.contains(node.getId())) {
+                continue;
+            }
+            Rectangle r = computeScreenRect(node.getX(), node.getY(), node.getWidth(), node.getHeight(), ox, oy);
+            if (r.height < size) {
+                continue; // zu klein gezoomt: die Sanduhr wäre größer als der Knoten
+            }
+            // Rechts neben dem Knoten, mittig: verdeckt keinen Text, auch nicht an Raute und Fähnchen
+            int x = r.x + r.width + inset;
+            int y = r.y + (r.height - size) / 2;
+            g.translate(x, y);
+            paintHourglass(g, size);
+            g.translate(-x, -y);
+        }
+        g.dispose();
+    }
+
+    /** Eine Sanduhr im Quadrat {@code size}: zwei Dreiecke zwischen zwei Querbalken, oben noch Sand. */
+    static void paintHourglass(Graphics2D g, int size) {
+        float s = size;
+        float bar = Math.max(1f, s / 8f);
+        java.awt.geom.Path2D.Float glass = new java.awt.geom.Path2D.Float();
+        glass.moveTo(s * 0.2f, bar);
+        glass.lineTo(s * 0.8f, bar);
+        glass.lineTo(s * 0.5f, s * 0.5f);
+        glass.lineTo(s * 0.8f, s - bar);
+        glass.lineTo(s * 0.2f, s - bar);
+        glass.lineTo(s * 0.5f, s * 0.5f);
+        glass.closePath();
+        g.setStroke(new BasicStroke(bar, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(glass);
+        g.draw(new java.awt.geom.Line2D.Float(s * 0.1f, bar / 2f, s * 0.9f, bar / 2f));
+        g.draw(new java.awt.geom.Line2D.Float(s * 0.1f, s - bar / 2f, s * 0.9f, s - bar / 2f));
+        java.awt.geom.Path2D.Float sand = new java.awt.geom.Path2D.Float();
+        sand.moveTo(s * 0.32f, s * 0.22f);
+        sand.lineTo(s * 0.68f, s * 0.22f);
+        sand.lineTo(s * 0.5f, s * 0.45f);
+        sand.closePath();
+        g.fill(sand);
     }
 
     /** Wird nach jedem gelungenen Zeichnen gerufen (auf dem EDT); {@code null} = niemand. */
@@ -1005,6 +1207,9 @@ public class MermaidDiagramPanel extends JPanel {
             g2.setStroke(new BasicStroke(2));
             g2.drawRect(hlRect.x, hlRect.y, hlRect.width, hlRect.height);
         }
+
+        paintWaiting(g2, ox, oy);
+        noteVisibleNodes();
 
         // ── Drag rubber-band line ──
         if (dragging && dragStart != null && dragCurrent != null) {

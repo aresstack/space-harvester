@@ -55,8 +55,9 @@ public final class CobolControlFlowDiagram {
             String label = node.id() + ": " + node.label() + " (L" + node.span().start().line() + ")";
             out.append("  ").append(node.id());
             if (node.kind() == CobolControlFlow.NodeKind.DECISION) {
-                String text = labels == null ? label : node.id() + ": " + labels.question(node.label() + " (L"
-                        + node.span().start().line() + ")", node.span().start().line(), node.span().end().line());
+                String text = labels == null ? label : node.id() + ": " + labels.question(node.id(),
+                        node.label() + " (L" + node.span().start().line() + ")", node.span().start().line(),
+                        node.span().end().line());
                 out.append("{\"").append(lines(labels, text)).append("\"}");
             } else {
                 String about = node.kind() == CobolControlFlow.NodeKind.CALL ? callee(node, labels) : null;

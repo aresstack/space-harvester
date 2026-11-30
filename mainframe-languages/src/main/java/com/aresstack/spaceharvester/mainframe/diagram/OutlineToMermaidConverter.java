@@ -1846,7 +1846,7 @@ public final class OutlineToMermaidConverter {
                                        FlowLabels labels) {
         String name = e.getName() != null ? e.getName() : e.getType().getDisplayName();
         String id = safeId("COND_" + name, usedIds);
-        sb.append("    ").append(id).append("{\"").append(esc(labels.wrap(labels.decision(e)))).append("\"}\n");
+        sb.append("    ").append(id).append("{\"").append(esc(labels.wrap(labels.decision(id, e)))).append("\"}\n");
         sb.append("    ").append(prevId).append(" --> ").append(id).append("\n");
         return id;
     }

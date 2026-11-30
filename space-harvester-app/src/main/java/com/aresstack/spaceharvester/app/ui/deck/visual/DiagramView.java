@@ -65,7 +65,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private DiagramType type;
     private int mindmapDepth;
     private boolean collapsed;
-    private long ticket;
+    /** Zählt die Erzeugungen; eine Antwort der KI für eine überholte Erzeugung wird verworfen (aus jedem Faden). */
+    private volatile long ticket;
     /** Vorlesen der Erklärung eines angeklickten Blocks (Angelo 28.11.2026), wie Play im Chat. */
     private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech);
     /** Der Podcast zum Programm in der Podcast-Ansicht (Angelo 28.11.2026). */
@@ -446,6 +447,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         podcast.close();
         whenShown = null;
         ticket++;
+        stopLabelling();
         cancelPending();
     }
 
@@ -596,6 +598,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         plate.dismiss();
         diagram.setLoading();
         long mine = ++ticket;
+        stopLabelling();
         String text = editor.text();
         String name = editor.session().name();
         Optional<SourceLanguage> language = editor.language();
@@ -607,32 +610,28 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         boolean auto = autoCollapse;
         // Große Quelltexte nur beim Öffnen automatisch kompakt (wie MainframeMate), danach entscheidet der Schalter
         autoCollapse = false;
-        // Einmal zeichnen (Angelo 28.11.2026: nicht erst ohne KI und dann alles noch einmal): mit KI wird erst
-        // gezeichnet, wenn die Beschriftungen da sind.
+        // Sofort zeichnen, nicht auf die KI warten (Angelo 30.11.2026): Blöcke und Nummern stehen gleich da, die
+        // Titel der KI werden nachträglich eingesetzt, zuerst die der Blöcke, die man gerade sieht.
         boolean ai = !mermaid && VisualAction.aiAvailable();
-        new SwingWorker<SourceDiagrams.Result, Void>() {
+        // Zweig „Aufgerufen von“ aus den Querverweisen, die schon vorliegen (UX-Manager 28.11.2026), in jeder Fassung
+        java.util.function.UnaryOperator<SourceDiagrams.Result> finish = made -> {
+            if (made.type() != DiagramType.MINDMAP || made.mermaid().isEmpty()) {
+                return made;
+            }
+            return new SourceDiagrams.Result(Optional.of(OutlineToMermaidConverter.withCallers(
+                    made.mermaid().get(), callers, depth)), made.type(), made.collapsed(), made.details(),
+                    made.waiting());
+        };
+        new SwingWorker<SourceDiagrams.Labelling, Void>() {
             @Override
-            protected SourceDiagrams.Result doInBackground() {
+            protected SourceDiagrams.Labelling doInBackground() {
                 if (mermaid) {
                     String trimmed = text == null ? "" : text.trim();
-                    return new SourceDiagrams.Result(trimmed.isEmpty() ? Optional.empty() : Optional.of(trimmed),
-                            wanted, false);
+                    return SourceDiagrams.Labelling.of(new SourceDiagrams.Result(
+                            trimmed.isEmpty() ? Optional.empty() : Optional.of(trimmed), wanted, false));
                 }
-                VisualAction.takeLabelProblem();
-                // Statt „Initialisierung“ steht da, wie weit die KI ist
-                SourceDiagrams.Result made = SourceDiagrams.generate(text, name, language, wanted, depth, compact,
-                        auto, targets, preparedOutline.get(), ai, (done, total) -> SwingUtilities.invokeLater(() -> {
-                            if (mine == ticket) {
-                                diagram.setLoadingMessage("KI beschriftet das Diagramm: " + done + " von " + total
-                                        + " Antworten");
-                            }
-                        }));
-                if (made.type() != DiagramType.MINDMAP || made.mermaid().isEmpty()) {
-                    return made;
-                }
-                // Zweig „Aufgerufen von“ aus den Querverweisen, die schon vorliegen (UX-Manager 28.11.2026)
-                return new SourceDiagrams.Result(Optional.of(OutlineToMermaidConverter.withCallers(
-                        made.mermaid().get(), callers, depth)), made.type(), made.collapsed(), made.details());
+                return SourceDiagrams.labelling(text, name, language, wanted, depth, compact, auto, targets,
+                        preparedOutline.get(), ai, null);
             }
 
             @Override
@@ -640,9 +639,11 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 if (mine != ticket) {
                     return;
                 }
+                SourceDiagrams.Labelling labelling;
                 SourceDiagrams.Result result;
                 try {
-                    result = get();
+                    labelling = get();
+                    result = finish.apply(labelling.first());
                 } catch (Exception e) {
                     Throwable cause = e.getCause() == null ? e : e.getCause();
                     diagram.setMermaidSource(null);
@@ -662,17 +663,97 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
                 details = result.details();
                 diagram.setMermaidSource(result.mermaid().get());
-                String labelProblem = VisualAction.takeLabelProblem();
+                diagram.setWaitingNodes(result.waiting());
                 if (result.type() != wanted && language.orElse(null) == SourceLanguage.COBOL
                         && (wanted == DiagramType.FLOWCHART || wanted == DiagramType.SEQUENCE)) {
                     plate.show("COBOL: Statische Struktur und Aufrufbeziehungen – der tatsächliche Ablauf "
                             + "ist noch nicht vollständig analysiert.", null, null);
-                } else if (labelProblem != null) {
-                    plate.show("KI-Beschriftung nicht vollständig (" + labelProblem
-                            + ") – Blöcke ohne KI-Antwort tragen die einfache Beschriftung.", null, null);
+                }
+                if (labelling.asks()) {
+                    label(mine, labelling, finish);
                 }
             }
         }.execute();
+    }
+
+    /** Die laufende Beschriftung durch die KI, {@code null} ohne. */
+    private SourceDiagrams.Labelling labelling;
+
+    /** Fragen der KI und das Neuzeichnen mit ihren Antworten laufen hier, nie im EDT. */
+    private static final java.util.concurrent.ExecutorService LABELLING =
+            java.util.concurrent.Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "diagramm-beschriftung");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    private void stopLabelling() {
+        if (labelling != null) {
+            labelling.cancel();
+        }
+        labelling = null;
+    }
+
+    /**
+     * Setzt die Titel der KI nachträglich ein: Die Fragen laufen, die der Blöcke im Ausschnitt zuerst; nach jeder
+     * Antwort wird neu gezeichnet, ohne Ausschnitt und Auswahl zu verlieren. Kommen Antworten, während noch gezeichnet
+     * wird, nimmt das nächste Zeichnen sie alle auf einmal mit.
+     */
+    private void label(long mine, SourceDiagrams.Labelling running,
+            java.util.function.UnaryOperator<SourceDiagrams.Result> finish) {
+        labelling = running;
+        java.util.concurrent.atomic.AtomicBoolean drawing = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean dirty = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable[] redraw = new Runnable[1];
+        redraw[0] = () -> {
+            if (mine != ticket || !drawing.compareAndSet(false, true)) {
+                return;
+            }
+            dirty.set(false);
+            LABELLING.execute(() -> {
+                SourceDiagrams.Result made;
+                try {
+                    made = finish.apply(running.draw());
+                } catch (RuntimeException e) {
+                    made = null;
+                }
+                SourceDiagrams.Result now = made;
+                SwingUtilities.invokeLater(() -> {
+                    Runnable drawn = () -> {
+                        if (mine == ticket && now != null) {
+                            diagram.setWaitingNodes(now.waiting());
+                        }
+                        drawing.set(false);
+                        if (dirty.get()) {
+                            redraw[0].run();
+                        }
+                    };
+                    if (mine != ticket || now == null || now.mermaid().isEmpty()) {
+                        drawn.run();
+                        return;
+                    }
+                    details = now.details();
+                    titleArrived();
+                    diagram.updateMermaidSource(now.mermaid().get(), drawn);
+                });
+            });
+        };
+        Runnable answered = () -> {
+            dirty.set(true);
+            redraw[0].run();
+        };
+        LABELLING.execute(() -> {
+            VisualAction.takeLabelProblem();
+            running.run(diagram::visibleNodeIds, answered);
+            String problem = VisualAction.takeLabelProblem();
+            answered.run(); // die letzte Fassung, auch wenn die KI ausgeschaltet wurde
+            SwingUtilities.invokeLater(() -> {
+                if (mine == ticket && problem != null) {
+                    plate.show("KI-Beschriftung nicht vollständig (" + problem
+                            + ") – Blöcke ohne KI-Antwort tragen die einfache Beschriftung.", null, null);
+                }
+            });
+        });
     }
 
     /** Was beim Klick auf einen Knoten im Detailbereich steht, je Mermaid-ID (aus der letzten Erzeugung). */
@@ -680,6 +761,10 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             java.util.Map.of();
     /** Der zuletzt angeklickte Block mit Quelltext, {@code null} ohne. */
     private com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail selected;
+    /** Mermaid-ID des zuletzt angeklickten Blocks, {@code null} ohne. */
+    private String selectedId;
+    /** Die Erklärung, die gerade unter dem gewählten Block steht ({@code null} = keine). */
+    private String shownExplanation;
 
     static final String ASK_IN_CHAT = "Gewählten Block im Chat erklären lassen (mit Zugriff auf Programme und Suche)";
 
@@ -692,6 +777,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private boolean explain(String nodeId) {
         var detail = nodeId == null ? null : details.get(nodeId);
         selected = detail;
+        selectedId = detail == null ? null : nodeId;
         ownDetail = detail != null;
         readAloud.explained(null); // ein neuer Klick löst das laufende Vorlesen ab
         if (detail == null) {
@@ -707,28 +793,28 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         }
         int length = com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter.labelLayout()
                 .detailLength();
-        if (pending != null && pendingFor == detail && !pending.isDone()) {
+        if (pending != null && nodeId.equals(pendingFor) && !pending.isDone()) {
             return true; // dieselbe Frage läuft schon, ihre Antwort kommt hierher
         }
         cancelPending();
-        pendingFor = detail;
+        pendingFor = nodeId;
         // Eigener Faden statt SwingWorker: eine langsame Antwort hält das Zeichnen von Diagrammen nicht auf, und eine
         // überholte Frage wird abgebrochen statt nur ihre Antwort verworfen.
         pending = EXPLAINING.submit(() -> {
             VisualAction.takeLabelProblem();
             String text = summarizer.describe(detail.code(), length, detail.purpose());
             String problem = VisualAction.takeLabelProblem();
-            SwingUtilities.invokeLater(() -> explained(detail, text, problem));
+            SwingUtilities.invokeLater(() -> explained(nodeId, text, problem));
         });
         return true;
     }
 
-    /** Die Erklärung von {@code detail} ist da (auf dem EDT); gilt nur, solange der Block gewählt ist. */
-    private void explained(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail, String text,
-            String problem) {
-        if (selected != detail) {
+    /** Die Erklärung des Blocks {@code nodeId} ist da (auf dem EDT); gilt nur, solange der Block gewählt ist. */
+    private void explained(String nodeId, String text, String problem) {
+        if (selected == null || !nodeId.equals(selectedId)) {
             return; // inzwischen ein anderer Block gewählt
         }
+        var detail = selected;
         boolean explained = text != null && !text.isBlank();
         showDetail(detail, explained ? text.strip()
                 : "Keine Erklärung" + (problem == null ? "" : " (" + problem + ")") + ".");
@@ -756,7 +842,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 return thread;
             });
     private java.util.concurrent.Future<?> pending;
-    private com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail pendingFor;
+    /** Der Block, nach dessen Erklärung gerade gefragt wird. */
+    private String pendingFor;
 
     private java.util.function.Consumer<String> explainedListener;
 
@@ -771,7 +858,24 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     /** Schreibt einen Block in den Detailbereich: Schritt, Zeilen, Erklärung ({@code null} = keine), Quelltext. */
     private void showDetail(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
             String explanation) {
+        shownExplanation = explanation;
         showMarkdown(detailText(detail, explanation));
+    }
+
+    /**
+     * Neue Antworten der KI sind da: Hat der gewählte Block jetzt seinen Titel, steht er auch oben in der Erklärung,
+     * ohne dass der Text nach oben springt.
+     */
+    private void titleArrived() {
+        if (selected == null || selectedId == null) {
+            return;
+        }
+        var now = details.get(selectedId);
+        if (now == null || java.util.Objects.equals(now.title(), selected.title())) {
+            return;
+        }
+        selected = now;
+        explanationView.setMarkdown(detailText(now, shownExplanation));
     }
 
     /**
