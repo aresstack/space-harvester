@@ -170,12 +170,25 @@ public final class Favorites {
         }
     }
 
-    /** Ein Favorit an seiner Stelle im Baum. */
-    public record Bookmark(String id, Favorite favorite) implements Entry {
+    /**
+     * Ein Favorit an seiner Stelle im Baum. {@code alias} ist ein selbst vergebener Name (Angelo 30.11.2026: Lesezeichen
+     * umbenennen, der Originalname bleibt erhalten und erscheint als Tooltip); {@code null}, solange keiner vergeben ist.
+     */
+    public record Bookmark(String id, Favorite favorite, String alias) implements Entry {
 
         public Bookmark {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(favorite, "favorite");
+            alias = alias == null || alias.isBlank() ? null : alias.trim();
+        }
+
+        public Bookmark(String id, Favorite favorite) {
+            this(id, favorite, null);
+        }
+
+        /** Der angezeigte Name: der Alternativname, sonst der Originaltitel. */
+        public String name() {
+            return alias != null ? alias : favorite.title();
         }
     }
 
@@ -381,6 +394,72 @@ public final class Favorites {
         }
         notifyListeners();
         return true;
+    }
+
+    /**
+     * Gibt einem Favoriten einen Alternativnamen (Angelo 30.11.2026); der Originaltitel bleibt unverändert gespeichert.
+     * Ein leerer Name oder der Originaltitel selbst nimmt den Alternativnamen wieder weg.
+     *
+     * @return ob sich etwas geändert hat
+     */
+    public boolean renameBookmark(String id, String name) {
+        synchronized (this) {
+            Node node = find(load(), id);
+            if (node == null || node.isFolder()) {
+                return false;
+            }
+            String alias = name == null || name.isBlank() || name.trim().equals(node.favorite.title()) ? null
+                    : name.trim();
+            if (Objects.equals(alias, node.alias)) {
+                return false;
+            }
+            node.alias = alias;
+            save();
+        }
+        notifyListeners();
+        return true;
+    }
+
+    /** Benennt einen Ordner oder einen Favoriten um ({@link #renameFolder}, {@link #renameBookmark}). */
+    public boolean rename(String id, String name) {
+        return isFolder(id) ? renameFolder(id, name) : renameBookmark(id, name);
+    }
+
+    /**
+     * Legt einen Knoten als Favoriten an Position {@code index} des Ordners {@code folderId} ab ({@code null} = oberste
+     * Ebene, {@code -1} = ans Ende), etwa beim Ziehen aus dem Quellenbaum in die Favoriten (Angelo 30.11.2026). Ist er
+     * schon Favorit, wandert er samt Alternativnamen dorthin; abgelehnt wird ein unbekannter Ordner.
+     *
+     * @return die ID des Favoriten, {@code null} bei Ablehnung
+     */
+    public String place(Favorite favorite, String folderId, int index) {
+        Objects.requireNonNull(favorite, "favorite");
+        String existingId;
+        String createdId = null;
+        synchronized (this) {
+            List<Node> nodes = load();
+            Node folder = folderId == null ? null : find(nodes, folderId);
+            if (folderId != null && (folder == null || !folder.isFolder())) {
+                return null;
+            }
+            Node existing = findFavorite(nodes, favorite.sourceId(), favorite.spaceKey(), favorite.pageId());
+            if (existing == null) {
+                Node created = Node.favorite(newId(), favorite);
+                List<Node> target = folder == null ? nodes : folder.children;
+                target.add(index < 0 || index > target.size() ? target.size() : index, created);
+                save();
+                existingId = null;
+                createdId = created.id;
+            } else {
+                existingId = existing.id;
+            }
+        }
+        if (existingId != null) {
+            // Schon Favorit: wandert wie beim Ziehen im Favoritenbaum (Position zählt wie die Einfügemarke).
+            return moveAll(List.of(existingId), folderId, index) ? existingId : null;
+        }
+        notifyListeners();
+        return createdId;
     }
 
     /** Entfernt einen Favoriten bzw. einen Ordner samt Inhalt (die Rückfrage stellt die Oberfläche). */
@@ -608,7 +687,7 @@ public final class Favorites {
 
     private static Entry snapshot(Node node) {
         return node.isFolder() ? new Folder(node.id, node.name, node.color, snapshot(node.children))
-                : new Bookmark(node.id, node.favorite);
+                : new Bookmark(node.id, node.favorite, node.alias);
     }
 
     private static String newId() {
@@ -701,6 +780,9 @@ public final class Favorites {
             } else {
                 Node favorite = favorite(entry, id, seen);
                 if (favorite != null) {
+                    // Fehlt das Feld (ältere Datei), bleibt der Originaltitel; nie ein Lesefehler (#1737).
+                    String alias = text(entry, "alias");
+                    favorite.alias = alias == null || alias.isBlank() ? null : alias.trim();
                     ids.add(id);
                     nodes.add(favorite);
                 }
@@ -775,6 +857,9 @@ public final class Favorites {
                 row.put("title", favorite.title());
                 row.put("path", favorite.path());
                 row.put("ancestorIds", favorite.ancestorIds());
+                if (node.alias != null) {
+                    row.put("alias", node.alias);
+                }
             }
             rows.add(row);
         }
@@ -787,6 +872,8 @@ public final class Favorites {
         String name;
         /** Die Farbe eines Ordners, der eine Gruppe ist; sonst {@code null}. */
         GroupColor color;
+        /** Der Alternativname eines Favoriten ({@link Bookmark#alias}); sonst {@code null}. */
+        String alias;
         final Favorite favorite;
         final List<Node> children;
 

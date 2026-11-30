@@ -316,6 +316,26 @@ public class NavigationTree extends JTree implements FindBar.Own {
         return path;
     }
 
+    /**
+     * Beim Ziehen (Drag and Drop oder Ziehen mit gedrückter Maus) rollt der Baum nur hoch und runter, nie nach links
+     * oder rechts (Angelo 30.11.2026: „links und rechts scrollen ist nicht sinnvoll“). Swing rollt sonst zum Rechteck
+     * unter der Maus samt waagerechtem Versatz.
+     */
+    @Override
+    public void scrollRectToVisible(Rectangle rect) {
+        if (rect != null && dragging()) {
+            Rectangle visible = getVisibleRect();
+            super.scrollRectToVisible(new Rectangle(visible.x, rect.y, visible.width, rect.height));
+            return;
+        }
+        super.scrollRectToVisible(rect);
+    }
+
+    /** Ob gerade etwas über den Baum gezogen wird oder die Maus mit gedrückter Taste wandert. */
+    private boolean dragging() {
+        return getDropLocation() != null || ((Clicks) mouse).dragging();
+    }
+
     /** Wählt die Zeile und rollt sie in den sichtbaren Bereich. */
     public void reveal(TreePath path) {
         if (path != null) {
@@ -451,6 +471,8 @@ public class NavigationTree extends JTree implements FindBar.Own {
         private boolean moved;
         /** Klickzahl beim Drücken; beim Loslassen nach Bewegung setzt AWT sie (etwa unter X11) auf 0. */
         private int pressedCount;
+        /** Ob seit dem Drücken gezogen wird, bis zum Loslassen. */
+        private boolean buttonDown;
 
         @Override
         public void mouseClicked(MouseEvent event) {
@@ -491,6 +513,7 @@ public class NavigationTree extends JTree implements FindBar.Own {
             pressed = SwingUtilities.isLeftMouseButton(event) ? getPathForLocation(event.getX(), event.getY()) : null;
             pressedCount = Math.max(1, event.getClickCount());
             moved = false;
+            buttonDown = false;
             showPopup(event);
         }
 
@@ -499,6 +522,12 @@ public class NavigationTree extends JTree implements FindBar.Own {
             if (pressed != null) {
                 moved = true;
             }
+            buttonDown = true;
+        }
+
+        /** Ob die Maus mit gedrückter Taste über den Baum wandert. */
+        boolean dragging() {
+            return buttonDown;
         }
 
         @Override
@@ -510,10 +539,12 @@ public class NavigationTree extends JTree implements FindBar.Own {
             }
             pressed = null;
             moved = false;
+            buttonDown = false;
         }
 
         @Override
         public void mouseMoved(MouseEvent event) {
+            buttonDown = false; // nach einem Ziehen kommt das Loslassen nicht immer an
             TreePath path = getPathForLocation(event.getX(), event.getY());
             setToolTipText(tips.apply(path, event.getPoint()));
             int starRow = onStar(path, event.getPoint()) ? getRowForPath(path) : -1;
