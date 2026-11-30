@@ -2847,45 +2847,19 @@ public final class MainWindow implements AppContext.Navigator {
                 + " ungespeicherte Änderungen. Space Harvester wirklich beenden und die Änderungen verwerfen?");
     }
 
-    /** Wie lange die Rückfrage auf die Zahl der laufenden Aufträge wartet, bevor sie ohne sie erscheint. */
-    static final long JOBS_COUNT_WAIT_MS = 1_000;
-    static final String JOBS_UNKNOWN = "Ob Aufträge laufen, ließ sich gerade nicht feststellen; was läuft, wird beim Beenden "
-            + "unterbrochen.";
-
-    /**
-     * Wie viele Aufträge laufen; {@code -1}, wenn die Auftragsablage nicht rechtzeitig antwortet. Gelesen wird nicht auf
-     * dem Swing-Faden, sonst käme die Rückfrage zum Beenden bei beschäftigter Ablage nie (Angelo 30.11.2026).
-     */
-    private long runningJobs() {
-        AppRuntime runtime = context.runtime();
-        if (runtime == null) {
-            return 0;
-        }
-        java.util.concurrent.FutureTask<Long> count = new java.util.concurrent.FutureTask<>(() ->
-                runtime.workspace().jobs().stream().filter(j -> !j.state().terminal()).count());
-        Thread reader = new Thread(count, "exit-job-count");
-        reader.setDaemon(true);
-        reader.start();
-        try {
-            return count.get(JOBS_COUNT_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
-        } catch (java.util.concurrent.TimeoutException e) {
-            return -1;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return -1;
-        } catch (java.util.concurrent.ExecutionException e) {
-            return 0;
-        }
-    }
-
     /**
      * Rückfrage zu laufenden Aufträgen; ohne laufende Aufträge nur die schlichte Frage, wenn {@code always}, sonst
      * {@code true} (es wurde schon gefragt).
      */
     private boolean confirmClose(JFrame frame, boolean always) {
-        long running = runningJobs();
-        if (running < 0) {
-            return Dialogs.confirm(frame, EXIT_TITLE, EXIT_QUESTION + " " + JOBS_UNKNOWN);
+        AppRuntime runtime = context.runtime();
+        long running = 0;
+        if (runtime != null) {
+            try {
+                running = runtime.workspace().jobs().stream().filter(j -> !j.state().terminal()).count();
+            } catch (RuntimeException e) {
+                running = 0;
+            }
         }
         if (running == 0) {
             return !always || Dialogs.confirm(frame, EXIT_TITLE, EXIT_QUESTION);

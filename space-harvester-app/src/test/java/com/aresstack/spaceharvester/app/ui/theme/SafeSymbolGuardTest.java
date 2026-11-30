@@ -43,9 +43,11 @@ class SafeSymbolGuardTest {
     }
 
     /** Quellen, deren Zeichen nie angezeigt werden: Schlüssel gezeichneter Symbole, Suchmuster für Eingaben, Word-Ausgabe, die Abschnittsschlüssel
-     * der JCL-Beziehungen (RelationsPanel und CallTargets zeigen sie ohne Emoji). */
+     * der JCL-Beziehungen (RelationsPanel und CallTargets zeigen sie ohne Emoji). Die Kopie
+     * der {@code NdvObjectInfo} in enterprise-ai-sources ist ein Upstream-Stand (Symbol nur als Zeichenkette ohne Anzeige). */
     private static final java.util.Set<String> NOT_DISPLAYED = java.util.Set.of("NavigationTreeIcons.java",
-            "PodcastTables.java", "PageAddresses.java", "MarkdownDocxRenderer.java", "JclDependencyService.java");
+            "PodcastTables.java", "PageAddresses.java", "MarkdownDocxRenderer.java", "JclDependencyService.java",
+            "NdvObjectInfo.java");
 
     /** Der Ordner des Moduls zu einem Quellordner {@code <modul>/src/main/java}. */
     private static Path module(Path sources) {
