@@ -53,17 +53,18 @@ class SafeSymbolGuardTest {
                     if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
                         continue;
                     }
+                    int number = i + 1;
                     Matcher string = STRING.matcher(lines.get(i));
                     while (string.find()) {
                         String text = string.group(1);
                         text.codePoints().filter(c -> !safe(c)).forEach(c ->
-                                hits.add(root.relativize(file) + ":" + (i + 1) + " " + new String(Character.toChars(c))
+                                hits.add(root.relativize(file) + ":" + number + " " + new String(Character.toChars(c))
                                         + " (U+" + Integer.toHexString(c).toUpperCase() + ")"));
                         Matcher escape = ESCAPE.matcher(text);
                         while (escape.find()) {
                             int c = Integer.parseInt(escape.group(1), 16);
                             if (!safe(c)) {
-                                hits.add(root.relativize(file) + ":" + (i + 1) + " \\u" + escape.group(1));
+                                hits.add(root.relativize(file) + ":" + number + " \\u" + escape.group(1));
                             }
                         }
                     }
