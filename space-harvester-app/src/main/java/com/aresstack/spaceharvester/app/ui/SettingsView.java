@@ -168,6 +168,14 @@ public final class SettingsView implements View {
             new NumberSettingsPanel<>(HOLD_TIMES_HEADING, "Alle Haltezeiten auf ihre Vorgabe zurücksetzen",
                     HoldTimes.Value.class, () -> HoldTimes.shared().values(),
                     NumberSettingsPanel.Store.immediately(values -> HoldTimes.shared().save(values)));
+    /** Bereich „Browser“: die Testsitzung von Proving Ground (app-state.json). */
+    static final String SESSION_HEADING = "Testsitzung (Proving Ground)";
+    final NumberSettingsPanel<com.aresstack.spaceharvester.app.ui.proving.SessionSettings.Value> session =
+            new NumberSettingsPanel<>(SESSION_HEADING, "Alle Werte der Testsitzung auf ihre Vorgabe zurücksetzen",
+                    com.aresstack.spaceharvester.app.ui.proving.SessionSettings.Value.class,
+                    () -> com.aresstack.spaceharvester.app.ui.proving.SessionSettings.shared().values(),
+                    NumberSettingsPanel.Store.immediately(
+                            values -> com.aresstack.spaceharvester.app.ui.proving.SessionSettings.shared().save(values)));
     /** Bereich „NDV“: Natural-Blockfarben im Editor (wie MainframeMate). */
     final NdvSettingsPanel ndv = new NdvSettingsPanel();
     final NdvAnalysisSettingsPanel ndvAnalysis = new NdvAnalysisSettingsPanel();
@@ -435,7 +443,8 @@ public final class SettingsView implements View {
                 Comic.plate(BrowserSettingsPanel.HEADING, Comic.ORANGE, browser.note()),
                 Comic.plate("Profil Extern", Comic.BLUE, browser.external()),
                 Comic.plate("Profil Intern", Comic.ORANGE, browser.internal()),
-                Comic.plate(BrowserSettingsPanel.CHANGES_HEADING, Comic.RED, browser.changes())));
+                Comic.plate(BrowserSettingsPanel.CHANGES_HEADING, Comic.RED, browser.changes()),
+                Comic.plate(SESSION_HEADING, Comic.PETROL, session.component())));
         var deck = new com.aresstack.spaceharvester.app.ui.deck.visual.DiagramSettingsPanel();
         page(DIAGRAMS, Comic.column(
                 Comic.plate(com.aresstack.spaceharvester.app.ui.deck.visual.DiagramSettingsPanel.DIAGRAM_HEADING,

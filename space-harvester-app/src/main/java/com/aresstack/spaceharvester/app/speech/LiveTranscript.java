@@ -37,6 +37,8 @@ final class LiveTranscript {
 
     private final LiveDictationSettings.Tuning tuning;
     private final List<String> committed = new ArrayList<>();
+    /** Die seit {@link #takeFresh()} übernommenen Segmente, mit ihren Zeiten (für die Testsitzung). */
+    private final List<Segment> fresh = new ArrayList<>();
     private List<String> previous = List.of();
     private long start;
     private long decodedEnd = -1;
@@ -82,6 +84,7 @@ final class LiveTranscript {
         if (commit > 0) {
             for (Segment segment : segments.subList(0, commit)) {
                 committed.addAll(split(segment.text()));
+                fresh.add(segment);
             }
             start = Math.max(start, Math.min(window.end(), segments.get(commit - 1).end()));
         } else if (window.full() && segments.isEmpty()) {
@@ -92,9 +95,21 @@ final class LiveTranscript {
 
     /** Nach dem Stopp: die Erkennung des Rests ab {@link #start()} übernehmen; liefert den ganzen Text. */
     String finish(List<Segment> tail) {
-        committed.addAll(words(withoutOverlap(tail)));
+        List<Segment> rest = withoutOverlap(tail);
+        committed.addAll(words(rest));
+        fresh.addAll(rest);
         previous = List.of();
         return committed();
+    }
+
+    /**
+     * Die Segmente, die seit dem letzten Aufruf übernommen wurden, in Reihenfolge, je mit Anfang und Ende in
+     * Abtastwerten der Aufnahme; danach leer bis zur nächsten Übernahme.
+     */
+    List<Segment> takeFresh() {
+        List<Segment> taken = List.copyOf(fresh);
+        fresh.clear();
+        return taken;
     }
 
     /** Der übernommene Text; er ändert sich nicht mehr. */
