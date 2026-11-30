@@ -74,6 +74,11 @@ public enum Glyph implements Icon {
     /** Export a list of source references. */
     SOURCES_EXPORT,
     /**
+     * „Baum mit der Leseansicht verknüpfen“ (Angelo 30.11.2026): zwei ineinandergreifende Kettenglieder, wie
+     * „Link with Editor“ in Eclipse.
+     */
+    LINK,
+    /**
      * „Programmsuche“ (#1486): spitze Klammern wie in Quelltext, unten rechts eine Lupe. Bewusst nicht die blanke Lupe
      * der Fußleiste, die nur im gezeigten Bereich sucht.
      */
@@ -340,6 +345,15 @@ public enum Glyph implements Icon {
                     g.draw(new RoundRectangle2D.Double(2.5, 2.5, 11, 11, 3, 3));
                     g.draw(new Line2D.Double(5.2, 8, 10.8, 8));
                     g.draw(new Line2D.Double(8, 5.2, 8, 10.8));
+                }
+                case LINK -> {
+                    // Zwei Glieder schräg nach rechts oben, das zweite greift in das erste.
+                    for (double[] center : new double[][] {{5.6, 10.4}, {10.4, 5.6}}) {
+                        java.awt.geom.AffineTransform turn = java.awt.geom.AffineTransform.getRotateInstance(
+                                -Math.PI / 4, center[0], center[1]);
+                        g.draw(turn.createTransformedShape(new RoundRectangle2D.Double(
+                                center[0] - 4.6, center[1] - 2.3, 9.2, 4.6, 4.6, 4.6)));
+                    }
                 }
                 case CROSSHAIR -> {
                     g.draw(new Ellipse2D.Double(3.5, 3.5, 9, 9));
