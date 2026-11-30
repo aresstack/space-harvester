@@ -60,4 +60,34 @@ class SearchHeadingTest {
         SwingUtilities.invokeAndWait(pinned[0]::clear);
         assertThat(pinned[0].isVisible()).isFalse();
     }
+
+    @Test
+    void pinnedHitsCarryStarAndOpenButton() throws Exception {
+        List<String> opened = new ArrayList<>();
+        List<String> toggled = new ArrayList<>();
+        boolean[] favorite = {false};
+        PinnedHits[] pinned = new PinnedHits[1];
+        SwingUtilities.invokeAndWait(() -> {
+            pinned[0] = new PinnedHits();
+            pinned[0].onOpen(hit -> opened.add(hit.pageId()));
+            pinned[0].star(hit -> GroupMenu.star(favorite[0], null), hit -> toggled.add(hit.pageId()), hit -> null);
+            pinned[0].show(PinnedHits.ADDRESS, List.of(new SearchView.Hit("s", "42", "Seite 42", "DEV", "", null)));
+        });
+        assertThat(pinned[0].starAt(0).getIcon()).isSameAs(Glyph.STAR);
+        assertThat(pinned[0].starAt(0).getToolTipText()).isEqualTo(GroupMenu.STAR_TIP);
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JLabel star = pinned[0].starAt(0);
+            star.dispatchEvent(new java.awt.event.MouseEvent(star, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 2, 2, 1, false,
+                    java.awt.event.MouseEvent.BUTTON1));
+        });
+        assertThat(toggled).as("Klick auf den Stern wie in der Trefferliste").containsExactly("42");
+        favorite[0] = true;
+        SwingUtilities.invokeAndWait(pinned[0]::refreshStars);
+        assertThat(pinned[0].starAt(0).getIcon()).isSameAs(Glyph.STAR_FILLED);
+        assertThat(opened).isEmpty();
+        SwingUtilities.invokeAndWait(() -> pinned[0].openerAt(0).doClick());
+        assertThat(opened).as("ein Klick öffnet wie der Doppelklick").containsExactly("42");
+        assertThat(pinned[0].selectedIndex()).isZero();
+    }
 }

@@ -450,6 +450,8 @@ public final class SearchView implements View {
             context.navigator().hintPage(hit.sourceId(), hit.spaceKey(), hit.pageId());
         });
         pinned.onOpen(hit -> context.navigator().openPage(hit.sourceId(), hit.pageId()));
+        // Derselbe Stern wie in der Trefferliste (Angelo 30.11.2026).
+        pinned.star(hit -> GroupMenu.star(isFavorite(hit), colorOf(hit)), this::toggleFavorite, this::starMenu);
         query.setToolTipText("Wörter in Titel und Inhalt; die Quellen werden live durchsucht");
         query.addActionListener(e -> {
             onSubmit.run();
@@ -606,7 +608,10 @@ public final class SearchView implements View {
                 }
             }
         });
-        context.favorites().onChange(() -> javax.swing.SwingUtilities.invokeLater(table::repaint));
+        context.favorites().onChange(() -> javax.swing.SwingUtilities.invokeLater(() -> {
+            table.repaint();
+            pinned.refreshStars();
+        }));
         table.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
