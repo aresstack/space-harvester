@@ -235,7 +235,7 @@ public class CosmicClockPanel extends JPanel {
             if (sunAltAz[1] > -5) {
                 int[] spx = projection.project(sunAltAz[0], sunAltAz[1], w, h);
                 if (spx != null) {
-                    bodies.add(new CelestialBody(spx[0], spx[1], 10, "☀ Sonne"));
+                    bodies.add(new CelestialBody(spx[0], spx[1], 10, "Sonne"));
                 }
             }
 
@@ -278,7 +278,7 @@ public class CosmicClockPanel extends JPanel {
                 // Register for tooltip
                 if (si < StarCatalog.STAR_NAMES.length) {
                     String name = StarCatalog.STAR_NAMES[si];
-                    bodies.add(new CelestialBody(px[0], px[1], radius * 3, "✦ " + name));
+                    bodies.add(new CelestialBody(px[0], px[1], radius * 3, name));
                 }
 
                 // Glow for very bright stars
@@ -351,7 +351,7 @@ public class CosmicClockPanel extends JPanel {
                 g.fill(new Ellipse2D.Double(px[0] - pr, px[1] - pr, pr * 2, pr * 2));
 
                 // Register for tooltip
-                bodies.add(new CelestialBody(px[0], px[1], pr * 3, "● " + pl.name));
+                bodies.add(new CelestialBody(px[0], px[1], pr * 3, pl.name));
             }
 
             // ── Moon ───────────────────────────────────────────
@@ -361,7 +361,7 @@ public class CosmicClockPanel extends JPanel {
                 int[] px = projection.project(moonAltAz[0], moonAltAz[1], w, h);
                 if (px != null) {
                     paintMoon(g, px[0], px[1], moonData[2], moonAltAz[1]);
-                    bodies.add(new CelestialBody(px[0], px[1], 12, "🌙 Mond"));
+                    bodies.add(new CelestialBody(px[0], px[1], 12, "Mond"));
                 }
             }
 

@@ -4379,7 +4379,7 @@ public final class ChatPanel extends JPanel {
         menu.add(rename);
         JMenu colors = new JMenu(GROUP_COLOR);
         for (GroupColor color : GroupColor.values()) {
-            JMenuItem item = new JMenuItem((color == group.color() ? "✓ " : "") + color.label(),
+            JMenuItem item = new JMenuItem((color == group.color() ? "• " : "") + color.label(),
                     new ColorDot(GroupColors.of(color)));
             item.addActionListener(e -> projects.updateGroup(project, group.withColor(color)));
             colors.add(item);

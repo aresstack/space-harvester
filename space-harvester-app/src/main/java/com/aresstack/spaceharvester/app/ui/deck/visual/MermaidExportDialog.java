@@ -168,7 +168,7 @@ public class MermaidExportDialog extends JDialog {
         // ── Buttons ──
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttonPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        exportButton = new JButton("\uD83D\uDCBE Exportieren"); // 💾
+        exportButton = new JButton("Exportieren");
         cancelButton = new JButton("Abbrechen");
         exportButton.addActionListener(new ActionListener() {
             @Override

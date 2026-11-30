@@ -229,7 +229,7 @@ final class FtpDatasetsView extends JPanel {
         InputFrame nameFrame = new InputFrame(newName);
         var create = InputFrame.flatButton("Anlegen", "Anlegen (Eingabe)");
         create.addActionListener(e -> create());
-        var cancel = InputFrame.flatButton("✕", "Nicht anlegen (Esc)");
+        var cancel = InputFrame.flatButton("×", "Nicht anlegen (Esc)");
         cancel.addActionListener(e -> newBar.setVisible(false));
         nameFrame.addButton(create);
         nameFrame.addButton(cancel);
