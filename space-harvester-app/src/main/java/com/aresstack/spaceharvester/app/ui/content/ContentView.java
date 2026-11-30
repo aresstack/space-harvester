@@ -39,6 +39,8 @@ public final class ContentView implements View {
     /** Wählt eine Seite im Baum, wenn Zurück/Vor sie wieder zeigt. */
     private java.util.function.BiConsumer<String, String> locatePage = (source, pageId) -> { };
     private final PageDetailPanel detail;
+    /** Mehrere Seiten offen wie im Command Deck; vorn steht immer genau eine (Angelo 30.11.2026). */
+    private final ReaderTabs readerTabs;
     /** Stand des gezeigten Reiters (etwa „50 Knoten, 51 Kanten“) links in der Statuszeile des Hauptfensters. */
     private final com.aresstack.spaceharvester.app.ui.controls.StatusLabel statusInfo =
             new com.aresstack.spaceharvester.app.ui.controls.StatusLabel();
@@ -84,6 +86,15 @@ public final class ContentView implements View {
     public ContentView(AppContext context) {
         this.context = context;
         this.detail = new PageDetailPanel(context);
+        this.readerTabs = new ReaderTabs(detail);
+        // Ein leerer Reiter vorn: oben steht keine Seite mehr, Chat und Export gelten der Auswahl links.
+        readerTabs.onEmptied(() -> {
+            allSources = false;
+            sourceId = null;
+            spaceKey = null;
+            position = null;
+            renderCrumbs();
+        });
         detail.onShown(this::pageShown);
         detail.onStatusNote(statusInfo::show);
         this.signIn = new SignInSlot(context, requests -> sourceId == null ? java.util.Optional.empty()
@@ -103,7 +114,9 @@ public final class ContentView implements View {
             sourceId = place.sourceId();
             // Ein Ordner steht als Ebene im Verlauf: Space und Wurzel des Teilbaums (ChangeLevel).
             ChangeLevel level = ChangeLevel.of(place.page() ? null : place.spaceKey());
-            spaceKey = level.spaceKey();
+            // Ein Reiter zeigt seine Seite schon geladen wieder: ihr Space steht fest und bleibt in der Anzeige.
+            spaceKey = place.page() && detail.showsLoadedPage(place.sourceId(), place.pageId())
+                    ? detail.shownSpaceKey() : level.spaceKey();
             renderCrumbs();
             if (place.page()) {
                 locatePage.accept(place.sourceId(), place.pageId());
@@ -128,8 +141,13 @@ public final class ContentView implements View {
         north = new JPanel(new BorderLayout());
         north.setOpaque(false);
         north.add(top, BorderLayout.NORTH);
+        // Unter dem Kopf (Adresse, Titel und Stern des vorderen Reiters) die Reiter wie im Command Deck.
+        JPanel below = new JPanel(new BorderLayout());
+        below.setOpaque(false);
+        below.add(readerTabs.component(), BorderLayout.NORTH);
         signIn.setBorder(BorderFactory.createEmptyBorder(8, 12, 0, 12));
-        north.add(signIn, BorderLayout.CENTER);
+        below.add(signIn, BorderLayout.CENTER);
+        north.add(below, BorderLayout.CENTER);
         root.add(north, BorderLayout.NORTH);
         body.setOpaque(false);
         root.add(body, BorderLayout.CENTER);
@@ -336,6 +354,20 @@ public final class ContentView implements View {
         this.sourceId = sourceId;
         renderCrumbs();
         detail.load(sourceId, pageId, false);
+    }
+
+    /**
+     * Öffnet eine Seite in einem eigenen Reiter (Angelo 30.11.2026); steht sie schon in einem Reiter, kommt dieser nach
+     * vorn, ohne sie neu zu laden.
+     */
+    public void openPageInNewTab(String sourceId, String pageId) {
+        pageRequested();
+        readerTabs.openInNewTab(sourceId, pageId);
+    }
+
+    /** Für Tests: die Reiter der Leseansicht. */
+    ReaderTabs readerTabs() {
+        return readerTabs;
     }
 
     /**

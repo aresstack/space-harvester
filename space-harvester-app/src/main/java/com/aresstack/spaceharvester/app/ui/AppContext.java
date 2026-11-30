@@ -95,6 +95,14 @@ public final class AppContext {
 
         void openPage(String sourceId, String pageId);
 
+        /**
+         * Öffnet eine Seite in einem eigenen Reiter der Leseansicht (Angelo 30.11.2026); steht sie schon in einem,
+         * kommt dieser nach vorn. Ohne eigene Umsetzung wie {@link #openPage}.
+         */
+        default void openPageInNewTab(String sourceId, String pageId) {
+            openPage(sourceId, pageId);
+        }
+
         default void openProgram(String sourceId, String pageId, String rawSha256, int line) {
             openPage(sourceId, pageId);
         }

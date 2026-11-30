@@ -2343,6 +2343,14 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     @Override
+    public void openPageInNewTab(String sourceId, String pageId) {
+        hintOpened = current == AppContext.Section.SEARCH;
+        showSection(AppContext.Section.CONTENT);
+        revealOpened = true;
+        content.openPageInNewTab(sourceId, pageId);
+    }
+
+    @Override
     public void openProgram(String sourceId, String pageId, String rawSha256, int line) {
         showSection(AppContext.Section.CONTENT);
         revealOpened = true;
