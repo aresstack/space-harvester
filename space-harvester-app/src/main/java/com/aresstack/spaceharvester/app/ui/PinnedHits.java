@@ -104,16 +104,16 @@ final class PinnedHits extends JPanel {
         for (int i = 0; i < hits.size(); i++) {
             SearchView.Hit hit = hits.get(i);
             int index = i;
-            JLabel title = new JLabel(hit.title() + (hit.spaceKey() == null || hit.spaceKey().isBlank() ? ""
+            JLabel label = new JLabel(hit.title() + (hit.spaceKey() == null || hit.spaceKey().isBlank() ? ""
                     : "  ·  " + hit.spaceKey()));
-            title.setFont(Comic.semiBold(14f));
-            title.setForeground(Comic.INK);
+            label.setFont(Comic.semiBold(14f));
+            label.setForeground(Comic.INK);
             JPanel row = new JPanel(new BorderLayout(6, 0));
             row.setBackground(Comic.YELLOW);
             row.setOpaque(false);
             row.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
             row.setAlignmentX(Component.LEFT_ALIGNMENT);
-            row.add(title, BorderLayout.CENTER);
+            row.add(label, BorderLayout.CENTER);
             row.add(actions(hit, index), BorderLayout.EAST);
             row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
             com.aresstack.spaceharvester.app.ui.controls.Cursors.set(row, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
