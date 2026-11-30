@@ -243,7 +243,8 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         if (!released(key)) {
             throw new ProcessingNotAllowedException("Seite nicht für den KI-Dienst freigegeben");
         }
-        return process(text);
+        // Auch jede Anfrage danach prüft die Freigabe, unmittelbar bevor sie hinausgeht (ServiceRelease).
+        return ServiceRelease.during(() -> released(key), () -> process(text));
     }
 
     /** Auch Anhänge und enthaltene Dateien (ADR 0026, AP9a), mit der Grenze je Dokument. */
@@ -264,6 +265,10 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         if (!released(document.page())) {
             throw new ProcessingNotAllowedException("Seite nicht für den KI-Dienst freigegeben");
         }
+        return ServiceRelease.during(() -> released(document.page()), () -> process(text, position));
+    }
+
+    private EnrichmentOutput process(PageText text, DocumentPosition position) {
         long budget = position.embeddingBudget();
         int length = text.text().length();
         if (budget >= length) {
