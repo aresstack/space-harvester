@@ -1541,13 +1541,45 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
      * Liste nimmt alle weg. Die Fehler verschwinden mit der nächsten Änderung am Text.
      */
     public void lineProblems(List<LineProblem> problems) {
+        markLines(problems);
+        problems.stream().mapToInt(LineProblem::line).filter(line -> line > 0).min().ifPresent(this::goToLine);
+    }
+
+    /** Unterstreicht die Zeilen der {@code problems} wie {@link #lineProblems(List)}, ohne die Schreibmarke zu bewegen. */
+    public void markLines(List<LineProblem> problems) {
         lineProblems.problems = List.copyOf(problems);
         if (!lineProblems.added) {
             lineProblems.added = true;
             area.addParser(lineProblems);
         }
         area.forceReparsing(lineProblems);
-        problems.stream().mapToInt(LineProblem::line).filter(line -> line > 0).min().ifPresent(this::goToLine);
+    }
+
+    /** Meldet jede Änderung am Text, auf dem Swing-Thread. */
+    public void onTextEdited(Runnable observer) {
+        Objects.requireNonNull(observer, "observer");
+        area.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                observer.run();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                observer.run();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                // attributes only
+            }
+        });
+    }
+
+    /** Meldet jede Bewegung der Schreibmarke mit ihrer Zeile (ab 1), auf dem Swing-Thread. */
+    public void onCaretLine(java.util.function.IntConsumer observer) {
+        Objects.requireNonNull(observer, "observer");
+        area.addCaretListener(event -> observer.accept(caretLine()));
     }
 
     /** Die unterstrichenen Fehler (für Tests). */

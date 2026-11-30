@@ -94,7 +94,7 @@ public final class ProjectFile {
      */
     public static TestCase readCase(Path directory, TestCaseEntry testCase) throws IOException {
         Path file = caseFile(directory, testCase);
-        if (testCase.java() && !Files.exists(file)) {
+        if ((testCase.java() || testCase.gherkin()) && !Files.exists(file)) {
             return new TestCase(testCase.name());
         }
         return TestCaseFile.read(file);
@@ -152,6 +152,25 @@ public final class ProjectFile {
     /** The Java file of the step class {@code simpleName} in the project's steps folder. */
     public static Path stepFile(Path directory, String simpleName) throws IOException {
         return inside(directory, STEPS_FOLDER + "/" + simpleName + ".java", simpleName);
+    }
+
+    /** The Gherkin text of a Gherkin test case. */
+    public static String readFeature(Path directory, TestCaseEntry testCase) throws IOException {
+        return Files.readString(featureFile(directory, testCase), StandardCharsets.UTF_8);
+    }
+
+    /** Writes the Gherkin text of a Gherkin test case (its folder is created when missing). */
+    public static void writeFeature(Path directory, TestCaseEntry testCase, String text) throws IOException {
+        Path file = featureFile(directory, testCase);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+    }
+
+    /** Writes the step class {@code simpleName} (its folder is created when missing). */
+    public static void writeStep(Path directory, String simpleName, String source) throws IOException {
+        Path file = stepFile(directory, simpleName);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source, StandardCharsets.UTF_8);
     }
 
     private static Path inside(Path directory, String relative, String what) throws IOException {

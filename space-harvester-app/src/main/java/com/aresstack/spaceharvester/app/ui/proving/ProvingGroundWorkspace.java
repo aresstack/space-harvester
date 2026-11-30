@@ -200,6 +200,13 @@ public final class ProvingGroundWorkspace extends JPanel {
     /** Über dem Code einer benutzten Vorbedingung (Nachtrag 1b, A1); davor steht, wer sie benutzt. */
     static final String USED_NOTE = " Damit sie weiter läuft, bleibt sie eine Aufnahme; der Code hier ist nur zum Lesen.";
     static final String NEW_JAVA_CASE = "Neuer Java-Testfall …";
+    static final String NEW_GHERKIN_CASE = "Neuer Gherkin-Testfall …";
+    /** Aufnahme in einen Gherkin-Testfall ohne gewählte Schrittzeile. */
+    static final String RECORD_NEEDS_LINE = "Zuerst die Schreibmarke in die Zeile setzen, deren Schritt aufgenommen "
+            + "werden soll.";
+    /** Aufnahme in eine Zeile, die einen aufgenommenen Testfall abspielt. */
+    static final String RECORD_BUILT_IN = "Diese Zeile spielt einen aufgenommenen Testfall ab; dort wird nichts "
+            + "aufgenommen.";
     static final String NEW_SUITE = "Neue Suite …";
     /** Wo der Anteil des Java-Codes an der Breite der Mitte gemerkt wird (App-Zustand). */
     static final String CODE_SHARE_KEY = "provingGround.codeShare";
@@ -254,6 +261,11 @@ public final class ProvingGroundWorkspace extends JPanel {
     /** Der Java-Code des gezeigten Testfalls, links groß in der Mitte. */
     private final CaseCode code = new CaseCode(io);
     private final MessagePlate javaPlate = new MessagePlate();
+    /** Ein Gherkin-Testfall: sein Text oben, der Java-Schritt der gewählten Zeile darunter (ADR 0050, Schritt 5). */
+    private final GherkinCode gherkin = new GherkinCode(io, io,
+            sentence -> this.status.show(StatusNote.plain(sentence)));
+    /** Die Zeile des Gherkin-Testfalls, in die gerade aufgenommen wird. */
+    private com.aresstack.spaceharvester.provingground.gherkin.StepIndex.FeatureLine recordLine;
     /** Code links, die Ansichten (Schritte, Hooks, Vorbedingungen) rechts; nur solange ein Testfall gewählt ist. */
     private final JSplitPane caseSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
     /** Meldung oben, darunter Code und Ansichten. */
@@ -341,6 +353,9 @@ public final class ProvingGroundWorkspace extends JPanel {
         newJava.addActionListener(event -> askJavaCase());
         createMenu.add(newSuite);
         createMenu.add(newJava);
+        JMenuItem newGherkin = new JMenuItem(NEW_GHERKIN_CASE);
+        newGherkin.addActionListener(event -> askGherkinCase());
+        createMenu.add(newGherkin);
         create.addActionListener(event -> {
             if (project == null) {
                 createProject();
@@ -1049,6 +1064,12 @@ public final class ProvingGroundWorkspace extends JPanel {
         shownExport = null;
         javaCase.set(null);
         code.clear();
+        gherkin.clear();
+        if (caseSplit.getLeftComponent() != code) {
+            int location = caseSplit.getDividerLocation();
+            caseSplit.setLeftComponent(code);
+            caseSplit.setDividerLocation(location);
+        }
         showJava(false);
         layoutCenter(node != null && node.testCase() != null && directory != null);
         shownSuite = node == null ? null : node.suite();
@@ -1068,12 +1089,15 @@ public final class ProvingGroundWorkspace extends JPanel {
         CompletableFuture.supplyAsync(() -> {
             try {
                 TestCase read = ProjectFile.readCase(base, entry);
+                if (entry.gherkin()) {
+                    return new Shown(read, ProjectFile.readFeature(base, entry), null, GherkinCode.readSteps(base));
+                }
                 if (entry.java()) {
-                    return new Shown(read, ProjectFile.readJava(base, entry), null);
+                    return new Shown(read, ProjectFile.readJava(base, entry), null, Map.of());
                 }
                 ProjectRunner.CaseExport export = ProjectRunner.export(current, ProjectRunner.files(base), reference,
                         launch);
-                return new Shown(read, export.export().source(), export);
+                return new Shown(read, export.export().source(), export, Map.of());
             } catch (IOException | RuntimeException broken) {
                 throw new IllegalStateException(broken.getMessage(), broken);
             }
@@ -1091,12 +1115,28 @@ public final class ProvingGroundWorkspace extends JPanel {
             shownExport = shown.export();
             steps.show(shownCase, shownEntry, result);
             report.setText(result == null ? "" : result.render());
-            showCode(node.suite(), shownEntry, shown.code());
+            if (shownEntry.gherkin()) {
+                showGherkin(shownEntry, shown.code(), shown.steps());
+            } else {
+                showCode(node.suite(), shownEntry, shown.code());
+            }
         }));
     }
 
+    /** Zeigt einen Gherkin-Testfall: Text oben, Java-Schritt der gewählten Zeile darunter; Tabelle nur zum Ansehen. */
+    private void showGherkin(TestCaseEntry entry, String text, Map<String, String> stepSources) {
+        int location = caseSplit.getDividerLocation();
+        caseSplit.setLeftComponent(gherkin);
+        caseSplit.setDividerLocation(location);
+        gherkin.show(directory, entry, text, stepSources);
+        steps.readOnly(true);
+        for (IconButton stepTool : new IconButton[] {up, down, delete, screenshot}) {
+            stepTool.setEnabled(false);
+        }
+    }
+
     /** Was zu einem Testfall gelesen wird: seine Schritte und sein Java-Code (beim aufgenommenen der Export). */
-    private record Shown(TestCase testCase, String code, ProjectRunner.CaseExport export) {
+    private record Shown(TestCase testCase, String code, ProjectRunner.CaseExport export, Map<String, String> steps) {
     }
 
     /** Zeigt den Java-Code des Testfalls; die erste Änderung an einem aufgenommenen macht ihn zum Java-Testfall. */
@@ -1404,6 +1444,47 @@ public final class ProvingGroundWorkspace extends JPanel {
         }
     }
 
+    /** Fragt den Namen und legt in der gewählten Suite einen Gherkin-Testfall an. */
+    private void askGherkinCase() {
+        String name = Dialogs.askText(this, "Neuer Gherkin-Testfall", "Name des Testfalls", "");
+        if (name != null && !name.isBlank()) {
+            createGherkinCase(name.strip());
+        }
+    }
+
+    /**
+     * Ein neuer Gherkin-Testfall (ADR 0050, Schritt 5): eine {@code .feature}-Datei mit Funktionalität und Szenario
+     * seines Namens, in der gewählten Suite (sonst der ersten); die Schritte schreibt der Tester darunter.
+     */
+    void createGherkinCase(String name) {
+        if (project == null || directory == null) {
+            status.show(new StatusNote(NO_PROJECT, StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        Node node = selectedNode();
+        TestSuite suite = node != null && node.suite() != null ? project.suite(node.suite().id())
+                : project.suites().isEmpty() ? TestSuite.of(TestProject.newId(FIRST_SUITE, List.of()), FIRST_SUITE,
+                List.of()) : project.suites().get(0);
+        TestCaseEntry fresh = newCase(suite, name);
+        TestCaseEntry entry = fresh.withFeatureFile(ProjectFile.defaultFeatureFile(suite.id(), fresh.id()));
+        TestProject changed = project.withSuite(suite.withCase(entry));
+        String text = com.aresstack.spaceharvester.provingground.gherkin.FeatureTemplate.of(name);
+        Path base = directory;
+        io.execute(() -> {
+            try {
+                ProjectFile.writeFeature(base, entry, text);
+                ProjectFile.write(changed, base);
+                SwingUtilities.invokeLater(() -> {
+                    reopen(base, suite.id(), entry.id());
+                    status.show(StatusNote.plain("Gherkin-Testfall angelegt: " + entry.featureFile()));
+                });
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Speichern fehlgeschlagen: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+            }
+        });
+    }
+
     /** Ein neuer Java-Testfall: die leere JUnit-Klasse des Exports, in der gewählten Suite (sonst der ersten). */
     void createJavaCase(String name) {
         if (project == null || directory == null) {
@@ -1438,6 +1519,10 @@ public final class ProvingGroundWorkspace extends JPanel {
      * Übersetzungsfehler stehen an ihrer Zeile statt eines Laufs.
      */
     private void startChecked(List<String> only, JUnitExport.Launch junit) {
+        if (gherkin.shown() && directory != null) {
+            startGherkin(only);
+            return;
+        }
         TestCaseEntry java = javaCase.get();
         if (java == null || !code.shown() || directory == null) {
             start(only, junit);
@@ -1467,6 +1552,39 @@ public final class ProvingGroundWorkspace extends JPanel {
                     .toList());
             status.show(new StatusNote("Nicht übersetzbar: " + Texts.count(errors.size(), "Fehler", "Fehler")
                     + " – im Code unterstrichen", StatusNote.Tone.ERROR, null, null));
+        }));
+    }
+
+    /**
+     * Startet einen Gherkin-Testfall: Text und Schritte werden vorher gespeichert und die Schritte übersetzt;
+     * Übersetzungsfehler stehen an ihrer Zeile im Schritt statt eines Laufs.
+     */
+    private void startGherkin(List<String> only) {
+        TestCaseEntry entry = gherkin.entry();
+        String text = gherkin.featureText();
+        List<String> sources = gherkin.stepSources();
+        Path base = directory;
+        status.show(StatusNote.plain("Gherkin-Schritte werden übersetzt …"));
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                ProjectFile.writeFeature(base, entry, text);
+            } catch (IOException broken) {
+                throw new IllegalStateException("Speichern fehlgeschlagen: " + broken.getMessage(), broken);
+            }
+            return com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.check(sources);
+        }, io).whenComplete((errors, failure) -> SwingUtilities.invokeLater(() -> {
+            if (failure != null) {
+                status.show(new StatusNote(cause(failure), StatusNote.Tone.ERROR, null, null));
+                return;
+            }
+            gherkin.saveAll();
+            if (errors.isEmpty()) {
+                start(only, null);
+                return;
+            }
+            gherkin.compileErrors(errors);
+            status.show(new StatusNote("Nicht übersetzbar: " + Texts.count(errors.size(), "Fehler", "Fehler")
+                    + " – im Schritt unterstrichen", StatusNote.Tone.ERROR, null, null));
         }));
     }
 
@@ -2027,6 +2145,14 @@ public final class ProvingGroundWorkspace extends JPanel {
             if (shownCase == null) {
                 return;
             }
+            if (shownEntry.gherkin()) {
+                // in den Schritt der gewählten Zeile (ADR 0050, Schritt 5): ohne Schritt wird er angelegt
+                if (!rememberRecordingLine()) {
+                    return;
+                }
+                record(node.suite(), shownEntry, new TestCase(shownCase.name()), null);
+                return;
+            }
             if (shownEntry.java()) {
                 // ins Java an der Schreibmarke (ADR 0050): neue Schritte, deren Code eingefügt wird
                 rememberRecordingPlace();
@@ -2110,6 +2236,10 @@ public final class ProvingGroundWorkspace extends JPanel {
     private void recorded(TestSuite suite, TestCaseEntry entry, TestCase recorded) {
         recording = null;
         finishedRun();
+        if (entry.gherkin()) {
+            insertRecordedStep(entry, recorded);
+            return;
+        }
         if (entry.java()) {
             insertRecorded(entry, recorded);
             return;
@@ -2173,6 +2303,50 @@ public final class ProvingGroundWorkspace extends JPanel {
         List<String> lost = snippet.lines().map(String::strip).filter(line -> line.startsWith(JUnitExport.NOT_EXPORTED))
                 .map(line -> line.substring(JUnitExport.NOT_EXPORTED.length())).toList();
         status.show(new StatusNote("Aufnahme eingefügt: " + Texts.count(recorded.size(), "Schritt", "Schritte")
+                + notTakenText(lost), tone(lost), null, null));
+    }
+
+    /** Merkt die Zeile des Gherkin-Testfalls, in deren Schritt aufgenommen wird; false mit Hinweis, wenn keine passt. */
+    boolean rememberRecordingLine() {
+        var line = gherkin.chosenLine();
+        if (line == null || gherkin.builtIn(line)) {
+            status.show(new StatusNote(line == null ? RECORD_NEEDS_LINE : RECORD_BUILT_IN, StatusNote.Tone.WARNING,
+                    null, null));
+            return false;
+        }
+        recordLine = line;
+        return true;
+    }
+
+    GherkinCode gherkin() {
+        return gherkin;
+    }
+
+    /** Schreibt den Code der aufgenommenen Schritte in den Schritt der Zeile, die beim Start gewählt war. */
+    void insertRecordedStep(TestCaseEntry entry, TestCase recorded) {
+        var line = recordLine;
+        recordLine = null;
+        title.setText(entry.name());
+        steps.show(shownCase, shownEntry, null);
+        if (line == null || !gherkin.shown() || !gherkin.entry().id().equals(entry.id())) {
+            status.show(new StatusNote("Aufnahme nicht eingefügt: der Gherkin-Testfall ist nicht mehr gezeigt",
+                    StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        if (recorded.size() == 0) {
+            status.show(StatusNote.plain("Nichts aufgenommen"));
+            return;
+        }
+        String snippet = JUnitExport.snippet(recorded.steps(),
+                com.aresstack.spaceharvester.provingground.gherkin.StepWriter.PREAMBLE);
+        if (!gherkin.takeRecorded(line, snippet)) {
+            status.show(new StatusNote("Aufnahme nicht eingefügt: die Zeile „" + line.text()
+                    + "“ steht nicht mehr im Testfall", StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        List<String> lost = snippet.lines().map(String::strip).filter(each -> each.startsWith(JUnitExport.NOT_EXPORTED))
+                .map(each -> each.substring(JUnitExport.NOT_EXPORTED.length())).toList();
+        status.show(new StatusNote("Aufnahme im Schritt: " + Texts.count(recorded.size(), "Schritt", "Schritte")
                 + notTakenText(lost), tone(lost), null, null));
     }
 

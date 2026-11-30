@@ -33,7 +33,11 @@ final class CaseCode extends JPanel {
         void write(String location, String text) throws java.io.IOException;
     }
 
+    /** The ending of a Gherkin file; such a file keeps its name (no {@code .java} added). */
+    static final String FEATURE = ".feature";
+
     private final Store store = new Store();
+    private Runnable onEdit = () -> { };
     private final EditorSessions sessions;
     private EditorSession session;
     private DocumentEditor editor;
@@ -65,6 +69,7 @@ final class CaseCode extends JPanel {
         session.observe(watch);
         editor = new DocumentEditor(session);
         editor.codeOnly();
+        editor.onTextEdited(() -> onEdit.run());
         add(editor, BorderLayout.CENTER);
         revalidate();
         repaint();
@@ -142,6 +147,11 @@ final class CaseCode extends JPanel {
         }
     }
 
+    /** Called on the Swing thread after every change of the text. */
+    void onEdit(Runnable observer) {
+        onEdit = observer == null ? () -> { } : observer;
+    }
+
     private void changed() {
         if (session != null && !java && store.writable && session.dirty()) {
             java = true;
@@ -188,7 +198,8 @@ final class CaseCode extends JPanel {
 
         private EditorDocument document(String location, String text) {
             String name = location.substring(location.lastIndexOf('/') + 1);
-            return new EditorDocument(location, name.endsWith(".java") ? name : name + ".java", text, "UTF-8", "\n",
+            return new EditorDocument(location, name.endsWith(".java") || name.endsWith(FEATURE) ? name : name + ".java",
+                    text, "UTF-8", "\n",
                     DocumentHash.of(text.getBytes(StandardCharsets.UTF_8)));
         }
     }

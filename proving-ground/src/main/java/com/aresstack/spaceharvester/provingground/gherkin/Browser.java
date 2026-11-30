@@ -57,6 +57,14 @@ public final class Browser {
         return current().value(text, null);
     }
 
+    /**
+     * Short for {@link #value(String)}: recorded code put into a step writes its texts as {@code v("...")}, as in a
+     * test class written in Java ({@link StepWriter}).
+     */
+    public static String v(String text) {
+        return value(text);
+    }
+
     /** Plays the recorded test case {@code reference} ({@code <suite>/<case>}). */
     public static void testCase(String reference) {
         current().testCase(reference);

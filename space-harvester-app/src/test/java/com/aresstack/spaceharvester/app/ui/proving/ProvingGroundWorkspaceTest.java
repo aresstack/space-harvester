@@ -441,6 +441,93 @@ class ProvingGroundWorkspaceTest {
     }
 
     /**
+     * ADR 0050, Schritt 5: Ein Gherkin-Testfall zeigt seinen Text oben und den Java-Schritt der gewählten Zeile
+     * darunter; Zeilen ohne Schritt sind „noch nicht umgesetzt“ unterstrichen, „Schritt anlegen“ schreibt ihn, und
+     * eine Aufnahme in eine Zeile ohne Schritt legt ihn mit dem aufgenommenen Code an.
+     */
+    @Test
+    void aGherkinTestCaseShowsTheStepOfTheChosenLineAndRecordingWritesTheMissingStep() throws Exception {
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("bestellung", "Bestellung", List.of()))), directory);
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 2);
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(1));
+        SwingUtilities.invokeAndWait(() -> workspace.get().createGherkinCase("Apfel kaufen"));
+        workspace.get().flush();
+        GherkinCode gherkin = workspace.get().gherkin();
+        await(() -> gherkin.shown() && gherkin.featureText().contains("Funktionalität: Apfel kaufen"));
+        TestCaseEntry made = ProjectFile.read(directory).suite("bestellung").testCase("apfel-kaufen");
+        assertThat(made.featureFile()).isEqualTo("bestellung/apfel-kaufen.feature");
+        assertThat(Files.readString(directory.resolve(made.featureFile()))).startsWith("# language: de");
+
+        // Zwei Zeilen ohne Schritt: beide unterstrichen, ohne dass die Schreibmarke springt.
+        DocumentEditorAccess feature = new DocumentEditorAccess(gherkin);
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.text.JTextComponent area = feature.area();
+            area.setCaretPosition(area.getText().length());
+            area.replaceSelection("    Wenn ich nach \"Apfel\" suche\n    Dann steht 1 Artikel im Korb\n");
+        });
+        await(() -> feature.editor().lineProblems().size() == 2);
+        assertThat(feature.editor().lineProblems()).allMatch(p -> p.message().equals(GherkinCode.NOT_DONE));
+
+        // „Schritt anlegen“ für die Zeile der Schreibmarke: der Schritt steht in schritte/Schritte.java.
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.text.JTextComponent area = feature.area();
+            area.setCaretPosition(area.getText().indexOf("Wenn ich nach"));
+        });
+        await(() -> GherkinCode.NOT_DONE.equals(feature.plate().sentence()));
+        SwingUtilities.invokeAndWait(() -> feature.plate().clickAction());
+        await(() -> feature.editor().lineProblems().size() == 1);
+        await(() -> Files.exists(directory.resolve("schritte/Schritte.java")));
+        await(() -> {
+            try {
+                return Files.readString(directory.resolve("schritte/Schritte.java"))
+                        .contains("@Wenn(\"ich nach \\\"Apfel\\\" suche\")");
+            } catch (java.io.IOException notYet) {
+                return false;
+            }
+        });
+
+        // Aufnahme in die Zeile ohne Schritt: der Schritt entsteht mit dem aufgenommenen Code.
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.text.JTextComponent area = feature.area();
+            area.setCaretPosition(area.getText().indexOf("Dann steht"));
+            assertThat(workspace.get().rememberRecordingLine()).isTrue();
+            workspace.get().insertRecordedStep(made, new TestCase("Apfel kaufen", List.of(
+                    coded("assertText", "assertThat(page.locator(\"#korb\")).hasText(\"1\");"))));
+        });
+        await(() -> feature.editor().lineProblems().isEmpty());
+        await(() -> {
+            try {
+                String steps = Files.readString(directory.resolve("schritte/Schritte.java"));
+                return steps.contains("@Dann(\"steht 1 Artikel im Korb\")") && steps.contains("#korb");
+            } catch (java.io.IOException notYet) {
+                return false;
+            }
+        });
+        String steps = Files.readString(directory.resolve("schritte/Schritte.java"));
+        assertThat(com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.check(List.of(steps))).isEmpty();
+    }
+
+    /** Was der Test am Gherkin-Editor anfasst. */
+    private record DocumentEditorAccess(GherkinCode gherkin) {
+        com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor editor() {
+            return gherkin.featureEditor();
+        }
+
+        javax.swing.text.JTextComponent area() {
+            return textArea(editor());
+        }
+
+        com.aresstack.spaceharvester.app.ui.controls.MessagePlate plate() {
+            return gherkin.plate();
+        }
+    }
+
+    /**
      * Nachtrag 1b, A: Ein aufgenommener Testfall, den ein anderer als Vorbedingung benutzt, wird durch Tippen nicht
      * zum Java-Testfall (der abhängige liefe sonst nicht mehr); er lässt sich als Java-Testfall kopieren, die Auswahl
      * der Vorbedingungen bietet keine Java-Testfälle an, und ein Java-Testfall aus einer Aufnahme geht zurück.
