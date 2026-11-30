@@ -1854,8 +1854,8 @@ public class MermaidDiagramPanel extends JPanel {
         double targetZoomW = (pw * 0.3) / Math.max(nodeImgW, 1);
         double targetZoomH = (ph * 0.3) / Math.max(nodeImgH, 1);
         double targetZoom = Math.min(targetZoomW, targetZoomH);
-        targetZoom = Math.max(targetZoom, zoom);
-        targetZoom = Math.min(targetZoom, 8.0);
+        // nie verkleinern, auch nicht über der Obergrenze des Heranzoomens
+        targetZoom = Math.max(Math.min(targetZoom, 8.0), zoom);
 
         zoom = targetZoom;
         panOffsetX = pw / 2.0 - nodeCenterImgX * zoom;

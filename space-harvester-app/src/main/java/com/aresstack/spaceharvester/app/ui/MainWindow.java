@@ -227,6 +227,8 @@ public final class MainWindow implements AppContext.Navigator {
      * Diagramm-Podcast im Command Deck zeigt dieselbe Zeitleiste wie die Podcasts im Space Harvester).
      */
     private final java.util.Map<String, JPanel> perspectiveTimelines = new java.util.HashMap<>();
+    /** Welcher Perspektive eine Zeitleiste gehört (je Player eine, solange es ihn gibt). */
+    private final java.util.Map<javax.swing.JComponent, String> timelineOwners = new java.util.WeakHashMap<>();
     /** Platz einer Fläche über dem Inhaltsbereich ({@code ContentOverlayEvent}); sichtbar nur unter „Inhalte“. */
     private final JPanel overlaySlot = new JPanel(new BorderLayout());
     private AppContext.Section current = AppContext.Section.CONTENT;
@@ -2658,9 +2660,18 @@ public final class MainWindow implements AppContext.Navigator {
         perspectiveTimelines.put(perspective.id(), slot);
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
+        holder.putClientProperty(TIMELINE_HOLDER, perspective.workspace());
         holder.add(perspective.workspace(), BorderLayout.CENTER);
         holder.add(slot, BorderLayout.SOUTH);
         return holder;
+    }
+
+    private static final String TIMELINE_HOLDER = "spaceharvester.timelineHolder";
+
+    /** Die Arbeitsfläche in einer Karte der Bühne (ohne den Rahmen mit dem Platz der Zeitleiste). */
+    static java.awt.Component workspaceIn(java.awt.Component card) {
+        return card instanceof JComponent holder && holder.getClientProperty(TIMELINE_HOLDER)
+                instanceof java.awt.Component workspace ? workspace : card;
     }
 
     /**
@@ -2673,11 +2684,13 @@ public final class MainWindow implements AppContext.Navigator {
             java.util.List<JPanel> slots = new java.util.ArrayList<>(perspectiveTimelines.values());
             slots.add(timelineSlot);
             if (event.getPayload().show()) {
-                Perspective shown = perspectives == null ? null : perspectives.current();
-                JPanel target = shown == null ? null : perspectiveTimelines.get(shown.id());
-                if (target == null) {
-                    target = timelineSlot;
-                }
+                // Die Zeitleiste gehört der Perspektive, in der sie zum ersten Mal erschien (dort wurde Play
+                // gedrückt); ein späteres Zeigen (etwa nach dem Neu-Erzeugen) geht wieder dorthin.
+                String owner = timelineOwners.computeIfAbsent(timeline, any -> {
+                    Perspective shown = perspectives == null ? null : perspectives.current();
+                    return shown == null ? Perspectives.HARVESTER : shown.id();
+                });
+                JPanel target = perspectiveTimelines.getOrDefault(owner, timelineSlot);
                 for (JPanel slot : slots) {
                     if (slot != target && timeline.getParent() == slot) {
                         empty(slot);
