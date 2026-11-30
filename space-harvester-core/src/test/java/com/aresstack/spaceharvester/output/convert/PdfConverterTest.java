@@ -286,7 +286,10 @@ class PdfConverterTest {
 
         try (PDDocument document = Loader.loadPDF(pdf)) {
             String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
-            assertThat(text).contains("ganz unten", "innen", "Kasten", "tiefer als 64 Ebenen");
+            assertThat(text).contains("ganz unten", "innen", "Kasten");
+            // Tief eingerückt ist die Spalte schmal (Mindestbreite): Wörter werden dort zeichenweise umbrochen,
+            // wo sie umbrechen, hängt von der Laufweite der Schrift ab.
+            assertThat(text.replace(" ", "")).contains("Verschachtelungtieferals64Ebenen");
         }
     }
 
