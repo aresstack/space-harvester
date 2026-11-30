@@ -48,7 +48,7 @@ class FolderTreeTest {
     };
 
     /** Merkt sich die Wünsche an die Ablage. */
-    static final class Recorder implements FolderTree.Actions {
+    static class Recorder implements FolderTree.Actions {
         final List<String> calls = new ArrayList<>();
 
         @Override
@@ -58,7 +58,7 @@ class FolderTreeTest {
         }
 
         @Override
-        public void renameFolder(String id, String name) {
+        public void rename(String id, String name) {
             calls.add("rename " + id + " " + name);
         }
 
@@ -220,5 +220,150 @@ class FolderTreeTest {
             return null;
         });
         assertThat(recorder.calls).containsExactly("rename a Projekt");
+    }
+
+    /** Ablage, die einen neuen Ordner „n“ anlegt, den Baum aber erst später meldet (wie die App per invokeLater). */
+    static final class LateRecorder extends Recorder {
+        @Override
+        public String createFolder(String parentId, String name) {
+            super.createFolder(parentId, name);
+            return "n";
+        }
+    }
+
+    private static String editingId(FolderTree<Entry> tree) {
+        javax.swing.tree.TreePath path = tree.component().getEditingPath();
+        Entry entry = path == null ? null : tree.entryOf(path.getLastPathComponent());
+        return entry == null ? null : entry.id();
+    }
+
+    @Test
+    void aNewFolderStartsRenamingEvenWhenTheStoreReportsTheTreeLater() throws Exception {
+        LateRecorder recorder = new LateRecorder();
+        FolderTree<Entry> tree = onEdt(() -> tree(recorder));
+        onEdt(() -> {
+            tree.createFolder(null);
+            return null;
+        });
+        assertThat(recorder.calls).containsExactly("create null " + FolderTree.NEW_FOLDER);
+        String editing = onEdt(() -> {
+            tree.setRoots(List.of(A, X, new Entry("n", FolderTree.NEW_FOLDER, true, List.of())));
+            return editingId(tree);
+        });
+        assertThat(editing).isEqualTo("n");
+    }
+
+    @Test
+    void editingSurvivesARebuildWithTheTypedText() throws Exception {
+        Recorder recorder = new Recorder();
+        FolderTree<Entry> tree = onEdt(() -> tree(recorder));
+        Object[] state = onEdt(() -> {
+            tree.rename("a");
+            javax.swing.text.JTextComponent field = field(tree);
+            field.setText("Projekt");
+            tree.setRoots(List.of(A, X));
+            return new Object[]{editingId(tree), field(tree).getText()};
+        });
+        assertThat(state).containsExactly("a", "Projekt");
+        onEdt(() -> tree.component().stopEditing());
+        assertThat(recorder.calls).containsExactly("rename a Projekt");
+    }
+
+    private static javax.swing.text.JTextComponent field(FolderTree<Entry> tree) {
+        return tree.editorField();
+    }
+
+    @Test
+    void leavesAreRenamableWhenTheShapeAllowsItAndAnEmptyNameResetsThem() throws Exception {
+        Recorder recorder = new Recorder();
+        FolderTree.Shape<Entry> all = new FolderTree.Shape<>() {
+            @Override
+            public String id(Entry entry) {
+                return SHAPE.id(entry);
+            }
+
+            @Override
+            public boolean isFolder(Entry entry) {
+                return SHAPE.isFolder(entry);
+            }
+
+            @Override
+            public List<Entry> children(Entry entry) {
+                return SHAPE.children(entry);
+            }
+
+            @Override
+            public String name(Entry entry) {
+                return SHAPE.name(entry);
+            }
+
+            @Override
+            public boolean renamable(Entry entry) {
+                return true;
+            }
+        };
+        List<String> menu = onEdt(() -> {
+            FolderTree<Entry> tree = new FolderTree<>(all, recorder);
+            tree.setRoots(List.of(A, X));
+            javax.swing.tree.TreePath a = tree.component().getPathForRow(0);
+            javax.swing.tree.TreePath x = tree.component().getPathForRow(4);
+            tree.component().getModel().valueForPathChanged(x, "Alias");
+            tree.component().getModel().valueForPathChanged(x, "");
+            tree.component().getModel().valueForPathChanged(a, "");
+            tree.select(List.of("x"));
+            return java.util.Arrays.stream(tree.menu().getComponents()).filter(c -> c instanceof JMenuItem)
+                    .map(c -> ((JMenuItem) c).getText()).toList();
+        });
+        assertThat(recorder.calls).containsExactly("rename x Alias", "rename x ");
+        assertThat(menu).contains(FolderTree.RENAME);
+    }
+
+    @Test
+    void aClickOnTheAlreadySelectedNameStartsRenamingAfterTheDoubleClickTime() throws Exception {
+        Recorder recorder = new Recorder();
+        FolderTree<Entry> tree = onEdt(() -> {
+            FolderTree<Entry> made = tree(recorder);
+            made.component().setSize(300, 400);
+            made.select(List.of("a"));
+            return made;
+        });
+        onEdt(() -> {
+            java.awt.Rectangle row = tree.component().getRowBounds(0);
+            click(tree, row.x + 5, row.y + row.height / 2, 1);
+            return null;
+        });
+        long until = System.currentTimeMillis() + 5_000;
+        while (!onEdt(() -> tree.isEditing()) && System.currentTimeMillis() < until) {
+            Thread.sleep(50);
+        }
+        assertThat(onEdt(() -> editingId(tree))).isEqualTo("a");
+    }
+
+    @Test
+    void aClickOnANotYetSelectedNameOnlySelects() throws Exception {
+        Recorder recorder = new Recorder();
+        FolderTree<Entry> tree = onEdt(() -> {
+            FolderTree<Entry> made = tree(recorder);
+            made.component().setSize(300, 400);
+            made.select(List.of("x"));
+            return made;
+        });
+        onEdt(() -> {
+            java.awt.Rectangle row = tree.component().getRowBounds(0);
+            click(tree, row.x + 5, row.y + row.height / 2, 1);
+            return null;
+        });
+        Thread.sleep(1_000);
+        assertThat(onEdt(() -> tree.isEditing())).isFalse();
+    }
+
+    private static void click(FolderTree<Entry> tree, int x, int y, int count) {
+        java.awt.Component target = tree.component();
+        long now = System.currentTimeMillis();
+        tree.click(new java.awt.event.MouseEvent(target, java.awt.event.MouseEvent.MOUSE_PRESSED, now,
+                        java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, count, false,
+                        java.awt.event.MouseEvent.BUTTON1),
+                new java.awt.event.MouseEvent(target, java.awt.event.MouseEvent.MOUSE_CLICKED, now, 0, x, y, count,
+                        false, java.awt.event.MouseEvent.BUTTON1));
     }
 }

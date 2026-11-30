@@ -154,4 +154,46 @@ class FavoritesTest {
         }
         assertThat(new Favorites(() -> file).all()).hasSize(1);
     }
+
+    @Test
+    void aBookmarkKeepsItsOriginalTitleWhenRenamedAndOldFilesStayReadable() throws Exception {
+        Path file = home.resolve(Favorites.FILE);
+        // Datei im Format vor dem Alternativnamen (#1737: neue Felder dürfen alte Dateien nie unlesbar machen).
+        Files.writeString(file, """
+                {"version":2,"entries":[{"id":"b1","sourceId":"jira","spaceKey":"DHZFB","pageId":"25",
+                "title":"DHZFB-25: Auswertung","path":["Jira","DHZFB"],"ancestorIds":[]}]}
+                """);
+        Favorites favorites = new Favorites(() -> file);
+        Favorites.Bookmark bookmark = (Favorites.Bookmark) favorites.tree().get(0);
+        assertThat(bookmark.alias()).isNull();
+        assertThat(bookmark.name()).isEqualTo("DHZFB-25: Auswertung");
+
+        assertThat(favorites.rename("b1", "Auswertung B1")).isTrue();
+        Favorites.Bookmark renamed = (Favorites.Bookmark) new Favorites(() -> file).tree().get(0);
+        assertThat(renamed.name()).isEqualTo("Auswertung B1");
+        assertThat(renamed.favorite().title()).isEqualTo("DHZFB-25: Auswertung");
+
+        // Leer oder der Originalname nimmt den Alternativnamen wieder weg.
+        assertThat(favorites.renameBookmark("b1", " ")).isTrue();
+        assertThat(((Favorites.Bookmark) new Favorites(() -> file).tree().get(0)).alias()).isNull();
+        assertThat(favorites.renameBookmark("b1", "DHZFB-25: Auswertung")).isFalse();
+    }
+
+    @Test
+    void placeInsertsANewFavoriteAtTheMarkAndMovesAnExistingOne() {
+        Favorites favorites = new Favorites(() -> null);
+        String folder = favorites.createFolder("ToDo", null);
+        Favorites.Favorite first = Favorites.Favorite.source("a", "A");
+        Favorites.Favorite second = Favorites.Favorite.source("b", "B");
+        Favorites.Favorite third = Favorites.Favorite.source("c", "C");
+        favorites.place(first, folder, -1);
+        favorites.place(second, folder, -1);
+        favorites.place(third, folder, 1);
+        assertThat(favorites.favoritesIn(folder, false)).containsExactly(first, third, second);
+        // Schon Favorit: wandert auf die oberste Ebene, statt doppelt vorzukommen.
+        assertThat(favorites.place(third, null, -1)).isNotNull();
+        assertThat(favorites.favoritesIn(folder, false)).containsExactly(first, second);
+        assertThat(favorites.all()).hasSize(3);
+        assertThat(favorites.place(first, "unbekannt", -1)).isNull();
+    }
 }
