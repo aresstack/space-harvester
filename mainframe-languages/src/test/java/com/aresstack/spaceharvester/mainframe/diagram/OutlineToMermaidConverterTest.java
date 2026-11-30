@@ -1,6 +1,4 @@
-        // Should contain the summary block
-        assertTrue(result.contains("Anweisung"),// Should contain the summary block
-        assertTrue(result.contains("Anweisung"),package com.aresstack.spaceharvester.mainframe.diagram;
+package com.aresstack.spaceharvester.mainframe.diagram;
 
 import com.aresstack.spaceharvester.mainframe.model.JclElement;
 import com.aresstack.spaceharvester.mainframe.model.JclElementType;
