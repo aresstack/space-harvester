@@ -350,7 +350,7 @@ public final class Comic {
      */
     public static javax.swing.JButton disclosure(String text, String tooltip) {
         javax.swing.JButton header = new javax.swing.JButton(text);
-        header.setIcon(new DisclosureIcon(header));
+        header.setIcon(new DisclosureIcon(() -> disclosed(header)));
         header.setIconTextGap(6);
         header.putClientProperty(DISCLOSED, Boolean.FALSE);
         header.setHorizontalAlignment(SwingConstants.LEFT);
@@ -379,12 +379,20 @@ public final class Comic {
         return Boolean.TRUE.equals(header.getClientProperty(DISCLOSED));
     }
 
+    /**
+     * Dasselbe Auf-/Zuklapp-Dreieck wie in {@link #disclosure} für eigene Zeilen (etwa die Gedankenzeile im Chat):
+     * zu rechts zeigend, offen nach unten; {@code open} fragt den Zustand beim Zeichnen.
+     */
+    public static javax.swing.Icon disclosureIcon(java.util.function.BooleanSupplier open) {
+        return new DisclosureIcon(open);
+    }
+
     /** Gefülltes Dreieck in Textfarbe, unabhängig von der Schrift. */
     private static final class DisclosureIcon implements javax.swing.Icon {
-        private final javax.swing.JButton owner;
+        private final java.util.function.BooleanSupplier open;
 
-        DisclosureIcon(javax.swing.JButton owner) {
-            this.owner = owner;
+        DisclosureIcon(java.util.function.BooleanSupplier open) {
+            this.open = open;
         }
 
         @Override
@@ -394,7 +402,7 @@ public final class Comic {
                 g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                 g.setColor(c.isEnabled() ? c.getForeground() : MUTED);
                 java.awt.geom.Path2D.Double arrow = new java.awt.geom.Path2D.Double();
-                if (disclosed(owner)) {
+                if (open.getAsBoolean()) {
                     arrow.moveTo(x + 1, y + 3);
                     arrow.lineTo(x + 9, y + 3);
                     arrow.lineTo(x + 5, y + 8);

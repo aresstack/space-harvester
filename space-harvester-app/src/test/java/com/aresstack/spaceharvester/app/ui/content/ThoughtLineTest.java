@@ -121,9 +121,12 @@ class ThoughtLineTest {
     private static void shot(JPanel panel, String name) {
         try {
             panel.setSize(460, 10);
-            panel.doLayout();
+            panel.invalidate();
+            panel.validate();
             int height = panel.getPreferredSize().height;
             panel.setSize(460, height);
+            panel.invalidate();
+            panel.validate();
             layoutAll(panel);
             BufferedImage image = new BufferedImage(panel.getWidth() * 2, panel.getHeight() * 2,
                     BufferedImage.TYPE_INT_RGB);

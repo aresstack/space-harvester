@@ -41,6 +41,8 @@ final class ThoughtLine extends JComponent
     /** Höhe des Balkens ohne Gedankentext, in Pixeln. */
     private static final int BAR_HEIGHT = 6;
     private static final int MARGIN = 14;
+    /** Abstand zwischen Dreieck und Text, wie bei „Erweitert“. */
+    private static final int DISCLOSURE_GAP = 6;
     private static final int VERTICAL_MARGIN = 4;
     private static final String ELLIPSIS = "…";
     static final String EXPAND = "Gedanken aufklappen";
@@ -51,6 +53,8 @@ final class ThoughtLine extends JComponent
     private final long started = System.currentTimeMillis();
     private boolean thinking = true;
     private boolean expanded;
+    /** Das gemeinsame Auf-/Zuklapp-Dreieck (UX 30.11.2026), vor der Zeile, sobald es Gedanken gibt. */
+    private final javax.swing.Icon disclosure = com.aresstack.spaceharvester.app.ui.Comic.disclosureIcon(() -> expanded);
 
     ThoughtLine() {
         setOpaque(false);
@@ -110,7 +114,7 @@ final class ThoughtLine extends JComponent
     public int preferredHeightForWidth(int width) {
         FontMetrics metrics = getFontMetrics(thoughtFont());
         int inner = Math.max(1, width - 2 * MARGIN);
-        int lines = expanded ? wrap(text.toString().strip(), metrics, inner).size() : 1;
+        int lines = expanded ? wrap(text.toString().strip(), metrics, Math.max(1, inner - textIndent())).size() : 1;
         return (text.isEmpty() ? BAR_HEIGHT : lines * metrics.getHeight()) + 2 * VERTICAL_MARGIN;
     }
 
@@ -146,6 +150,11 @@ final class ThoughtLine extends JComponent
             }
             g.setFont(thoughtFont());
             FontMetrics metrics = g.getFontMetrics();
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, TEXT_ALPHA));
+            disclosure.paintIcon(this, g, MARGIN,
+                    VERTICAL_MARGIN + (metrics.getHeight() - disclosure.getIconHeight()) / 2);
+            g.translate(textIndent(), 0);
+            width = Math.max(1, width - textIndent());
             List<String> lines = expanded ? wrap(text.toString().strip(), metrics, width)
                     : List.of(head(text.toString().replaceAll("\\s+", " ").strip(), metrics, width));
             int y = VERTICAL_MARGIN + metrics.getAscent();
@@ -188,6 +197,11 @@ final class ThoughtLine extends JComponent
         } else {
             g.fillRect(MARGIN, y, width, height);
         }
+    }
+
+    /** Einzug des Textes hinter dem Dreieck. */
+    private int textIndent() {
+        return disclosure.getIconWidth() + DISCLOSURE_GAP;
     }
 
     private Font thoughtFont() {
