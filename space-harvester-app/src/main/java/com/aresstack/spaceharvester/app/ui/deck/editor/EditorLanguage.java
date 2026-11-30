@@ -61,6 +61,32 @@ public record EditorLanguage(String label, String style, Optional<SourceLanguage
         return new EditorLanguage("Text", style, Optional.empty());
     }
 
+    /**
+     * Die Sprache zur Kennung eines Markdown-Codeblocks ({@code ```natural}, {@code ```cobol}, {@code ```py} …): ihr
+     * Name aus der Sprachwahl oder eine Dateiendung. Leer, wenn die Kennung keine bekannte Sprache nennt.
+     */
+    public static Optional<EditorLanguage> forFence(String tag) {
+        if (tag == null || tag.isBlank()) {
+            return Optional.empty();
+        }
+        String name = tag.trim();
+        for (EditorLanguage language : ALL) {
+            if (language != AUTO && language.label().equalsIgnoreCase(name)) {
+                return Optional.of(language);
+            }
+        }
+        String style = SyntaxStyles.forExtension(name);
+        if (org.fife.ui.rsyntaxtextarea.SyntaxConstants.SYNTAX_STYLE_NONE.equals(style)) {
+            return Optional.empty();
+        }
+        for (EditorLanguage language : ALL) {
+            if (style.equals(language.style())) {
+                return Optional.of(language);
+            }
+        }
+        return Optional.of(new EditorLanguage(name, style, Optional.empty()));
+    }
+
     public static EditorLanguage of(SourceLanguage language) {
         return ALL.stream().filter(l -> l.parser().equals(Optional.of(language))).findFirst().orElseThrow();
     }

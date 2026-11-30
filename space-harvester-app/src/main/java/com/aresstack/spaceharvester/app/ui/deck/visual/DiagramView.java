@@ -347,12 +347,19 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         }
     }
 
-    /** Knoten ohne eigene Erklärung (Start, Lesebefehl …): die Angaben des Panels, als Quelltext gesetzt. */
+    /**
+     * Knoten ohne eigenen Quelltext (Start, Ende, Knoten eines Mermaid-Diagramms): nur der Hinweis, nie die Interna
+     * des Panels wie Knoten-ID, Typ, Lage und Größe (Angelo 30.11.2026).
+     */
     private void detailChanged() {
         if (!ownDetail) {
-            showMarkdown("```\n" + diagram.getDetailArea().getText().replace("```", "` ` `") + "\n```");
+            showMarkdown(clickedNode == null ? START_TEXT : NO_SOURCE_TEXT);
         }
     }
+
+    static final String NO_SOURCE_TEXT = "Zu diesem Element gibt es keinen eigenen Quelltext.";
+    /** Der zuletzt angeklickte Knoten, {@code null} ohne. */
+    private String clickedNode;
 
     /**
      * Die selten gebrauchten Einstellungen (Mindmap-Tiefe, Neu zeichnen ab Zoom-Änderung) im Ausklappmenü neben dem
@@ -801,6 +808,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
      */
     private boolean explain(String nodeId) {
         var detail = nodeId == null ? null : details.get(nodeId);
+        clickedNode = nodeId;
         selected = detail;
         selectedId = detail == null ? null : nodeId;
         ownDetail = detail != null;
@@ -880,11 +888,16 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         explainedListener = listener;
     }
 
+    /** Sprache des Quelltexts als Kennung des Codeblocks („natural“, „cobol“, „jcl“), leer ohne erkannte Sprache. */
+    private String fence() {
+        return editor.language().map(l -> l.label().toLowerCase(java.util.Locale.ROOT)).orElse("");
+    }
+
     /** Schreibt einen Block in den Detailbereich: Schritt, Zeilen, Erklärung ({@code null} = keine), Quelltext. */
     private void showDetail(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
             String explanation) {
         shownExplanation = explanation;
-        showMarkdown(detailText(detail, explanation));
+        showMarkdown(detailText(detail, explanation, fence()));
     }
 
     /**
@@ -900,7 +913,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             return;
         }
         selected = now;
-        explanationView.setMarkdown(detailText(now, shownExplanation));
+        explanationView.setMarkdown(detailText(now, shownExplanation, fence()));
     }
 
     /**
@@ -910,6 +923,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
      */
     static String detailText(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
             String explanation) {
+        return detailText(detail, explanation, "");
+    }
+
+    /**
+     * Wie oben; {@code language} steht am Codeblock (etwa „natural“), damit die Code-Box den Quelltext so hervorhebt
+     * wie der Editor (Angelo 30.11.2026).
+     */
+    static String detailText(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
+            String explanation, String language) {
         StringBuilder text = new StringBuilder("### ");
         if (detail.number() > 0) {
             text.append("Schritt ").append(detail.number());
@@ -923,7 +945,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         if (explanation != null) {
             text.append(explanation).append("\n\n");
         }
-        text.append("**Quelltext**\n\n```\n").append(detail.code().replace("```", "` ` `")).append("\n```\n");
+        text.append("**Quelltext**\n\n```").append(language == null ? "" : language).append('\n').append(detail.code().replace("```", "` ` `")).append("\n```\n");
         return text.toString();
     }
 

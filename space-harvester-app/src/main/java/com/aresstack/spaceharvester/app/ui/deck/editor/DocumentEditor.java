@@ -1451,8 +1451,16 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         }
     }
 
+    /** Schrift des Quelltexts im Editor; die Code-Boxen in Chat, Seiten und Diagramm nehmen dieselbe. */
+    private static final Font CODE_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 13);
+
+    /** Die Schrift des Quelltexts, eine Einstellung für Editor und Code-Boxen. */
+    public static Font codeFont() {
+        return CODE_FONT;
+    }
+
     private static void configure(RSyntaxTextArea text) {
-        text.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        text.setFont(CODE_FONT);
         text.setCodeFoldingEnabled(true);
         text.setAntiAliasingEnabled(true);
         text.setTabSize(4);

@@ -36,6 +36,15 @@ class NaturalParserTest {
     }
 
     @Test
+    void aReadLimitIsNoFile() {
+        // Angelo 30.11.2026: der Zylinder hieß „READ 1“ statt „READ KUNDE“
+        var model = new NaturalParser().parse(
+                "READ (1) KUNDE BY NR\nEND-READ\nREAD(#MAX) KONTO\nEND-READ\nREAD WORK FILE 2 #SATZ\nEND\n", "T");
+        assertThat(model.getElements()).filteredOn(element -> element.getType() == JclElementType.NAT_READ)
+                .extracting(element -> element.getParameter("FILE")).containsExactly("KUNDE", "KONTO", "2");
+    }
+
+    @Test
     void singleLineDefineDataEndsTheBlock() {
         var model = new NaturalParser().parse("define data local using lagerl02 end-define\nCALLNAT 'LAGERN01'\nEND\n", "T");
         assertThat(model.getElements()).anyMatch(element -> element.getType() == JclElementType.NAT_CALLNAT

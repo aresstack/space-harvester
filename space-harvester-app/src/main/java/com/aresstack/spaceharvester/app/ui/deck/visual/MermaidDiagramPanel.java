@@ -1759,10 +1759,11 @@ public class MermaidDiagramPanel extends JPanel {
             return;
         }
 
-        // Check edges (prefer smallest bounding box)
+        // Pfeile nur beim Bearbeiten wählbar (Angelo 30.11.2026): sonst traf ein Klick neben einen Block den Pfeil,
+        // hob ein Rechteck um ihn hervor und zeigte seine Interna statt Quelltext. Ein Klick daneben hebt die Wahl auf.
         DiagramEdge foundEdge = null;
         double bestEdgeArea = Double.MAX_VALUE;
-        for (DiagramEdge edge : diagram.getEdges()) {
+        for (DiagramEdge edge : editable ? diagram.getEdges() : java.util.List.<DiagramEdge>of()) {
             if (edge.containsApprox(svgX, svgY)) {
                 double area = edge.getWidth() * edge.getHeight();
                 if (area < bestEdgeArea) {

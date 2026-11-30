@@ -240,6 +240,53 @@ public final class FlowLabels {
         return title;
     }
 
+    /**
+     * Merkt sich für einen Knoten ohne Titel (Raute, Schleife, Unterprogramm, Fehlerbehandlung, Aufruf), welcher
+     * Quelltext beim Klick erscheint (Angelo 30.11.2026: nie die Interna des Diagramms). Ein Block ab {@code line} reicht
+     * bis zu seinem END-…, ein Unterprogramm bis END-SUBROUTINE, sonst nur die Zeile selbst. Knoten mit eigenem
+     * Eintrag bleiben, wie sie sind.
+     */
+    void source(String id, String what, int line, boolean block) {
+        if (id == null || details.containsKey(id) || line < 1 || line > lines.length) {
+            return;
+        }
+        int to = !block ? line : SUBROUTINE.matcher(lines[line - 1]).find() ? subroutineEnd(line) : blockEnd(line);
+        String code = range(line, to).strip();
+        if (code.isEmpty()) {
+            return;
+        }
+        String where = to > line ? "Zeilen " + line + "–" + to : "Zeile " + line;
+        details.put(id, new Detail(what + " (" + where + ")", code, BLOCK_PURPOSE, 0, null));
+    }
+
+    /** Wie oben für das Unterprogramm {@code name}, wo es im Quelltext definiert ist. */
+    void subroutine(String id, String name) {
+        if (name == null) {
+            return;
+        }
+        Pattern definition = Pattern.compile("^\\s*DEFINE\\s+(?:SUBROUTINE\\s+)?" + Pattern.quote(name) + "\\b",
+                Pattern.CASE_INSENSITIVE);
+        for (int line = 1; line <= lines.length; line++) {
+            if (definition.matcher(lines[line - 1]).find()) {
+                source(id, "Unterprogramm " + name, line, true);
+                return;
+            }
+        }
+    }
+
+    private static final Pattern SUBROUTINE = Pattern.compile("^\\s*DEFINE\\s+(?:SUBROUTINE\\s+)?(?!DATA\\b)\\S+",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SUBROUTINE_END = Pattern.compile("^\\s*END-SUBROUTINE\\b", Pattern.CASE_INSENSITIVE);
+
+    private int subroutineEnd(int line) {
+        for (int i = line + 1; i <= lines.length; i++) {
+            if (SUBROUTINE_END.matcher(lines[i - 1]).find()) {
+                return i;
+            }
+        }
+        return line;
+    }
+
     /** Nummer eines Schritts: ① bis ⑳, danach (21), (22) … */
     public static String mark(int number) {
         return number >= 1 && number <= 20 ? String.valueOf((char) ('\u2460' + number - 1)) : "(" + number + ")";
@@ -486,6 +533,18 @@ public final class FlowLabels {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /**
+     * Ende des Blocks, der in {@code line} beginnt; eine Anweisung ohne eigenes END-… (READ im Berichtsmodus, STORE,
+     * UPDATE …) ist nur ihre eigene Zeile, nie der Rest der Datei.
+     */
+    private int blockEnd(int line) {
+        if (!OPEN.matcher(lines[line - 1]).find()) {
+            return line;
+        }
+        int to = closing(line);
+        return CLOSE.matcher(lines[to - 1]).find() ? to : line;
     }
 
     /** Zeile der passenden END-…-Zeile zur öffnenden Zeile {@code line}, sonst das Dateiende. */
