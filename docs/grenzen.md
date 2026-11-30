@@ -571,6 +571,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ChatPanel.WEB_DELAY_SLIDER_MAX` | `2000` | fest | Timeout | einstellbar |
 | `ChatRoom.UNLIMITED` | `Integer.MAX_VALUE` | fest | Invariante/Darstellung | im Code belassen: Kennwert „keine Grenze“ (Kontextlänge unbekannt oder außerhalb eines Turns) |
 | `ChatTools.MAX_TERM_CHARS` | `200` | fest | Modellkontext | aus Modellfähigkeit ableiten |
+| `ChatTools.SHOWN_CHARS` | `60` | fest | Invariante/Darstellung | im Code belassen: nur die Anzeige eines Suchbegriffs oder Seitentitels in einem Schritt der Gedankenblase, nie was das Modell bekommt |
 | `ChatTurn.MAX_QUERY_CHARS` | `KeywordSearch.MAX_TEXT_LENGTH` | fest | Invariante/Darstellung | im Code belassen: die Grenze der Suche selbst (früher fest 500; die Suche lehnte über 200 Zeichen ab) |
 | `ComicDivider.GRIP_MAX` | `36` | fest | Invariante/Darstellung | im Code belassen |
 | `DeckHome.MAX_COLUMNS` | `3` | fest | Invariante/Darstellung | im Code belassen |

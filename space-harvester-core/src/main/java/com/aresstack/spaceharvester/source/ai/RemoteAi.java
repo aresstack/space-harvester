@@ -331,6 +331,12 @@ public final class RemoteAi {
                 }
 
                 @Override
+                public void onReasoningDelta(String text) {
+                    // Die Gedanken des Modells, getrennt von der Antwort: nur für die Gedankenzeile, nie im Text.
+                    listener.reasoning(text);
+                }
+
+                @Override
                 public void onComplete(ChatResponse response) {
                     String full;
                     synchronized (received) {
@@ -920,6 +926,11 @@ public final class RemoteAi {
                     }
 
                     @Override
+                    public void onReasoningDelta(String text) {
+                        listener.onReasoningDelta(text);
+                    }
+
+                    @Override
                     public void onComplete(ChatResponse response) {
                         hold.close();
                         listener.onComplete(response);
@@ -971,6 +982,11 @@ public final class RemoteAi {
                     public void onDelta(String text) {
                         received.set(true);
                         listener.onDelta(text);
+                    }
+
+                    @Override
+                    public void onReasoningDelta(String text) {
+                        listener.onReasoningDelta(text);
                     }
 
                     @Override

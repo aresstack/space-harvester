@@ -945,6 +945,24 @@ class ChatPanelTest {
     }
 
     @Test
+    void theThoughtBubbleNamesOnlyTheAreaNeverTheHintsOfTheStatusLine() {
+        // Angelo 30.11.2026: Ohne Auswahl stand „Keine Wissensquelle gewählt: Der Chat nutzt nur Websuche …“ in der
+        // Blase, obwohl die Websuche aus war; Hinweise sind keine Tätigkeit.
+        assertThat(ChatPanel.bubbleKnowledge(null, null)).isEmpty();
+        assertThat(ChatPanel.NO_SELECTION).doesNotContain("Websuche").doesNotContain("interne Suche");
+        Selection source = new Selection.Node("wiki", null, null, "Beta");
+        assertThat(ChatPanel.bubbleKnowledge(source, new HoldingCounts(2010, 176, 8, 0)))
+                .isEqualTo("Wissen: Beta · alle Spaces · 2010 Seiten · 1826 davon nicht geladen")
+                .doesNotContain(ChatPanel.NOT_ALLOWED);
+        assertThat(ChatPanel.notLoadedAnchor(ChatPanel.bubbleKnowledge(source, new HoldingCounts(2010, 176, 8, 0))))
+                .isEqualTo("1826 davon nicht geladen");
+        KnowledgeCard card = new KnowledgeCard(true, (title, body) -> null);
+        card.knowledge(ChatPanel.bubbleKnowledge(null, null));
+        card.step("Interne Suche nach ‚Spool‘");
+        assertThat(card.body()).isEqualTo("Interne Suche nach ‚Spool‘");
+    }
+
+    @Test
     void theKnowledgeLineNamesTheSelectionItsPagesAndWhatIsMissing() {
         assertThat(ChatPanel.knowledgeText(null, null, true, true, 0)).isEqualTo(ChatPanel.NO_SELECTION);
         Selection page = new Selection.Node("wiki", "DEV", "42", "Handbuch");

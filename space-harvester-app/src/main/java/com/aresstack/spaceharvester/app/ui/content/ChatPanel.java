@@ -237,11 +237,10 @@ public final class ChatPanel extends JPanel {
     static final String NO_MODEL = "Kein Chat-Modell";
     static final String MODEL_TIP = "Chat-Modell aus Einstellungen › KI";
     /**
-     * Ohne Auswahl antwortet der Chat trotzdem (Angelo 24.11.2026): nur mit den zugeschalteten Suchen und Anhängen,
-     * sonst aus dem eigenen Wissen des Modells.
+     * Ohne Auswahl antwortet der Chat trotzdem (Angelo 24.11.2026). Die Zeile nennt nur das; welche Suchen er nutzt,
+     * zeigen die Schalter (Angelo 30.11.2026: die feste Aufzählung nannte die Websuche auch, wenn sie aus war).
      */
-    static final String NO_SELECTION = "Keine Wissensquelle gewählt: Der Chat nutzt nur Websuche, interne Suche und "
-            + "Anhänge, sonst sein eigenes Wissen";
+    static final String NO_SELECTION = "Keine Wissensquelle gewählt";
     static final String NOT_LOADED = "Seiten noch nicht erfasst";
     static final String LOAD = "Laden";
     static final String NOT_ALLOWED = "Quelle nicht für KI freigegeben; Senden gibt die offene Seite und die Seiten, "
@@ -1576,7 +1575,7 @@ public final class ChatPanel extends JPanel {
         if (selection == null) {
             return NO_SELECTION;
         }
-        StringBuilder text = new StringBuilder("Wissen: ").append(areaText(selection, counts));
+        StringBuilder text = new StringBuilder(bubbleKnowledge(selection, counts));
         if (!complete) {
             // Ein Space ohne Inventur: der Cache kennt nur einzeln geladene Seiten, Unterseiten fehlen womöglich.
             text.append(" · ").append(ExportPanel.INCOMPLETE);
@@ -1589,6 +1588,17 @@ public final class ChatPanel extends JPanel {
             text.append(" · ").append(NOT_ALLOWED);
         }
         return text.toString();
+    }
+
+    /**
+     * Die Wissenszeile der Gedankenblase: nur der Bereich, in dem der Chat sucht („Wissen: Space … · 12 Seiten · 1
+     * davon nicht geladen“), ohne Auswahl leer. Hinweise der Statuszeile (Freigabe, keine Auswahl) gehören nicht in
+     * die Blase (Angelo 30.11.2026: „Das sind eigentlich die Bug-Ausgaben … die interessieren den User eigentlich
+     * nicht“); dort steht, was der Chat gerade tut.
+     */
+    static String bubbleKnowledge(Selection selection, HoldingCounts counts) {
+        String area = areaText(selection, counts);
+        return area == null ? "" : "Wissen: " + area;
     }
 
     /** Der gewählte Bereich in Worten, für die Zeile „Wissen:“ und die Systemnachricht; {@code null} ohne Auswahl. */
@@ -2893,7 +2903,9 @@ public final class ChatPanel extends JPanel {
         boolean withKnowledge = custom == null && (scope != null || appSearchOn);
         // Direkt hinter „… davon nicht geladen“ in derselben Zeile (Angelo 24.11.2026): Erneut laden (Kreispfeil) und
         // die nicht geladene Seite öffnen (Fadenkreuz), als Icons ohne Kasten, erst beim Darüberfahren als Knopf.
-        String anchor = withKnowledge && load.isVisible() && load.isEnabled() ? notLoadedAnchor(knowledge.getText())
+        String knowledgeLine = withKnowledge ? bubbleKnowledge(selection, resolved == null ? null : resolved.counts())
+                : "";
+        String anchor = withKnowledge && load.isVisible() && load.isEnabled() ? notLoadedAnchor(knowledgeLine)
                 : null;
         List<JComponent> inline = anchor == null ? List.of() : missingActions(scope);
         KnowledgeCard thinking = new KnowledgeCard(withKnowledge, (title, body) -> {
@@ -2901,11 +2913,11 @@ public final class ChatPanel extends JPanel {
             bubble.setInlineActions(anchor, inline);
             return bubble;
         });
-        if (withKnowledge) {
-            thinking.knowledge(knowledge.getText());
-        }
+        thinking.knowledge(knowledgeLine);
         listener.card = thinking;
-        thinking.open();
+        // Gleich nach dem Senden arbeitet der Chat sichtbar: die Gedankenzeile schimmert (Angelo 30.11.2026, wie bei
+        // ChatGPT); die gelbe Blase kommt erst mit dem ersten Werkzeugaufruf.
+        listener.thinkingStarted();
         turn = new ChatTurn(runtime.workspace(), port, modelName, effort, history, question, scope, area, kind,
                 listener, SwingUtilities::invokeLater).budget(() -> chatBudget(true, use))
                 // Spezialmodelle (Angelo 27.11.2026): Schaubilder über die Zeilen „Bildgenerierung“.
@@ -3157,6 +3169,8 @@ public final class ChatPanel extends JPanel {
         WebSearchCard webCard;
         /** Die gelbe Gedankenblase dieser Antwort (Wissen, Schritte, Quellen, Balken); {@code null} nur in Tests. */
         KnowledgeCard card;
+        /** Die Gedanken des Modells als schimmernde Zeile; {@code null}, sobald sie ohne Text wieder weg ist. */
+        private ThoughtLine thought;
         /** Laufende Werkzeugaufrufe außer dem Browser: Kennung und Text, für die Schritte der Gedankenblase. */
         private final java.util.Map<String, String> steps = new java.util.LinkedHashMap<>();
         /** Die Browser-Werkzeuge dieser Antwort, {@code null} ohne Websuche. */
@@ -3164,8 +3178,6 @@ public final class ChatPanel extends JPanel {
         /** Die Zeile der Antwortblase; wartet unsichtbar hinter den Wolken, bis Text kommt (EAC). */
         private final JComponent row;
         private boolean waiting;
-        /** Die gelbe Blase platzt gerade; die Antwort erscheint erst danach an ihrer Stelle. */
-        private boolean bursting;
         /** Die laufenden Wolken der Werkzeugaufrufe; alle Wolken verschwinden mit dem Ende der Antwort (EAC). */
         private final java.util.Map<String, com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel> clouds =
                 new java.util.HashMap<>();
@@ -3262,10 +3274,53 @@ public final class ChatPanel extends JPanel {
             bubble.addComponentListener(follow);
         }
 
+        /** Die Gedankenzeile erscheint unter der Frage; die Antwort wartet unsichtbar darunter, bis Text kommt. */
+        void thinkingStarted() {
+            if (detached || thought != null) {
+                return;
+            }
+            behindActivity();
+            thought = new ThoughtLine();
+            thought.setForeground(bubble.view().getForeground());
+            transcript.add(thought);
+            linksBelow();
+            transcript.revalidate();
+            transcript.repaint();
+            scrollDown();
+        }
+
+        /**
+         * Das Modell denkt nicht mehr (die Antwort schreibt oder der Zug endet): der Schimmer hält an. Ohne echten
+         * Gedankentext war die Zeile nur die Arbeitsanzeige und verschwindet.
+         */
+        private void thinkingEnded() {
+            ThoughtLine line = thought;
+            if (line == null || !line.thinking()) {
+                return;
+            }
+            line.stop();
+            if (!line.hasText() && line.getParent() == transcript) {
+                transcript.remove(line);
+                thought = null;
+                transcript.revalidate();
+                transcript.repaint();
+            }
+        }
+
+        @Override
+        public void reasoning(String text) {
+            if (detached || thought == null) {
+                return;
+            }
+            thought.append(text);
+            scrollDown();
+        }
+
         /** Ersetzt den ganzen Text der Antwortblase (Platzhalter, Fehler, Abschluss) und beendet das Streaming. */
         private void show(String markdown) {
             if (!detached) {
                 clearClouds();
+                thinkingEnded();
             }
             reveal();
             MarkdownMessageView view = bubble.view();
@@ -3306,9 +3361,10 @@ public final class ChatPanel extends JPanel {
         }
 
         /**
-         * Wie im EAC ({@code ChatTranscriptPanel.applyActivity}/{@code settleActivity}): Die gelbe Blase platzt, und
-         * erst danach verschwindet ihre Zeile und die Antwort erscheint bündig an ihrer Stelle, die blauen Quellen
-         * darunter. Während des Platzens sind die Quellen kurz weg (Angelo 24.11.2026), sonst entstünde eine Lücke.
+         * Die gelbe Blase platzt wie im EAC ({@code ChatTranscriptPanel.applyActivity}); ihre Zeile verschwindet, sobald
+         * sie fertig geplatzt ist. Die Antwort wartet darauf nicht: Sie erscheint sofort (Angelo 30.11.2026: Hingen die
+         * Swing-Timer, lief das Platzen nie zu Ende, und die fertige Antwort blieb unsichtbar, nur eine leere Fläche
+         * stand da). Das Platzen ist nur noch Schmuck, nie Bedingung für die Antwort.
          */
         private void burst(boolean cancelled) {
             if (card == null || card.finished()) {
@@ -3318,22 +3374,18 @@ public final class ChatPanel extends JPanel {
                 return;
             }
             var thought = card.bubble();
-            bursting = true;
-            links.setVisible(false);
             card.finish(cancelled, () -> {
-                bursting = false;
                 if (thought != null && thought.getParent() != null && thought.getParent().getParent() == transcript) {
                     transcript.remove(thought.getParent());
+                    transcript.revalidate();
+                    transcript.repaint();
                 }
-                reveal();
-                transcript.revalidate();
-                transcript.repaint();
             });
         }
 
         /** Der erste Text (oder das Ende): die Antwort erscheint hinter den Wolken. */
         private void reveal() {
-            if (!waiting || detached || bursting) {
+            if (!waiting || detached) {
                 return;
             }
             waiting = false;
@@ -3384,8 +3436,13 @@ public final class ChatPanel extends JPanel {
             if (step != null && card != null && !detached) {
                 card.stepDone(step);
                 // Sonst bliebe der fertige Schritt als „läuft“ stehen, während schon das Modell arbeitet (Angelo
-                // 28.11.2026: „Sucht NDV-Objekte“ sah aus wie ein Hänger). Läuft noch ein Werkzeug, steht es da.
-                card.step(steps.isEmpty() ? KnowledgeCard.THINKING : steps.values().iterator().next());
+                // 28.11.2026: „Sucht NDV-Objekte“ sah aus wie ein Hänger). Läuft noch ein Werkzeug, steht es da; sonst
+                // keine Zeile, kein fester Satz wie „Überlegt …“ (Angelo 30.11.2026).
+                if (steps.isEmpty()) {
+                    card.idle();
+                } else {
+                    card.step(steps.values().iterator().next());
+                }
             }
             var cloud = clouds.remove(key);
             if (cloud == null || detached) {
@@ -3423,8 +3480,9 @@ public final class ChatPanel extends JPanel {
             if (text.isEmpty()) {
                 bubble.view().setMarkdown(MODEL_LOADING);
             }
-            if (!detached && card != null) {
-                card.step(MODEL_LOADING);
+            if (!detached) {
+                // Kein Werkzeugaufruf, also keine gelbe Blase (Angelo 30.11.2026): die Statuszeile sagt es.
+                status.setText(MODEL_LOADING);
             }
         }
 
@@ -3455,9 +3513,6 @@ public final class ChatPanel extends JPanel {
             // Die Quellen stehen schon während der Recherche unter der Blase und wachsen mit jeder neuen; während die
             // gelbe Blase platzt, bleiben sie weg und kommen mit der Antwort wieder.
             links.show(sources);
-            if (bursting) {
-                links.setVisible(false);
-            }
             if (!detached && card != null) {
                 card.sources(sources.stream().map(ChatRecord.Source::title).toList());
             }
@@ -3481,6 +3536,9 @@ public final class ChatPanel extends JPanel {
         public void delta(String delta) {
             // Die Antwort schreibt: Die Gedankenblase platzt mit ihrer Bilanz, danach erscheint die Antwort (wie im EAC).
             burst(false);
+            if (!detached) {
+                thinkingEnded();
+            }
             reveal();
             MarkdownMessageView view = bubble.view();
             if (text.isEmpty()) {
@@ -3500,6 +3558,10 @@ public final class ChatPanel extends JPanel {
             // Ein Werkzeugaufruf als Text fällt aus der Blase (ChatTurn, TextToolCalls); weitere Deltas hängen sich an.
             text.setLength(0);
             text.append(now);
+            if (now.isEmpty()) {
+                // Nichts bleibt stehen: keine leere Antwortblase, bis wieder Text kommt (Angelo 30.11.2026).
+                behindActivity();
+            }
             MarkdownMessageView view = bubble.view();
             view.setMarkdown(now);
             if (!now.isEmpty()) {
@@ -3526,7 +3588,8 @@ public final class ChatPanel extends JPanel {
         @Override
         public void failed(String message) {
             finishWebCard(false);
-            show(message);
+            // Schon geschriebener Text bleibt stehen, der Fehler darunter (bricht der Strom mitten ab).
+            show(text.isEmpty() ? message : text + "\n\n" + message);
             bubble.markFailed(Comic.RED);
             // Eine gescheiterte Antwort wird nicht gespeichert (wie im EAC); die Frage bleibt im Chat.
             boolean shown = !detached;
