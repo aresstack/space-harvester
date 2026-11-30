@@ -3853,8 +3853,9 @@ public final class SearchView implements View {
     /** Weitere Treffer nur nach Abschluss des Ladens und nur, wenn der Core weitere kennt. */
     private void updateMore() {
         more = nextCursor != null && progressId == null && neighborsPending != request;
-        // Steht das Ende der Liste schon in Sicht (wenige Treffer), folgt der nächste Stapel gleich.
-        if (more) {
+        // Steht das Ende der Liste schon in Sicht (wenige Treffer), folgt der nächste Stapel gleich; nach „Abbrechen“
+        // nicht von selbst, erst wenn der Benutzer weiterscrollt.
+        if (more && !cancelled) {
             javax.swing.SwingUtilities.invokeLater(() -> {
                 if (com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.near(hitsScroll,
                         4 * table.getRowHeight())) {

@@ -239,7 +239,13 @@ final class TermDirectory extends JPanel {
     void more(boolean more) {
         this.more = more;
         updateCount();
-        SwingUtilities.invokeLater(this::nearEnd);
+        // Nur nachladen, wenn das Ende schon in Sicht ist; sonst erst beim Scrollen.
+        SwingUtilities.invokeLater(() -> {
+            if (scroll != null
+                    && com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.near(scroll, 4 * table.getRowHeight())) {
+                nearEnd();
+            }
+        });
     }
 
     boolean hasMore() {
