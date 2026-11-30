@@ -347,7 +347,8 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
 
     private ChatCompletionException transport(IOException e) {
         return new ChatCompletionException(ChatErrorKind.TRANSPORT,
-                "connection to " + config.endpoint().getHost() + " failed: " + e.getClass().getSimpleName(), e);
+                "connection to " + config.endpoint().getHost() + " failed: " + e.getClass().getSimpleName()
+                        + (e.getMessage() == null || e.getMessage().isBlank() ? "" : " (" + e.getMessage() + ")"), e);
     }
 
     /**

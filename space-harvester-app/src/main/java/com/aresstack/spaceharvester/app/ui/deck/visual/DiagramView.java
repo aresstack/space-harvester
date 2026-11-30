@@ -876,6 +876,22 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             labelling.cancel();
         }
         labelling = null;
+        if (stopRetryNotes != null) {
+            stopRetryNotes.run();
+            stopRetryNotes = null;
+        }
+    }
+
+    /** Meldet sich von den Hinweisen „KI-Dienst nicht erreichbar“ ab; {@code null} ohne laufende Beschriftung. */
+    private Runnable stopRetryNotes;
+    /** Ob die Platte gerade „nicht erreichbar, neuer Versuch …“ zeigt. */
+    private boolean retrying;
+
+    /** Text der Platte, solange der KI-Dienst nicht erreichbar ist. */
+    static String retryText(DiagramLabels.Retry retry) {
+        long seconds = Math.max(1, java.util.concurrent.TimeUnit.MILLISECONDS.toSeconds(retry.waitMillis()));
+        return "KI-Dienst gerade nicht erreichbar (" + retry.problem() + ") – neuer Versuch in " + seconds
+                + " s, die Beschriftung läuft weiter.";
     }
 
     /**
@@ -926,9 +942,30 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             dirty.set(true);
             redraw[0].run();
         };
+        // Ist der KI-Dienst gerade nicht erreichbar, wiederholt die Beschriftung mit wachsender Pause; die Platte sagt
+        // es, solange es dauert, und verschwindet mit der nächsten Antwort
+        Runnable unsubscribe = VisualAction.onLabelRetry(retry -> SwingUtilities.invokeLater(() -> {
+            if (mine != ticket) {
+                return;
+            }
+            if (retry == null) {
+                if (retrying) {
+                    retrying = false;
+                    plate.dismiss();
+                }
+                return;
+            }
+            retrying = true;
+            plate.show(retryText(retry), null, null);
+        }));
+        stopRetryNotes = unsubscribe;
         LABELLING.execute(() -> {
             VisualAction.takeLabelProblem();
-            running.run(diagram::visibleNodeIds, answered);
+            try {
+                running.run(diagram::visibleNodeIds, answered);
+            } finally {
+                unsubscribe.run();
+            }
             String problem = VisualAction.takeLabelProblem();
             answered.run(); // die letzte Fassung, auch wenn die KI ausgeschaltet wurde
             SwingUtilities.invokeLater(() -> {
