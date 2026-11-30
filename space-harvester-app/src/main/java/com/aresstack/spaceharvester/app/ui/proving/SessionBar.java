@@ -68,6 +68,21 @@ final class SessionBar {
      */
     private String unsavedFailed;
     private String unsavedRemark;
+    /** Ob die Aufnahme endet ({@link #stopping()}) und die Sitzung nur noch auf die Erkennung wartet. */
+    private boolean ending;
+
+    /** Fragt nach einem Text wie {@link Dialogs#askNote}; im Test ersetzbar. */
+    interface NoteAsker {
+        String ask(Component owner, String title, String placeholder, boolean required, String current);
+    }
+
+    /** Fragt Ja oder Nein wie {@link Dialogs#confirm}; im Test ersetzbar. */
+    interface Confirmer {
+        boolean confirm(Component owner, String title, String question);
+    }
+
+    NoteAsker asker = Dialogs::askNote;
+    Confirmer confirmer = Dialogs::confirm;
 
     SessionBar(Component owner, Consumer<StatusNote> status, Supplier<DictationControl> dictations) {
         this.owner = owner;
@@ -99,6 +114,9 @@ final class SessionBar {
             closeMic(); // der Rest wird noch erkannt und geschrieben
         }
         session = running;
+        if (running == null) {
+            ending = false;
+        }
         for (javax.swing.AbstractButton each : List.<javax.swing.AbstractButton>of(passed, failed, remark)) {
             each.setEnabled(running != null);
         }
@@ -110,10 +128,39 @@ final class SessionBar {
      * geschrieben; die Sitzung wartet darauf ({@link ProvingGroundRuns.Session#hearing()}).
      */
     void stopping() {
+        ending = true;
         if (speech != null) {
             closeMic();
+        }
+        if (recognizing != null) {
             status.accept(StatusNote.plain(SPEECH_PENDING));
         }
+    }
+
+    /** Ob die Aufnahme beendet ist und die Sitzung nur noch auf die Erkennung des Gesprochenen wartet. */
+    boolean speechPending() {
+        return ending && recognizing != null;
+    }
+
+    /**
+     * ■, während {@link #SPEECH_PENDING} gilt (Architekt 29.11.2026, H): nach Rückfrage wird der noch nicht erkannte
+     * Rest verworfen und die Sitzung endet. Kein Zeitlimit; ohne Ja wartet sie weiter. Gibt zurück, ob verworfen wurde.
+     */
+    boolean discardPendingSpeech() {
+        if (!speechPending() || !confirmer.confirm(owner, DISCARD_TITLE, DISCARD_QUESTION)) {
+            return false;
+        }
+        Speech rest = recognizing;
+        if (!speechPending()) {
+            return false; // während der Frage fertig geworden: nichts zu verwerfen
+        }
+        rest.done = true;
+        recognizing = null;
+        dictation().cancel(); // die Aufnahme wird nicht aufbewahrt: ihre Dateien weg
+        rest.session.heard();
+        status.accept(StatusNote.plain(DISCARDED));
+        showMic();
+        return true;
     }
 
     /** Ob gerade eine Sitzung aufnimmt. */
@@ -133,11 +180,19 @@ final class SessionBar {
         }
         ProvingGroundRuns.Session asked = session;
         long clicked = asked.now(); // die Rückmeldung gilt dem Klick, nicht dem Ende des Tippens
-        String expected = Dialogs.askNote(owner, FAILED_TITLE, EXPECTED, false, unsavedFailed);
-        if (expected != null) {
+        String expected = unsavedFailed;
+        while (true) {
+            expected = asker.ask(owner, FAILED_TITLE, EXPECTED, false, expected);
+            if (expected == null) {
+                return; // abgebrochen: ein nicht angenommener Text bleibt fürs nächste Öffnen
+            }
             boolean accepted = asked.failed(clicked, expected);
             unsavedFailed = accepted || expected.isBlank() ? null : expected;
             written(accepted, "Im Protokoll: nicht bestanden");
+            if (accepted || expected.isBlank()) {
+                return;
+            }
+            // nicht angenommen: das Feld bleibt mit dem Text offen, zum Kopieren (UX-Manager 29.11.2026, H)
         }
     }
 
@@ -147,11 +202,19 @@ final class SessionBar {
         }
         ProvingGroundRuns.Session asked = session;
         long clicked = asked.now();
-        String text = Dialogs.askNote(owner, REMARK_TITLE, REMARK_PLACEHOLDER, true, unsavedRemark);
-        if (text != null && !text.isBlank()) {
+        String text = unsavedRemark;
+        while (true) {
+            text = asker.ask(owner, REMARK_TITLE, REMARK_PLACEHOLDER, true, text);
+            if (text == null || text.isBlank()) {
+                return;
+            }
             boolean accepted = asked.remark(clicked, text);
             unsavedRemark = accepted ? null : text;
             written(accepted, "Im Protokoll: Bemerkung");
+            if (accepted) {
+                return;
+            }
+            // nicht angenommen: das Feld bleibt mit dem Text offen, zum Kopieren (UX-Manager 29.11.2026, H)
         }
     }
 
@@ -253,6 +316,12 @@ final class SessionBar {
     static final String SPOKEN = "Gesprochene Bemerkung steht im Protokoll.";
     /** Statuszeile, solange der Rest des Gesprochenen nach dem Ende erkannt wird. */
     static final String SPEECH_PENDING = "Gesprochenes wird noch erkannt. Die Sitzung endet danach.";
+    /** Tooltip von ■, solange {@link #SPEECH_PENDING} gilt. */
+    static final String DISCARD_TIP = "Beenden und den Rest des Gesprochenen verwerfen";
+    static final String DISCARD_TITLE = "Gesprochenes verwerfen";
+    static final String DISCARD_QUESTION = "Gesprochenes wird noch erkannt. Jetzt beenden und den Rest verwerfen?";
+    /** Statuszeile, nachdem der Rest verworfen wurde. */
+    static final String DISCARDED = "Der Rest des Gesprochenen wurde verworfen. Die Sitzung endet.";
     /** Tooltip, solange die letzte Aufnahme erkannt wird. */
     static final String MIC_BUSY_TIP = "Bemerkung wird erkannt. Danach kannst du wieder sprechen.";
 

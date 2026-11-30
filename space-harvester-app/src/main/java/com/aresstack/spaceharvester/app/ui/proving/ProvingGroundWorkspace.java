@@ -382,7 +382,11 @@ public final class ProvingGroundWorkspace extends JPanel {
             if (recording != null) {
                 recording.stop();
             } else if (session != null) {
-                session.stop();
+                if (!sessionBar.speechPending()) {
+                    session.stop();
+                } else if (sessionBar.discardPendingSpeech()) {
+                    stop.setToolTipText(STOP_TIP);
+                }
             } else {
                 runs.stop();
             }
@@ -1755,6 +1759,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         run.setEnabled(true);
         record.setEnabled(true);
         stop.setEnabled(false);
+        stop.setToolTipText(STOP_TIP);
         pause.setEnabled(false);
         updateOffer();
         updateLoginTest();
@@ -2003,7 +2008,13 @@ public final class ProvingGroundWorkspace extends JPanel {
                     notice -> SwingUtilities.invokeLater(() -> status.show(new StatusNote(notice,
                             StatusNote.Tone.WARNING, null, null))),
                     () -> SwingUtilities.invokeLater(this::sessionRecording),
-                    () -> SwingUtilities.invokeLater(sessionBar::stopping),
+                    () -> SwingUtilities.invokeLater(() -> {
+                        sessionBar.stopping();
+                        // ■ bleibt bedienbar und sagt, was es jetzt tut (Architekt 29.11.2026, H)
+                        if (sessionBar.speechPending()) {
+                            stop.setToolTipText(SessionBar.DISCARD_TIP);
+                        }
+                    }),
                     file -> SwingUtilities.invokeLater(() -> sessionEnded(file)),
                     problem -> SwingUtilities.invokeLater(() -> {
                         finishedRun();
