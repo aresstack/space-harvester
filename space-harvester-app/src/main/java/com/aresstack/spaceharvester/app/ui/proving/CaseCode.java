@@ -33,7 +33,13 @@ final class CaseCode extends JPanel {
         void write(String location, String text) throws java.io.IOException;
     }
 
+    /** The ending of a Gherkin file; such a file keeps its name (no {@code .java} added). */
+    static final String FEATURE = ".feature";
+
     private final Store store = new Store();
+    private Runnable onEdit = () -> { };
+    /** The line to jump to once the text is loaded (0 = none). */
+    private int pendingLine;
     private final EditorSessions sessions;
     private EditorSession session;
     private DocumentEditor editor;
@@ -65,6 +71,16 @@ final class CaseCode extends JPanel {
         session.observe(watch);
         editor = new DocumentEditor(session);
         editor.codeOnly();
+        editor.onTextEdited(() -> onEdit.run());
+        DocumentEditor loaded = editor;
+        editor.onFilled(() -> {
+            if (pendingLine > 0) {
+                // the text came in after the jump was asked for (the editor loads in the background)
+                int line = pendingLine;
+                pendingLine = 0;
+                loaded.showLineAtTop(line);
+            }
+        });
         add(editor, BorderLayout.CENTER);
         revalidate();
         repaint();
@@ -72,6 +88,7 @@ final class CaseCode extends JPanel {
 
     /** Removes the code (no test case shown). */
     void clear() {
+        pendingLine = 0;
         if (session != null) {
             session.unobserve(watch);
             sessions.close(session);
@@ -126,6 +143,27 @@ final class CaseCode extends JPanel {
         }
     }
 
+    /**
+     * Shows {@code line} (from 1) at the top with the caret on it and highlighted, without taking the focus; waits for
+     * the text if needed.
+     */
+    /** Whether the caret's line is highlighted (off while the shown code has nothing to do with the choice). */
+    void highlightCaretLine(boolean on) {
+        if (editor != null) {
+            editor.highlightCaretLine(on);
+        }
+    }
+
+    void showLine(int line) {
+        if (editor != null && line > 0) {
+            if (!editor.filled()) {
+                pendingLine = line; // still loading: jump as soon as the text is there
+            } else {
+                editor.showLineAtTop(line);
+            }
+        }
+    }
+
     void problems(List<DocumentEditor.LineProblem> problems) {
         if (editor != null) {
             editor.lineProblems(problems);
@@ -140,6 +178,11 @@ final class CaseCode extends JPanel {
         if (editor != null) {
             editor.insertAt(offset, code);
         }
+    }
+
+    /** Called on the Swing thread after every change of the text. */
+    void onEdit(Runnable observer) {
+        onEdit = observer == null ? () -> { } : observer;
     }
 
     private void changed() {
@@ -188,7 +231,8 @@ final class CaseCode extends JPanel {
 
         private EditorDocument document(String location, String text) {
             String name = location.substring(location.lastIndexOf('/') + 1);
-            return new EditorDocument(location, name.endsWith(".java") ? name : name + ".java", text, "UTF-8", "\n",
+            return new EditorDocument(location, name.endsWith(".java") || name.endsWith(FEATURE) ? name : name + ".java",
+                    text, "UTF-8", "\n",
                     DocumentHash.of(text.getBytes(StandardCharsets.UTF_8)));
         }
     }

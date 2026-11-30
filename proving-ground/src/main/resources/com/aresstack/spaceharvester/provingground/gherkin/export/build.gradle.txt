@@ -1,0 +1,43 @@
+// Aus Proving Ground exportiert: @name@
+// Gherkin-Testfälle (src/test/resources/features) mit ihren Java-Schritten (src/test/java/schritte), ausgeführt von
+// Cucumber-JVM über die JUnit Platform: ./gradlew test
+// Playwright läuft über Playwright4j; Microsofts Node-Treiber bleibt draußen.
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+dependencies {
+    testImplementation platform('io.cucumber:cucumber-bom:@cucumber@')
+    testImplementation platform('org.junit:junit-bom:@junit@')
+    testImplementation 'io.cucumber:cucumber-java'
+    testImplementation 'io.cucumber:cucumber-junit-platform-engine'
+    testImplementation 'org.junit.platform:junit-platform-suite'
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'com.aresstack:playwright4j:@playwright4j@'
+    testImplementation('com.microsoft.playwright:playwright:@playwright@') {
+        exclude group: 'com.microsoft.playwright', module: 'driver'
+        exclude group: 'com.microsoft.playwright', module: 'driver-bundle'
+    }
+    testImplementation 'com.warrenstrange:googleauth:@googleauth@'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    // Werte ({{user.login}}, {{secret.…}}, {{otp()}}) kommen aus Umgebungsvariablen, siehe LIESMICH.md
+    systemProperties System.getProperties().findAll { it.key.toString().startsWith('playwright.') }
+}

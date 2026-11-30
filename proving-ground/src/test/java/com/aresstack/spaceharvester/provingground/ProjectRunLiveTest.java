@@ -94,6 +94,9 @@ class ProjectRunLiveTest {
         assumeTrue(readiness.isReady(), "SKIPPED (environment-gated live test): " + readiness.render());
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/login", this::login);
+        server.createContext("/fenster", exchange -> send(exchange, 200, "<!doctype html><html lang=\"de\"><head>"
+                + "<meta charset=\"utf-8\"><title>Fenster</title></head><body><button type=\"button\" "
+                + "onclick=\"window.open('/konto')\">Neues Fenster</button></body></html>", null));
         server.createContext("/konto", exchange -> {
             String cookie = exchange.getRequestHeaders().getFirst("Cookie");
             String user = cookie != null && cookie.startsWith("session=") ? cookie.substring("session=".length()) : null;
@@ -165,6 +168,60 @@ class ProjectRunLiveTest {
 
     private static TestStep check(TestStep assertion, String code) {
         return assertion.withCode(code);
+    }
+
+    /**
+     * A Gherkin test case without any user (Browser.page() then opens the context without login) whose first step
+     * opens a new window: the next step's Browser.page() is that window, as when recording.
+     */
+    @Test
+    void aGherkinStepWithoutUserGetsTheWindowTheStepBeforeOpened() throws Exception {
+        Path project = data.resolve("tests");
+        TestCaseEntry entry = TestCaseEntry.of("fenster", "Fenster", "fenster/fenster.jsonl")
+                .withFeatureFile("fenster/fenster.feature");
+        TestProject read = new TestProject("Fenster", Scope.EMPTY.withBeforeAll(List.of(
+                ScopeEntry.variable("start", base))), List.of(), List.of(), null,
+                List.of(TestSuite.of("fenster", "Fenster", List.of(entry))));
+        ProjectFile.writeFeature(project, entry, """
+                # language: de
+                Funktionalität: Fenster
+
+                  Szenario: Ein neues Fenster
+                    Wenn ich ein neues Fenster öffne
+                    Dann zeigt das neue Fenster das Konto
+                """);
+        ProjectFile.writeStep(project, "Fenster", """
+                package schritte;
+
+                import com.aresstack.spaceharvester.provingground.gherkin.Browser;
+                import com.microsoft.playwright.Page;
+                import io.cucumber.java.de.Dann;
+                import io.cucumber.java.de.Wenn;
+
+                import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+
+                public class Fenster {
+                    @Wenn("ich ein neues Fenster öffne")
+                    public void oeffnen() {
+                        Page page = Browser.page();
+                        page.navigate(Browser.v("{{start}}fenster"));
+                        page.waitForPopup(() -> page.getByText("Neues Fenster").click());
+                    }
+
+                    @Dann("zeigt das neue Fenster das Konto")
+                    public void konto() {
+                        assertThat(Browser.page()).hasTitle("Konto");
+                    }
+                }
+                """);
+        ProjectRunResult result;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            result = new ProjectRunner().run(read, project, user -> browser.browser().newContext(), VAULT,
+                    RunOptions.defaults().withActionTimeout(Duration.ofSeconds(10)));
+        }
+        String report = result.render();
+        System.out.println(report);
+        assertTrue(result.cases().get(0).passed(), report);
     }
 
     @Test
