@@ -59,4 +59,20 @@ class KnowledgeCardTest {
         assertThat(card.title()).isEqualTo(KnowledgeCard.TITLE);
         assertThat(card.body()).startsWith(KnowledgeCard.THINKING);
     }
+
+    @Test
+    void theBarFollowsTheRunningSearchAndReturnsToThePagesAfterwards() {
+        // Angelo 30.11.2026: „Schritt 1 von 66“ stand während der ganzen Suche still.
+        KnowledgeCard card = new KnowledgeCard(true, (title, text) -> null);
+        card.progress(1, 66);
+        assertThat(card.body()).endsWith("[[bar:1/66]]");
+
+        card.searching(0, 4);
+        assertThat(card.body()).endsWith("[[bar:0/4]]");
+        card.searching(3, 4);
+        assertThat(card.body()).endsWith("[[bar:3/4]]");
+
+        card.searching(0, 0);
+        assertThat(card.body()).endsWith("[[bar:1/66]]");
+    }
 }

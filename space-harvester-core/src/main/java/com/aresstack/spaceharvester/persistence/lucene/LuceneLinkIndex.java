@@ -41,6 +41,14 @@ import org.apache.lucene.store.LockObtainFailedException;
  */
 public final class LuceneLinkIndex implements LinkIndex, AutoCloseable {
 
+    /**
+     * Schreibsperre statt {@code synchronized}: Unter Java 21 belegt ein virtueller Thread, der auf einen Monitor
+     * wartet, seinen Träger-Thread. Schreiben Auftrag und Chat-Suche zugleich, blockierten die Wartenden alle Träger,
+     * und keine andere Arbeit auf virtuellen Threads käme mehr dran, auch nicht das Öffnen einer Seite (Angelo
+     * 30.11.2026). Wer auf diese Sperre wartet, gibt seinen Träger frei.
+     */
+    private final java.util.concurrent.locks.ReentrantLock writeLock = new java.util.concurrent.locks.ReentrantLock();
+
     /** Schemaversion in den Commit-Daten. */
     public static final String VERSION = "page-links/v1";
 
@@ -145,31 +153,41 @@ public final class LuceneLinkIndex implements LinkIndex, AutoCloseable {
     }
 
     @Override
-    public synchronized void put(Entry entry) {
-        requireOpen();
+    public void put(Entry entry) {
+        writeLock.lock();
         try {
-            writer.updateDocument(term(entry.page()), document(entry));
-        } catch (IOException e) {
-            throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschrieben werden", e);
+            requireOpen();
+            try {
+                writer.updateDocument(term(entry.page()), document(entry));
+            } catch (IOException e) {
+                throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschrieben werden", e);
+            }
+            entries.put(entry);
+            changed();
+        } finally {
+            writeLock.unlock();
         }
-        entries.put(entry);
-        changed();
     }
 
     @Override
-    public synchronized boolean remove(PageKey page) {
-        requireOpen();
-        if (entries.entry(page).isEmpty()) {
-            return false;
-        }
+    public boolean remove(PageKey page) {
+        writeLock.lock();
         try {
-            writer.deleteDocuments(term(page));
-        } catch (IOException e) {
-            throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschrieben werden", e);
+            requireOpen();
+            if (entries.entry(page).isEmpty()) {
+                return false;
+            }
+            try {
+                writer.deleteDocuments(term(page));
+            } catch (IOException e) {
+                throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschrieben werden", e);
+            }
+            entries.remove(page);
+            changed();
+            return true;
+        } finally {
+            writeLock.unlock();
         }
-        entries.remove(page);
-        changed();
-        return true;
     }
 
     @Override
@@ -198,34 +216,44 @@ public final class LuceneLinkIndex implements LinkIndex, AutoCloseable {
     }
 
     @Override
-    public synchronized void flush() {
-        if (closed || uncommitted == 0) {
-            return;
-        }
+    public void flush() {
+        writeLock.lock();
         try {
-            writer.commit();
-            uncommitted = 0;
-        } catch (IOException e) {
-            throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschrieben werden", e);
+            if (closed || uncommitted == 0) {
+                return;
+            }
+            try {
+                writer.commit();
+                uncommitted = 0;
+            } catch (IOException e) {
+                throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschrieben werden", e);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
     /** Macht den Stand dauerhaft und gibt die Sperre frei. */
     @Override
-    public synchronized void close() {
-        if (closed) {
-            return;
-        }
+    public void close() {
+        writeLock.lock();
         try {
-            if (uncommitted > 0) {
-                TragicWriters.commitOnClose(writer, "Verzeichnis der Verweise");
+            if (closed) {
+                return;
             }
-            TragicWriters.closeOnClose(writer, "Verzeichnis der Verweise");
-        } catch (IOException e) {
-            throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschlossen werden", e);
+            try {
+                if (uncommitted > 0) {
+                    TragicWriters.commitOnClose(writer, "Verzeichnis der Verweise");
+                }
+                TragicWriters.closeOnClose(writer, "Verzeichnis der Verweise");
+            } catch (IOException e) {
+                throw new PageCacheException("Verzeichnis der Verweise " + path + " kann nicht geschlossen werden", e);
+            } finally {
+                closed = true;
+                closeQuietly(null, directory);
+            }
         } finally {
-            closed = true;
-            closeQuietly(null, directory);
+            writeLock.unlock();
         }
     }
 
