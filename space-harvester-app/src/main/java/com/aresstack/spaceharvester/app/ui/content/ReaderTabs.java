@@ -40,9 +40,14 @@ final class ReaderTabs {
     static final String CLOSE = "Reiter schließen (auch Mittelklick auf den Reiter)";
     /** Seitenabstand wie in den Kopfleisten des Command Deck. */
     private static final int SIDE = 12;
+    /** Pixel je Raste des Mausrads beim Rollen der Reiterzeile, als Vielfaches der Schrittweite. */
+    private static final int WHEEL_STEP = 24;
 
     private final PageDetailPanel detail;
     private final JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+    private final javax.swing.JScrollPane scroller = new javax.swing.JScrollPane(row,
+            javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER,
+            javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
     private final ButtonGroup group = new ButtonGroup();
     private final ComposerToggleButton newTab;
     private final JPanel bar;
@@ -71,8 +76,22 @@ final class ReaderTabs {
             newTab.setSelected(false);
             newTab();
         });
-        row.add(newTab);
-        bar = strip(row);
+        scroller.setBorder(javax.swing.BorderFactory.createEmptyBorder());
+        scroller.setOpaque(false);
+        scroller.getViewport().setOpaque(false);
+        // Mehr Reiter als Platz: die Zeile rollt waagerecht (Mausrad), ohne Leiste; „+“ steht immer rechts daneben.
+        scroller.addMouseWheelListener(event -> {
+            javax.swing.JScrollBar bar = scroller.getHorizontalScrollBar();
+            bar.setValue(bar.getValue() + event.getWheelRotation() * bar.getUnitIncrement() * WHEEL_STEP);
+        });
+        JPanel line = new JPanel(new java.awt.BorderLayout(4, 0));
+        line.setOpaque(false);
+        line.add(scroller, java.awt.BorderLayout.CENTER);
+        JPanel plus = new JPanel(new java.awt.GridBagLayout());
+        plus.setOpaque(false);
+        plus.add(newTab);
+        line.add(plus, java.awt.BorderLayout.EAST);
+        bar = strip(line);
         front = add();
         front.pill.setSelected(true);
         detail.tabSwitch(this::select);
@@ -88,7 +107,7 @@ final class ReaderTabs {
      * und mit derselben Linie darunter. Keine zweite Kopfleiste: Die Linie unter den Köpfen links, in der Mitte und
      * rechts läuft weiter auf einer Höhe durch (Angelo 27.11.2026).
      */
-    private static JPanel strip(JPanel row) {
+    private static JPanel strip(JComponent row) {
         JPanel strip = new JPanel(new java.awt.GridBagLayout()) {
             @Override
             public java.awt.Dimension getPreferredSize() {
@@ -133,6 +152,18 @@ final class ReaderTabs {
         }
         if (detail.captureTab() != null) {
             newTab();
+        } else {
+            // Ein Rechtsklick im Baum hat die Mitte beim Auswählen geleert: Die vorige Seite bleibt in ihrem Reiter.
+            PageDetailPanel.TabState cleared = detail.takeCleared();
+            if (cleared != null) {
+                Tab kept = front;
+                kept.parked = cleared;
+                label(kept, cleared.where().title());
+                Tab tab = add();
+                front = tab;
+                tab.pill.setSelected(true);
+                reveal(tab);
+            }
         }
         detail.load(sourceId, pageId, false);
     }
@@ -159,7 +190,7 @@ final class ReaderTabs {
         pill.setComponentPopupMenu(menu(tab));
         group.add(pill);
         tabs.add(tab);
-        row.add(pill, row.getComponentCount() - 1);
+        row.add(pill);
         row.revalidate();
         row.repaint();
         return tab;
@@ -188,6 +219,7 @@ final class ReaderTabs {
         }
         front = tab;
         tab.pill.setSelected(true);
+        reveal(tab);
         PageDetailPanel.TabState state = tab.parked;
         tab.parked = null;
         detail.restoreTab(state);
@@ -205,7 +237,7 @@ final class ReaderTabs {
         }
         if (tabs.size() == 1) {
             tab.parked = null;
-            detail.clear();
+            detail.clearQuietly();
             label(tab, null);
             emptied.run();
             return;
@@ -220,6 +252,15 @@ final class ReaderTabs {
             front = null;
             bringToFront(tabs.get(Math.min(index, tabs.size() - 1)));
         }
+    }
+
+    /** Rollt die Reiterzeile so, dass der Reiter ganz zu sehen ist. */
+    private void reveal(Tab tab) {
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            if (tab.pill.getParent() == row) {
+                row.scrollRectToVisible(tab.pill.getBounds());
+            }
+        });
     }
 
     private void closeOthers(Tab keep) {

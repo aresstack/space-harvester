@@ -202,6 +202,64 @@ class ReaderTabsTest {
         assertThat(onEdt(() -> view.chosenSource())).isNull();
     }
 
+    @Test
+    void aNewTabFromTheTreeKeepsThePageThatTheRightClickSelectionCleared() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        Object firstPage = onEdt(detail::shownPage);
+        String other = pages("notizen").get(0);
+        onEdt(() -> {
+            // Der Rechtsklick wählt die Seite der anderen Quelle zuerst aus; das leert die Mitte.
+            view.selection(ExportPanel.Selection.of("notizen", context.runtime().workspace().spaces("notizen").get(0)
+                    .key(), other, other));
+            view.openPageInNewTab("notizen", other);
+            return null;
+        });
+        await(() -> shown(detail, other));
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        onEdt(() -> {
+            tabs.select(0);
+            return null;
+        });
+        assertThat(onEdt(detail::shownPage)).as("die vorige Seite blieb geladen in ihrem Reiter").isSameAs(firstPage);
+    }
+
+    @Test
+    void manyTabsRollInsteadOfBeingCutOffAndThePlusStaysReachable() throws Exception {
+        ReaderTabs tabs = view.readerTabs();
+        onEdt(() -> {
+            for (int i = 0; i < 12; i++) {
+                tabs.newTab();
+            }
+            javax.swing.JComponent bar = tabs.component();
+            bar.setSize(400, bar.getPreferredSize().height);
+            lay(bar);
+            lay(bar);
+            java.awt.Rectangle plus = javax.swing.SwingUtilities.convertRectangle(tabs.newTabButton().getParent(),
+                    tabs.newTabButton().getBounds(), bar);
+            assertThat(plus.x + plus.width).as("„+“ ganz zu sehen").isLessThanOrEqualTo(bar.getWidth());
+            assertThat(plus.width).isPositive();
+            java.awt.Component row = tabs.pill(0).getParent();
+            assertThat(row.getHeight()).as("eine Zeile, kein Umbruch").isEqualTo(tabs.pill(0).getHeight());
+            return null;
+        });
+    }
+
+    private static void lay(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                lay(child);
+            }
+        }
+    }
+
     private List<String> pages(String sourceId) {
         String space = context.runtime().workspace().spaces(sourceId).get(0).key();
         return context.runtime().workspace().liveMetadata(sourceId, space, null, 10).entries().stream()

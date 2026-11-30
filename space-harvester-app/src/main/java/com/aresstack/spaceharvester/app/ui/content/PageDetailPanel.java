@@ -654,6 +654,10 @@ public final class PageDetailPanel extends JPanel {
     private ReaderDocument shown;
     /** Die zuletzt gezeigte geladene Seite, damit ein Reiter sie ohne neues Laden wieder zeigen kann. */
     private Loaded shownLoaded;
+    /** Ob die Quelle die gezeigte Fassung als aktuell bestätigt hat; sonst prüft ein zurückgeholter Reiter erneut. */
+    private boolean sourceChecked;
+    /** Was vorn stand, bevor eine Auswahl links die Mitte geleert hat ({@link #clear}); für „In neuem Reiter öffnen“. */
+    private TabState clearedTab;
     /** Die Reiter der Leseansicht ({@link ReaderTabs}): holt den Reiter einer schon geöffneten Seite nach vorn. */
     private TabSwitch tabSwitch = (source, id) -> false;
     /** Zählt Lade- und Neuberechnungsaufträge; nur das Ergebnis des letzten wird angezeigt. */
@@ -1256,8 +1260,26 @@ public final class PageDetailPanel extends JPanel {
      * Neuberechnungsaufträge, damit keine Seite einer anderen Quelle nachträglich erscheint.
      */
     public void clear() {
+        TabState before = captureTab();
+        clearQuietly();
+        clearedTab = before;
+    }
+
+    /** Wie {@link #clear()}, ohne sich das Gezeigte zu merken: für die Reiter selbst. */
+    void clearQuietly() {
         remember(null);
         clearState();
+    }
+
+    /**
+     * Was vorn stand, bevor eine Auswahl links die Mitte geleert hat, solange seitdem nichts anderes geöffnet wurde;
+     * danach {@code null}. Ein Rechtsklick auf eine Seite einer anderen Quelle wählt sie zuerst aus und leert dabei
+     * die Mitte; „In neuem Reiter öffnen“ behält die vorige Seite so trotzdem in ihrem Reiter.
+     */
+    TabState takeCleared() {
+        TabState cleared = clearedTab;
+        clearedTab = null;
+        return cleared;
     }
 
     /** Wie {@link #clear()}, ohne den Verlauf zu berühren: für den Wechsel auf eine Quellenseite. */
@@ -1476,6 +1498,7 @@ public final class PageDetailPanel extends JPanel {
                 : level.subtree() ? level.rootPageId() : spaceKey : title;
         remember(Place.level(sourceId, spaceKey, shownTitle));
         clearState();
+        clearedTab = null;
         this.title.setText(shownTitle);
         empty.setText(EMPTY_SOURCE);
         sourceView.source(sourceId, spaceKey, shownTitle);
@@ -2141,6 +2164,8 @@ public final class PageDetailPanel extends JPanel {
         this.imagesLoaded = false;
         this.page = null;
         this.shownLoaded = null;
+        this.sourceChecked = false;
+        clearedTab = null;
         programAnalysisTabs.pending();
         // Die Meldung von „Anhänge ablegen“ gehört zu ihrer Seite; läuft hier noch einer, erscheint sie wieder.
         leaveHarvest();
@@ -2272,6 +2297,7 @@ public final class PageDetailPanel extends JPanel {
                 return;
             }
             if (checked.newer() == null) {
+                sourceChecked = true;
                 state.setText(origin(checked.page()) + checkedNote(checked.page()));
                 renderDetails();
                 return;
@@ -4690,7 +4716,8 @@ public final class PageDetailPanel extends JPanel {
      * Zurückholen wird nichts davon neu geladen.
      */
     record TabState(Place place, Loaded loaded, ReadingPane.Prepared reading, java.awt.Point readingAt,
-                    com.aresstack.spaceharvester.application.navigation.PageNavigation.Position position) {
+                    com.aresstack.spaceharvester.application.navigation.PageNavigation.Position position,
+                    boolean recheck) {
 
         /** Der Ort des Reiters; {@code null}: der Reiter ist leer. */
         Place where() {
@@ -4706,12 +4733,13 @@ public final class PageDetailPanel extends JPanel {
         }
         if (!place.page() || page == null || shownLoaded == null) {
             // Quellenseite oder eine noch ladende Seite: beim Zurückholen wie bisher öffnen.
-            return new TabState(place, null, null, null, null);
+            return new TabState(place, null, null, null, null, false);
         }
         // Der jetzige Stand, auch nach einer Neuberechnung der Analysen oder „Seite neu laden“.
         Loaded now = new Loaded(page, views, shown, shownLoaded.display(), shownLoaded.storage(), false, null, false);
         ReadingPane.Prepared reading = readingLoaded ? readingPane.shown() : null;
-        return new TabState(place, now, reading, reading == null ? null : readingPane.viewPosition(), shownPosition);
+        return new TabState(place, now, reading, reading == null ? null : readingPane.viewPosition(), shownPosition,
+                !sourceChecked);
     }
 
     /**
@@ -4723,7 +4751,7 @@ public final class PageDetailPanel extends JPanel {
         AppRuntime runtime = context.runtime();
         Place place = state == null ? null : state.place();
         if (place == null || runtime == null) {
-            clear();
+            clearQuietly();
             return;
         }
         if (!place.page()) {
@@ -4732,8 +4760,7 @@ public final class PageDetailPanel extends JPanel {
             load(place.sourceId(), place.pageId(), false);
         } else {
             wide(false);
-            pendingProgramFocus = null;
-            beginPage(runtime, place.sourceId(), place.pageId(), false);
+            int current = beginPage(runtime, place.sourceId(), place.pageId(), false);
             show(state.loaded());
             if (state.reading() != null) {
                 readingLoaded = true;
@@ -4746,6 +4773,10 @@ public final class PageDetailPanel extends JPanel {
                 positionLoaded(state.position());
             } else {
                 loadPosition();
+            }
+            if (state.recheck()) {
+                // Die Prüfung bei der Quelle war nicht fertig oder hatte einen neueren Stand angeboten: wieder anbieten.
+                checkSource(runtime, sourceId, pageId, page, reader.getFont(), current);
             }
         }
         if (!navigating) {
