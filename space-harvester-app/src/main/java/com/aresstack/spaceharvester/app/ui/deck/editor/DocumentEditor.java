@@ -605,12 +605,19 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
     /** Springt zu einer Zeile (ab 1) und klappt sie auf. */
     public void goToLine(int line) {
+        goToLine(line, true);
+    }
+
+    /** Springt zu einer Zeile (ab 1) und klappt sie auf; {@code focus} = der Text bekommt den Fokus. */
+    public void goToLine(int line, boolean focus) {
         try {
             int offset = area.getLineStartOffset(Math.max(0, Math.min(line - 1, area.getLineCount() - 1)));
             area.getFoldManager().ensureOffsetNotInClosedFold(offset);
             area.setCaretPosition(offset);
             centerOn(offset);
-            area.requestFocusInWindow();
+            if (focus) {
+                area.requestFocusInWindow();
+            }
         } catch (BadLocationException ignored) {
             // Zeile gibt es nicht.
         }
@@ -1427,6 +1434,18 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         }
     }
 
+    private final List<Runnable> fillObservers = new ArrayList<>();
+
+    /** Meldet jedes Füllen mit geladenem Text (nach dem Laden), auf dem Swing-Thread, nach dem Setzen der Schreibmarke. */
+    public void onFilled(Runnable observer) {
+        fillObservers.add(Objects.requireNonNull(observer, "observer"));
+    }
+
+    /** Ob der Editor den zuletzt geladenen Text zeigt (kein Laden mehr ausstehend). */
+    public boolean filled() {
+        return shownRevision == session.revision() && session.state() != EditorSession.State.LOADING;
+    }
+
     private void fill(String text) {
         filling = true;
         try {
@@ -1448,6 +1467,9 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         }
         if (comparePanel.isVisible()) {
             fillVersions();
+        }
+        for (Runnable observer : List.copyOf(fillObservers)) {
+            observer.run();
         }
     }
 

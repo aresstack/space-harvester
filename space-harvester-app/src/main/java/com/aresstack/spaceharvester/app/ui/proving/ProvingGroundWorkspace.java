@@ -203,11 +203,13 @@ public final class ProvingGroundWorkspace extends JPanel {
     static final String NEW_GHERKIN_CASE = "Neuer Gherkin-Testfall …";
     static final String EXPORT_CUCUMBER = "Gherkin-Testfälle als Cucumber-Paket speichern …";
     /** Aufnahme in einen Gherkin-Testfall ohne gewählte Schrittzeile. */
-    static final String RECORD_NEEDS_LINE = "Zuerst die Schreibmarke in die Zeile setzen, deren Schritt aufgenommen "
-            + "werden soll.";
+    static final String RECORD_NEEDS_LINE = "Setz zuerst die Schreibmarke in die Zeile, deren Schritt du aufnehmen "
+            + "willst.";
     /** Aufnahme in eine Zeile, die einen aufgenommenen Testfall abspielt. */
-    static final String RECORD_BUILT_IN = "Diese Zeile spielt einen aufgenommenen Testfall ab; dort wird nichts "
+    static final String RECORD_BUILT_IN = "Diese Zeile spielt einen aufgenommenen Testfall ab. Hier wird nichts "
             + "aufgenommen.";
+    /** Vor der Liste dessen, was ein Export (JUnit oder Cucumber) nicht übernimmt (UX 30.11.2026). */
+    static final String NOT_TAKEN_EXPORT = "Nicht übernommen, weil sie Proving Ground brauchen: ";
     static final String NEW_SUITE = "Neue Suite …";
     /** Wo der Anteil des Java-Codes an der Breite der Mitte gemerkt wird (App-Zustand). */
     static final String CODE_SHARE_KEY = "provingGround.codeShare";
@@ -269,6 +271,8 @@ public final class ProvingGroundWorkspace extends JPanel {
     private com.aresstack.spaceharvester.provingground.gherkin.StepIndex.FeatureLine recordLine;
     /** Code links, die Ansichten (Schritte, Hooks, Vorbedingungen) rechts; nur solange ein Testfall gewählt ist. */
     private final JSplitPane caseSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+    /** Die Teilung Code/Ansichten, die der Benutzer zuletzt gezogen hat. */
+    private final RememberedShare codeShare = new RememberedShare(caseSplit, CODE_SHARE_KEY, CODE_SHARE);
     /** Meldung oben, darunter Code und Ansichten. */
     private final JPanel caseArea = new JPanel(new BorderLayout(0, 4));
     private JSplitPane centerSplit;
@@ -480,7 +484,6 @@ public final class ProvingGroundWorkspace extends JPanel {
         caseArea.setOpaque(false);
         caseArea.add(javaPlate, BorderLayout.NORTH);
         caseArea.add(caseSplit, BorderLayout.CENTER);
-        caseSplit.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, event -> rememberCodeShare());
         JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, views, reportArea);
         centerSplit = center;
         center.setResizeWeight(REPORT_WEIGHT);
@@ -1398,36 +1401,8 @@ public final class ProvingGroundWorkspace extends JPanel {
         findBar.areaChanged();
     }
 
-    private boolean restoringShare;
-
     private void restoreCodeShare() {
-        double share = CODE_SHARE;
-        String remembered = AppState.shared().get(CODE_SHARE_KEY);
-        if (remembered != null) {
-            try {
-                share = Math.max(0, Math.min(1, Double.parseDouble(remembered)));
-            } catch (NumberFormatException odd) {
-                // dann der Vorgabewert
-            }
-        }
-        double chosen = share;
-        SwingUtilities.invokeLater(() -> {
-            restoringShare = true;
-            try {
-                caseSplit.setDividerLocation(chosen);
-            } finally {
-                restoringShare = false;
-            }
-        });
-    }
-
-    private void rememberCodeShare() {
-        int width = caseSplit.getWidth() - caseSplit.getDividerSize();
-        if (restoringShare || width <= 0 || !caseSplit.isShowing()) {
-            return;
-        }
-        double share = Math.max(0, Math.min(1, caseSplit.getDividerLocation() / (double) width));
-        AppState.shared().put(CODE_SHARE_KEY, String.valueOf(share));
+        codeShare.restore();
     }
 
     /** Der Code des gezeigten Testfalls (für Tests). */
@@ -1592,8 +1567,9 @@ public final class ProvingGroundWorkspace extends JPanel {
                 return;
             }
             gherkin.compileErrors(errors);
-            status.show(new StatusNote("Nicht übersetzbar: " + Texts.count(errors.size(), "Fehler", "Fehler")
-                    + " – im Schritt unterstrichen", StatusNote.Tone.ERROR, null, null));
+            status.show(new StatusNote(Texts.count(errors.size(), "Fehler", "Fehler") + " beim Übersetzen. "
+                    + (errors.size() == 1 ? "Er ist" : "Sie sind") + " im Schritt unterstrichen.", StatusNote.Tone.ERROR,
+                    null, null));
         }));
     }
 
@@ -2355,7 +2331,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         }
         List<String> lost = snippet.lines().map(String::strip).filter(each -> each.startsWith(JUnitExport.NOT_EXPORTED))
                 .map(each -> each.substring(JUnitExport.NOT_EXPORTED.length())).toList();
-        status.show(new StatusNote("Aufnahme im Schritt: " + Texts.count(recorded.size(), "Schritt", "Schritte")
+        status.show(new StatusNote(Texts.count(recorded.size(), "Aktion", "Aktionen") + " in den Schritt aufgenommen."
                 + notTakenText(lost), tone(lost), null, null));
     }
 
@@ -2499,10 +2475,14 @@ public final class ProvingGroundWorkspace extends JPanel {
             if (adapter) {
                 lost.add(LOGIN_NOT_TAKEN);
             }
-            status.show(new StatusNote("Cucumber-Paket gespeichert: " + target.getFileName()
-                    + (lost.isEmpty() ? "" : " – nicht übernommen (braucht Proving Ground): " + String.join(" · ",
-                    lost)), lost.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.WARNING, null, null));
+            status.show(new StatusNote(exported("Cucumber-Paket gespeichert: " + target.getFileName(), lost),
+                    lost.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.WARNING, null, null));
         }));
+    }
+
+    /** Die Meldung nach einem Export: {@code done} und, falls etwas fehlt, was nicht übernommen wurde. */
+    static String exported(String done, List<String> lost) {
+        return lost.isEmpty() ? done : done + ". " + NOT_TAKEN_EXPORT + String.join(" · ", lost);
     }
 
     void writeExport(JUnitExport.Result result, Path target) {
@@ -2510,8 +2490,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         if (hasLoginAdapter()) {
             lost.add(LOGIN_NOT_TAKEN);
         }
-        String done = "Exportiert: " + target.getFileName() + (lost.isEmpty() ? ""
-                : " – nicht übernommen (braucht Proving Ground): " + String.join(" · ", lost));
+        String done = exported("Exportiert: " + target.getFileName(), lost);
         save(() -> Files.writeString(target, result.source(), java.nio.charset.StandardCharsets.UTF_8), done);
     }
 

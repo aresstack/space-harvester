@@ -416,7 +416,7 @@ eigenen Class-Loader und fände die zur Laufzeit übersetzten Klassen nicht (Nac
 
 Bedienung: „Neuer Gherkin-Testfall …“ im Plus-Menü legt die Datei an. In der Mitte steht der Gherkin-Text, darunter
 der Java-Schritt der Zeile an der Schreibmarke im selben Editor wie beim Java-Testfall. Zeilen ohne Schritt sind
-unterstrichen („Noch nicht umgesetzt: Zu dieser Zeile gibt es keinen Schritt.“); die Meldung darüber bietet
+unterstrichen („Noch nicht umgesetzt: Zu dieser Zeile gibt es noch keinen Schritt.“). Die Meldung darüber bietet
 „Schritt anlegen“. ● nimmt in den Schritt der gewählten Zeile auf und legt ihn an, wenn es noch keinen gibt. ▶
 speichert Text und Schritte, übersetzt die Schritte (Fehler stehen unterstrichen im Schritt) und startet den Lauf.
 

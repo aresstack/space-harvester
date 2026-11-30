@@ -35,15 +35,17 @@ import javax.swing.SwingUtilities;
 final class GherkinCode extends JPanel {
 
     /** What a line without a step is told, underlined and on the plate (as the run reports it). */
-    static final String NOT_DONE = "Noch nicht umgesetzt: Zu dieser Zeile gibt es keinen Schritt.";
+    static final String NOT_DONE = com.aresstack.spaceharvester.provingground.run.ProjectRunner.NOT_IMPLEMENTED;
     static final String WRITE_STEP = "Schritt anlegen";
-    static final String BUILT_IN = "Diese Zeile spielt den aufgenommenen Testfall ab; sie braucht keinen eigenen "
+    static final String BUILT_IN = "Diese Zeile spielt einen aufgenommenen Testfall ab und braucht keinen eigenen "
             + "Java-Code.";
-    static final String NO_STEP_LINE = "Schreibmarke in eine Schrittzeile setzen (Angenommen, Wenn, Dann, Und, Aber), "
-            + "um ihren Java-Code zu sehen.";
+    static final String NO_STEP_LINE = "Setz die Schreibmarke in eine Schrittzeile (Angenommen, Wenn, Dann, Und, "
+            + "Aber), dann siehst du ihren Java-Code.";
 
-    /** How much of the height the Gherkin text gets at first; the step below the rest. */
+    /** How much of the height the Gherkin text gets at first; the step below the rest (UX 30.11.2026). */
     private static final double FEATURE_SHARE = 0.5;
+    /** Where the share the user dragged to is remembered. */
+    static final String FEATURE_SHARE_KEY = "provingGround.featureShare";
 
     private final Executor io;
     private final Consumer<String> told;
@@ -58,6 +60,7 @@ final class GherkinCode extends JPanel {
     private StepIndex index = new StepIndex(List.of());
     private String shownClass;
     private boolean marking;
+    private final RememberedShare share;
 
     /**
      * @param told gets a sentence for the status line (a step written, a file not written)
@@ -90,6 +93,7 @@ final class GherkinCode extends JPanel {
         split.setContinuousLayout(true);
         ComicDivider.install(split, Comic.PALETTE);
         add(split, BorderLayout.CENTER);
+        share = new RememberedShare(split, FEATURE_SHARE_KEY, FEATURE_SHARE);
     }
 
     /** Shows the Gherkin test case {@code entry} of the project in {@code base} with the project's steps. */
@@ -105,6 +109,7 @@ final class GherkinCode extends JPanel {
         feature.editor().onCaretLine(line -> lineChosen());
         markUndefined();
         lineChosen();
+        share.restore();
     }
 
     void clear() {
@@ -128,6 +133,10 @@ final class GherkinCode extends JPanel {
 
     DocumentEditor featureEditor() {
         return feature.editor();
+    }
+
+    DocumentEditor stepEditor() {
+        return step.editor();
     }
 
     MessagePlate plate() {
@@ -225,8 +234,7 @@ final class GherkinCode extends JPanel {
         if (!simple.equals(shownClass)) {
             showClass(simple, definition.get().line());
         } else {
-            step.goToLine(definition.get().line());
-            feature.editor().focusText();
+            step.showLine(definition.get().line());
         }
     }
 
@@ -265,10 +273,7 @@ final class GherkinCode extends JPanel {
         String location = ProjectFile.STEPS_FOLDER + "/" + simple + ".java";
         step.show(location, simple + ".java", steps.get(simple), true,
                 (where, edited) -> ProjectFile.writeStep(folder, simple, edited), null);
-        step.goToLine(line);
-        if (feature.shown()) {
-            feature.editor().focusText();
-        }
+        step.showLine(line);
     }
 
     private void saveStep() {

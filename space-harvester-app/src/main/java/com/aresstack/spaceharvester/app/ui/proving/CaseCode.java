@@ -38,6 +38,8 @@ final class CaseCode extends JPanel {
 
     private final Store store = new Store();
     private Runnable onEdit = () -> { };
+    /** The line to jump to once the text is loaded (0 = none). */
+    private int pendingLine;
     private final EditorSessions sessions;
     private EditorSession session;
     private DocumentEditor editor;
@@ -70,6 +72,15 @@ final class CaseCode extends JPanel {
         editor = new DocumentEditor(session);
         editor.codeOnly();
         editor.onTextEdited(() -> onEdit.run());
+        DocumentEditor loaded = editor;
+        editor.onFilled(() -> {
+            if (pendingLine > 0) {
+                // the text came in after the jump was asked for (the editor loads in the background)
+                int line = pendingLine;
+                pendingLine = 0;
+                loaded.goToLine(line, false);
+            }
+        });
         add(editor, BorderLayout.CENTER);
         revalidate();
         repaint();
@@ -77,6 +88,7 @@ final class CaseCode extends JPanel {
 
     /** Removes the code (no test case shown). */
     void clear() {
+        pendingLine = 0;
         if (session != null) {
             session.unobserve(watch);
             sessions.close(session);
@@ -128,6 +140,17 @@ final class CaseCode extends JPanel {
     void goToLine(int line) {
         if (editor != null && line > 0) {
             editor.goToLine(line);
+        }
+    }
+
+    /** Shows {@code line} (from 1) with the caret on it, without taking the focus; waits for the text if needed. */
+    void showLine(int line) {
+        if (editor != null && line > 0) {
+            if (!editor.filled()) {
+                pendingLine = line; // still loading: jump as soon as the text is there
+            } else {
+                editor.goToLine(line, false);
+            }
         }
     }
 

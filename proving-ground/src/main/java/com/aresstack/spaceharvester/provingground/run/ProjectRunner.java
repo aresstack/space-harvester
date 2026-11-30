@@ -83,7 +83,7 @@ public final class ProjectRunner {
     private final TestPlayer player = new TestPlayer();
 
     /** The error of a line of a Gherkin test case without a step (ADR 0050, section 4). */
-    public static final String NOT_IMPLEMENTED = "Noch nicht umgesetzt: Zu dieser Zeile gibt es keinen Schritt";
+    public static final String NOT_IMPLEMENTED = "Noch nicht umgesetzt: Zu dieser Zeile gibt es noch keinen Schritt.";
 
     /** Runs the project in {@code directory} (its test case files), with users' access data from {@code credentials}. */
     public ProjectRunResult run(TestProject project, Path directory, ContextFactory contexts, Credentials credentials,
