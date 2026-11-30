@@ -4,6 +4,7 @@ import com.aresstack.enterpriseai.ui.comic.control.ComicSplitPane;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.event.HierarchyEvent;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
@@ -14,12 +15,15 @@ public final class LeftSidebarPane extends ComicSplitPane {
     /** Ob die Leiste über ihren Knopf zugeklappt wurde (nicht von einer Perspektive ohne Leiste weggenommen). */
     private boolean hiddenByUser;
 
-    public LeftSidebarPane(Component sidebar, Component content, int width) {
-        this(sidebar, content, 200, 1200, width);
-    }
+    /** Schmaler lässt sich eine Leiste nicht ziehen. Eine Höchstbreite gibt es nicht (Angelo 30.11.2026). */
+    public static final int MIN_WIDTH = 200;
 
-    public LeftSidebarPane(Component sidebar, Component content, int min, int max, int width) {
-        super(stacked(sidebar), content, min, max, Comic.PALETTE);
+    /**
+     * Die Leiste lässt sich beliebig breit ziehen; nur die Arbeitsfläche daneben behält ihre kleinste Breite
+     * {@link Comic#WORKSPACE_MIN_WIDTH}, damit sie nie verschwindet.
+     */
+    public LeftSidebarPane(Component sidebar, Component content, int width) {
+        super(stacked(sidebar), keepWorkspace(content), MIN_WIDTH, Comic.PALETTE);
         stack = (AreaStack) getLeftComponent();
         primary = sidebar instanceof AreaStack ? null : sidebar;
         setBackground(Comic.SURFACE);
@@ -36,6 +40,14 @@ public final class LeftSidebarPane extends ComicSplitPane {
      * Jede Leiste kann neben ihrem eigentlichen Inhalt weitere Bereiche tragen (Angelo 28.11.2026: Kugeln stehen in
      * jeder Perspektive an beiden Rändern): Ihr Inhalt steht deshalb in einem {@link AreaStack}, zunächst allein.
      */
+    private static Component keepWorkspace(Component content) {
+        Dimension minimum = content.getMinimumSize();
+        if (minimum.width < Comic.WORKSPACE_MIN_WIDTH) {
+            content.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
+        }
+        return content;
+    }
+
     private static AreaStack stacked(Component sidebar) {
         if (sidebar instanceof AreaStack given) {
             return given;

@@ -57,7 +57,7 @@ final class OneNotePreviewPanel extends JPanel {
         JScrollPane document = Comic.scroll(text);
         document.getViewport().setBackground(AppColors.of("comic.fieldBg"));
         if (preview.hasPageBoundaries()) {
-            ComicSplitPane split = new ComicSplitPane(Comic.scroll(sections), document, 140, 360, Comic.PALETTE);
+            ComicSplitPane split = new ComicSplitPane(Comic.scroll(sections), document, 140, Comic.PALETTE);
             split.setBackground(Comic.SURFACE);
             split.setPreferredLeftWidth(200);
             add(split, BorderLayout.CENTER);

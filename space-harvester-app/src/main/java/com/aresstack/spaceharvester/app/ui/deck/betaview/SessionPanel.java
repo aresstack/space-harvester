@@ -79,7 +79,7 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
         split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(side,
                 com.aresstack.spaceharvester.app.ui.deck.DeckBars.withFind(documents),
                 Math.max(380, search.headerWidth())).withDividerToggle();
-        documents.setMinimumSize(new java.awt.Dimension(320, 0));
+        documents.setMinimumSize(new java.awt.Dimension(com.aresstack.spaceharvester.app.ui.Comic.WORKSPACE_MIN_WIDTH, 0));
         add(split, BorderLayout.CENTER);
         stateChanged();
     }

@@ -18,8 +18,10 @@ import java.beans.PropertyChangeListener;
  * A horizontal split pane that hides the standard look-and-feel splitter behind the comic design
  * language: a quiet divider with a dark ink line and a small yellow grip pill. It OWNS the left
  * side's width policy — the left component may be collapsed to zero (divider disappears entirely)
- * or opened at a remembered width that is always clamped into {@code [minLeftWidth, maxLeftWidth]},
- * including while the user drags the divider.
+ * or opened at a remembered width of at least {@code minLeftWidth}. There is no artificial upper bound:
+ * the user may drag the left side as wide as the right side's minimum size allows. A remembered width
+ * that no longer fits (smaller window) is shown narrower without being forgotten, so the right side
+ * never shrinks below its minimum, and the left side grows back once there is room again.
  *
  * <p>The pane deliberately zeroes the left component's minimum size: without that, a collapse to
  * width 0 would fight the component's own layout minimum.</p>
@@ -34,29 +36,25 @@ public class ComicSplitPane extends JSplitPane {
     private static final int DIVIDER_THICKNESS = 7;
 
     private final int minLeftWidth;
-    private final int maxLeftWidth;
     private final ComicPalette palette;
     private boolean leftCollapsed;
     private boolean adjusting;
     private int preferredLeftWidth;
     private LeftWidthListener leftWidthListener;
 
-    public ComicSplitPane(Component left, Component right, int minLeftWidth, int maxLeftWidth) {
-        this(left, right, minLeftWidth, maxLeftWidth, ComicPalette.defaultPalette());
+    public ComicSplitPane(Component left, Component right, int minLeftWidth) {
+        this(left, right, minLeftWidth, ComicPalette.defaultPalette());
     }
 
-    public ComicSplitPane(Component left, Component right, int minLeftWidth, int maxLeftWidth,
-                          ComicPalette palette) {
+    public ComicSplitPane(Component left, Component right, int minLeftWidth, ComicPalette palette) {
         super(HORIZONTAL_SPLIT, true, left, right);
-        if (minLeftWidth <= 0 || maxLeftWidth < minLeftWidth) {
-            throw new IllegalArgumentException(
-                    "invalid width bounds: " + minLeftWidth + ".." + maxLeftWidth);
+        if (minLeftWidth <= 0) {
+            throw new IllegalArgumentException("invalid minimum width: " + minLeftWidth);
         }
         if (palette == null) {
             throw new IllegalArgumentException("palette must not be null");
         }
         this.minLeftWidth = minLeftWidth;
-        this.maxLeftWidth = maxLeftWidth;
         this.palette = palette;
         this.preferredLeftWidth = minLeftWidth;
         left.setMinimumSize(new Dimension(0, 0));
@@ -87,7 +85,7 @@ public class ComicSplitPane extends JSplitPane {
         }
     }
 
-    /** Re-open the left side at the remembered (clamped) width and bring the divider back. */
+    /** Re-open the left side at the remembered width and bring the divider back. */
     public void openLeft() {
         leftCollapsed = false;
         adjusting = true;
@@ -103,7 +101,7 @@ public class ComicSplitPane extends JSplitPane {
         return leftCollapsed;
     }
 
-    /** The width the left side opens at — updated by every user drag, clamped into the bounds. */
+    /** The width the left side opens at — updated by every user drag, never below the minimum. */
     public int getPreferredLeftWidth() {
         return preferredLeftWidth;
     }
@@ -129,11 +127,28 @@ public class ComicSplitPane extends JSplitPane {
         return minLeftWidth;
     }
 
-    public int getMaxLeftWidth() {
-        return maxLeftWidth;
+    /**
+     * Shows the remembered width as far as the right side's minimum size allows. Swing itself only keeps a
+     * DRAGGED divider inside the minimum sizes; a remembered or programmatic location beyond them would push the
+     * right side out of view. The remembered width stays untouched, so a larger window shows it again.
+     */
+    @Override
+    public void doLayout() {
+        if (!leftCollapsed && getWidth() > 0 && getDividerSize() > 0) {
+            int fitting = Math.max(minLeftWidth, Math.min(preferredLeftWidth, getMaximumDividerLocation()));
+            if (fitting != getDividerLocation()) {
+                adjusting = true;
+                try {
+                    setDividerLocation(fitting);
+                } finally {
+                    adjusting = false;
+                }
+            }
+        }
+        super.doLayout();
     }
 
-    /** Every user-driven divider move funnels through here: clamp, remember, notify. */
+    /** Every user-driven divider move funnels through here: keep the minimum, remember, notify. */
     private void onDividerMoved(int location) {
         if (adjusting || leftCollapsed) {
             return;
@@ -154,7 +169,7 @@ public class ComicSplitPane extends JSplitPane {
     }
 
     private int clampLeftWidth(int width) {
-        return Math.max(minLeftWidth, Math.min(maxLeftWidth, width));
+        return Math.max(minLeftWidth, width);
     }
 
     private void installComicDivider() {
