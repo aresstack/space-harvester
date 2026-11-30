@@ -45,7 +45,7 @@ public final class PasswordDialogs {
     public static final String KEEP_TITLE = "Neues Passwort";
     public static final String NOT_SAVED = "Nicht in KeePass gespeichert: ";
     public static final String KEPT = "Das neue Passwort bleibt hier, bis du schließt.";
-    public static final String NOT_SAVED_AFTER_NO = "Nicht in KeePass gespeichert, weil du Nein gesagt hast.";
+    public static final String NOT_SAVED_AFTER_NO = "Nicht in KeePass gespeichert, weil du Nein gewählt hast.";
     public static final String RETRY = "Erneut speichern";
     public static final String SAVE_ANYWAY = "Doch in KeePass speichern";
     public static final String CLOSE = "Schließen";
@@ -212,15 +212,34 @@ public final class PasswordDialogs {
         return result[0];
     }
 
-    /** Schaltet {@code button} jetzt aus und nach {@code seconds} an; die zurückgegebene Uhr läuft schon. */
+    /**
+     * Schaltet {@code button} jetzt aus und nach {@code seconds} an; solange zählt er im Text herunter („Ja (3)“,
+     * „Ja (2)“ …), damit man sieht, warum er aus ist (UX 30.11.2026). Die zurückgegebene Uhr läuft schon.
+     */
     static Timer delayed(ComposerButton button, int seconds) {
-        button.setEnabled(seconds <= 0);
-        Timer release = new Timer(Math.max(0, seconds) * MILLIS_PER_SECOND, e -> button.setEnabled(true));
-        release.setRepeats(false);
-        if (seconds > 0) {
-            release.start();
+        String text = button.getText();
+        int[] left = {Math.max(0, seconds)};
+        button.setEnabled(left[0] == 0);
+        button.setText(left[0] == 0 ? text : counting(text, left[0]));
+        Timer tick = new Timer(MILLIS_PER_SECOND, null);
+        tick.addActionListener(e -> {
+            left[0]--;
+            if (left[0] <= 0) {
+                tick.stop();
+                button.setText(text);
+                button.setEnabled(true);
+            } else {
+                button.setText(counting(text, left[0]));
+            }
+        });
+        if (left[0] > 0) {
+            tick.start();
         }
-        return release;
+        return tick;
+    }
+
+    static String counting(String text, int seconds) {
+        return text + " (" + seconds + ")";
     }
 
     /**
@@ -267,7 +286,13 @@ public final class PasswordDialogs {
             copy.setToolTipText(COPY_TIP);
             copy.addActionListener(e -> Toolkit.getDefaultToolkit().getSystemClipboard()
                     .setContents(new StringSelection(new String(shown.getPassword())), null));
-            reason(reason == null ? NOT_SAVED_AFTER_NO : NOT_SAVED + reason);
+            if (reason == null) {
+                // kein Fehler: normale Schriftfarbe; rot nur der Schreibfehler in KeePass (UX 30.11.2026)
+                reasonLine.setText(NOT_SAVED_AFTER_NO);
+                reasonLine.setForeground(Comic.TEXT);
+            } else {
+                reason(NOT_SAVED + reason);
+            }
             save.addActionListener(e -> {
                 save.setEnabled(false);
                 char[] value = shown.getPassword();

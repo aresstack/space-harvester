@@ -91,7 +91,10 @@ class PasswordRulesTest {
         PasswordChange change = PasswordChange.NONE.withPath("konto/passwort");
         assertEquals("https://obst.example:8443/konto/passwort", change.address("https://obst.example:8443/start?x=1"));
         assertEquals(PasswordChange.NO_PAGE, PasswordChange.NONE.missing());
-        assertEquals(PasswordChange.NO_FIELDS, change.missing());
+        assertEquals("Es fehlt: Feld neues Passwort, Feld Wiederholung, Knopf Absenden (Erweitert > Passwortwechsel).",
+                change.missing());
+        assertEquals("Es fehlt: Feld neues Passwort, Feld Wiederholung (Erweitert > Passwortwechsel).",
+                change.withFields("", "", "", "#ok").missing(), "nur die fehlenden");
         assertEquals(null, change.withFields("", "#neu", "#wdh", "#ok").missing());
     }
 }

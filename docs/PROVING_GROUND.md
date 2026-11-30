@@ -451,7 +451,7 @@ Der Knopf mit Schlüssel und Kreispfeil im Kopf „Rollen“ des Reiters „Webs
    verletzt ist oder die Wiederholung nicht passt. Findet der Vorschlag nach der eingestellten Zahl Versuche nichts,
    sagt der Dialog das, statt still ein schwächeres Passwort zu nehmen.
 5. Neues Passwort und Wiederholung eintragen, absenden.
-6. Rückfrage „Hat die Webseite das neue Passwort angenommen?“; „Ja“ wird erst nach der eingestellten Zeit bedienbar
+6. Rückfrage „Hat die Webseite das neue Passwort angenommen?“; „Ja“ zählt herunter („Ja (3)“ …) und wird erst nach der eingestellten Zeit bedienbar
    (WD4J: drei Sekunden).
 7. Nur bei Ja ändert `KeePassLink.changePassword` im KeePass-Eintrag das Passwort; Benutzer, URL und weitere Felder
    bleiben. Laufende Tests lesen KeePass bei jeder Anmeldung neu (`KeePassTestCredentials`) und nehmen ab dann das neue.

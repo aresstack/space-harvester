@@ -60,13 +60,21 @@ class PasswordDialogsTest {
     void yesWaitsTheSecondsOfTheSettings() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             com.aresstack.enterpriseai.ui.comic.control.ComposerButton yes = Comic.primary(Dialogs.YES, null);
-            Timer release = PasswordDialogs.delayed(yes, 5);
+            Timer release = PasswordDialogs.delayed(yes, 2);
             assertThat(yes.isEnabled()).isFalse();
+            assertThat(yes.getText()).isEqualTo(Dialogs.YES + " (2)");
             assertThat(release.isRunning()).isTrue();
-            assertThat(release.getInitialDelay()).isEqualTo(5000);
-            release.stop();
+            // eine Sekunde: zählt herunter
+            release.getActionListeners()[0].actionPerformed(null);
+            assertThat(yes.getText()).isEqualTo(Dialogs.YES + " (1)");
+            assertThat(yes.isEnabled()).isFalse();
+            release.getActionListeners()[0].actionPerformed(null);
+            assertThat(yes.getText()).isEqualTo(Dialogs.YES);
+            assertThat(yes.isEnabled()).isTrue();
+            assertThat(release.isRunning()).isFalse();
             Timer none = PasswordDialogs.delayed(yes, 0);
             assertThat(yes.isEnabled()).isTrue();
+            assertThat(yes.getText()).isEqualTo(Dialogs.YES);
             assertThat(none.isRunning()).isFalse();
         });
     }
@@ -88,6 +96,7 @@ class PasswordDialogsTest {
             assertThat(keeper[0].save.getText()).isEqualTo(PasswordDialogs.RETRY);
             assertThat(keeper[0].reasonLine.getText()).isEqualTo(PasswordDialogs.NOT_SAVED + "KeePass antwortet nicht");
             assertThat(keeper[0].shown.isEditable()).isFalse();
+            assertThat(keeper[0].reasonLine.getForeground()).isEqualTo(Comic.RED);
             keeper[0].save.doClick();
         });
         waitUntil(() -> tries.get() == 1 && keeper[0].save.isEnabled());
@@ -107,6 +116,7 @@ class PasswordDialogsTest {
             PasswordDialogs.Keeper keeper = new PasswordDialogs.Keeper("Qx7#Wv9+", null, password -> { }, () -> { });
             assertThat(keeper.save.getText()).isEqualTo(PasswordDialogs.SAVE_ANYWAY);
             assertThat(keeper.reasonLine.getText()).isEqualTo(PasswordDialogs.NOT_SAVED_AFTER_NO);
+            assertThat(keeper.reasonLine.getForeground()).as("kein Fehler, nicht rot").isEqualTo(Comic.TEXT);
             assertThat(new String(keeper.shown.getPassword())).isEqualTo("Qx7#Wv9+");
         });
     }

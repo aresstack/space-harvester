@@ -302,14 +302,14 @@ public final class WebsiteEditor extends JPanel {
                 GridBagConstraints.NONE, new Insets(SECTION_GAP, 0, GAP, 0), 0, 0));
         advancedContent.add(changeHeading);
         row++;
-        row = line(row, "Pfad der Wechselseite", changePath, "Pfad der Seite, auf der die Webseite das Passwort ändert; "
+        row = line(row, PasswordChange.PATH_LABEL, changePath, "Pfad der Seite, auf der die Webseite das Passwort ändert; "
                 + "der Rechner kommt aus dem URL-Feld des KeePass-Eintrags; leer = kein Passwortwechsel");
-        row = line(row, "Feld aktuelles Passwort", currentField, "Playwright-Selektor; leer = die Seite fragt das "
+        row = line(row, PasswordChange.CURRENT_FIELD_LABEL, currentField, "Playwright-Selektor; leer = die Seite fragt das "
                 + "aktuelle Passwort nicht");
-        row = line(row, "Feld neues Passwort", newField, "Playwright-Selektor");
-        row = line(row, "Feld Wiederholung", repeatField, "Playwright-Selektor des Felds, das das neue Passwort "
+        row = line(row, PasswordChange.NEW_FIELD_LABEL, newField, "Playwright-Selektor");
+        row = line(row, PasswordChange.REPEAT_FIELD_LABEL, repeatField, "Playwright-Selektor des Felds, das das neue Passwort "
                 + "wiederholt");
-        row = line(row, "Knopf Absenden", changeSubmit, "Playwright-Selektor");
+        row = line(row, PasswordChange.SUBMIT_LABEL, changeSubmit, "Playwright-Selektor");
         row = line(row, "Länge", inline(length, null), "Genau so viele Zeichen; Vorgabe "
                 + PasswordRules.DEFAULT_LENGTH);
         row = line(row, "Erlaubte Zeichen", allowed, "Aus diesen Zeichen besteht ein Passwort; Vorgabe aus WD4J");
