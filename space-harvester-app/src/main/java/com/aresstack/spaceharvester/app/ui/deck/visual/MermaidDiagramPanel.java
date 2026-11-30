@@ -1334,8 +1334,11 @@ public class MermaidDiagramPanel extends JPanel {
 
             @Override
             protected void done() {
-                if (generation != renderGeneration || tiledMode) {
-                    return; // inzwischen ein anderes Diagramm
+                // Inzwischen ein anderes Diagramm oder eine neue Fassung: Startete das Neu-Rastern erst, während die
+                // neue Fassung schon gerendert wurde (Strg+Rad kurz vorher), trägt es dieselbe Generation, rastert aber
+                // noch das alte SVG; es überschriebe Bild und Maßstab der neuen Fassung.
+                if (generation != renderGeneration || tiledMode || !currentSvg.equals(svg)) {
+                    return;
                 }
                 try {
                     BufferedImage newImage = get();
