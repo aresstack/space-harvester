@@ -87,14 +87,33 @@ public final class QuoteOverlayButton extends JButton {
      * Chat-Eingabe, Angelo 30.11.2026) genauso aussehen.
      */
     public static void paintPill(Graphics graphics, int width, int height, Color fill) {
+        paintPill(graphics, width, height, fill, false);
+    }
+
+    /**
+     * Wie {@link #paintPill(Graphics, int, int, Color)}; {@code dashed} zieht den Rand gestrichelt in der Schriftfarbe,
+     * etwa für einen Anhang, der automatisch dazukam (die aktuelle Seite).
+     */
+    public static void paintPill(Graphics graphics, int width, int height, Color fill, boolean dashed) {
         Graphics2D g2 = ResearchUiPainter.prepare(graphics);
         try {
             ResearchUiPainter.fillRound(g2, 0, 0, width, height, RADIUS, fill);
-            ResearchUiPainter.strokeRound(g2, 0, 0, width, height, RADIUS, ResearchUiPalette.BORDER_DARK);
+            if (dashed) {
+                g2.setColor(ResearchUiPalette.TEXT_PRIMARY);
+                g2.setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
+                        java.awt.BasicStroke.JOIN_ROUND, 1f, DASH, 0f));
+                g2.draw(new java.awt.geom.RoundRectangle2D.Float(0.5f, 0.5f, width - 1f, height - 1f,
+                        RADIUS * 2f, RADIUS * 2f));
+            } else {
+                ResearchUiPainter.strokeRound(g2, 0, 0, width, height, RADIUS, ResearchUiPalette.BORDER_DARK);
+            }
         } finally {
             g2.dispose();
         }
     }
+
+    /** Strich und Lücke des gestrichelten Rands in Pixeln. */
+    private static final float[] DASH = {3f, 3f};
 
     /** Die Schrift der Pille, aus der Grundschrift {@code base} abgeleitet. */
     public static Font pillFont(Font base) {
