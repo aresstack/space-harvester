@@ -77,6 +77,9 @@ public final class Explorer {
     private static final String SEARCHING = "Wissensquellen werden durchsucht …";
     private static final String MORE_HINT = " · weitere vorhanden, Titel genauer eingeben";
     static final String MORE = "Weitere laden …";
+    /** Kettenschalter neben dem Fadenkreuz: Schlüssel im Application State und Tooltip. */
+    static final String FOLLOW_READER_KEY = "explorer.followReader";
+    static final String FOLLOW_READER_TIP = "Mit Leseansicht verknüpfen: Baum klappt zur geöffneten Seite auf";
     private static final String TREE = "tree";
     private static final String MATCHES = "matches";
     private static final String FAVORITES = "favorites";
@@ -609,6 +612,12 @@ public final class Explorer {
     private final JLabel note = Comic.muted(" ");
     private final IconButton collapseAll = new IconButton(Glyph.COLLAPSE_ALL, "Alles zuklappen");
     private final IconButton showCurrent = new IconButton(Glyph.CROSSHAIR, "Aktuelles Dokument im Baum zeigen");
+    /**
+     * Rechts neben dem Fadenkreuz (Angelo 30.11.2026): eingeschaltet klappt der Baum beim Öffnen einer Seite und beim
+     * Reiterwechsel selbst zur Seite auf (bisheriges Verhalten, Standard); ausgeschaltet nur über das Fadenkreuz.
+     * Gemerkt im Application State.
+     */
+    private final IconButton followReader = new IconButton(Glyph.LINK, FOLLOW_READER_TIP);
     /** Unten unter „Artefakte“: nach Art gruppieren (Angelo 27.11.2026), global gemerkt. */
     private final IconButton groupByKind = new IconButton(Glyph.TABLE, ArtifactList.GROUP_BY_KIND);
     /** Ob die Hälfte „Favoriten“ gilt: nur die Favoriten als Liste mit Pfad; bleibt unter „Artefakte“ gemerkt. */
@@ -1048,6 +1057,8 @@ public final class Explorer {
         collapseAll.addActionListener(e -> collapseAll());
         showCurrent.setEnabled(false);
         showCurrent.addActionListener(e -> showCurrent());
+        followReader.setSelected(followsReader());
+        followReader.addActionListener(e -> followsReader(!followsReader()));
         // Hinweise nur beim Titelfilter und bei Fehlern; die Anzahl der Wissensquellen sieht man im Baum.
         panes.get(ARTIFACTS_TAB).wanted(false);
         groupByKind.setSelected(artifacts.grouped());
@@ -1061,7 +1072,7 @@ public final class Explorer {
         // Dieselbe Leiste wie unter der Arbeitsfläche und unter den Aufträgen (Angelo 27.11.2026): links die Lupe
         // (markiert Titel im Baum), mittig die Aktionen, rechts das Bestandszeichen und in der Ecke die Hilfe.
         footBar = new FindBar(() -> deck);
-        for (JComponent tool : new JComponent[] {collapseAll, showCurrent, favorites.newFolderButton(),
+        for (JComponent tool : new JComponent[] {collapseAll, showCurrent, followReader, favorites.newFolderButton(),
                 groupByKind}) {
             toolRow.add(tool);
         }
@@ -1086,6 +1097,25 @@ public final class Explorer {
     public void currentPage(PageNavigation.Position position) {
         this.current = position;
         showCurrent.setEnabled(position != null);
+    }
+
+    /**
+     * Ob der Baum der Leseansicht folgt (Kettenschalter): beim Öffnen einer Seite und beim Reiterwechsel selbst
+     * aufklappen. Standard eingeschaltet, wie bisher.
+     */
+    public boolean followsReader() {
+        return AppState.shared().getBoolean(FOLLOW_READER_KEY, true);
+    }
+
+    /** Schaltet das Mitführen des Baums und merkt es für die ganze App. */
+    void followsReader(boolean follow) {
+        AppState.shared().put(FOLLOW_READER_KEY, follow);
+        followReader.setSelected(follow);
+    }
+
+    /** Für Tests: der Kettenschalter. */
+    IconButton followReaderButton() {
+        return followReader;
     }
 
     /** Klappt alle Knoten zu; die Wissensquellen bleiben sichtbar. */
@@ -2872,7 +2902,7 @@ public final class Explorer {
         if (!shown) {
             onlyFavorites = FAVORITES_TAB.equals(tab);
         }
-        for (JComponent part : new JComponent[] {selectAll, collapseAll, showCurrent}) {
+        for (JComponent part : new JComponent[] {selectAll, collapseAll, showCurrent, followReader}) {
             part.setVisible(!shown);
         }
         // „Alles aktualisieren“ gehört zum Baum der Wissensquellen, nicht zu Favoriten oder Artefakten.

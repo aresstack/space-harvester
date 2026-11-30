@@ -76,6 +76,59 @@ class ExplorerTest {
         });
     }
 
+    /**
+     * Kettenschalter rechts neben dem Fadenkreuz (Angelo 30.11.2026): Standard eingeschaltet wie bisher, der Klick
+     * schaltet um, der Zustand steht im Application State und gilt auch für einen neu gebauten Explorer (Neustart).
+     */
+    @Test
+    void chainToggleNextToTheCrosshairIsRememberedInTheApplicationState() throws Exception {
+        Path files = Files.createDirectories(home.resolve("files"));
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                space-harvester:
+                  sources:
+                    - id: files
+                      type: files
+                      options:
+                        directory: %s
+                """.formatted(home.resolve("data"), files));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+
+        AppState.shared().put(Explorer.FOLLOW_READER_KEY, (String) null);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                Explorer explorer = new Explorer(context);
+                IconButton chain = explorer.followReaderButton();
+                assertThat(explorer.followsReader()).as("Standard wie bisher: der Baum folgt").isTrue();
+                assertThat(chain.isSelected()).isTrue();
+                assertThat(chain.getToolTipText()).isEqualTo(Explorer.FOLLOW_READER_TIP);
+                java.awt.Container row = explorer.showCurrentButton().getParent();
+                assertThat(chain.getParent()).as("in derselben Leiste wie das Fadenkreuz").isSameAs(row);
+                assertThat(java.util.Arrays.asList(row.getComponents()).indexOf(chain))
+                        .as("rechts neben dem Fadenkreuz")
+                        .isEqualTo(java.util.Arrays.asList(row.getComponents()).indexOf(explorer.showCurrentButton()) + 1);
+
+                chain.doClick();
+                assertThat(explorer.followsReader()).isFalse();
+                assertThat(chain.isSelected()).isFalse();
+                assertThat(AppState.shared().getBoolean(Explorer.FOLLOW_READER_KEY, true)).isFalse();
+
+                Explorer restarted = new Explorer(context);
+                assertThat(restarted.followsReader()).as("nach dem Neustart").isFalse();
+                assertThat(restarted.followReaderButton().isSelected()).isFalse();
+                restarted.followReaderButton().doClick();
+                assertThat(restarted.followsReader()).isTrue();
+            });
+        } finally {
+            AppState.shared().put(Explorer.FOLLOW_READER_KEY, (String) null);
+        }
+    }
+
     @Test
     void nodeKindControlsIconsWithoutInspectingTheSourceType() throws Exception {
         Path config = home.resolve("app.yml");
