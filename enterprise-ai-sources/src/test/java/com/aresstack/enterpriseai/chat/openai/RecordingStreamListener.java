@@ -31,6 +31,11 @@ final class RecordingStreamListener implements ChatStreamListener {
     }
 
     @Override
+    public synchronized void onReasoningDelta(String text) {
+        events.add("reasoning:" + text);
+    }
+
+    @Override
     public synchronized void onComplete(ChatResponse completed) {
         response = completed;
         events.add("complete");

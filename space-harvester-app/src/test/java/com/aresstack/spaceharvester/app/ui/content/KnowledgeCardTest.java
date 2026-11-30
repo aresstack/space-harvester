@@ -63,36 +63,6 @@ class KnowledgeCardTest {
         card.idle();
         assertThat(card.body()).isEmpty();
     }
-
-    /** UX 30.11.2026: Der Titel der gelben Blase wird nie abgeschnitten; die Blase ist mindestens so breit wie er. */
-    @Test
-    void theBubbleIsAtLeastAsWideAsItsTitle() throws Exception {
-        int[] widths = new int[2];
-        javax.swing.SwingUtilities.invokeAndWait(() -> {
-            AgentActivityBubblePanel bubble = new AgentActivityBubblePanel(BubbleSide.LEFT,
-                    BubblePalette.windowsPhoneInspired(), KnowledgeCard.KNOWLEDGE_TITLE, "Liest ‚a‘");
-            bubble.setHeaderTimestamp(System.currentTimeMillis());
-            javax.swing.JLabel probe = new javax.swing.JLabel(KnowledgeCard.KNOWLEDGE_TITLE);
-            probe.setFont(titleFont(bubble));
-            widths[0] = bubble.getPreferredSize().width;
-            widths[1] = probe.getPreferredSize().width;
-            bubble.stopAnimation();
-        });
-        assertThat(widths[0]).as("Wunschbreite der Blase ≥ Breite des Titels").isGreaterThanOrEqualTo(widths[1]);
-    }
-
-    private static java.awt.Font titleFont(java.awt.Container container) {
-        for (java.awt.Component child : container.getComponents()) {
-            if (child instanceof javax.swing.JLabel label && KnowledgeCard.KNOWLEDGE_TITLE.equals(label.getText())) {
-                return label.getFont();
-            }
-            if (child instanceof java.awt.Container inner) {
-                java.awt.Font found = titleFont(inner);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
+    // Dass der Titel der gelben Blase nie abgeschnitten wird, auch bei 125/150/200 %, prüft ActivityBubbleTitleTest in
+    // comic-controls nach dem Auslegen gegen die gezeichnete Breite (UX 30.11.2026).
 }

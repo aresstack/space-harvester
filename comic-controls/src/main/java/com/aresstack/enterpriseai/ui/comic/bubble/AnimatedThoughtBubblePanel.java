@@ -20,6 +20,7 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.font.FontRenderContext;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
@@ -319,7 +320,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // Exactly as BorderLayout lays out: a VISIBLE south stack costs its gap even while its bar is hidden
         // (height 0). Leaving that gap out once clipped the last text line by those pixels.
         int south = southStack.isVisible() ? southStack.getPreferredSize().height + ROW_GAP : 0;
-        int width = Math.max(reportedContentWidth, titleSize.width)
+        int width = Math.max(reportedContentWidth, titleSize.width + scaledTitleReserve())
                 + (CONTENT_PADDING * 2)
                 + CONNECTOR_SPACE;
         int height = CONTENT_PADDING * 2 + titleSize.height + ROW_GAP + explanationSize.height + south;
@@ -349,10 +350,13 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         setLayout(new BorderLayout(0, ROW_GAP));
         setBorder(createContentBorder());
         headerRow.setOpaque(false);
-        // WEST/EAST instead of a box with glue: the stamp is right-aligned however wide the
-        // transcript really lays this bubble out.
+        // CENTER/EAST instead of a box with glue: the stamp is right-aligned however wide the
+        // transcript really lays this bubble out. The title takes CENTER, not WEST: WEST hands it exactly
+        // its width as measured at scale 1, and drawn on a scaled screen (125 %, 150 %, 200 %) the bold
+        // glyphs come out a few pixels wider and the last letter was clipped. CENTER gives it the whole
+        // header width, which the preferred size keeps wider than the title.
         headerRow.setLayout(new BorderLayout(6, 0));
-        headerRow.add(titleLabel, BorderLayout.WEST);
+        headerRow.add(titleLabel, BorderLayout.CENTER);
         add(headerRow, BorderLayout.NORTH);
         add(explanationArea, BorderLayout.CENTER);
         southStack.setOpaque(false);
@@ -744,10 +748,26 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         return lines;
     }
 
+    /**
+     * How much wider the title may come out on a scaled screen than measured at scale 1. Hinting rounds
+     * every glyph advance to whole pixels at the scale it draws at; the unhinted (fractional) advance is
+     * what scaled drawing approaches, so the difference to the scale-1 width is the room the title needs.
+     */
+    private int scaledTitleReserve() {
+        Font font = titleLabel.getFont();
+        String text = titleLabel.getText();
+        if (font == null || text == null || text.isEmpty()) {
+            return 0;
+        }
+        FontRenderContext unhinted = new FontRenderContext(null, true, true);
+        int scaled = (int) Math.ceil(font.getStringBounds(text, unhinted).getWidth());
+        return Math.max(0, scaled - titleLabel.getFontMetrics(font).stringWidth(text));
+    }
+
     private int calculateNaturalTextWidth() {
         FontMetrics explanationMetrics = explanationArea.getFontMetrics(explanationArea.getFont());
         FontMetrics titleMetrics = titleLabel.getFontMetrics(titleLabel.getFont());
-        int maximum = titleMetrics.stringWidth(titleLabel.getText()) + 12;
+        int maximum = titleMetrics.stringWidth(titleLabel.getText()) + scaledTitleReserve() + 12;
         String[] lines = explanationArea.getText().split("\\n", -1);
         for (int index = 0; index < lines.length; index++) {
             maximum = Math.max(maximum, explanationMetrics.stringWidth(lines[index]) + 12);

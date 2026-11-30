@@ -95,6 +95,30 @@ class ChatEndStateTest {
         assertThat(shown[0]).isEqualTo("Sofort da.");
     }
 
+    /**
+     * Was das Modell wirklich denkt (delta.reasoning_content), steht in der Gedankenzeile, nie in der Antwort; die
+     * Zeile bleibt nach der Antwort aufklappbar stehen und schimmert nicht mehr (Angelo 30.11.2026).
+     */
+    @Test
+    void theModelsOwnThoughtsGoToTheThoughtLineNeverIntoTheAnswer() throws Exception {
+        ChatPanel panel = start(stream("{\"choices\":[{\"delta\":{\"reasoning_content\":\"Der Nutzer fragt nach "
+                + "der Giraffe.\"}}]}", content("Akazienblätter.")));
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Akazienblätter.");
+        String[] thought = {null, null};
+        SwingUtilities.invokeAndWait(() -> {
+            for (Component row : panel.transcriptRows()) {
+                if (row instanceof ThoughtLine line) {
+                    thought[0] = line.text();
+                }
+            }
+            List<Component> rows = panel.transcriptRows();
+            thought[1] = ((AssistantMarkdownMessage) rows.get(rows.size() - 1)).view().getMarkdown();
+        });
+        assertThat(thought[0]).isEqualTo("Der Nutzer fragt nach der Giraffe.");
+        assertThat(thought[1]).doesNotContain("Der Nutzer fragt");
+    }
+
     @Test
     void anAnswerAfterTheInternalSearchIsShown() throws Exception {
         assertEndsVisibly((exchange, call) -> {

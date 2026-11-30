@@ -83,7 +83,7 @@ final class ThoughtLine extends JComponent
         boolean first = text.isEmpty();
         text.append(delta);
         if (first) {
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            com.aresstack.spaceharvester.app.ui.controls.Cursors.set(this, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setToolTipText(EXPAND);
         }
         revalidate();

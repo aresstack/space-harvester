@@ -47,6 +47,8 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
     private final Timer holdTimer;
     private int holdTarget;
     private long pressedAt;
+    /** When the press happened according to the mouse event (not when the event was processed); 0 = unknown. */
+    private long pressedWhen;
     private float progress;
     private boolean closedByHold;
 
@@ -84,7 +86,7 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
             @Override
             public void mousePressed(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e) && isEnabled()) {
-                    startHold();
+                    startHold(e.getWhen());
                 }
             }
 
@@ -120,6 +122,16 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
     }
 
     void startHold() {
+        startHold(0L);
+    }
+
+    /**
+     * Starts a hold; {@code when} is the time of the mouse press event. The time held is measured between the press and
+     * release events, so a busy event dispatch thread (events processed late) does not turn a long hold into a short
+     * one that only minimizes.
+     */
+    void startHold(long when) {
+        pressedWhen = when;
         pressedAt = System.currentTimeMillis();
         holdTarget = Math.max(1, holdMillis.getAsInt());
         closedByHold = false;
@@ -152,9 +164,18 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
         }
     }
 
+    /** The release event now being handled came a full hold time after the press event, however late it is handled. */
+    private boolean heldLongEnoughByEventTimes() {
+        java.awt.AWTEvent current = java.awt.EventQueue.getCurrentEvent();
+        return pressedWhen != 0L && holdTarget > 0 && current instanceof MouseEvent
+                && current.getID() == MouseEvent.MOUSE_RELEASED
+                && ((MouseEvent) current).getWhen() - pressedWhen >= holdTarget;
+    }
+
     private void resetHold() {
         holdTimer.stop();
         pressedAt = 0L;
+        pressedWhen = 0L;
         progress = 0f;
         repaint();
     }
@@ -162,6 +183,11 @@ public class ComicWindowHoldCloseButton extends ComicWindowCloseButton {
     private void onClick() {
         if (closedByHold) {
             closedByHold = false;
+            return;
+        }
+        if (heldLongEnoughByEventTimes()) {
+            resetHold();
+            SwingUtilities.invokeLater(closeAction);
             return;
         }
         minimizeAction.run();
