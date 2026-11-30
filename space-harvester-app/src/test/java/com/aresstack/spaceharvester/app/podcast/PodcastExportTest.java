@@ -153,6 +153,109 @@ class PodcastExportTest {
     }
 
     @Test
+    void videoBurnsInTheSubtitlesBelowThePicture() throws Throwable {
+        // Angelo 30.11.2026: „mit Untertiteln, wir zeigen hier immer die Untertitel unten an“.
+        Podcast.Part spoken = new Podcast.Part(0, 0, "Rot", "Rot", tone("a.wav", 24000, 2.0), picture("rot.png",
+                Color.RED), List.of(new Podcast.Line(false, "Was ist neu an der Startseite von Nordlicht?"),
+                new Podcast.Line(true, "Die Kacheln sind übersichtlicher.")));
+        Path with = dir.resolve("Mit.mp4");
+        Path without = dir.resolve("Ohne.mp4");
+
+        run(PodcastExport.task(podcast(spoken), with, PodcastExport.Format.VIDEO,
+                new PodcastVideo.Options(320, 180, 4, true)), new Counting());
+        run(PodcastExport.task(podcast(spoken), without, PodcastExport.Format.VIDEO,
+                new PodcastVideo.Options(320, 180, 4, false)), new Counting());
+
+        BufferedImage subtitled = frame(with, 0.4);
+        BufferedImage plain = frame(without, 0.4);
+        int band = PodcastVideo.Subtitles.band(new PodcastVideo.Options(320, 180, 4, true));
+        assertThat(darkPixels(subtitled, 180 - band, 180)).as("Schrift im Band unten").isGreaterThan(30);
+        assertThat(darkPixels(plain, 180 - band, 180)).as("ohne Untertitel kein Text unten").isZero();
+        // Das Bild bleibt über dem Band zu sehen, nichts wird verdeckt.
+        assertThat(isRed(new Color(subtitled.getRGB(160, (180 - band) / 2)))).isTrue();
+        // Mit dem Ton wechselt der Satz: am Ende steht ein anderer als am Anfang.
+        assertThat(differs(subtitled, frame(with, 1.9), 180 - band)).isTrue();
+    }
+
+    @Test
+    void subtitlesFollowTheSentenceThatIsSpoken() {
+        PodcastVideo.Subtitles subtitles = new PodcastVideo.Subtitles(new PodcastVideo.Options(1280, 720, 1, true));
+        List<Podcast.Line> lines = List.of(new Podcast.Line(false, "Was ist neu?", 0),
+                new Podcast.Line(true, "Die Startseite.", 2000));
+        assertThat(subtitles.lines(lines, 500, 4000)).containsExactly("Was ist neu?");
+        assertThat(subtitles.lines(lines, 3000, 4000)).containsExactly("Die Startseite.");
+        assertThat(subtitles.lines(List.of(), 0, 4000)).isEmpty();
+    }
+
+    @Test
+    void pdfSlidesShowEachPictureWithQuestionAndAnswerBelow() throws Throwable {
+        // Angelo 30.11.2026: oben die Folie, unten der Text; die Stimmen als Frage und Antwort wie eine FAQ.
+        Podcast.Picture red = picture("rot.png", Color.RED);
+        Podcast podcast = podcast(
+                new Podcast.Part(0, 0, "Startseite", "Startseite", null, red, List.of(
+                        new Podcast.Line(false, "Was ist neu an der Startseite?"),
+                        new Podcast.Line(true, "Die Kacheln sind übersichtlicher."))),
+                new Podcast.Part(0, 1, "Startseite", "Glossar", null, red, List.of(
+                        new Podcast.Line(false, "Und das Glossar?"),
+                        new Podcast.Line(true, "Das erreicht man jetzt von jeder Seite."))),
+                new Podcast.Part(1, 0, "Suche", "Suche", null, null, List.of(
+                        new Podcast.Line(true, "Zum Schluss die Suche."))));
+        assertThat(PodcastExport.exportable(podcast, PodcastExport.Format.PDF)).as("Folien brauchen keinen Ton")
+                .isTrue();
+        assertThat(PodcastExport.exportable(podcast, PodcastExport.Format.VIDEO)).isFalse();
+        Path target = dir.resolve("Podcast.pdf");
+
+        run(PodcastExport.task(podcast, target, PodcastExport.Format.PDF, new PodcastVideo.Options(320, 180, 1)),
+                new Counting());
+
+        try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(target.toFile())) {
+            // Dasselbe Bild hintereinander ist eine Folie, wie das Video an ihm nicht wechselt.
+            assertThat(pdf.getNumberOfPages()).isEqualTo(2);
+            String first = new org.apache.pdfbox.text.PDFTextStripper() {{
+                setStartPage(1);
+                setEndPage(1);
+            }}.getText(pdf);
+            assertThat(first).contains("Was ist neu an der Startseite?", "Die Kacheln sind übersichtlicher.",
+                    "Und das Glossar?", "Das erreicht man jetzt von jeder Seite.");
+            assertThat(first.indexOf("Und das Glossar?")).isGreaterThan(first.indexOf("Die Kacheln"));
+        }
+        assertThat(leftovers(dir)).isEmpty();
+    }
+
+    @Test
+    void powerPointPutsQuestionAndAnswerIntoTheNotes() throws Throwable {
+        Podcast podcast = podcast(new Podcast.Part(0, 0, "Startseite", "Startseite", null,
+                picture("rot.png", Color.RED), List.of(new Podcast.Line(false, "Was ist neu?"),
+                new Podcast.Line(true, "Die Startseite."))));
+        Path target = dir.resolve("Podcast.pptx");
+
+        run(PodcastExport.task(podcast, target, PodcastExport.Format.PPTX, new PodcastVideo.Options(320, 180, 1)),
+                new Counting());
+
+        try (org.apache.poi.xslf.usermodel.XMLSlideShow show = new org.apache.poi.xslf.usermodel.XMLSlideShow(
+                Files.newInputStream(target))) {
+            assertThat(show.getSlides()).hasSize(1);
+            org.apache.poi.xslf.usermodel.XSLFNotes notes = show.getNotesSlide(show.getSlides().get(0));
+            List<String> bold = new java.util.ArrayList<>();
+            List<String> regular = new java.util.ArrayList<>();
+            for (org.apache.poi.xslf.usermodel.XSLFTextShape shape : notes.getPlaceholders()) {
+                if (shape.getTextType() != org.apache.poi.sl.usermodel.Placeholder.BODY) {
+                    continue;
+                }
+                for (org.apache.poi.xslf.usermodel.XSLFTextParagraph paragraph : shape.getTextParagraphs()) {
+                    for (org.apache.poi.xslf.usermodel.XSLFTextRun run : paragraph.getTextRuns()) {
+                        if (!run.getRawText().isBlank()) {
+                            (run.isBold() ? bold : regular).add(run.getRawText());
+                        }
+                    }
+                }
+            }
+            assertThat(bold).containsExactly("Was ist neu?");
+            assertThat(regular).containsExactly("Die Startseite.");
+        }
+    }
+
+    @Test
     void videoSizeIsEvenForTheEncoder() {
         PodcastVideo.Options options = new PodcastVideo.Options(1281, 721, 1);
         assertThat(options.width()).isEqualTo(1280);
@@ -164,6 +267,8 @@ class PodcastExportTest {
         assertThat(PodcastExport.Format.parse("VIDEO")).isEqualTo(PodcastExport.Format.VIDEO);
         assertThat(PodcastExport.Format.parse(null)).isEqualTo(PodcastExport.Format.WAV);
         assertThat(PodcastExport.Format.VIDEO.extension()).isEqualTo("mp4");
+        assertThat(PodcastExport.Format.parse("PPTX")).isEqualTo(PodcastExport.Format.PPTX);
+        assertThat(PodcastExport.Format.PDF.extension()).isEqualTo("pdf");
     }
 
     // --- Hilfen -------------------------------------------------------------------------------------------------
@@ -191,6 +296,44 @@ class PodcastExportTest {
             BufferedImage frame = AWTUtil.toBufferedImage(grab.getNativeFrame());
             return new Color(frame.getRGB(frame.getWidth() / 2, frame.getHeight() / 2));
         }
+    }
+
+    private static BufferedImage frame(Path video, double second) throws Exception {
+        try (SeekableByteChannel channel = NIOUtils.readableChannel(video.toFile())) {
+            FrameGrab grab = FrameGrab.createFrameGrab(channel);
+            grab.seekToSecondPrecise(second);
+            return AWTUtil.toBufferedImage(grab.getNativeFrame());
+        }
+    }
+
+    /** Wie viele dunkle Pixel (Schrift) zwischen den Zeilen {@code from} und {@code to} stehen. */
+    private static int darkPixels(BufferedImage image, int from, int to) {
+        int dark = 0;
+        for (int y = Math.max(0, from); y < Math.min(image.getHeight(), to); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                Color color = new Color(image.getRGB(x, y));
+                if (color.getRed() + color.getGreen() + color.getBlue() < 200) {
+                    dark++;
+                }
+            }
+        }
+        return dark;
+    }
+
+    /** Ob sich zwei Bilder ab der Zeile {@code from} deutlich unterscheiden. */
+    private static boolean differs(BufferedImage a, BufferedImage b, int from) {
+        int different = 0;
+        for (int y = from; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                Color ca = new Color(a.getRGB(x, y));
+                Color cb = new Color(b.getRGB(x, y));
+                if (Math.abs(ca.getRed() - cb.getRed()) + Math.abs(ca.getGreen() - cb.getGreen())
+                        + Math.abs(ca.getBlue() - cb.getBlue()) > 150) {
+                    different++;
+                }
+            }
+        }
+        return different > 30;
     }
 
     private static boolean isRed(Color color) {

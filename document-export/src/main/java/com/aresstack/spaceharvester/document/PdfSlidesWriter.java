@@ -66,8 +66,7 @@ public final class PdfSlidesWriter {
         }
         float imageHeight = PAGE_WIDTH * image.getHeight() / image.getWidth();
         String title = slide.title() == null ? "" : printable(slide.title().strip(), bold);
-        List<String> lines = slide.notes() == null || slide.notes().isBlank() ? List.of()
-                : wrap(printable(slide.notes().strip(), regular), regular, TEXT_SIZE, PAGE_WIDTH - 2 * MARGIN);
+        List<Row> lines = rows(slide, regular, bold);
         boolean text = !title.isEmpty() || !lines.isEmpty();
         float titleHeight = title.isEmpty() ? 0 : LEADING;
         // So viele Zeilen, wie unter das Bild passen; der Rest folgt auf Seiten ohne Bild.
@@ -86,7 +85,7 @@ public final class PdfSlidesWriter {
             }
             stream.setNonStrokingColor(0f, 0f, 0f);
             for (int i = 0; i < first; i++) {
-                line(stream, lines.get(i), regular, TEXT_SIZE, baseline);
+                line(stream, lines.get(i).text(), lines.get(i).font(), TEXT_SIZE, baseline);
                 baseline -= LEADING;
             }
         }
@@ -99,11 +98,46 @@ public final class PdfSlidesWriter {
             try (PDPageContentStream stream = new PDPageContentStream(document, more)) {
                 float baseline = rest - MARGIN - TEXT_SIZE;
                 for (int i = from; i < to; i++) {
-                    line(stream, lines.get(i), regular, TEXT_SIZE, baseline);
+                    line(stream, lines.get(i).text(), lines.get(i).font(), TEXT_SIZE, baseline);
                     baseline -= LEADING;
                 }
             }
         }
+    }
+
+    /** Eine Zeile des Vortragstexts mit ihrer Schrift. */
+    private record Row(String text, PDFont font) {
+    }
+
+    /**
+     * Die Zeilen des Vortragstexts: aus den Absätzen der Folie, hervorgehobene fett und vor jedem hervorgehobenen
+     * (außer dem ersten) eine Leerzeile; ohne Absätze der Text der Notiz.
+     */
+    private static List<Row> rows(PptxExportWriter.Slide slide, PDFont regular, PDFont bold) throws IOException {
+        float width = PAGE_WIDTH - 2 * MARGIN;
+        List<Row> rows = new ArrayList<>();
+        boolean paragraphs = slide.paragraphs().stream().anyMatch(paragraph -> !paragraph.text().isEmpty());
+        if (!paragraphs) {
+            if (slide.notes() != null && !slide.notes().isBlank()) {
+                for (String text : wrap(printable(slide.notes().strip(), regular), regular, TEXT_SIZE, width)) {
+                    rows.add(new Row(text, regular));
+                }
+            }
+            return rows;
+        }
+        for (PptxExportWriter.Paragraph paragraph : slide.paragraphs()) {
+            if (paragraph.text().isEmpty()) {
+                continue;
+            }
+            PDFont font = paragraph.emphasis() ? bold : regular;
+            if (paragraph.emphasis() && !rows.isEmpty()) {
+                rows.add(new Row("", regular));
+            }
+            for (String text : wrap(printable(paragraph.text(), font), font, TEXT_SIZE, width)) {
+                rows.add(new Row(text, font));
+            }
+        }
+        return rows;
     }
 
     private static void line(PDPageContentStream stream, String text, PDFont font, float size, float baseline)

@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.content;
 import com.aresstack.spaceharvester.app.event.ApplicationEvent;
 import com.aresstack.spaceharvester.app.event.ContentOverlayEvent;
 import com.aresstack.spaceharvester.app.event.TimelineEvent;
+import com.aresstack.spaceharvester.app.podcast.PodcastSubtitles;
 import com.aresstack.spaceharvester.app.speech.PodcastPlayer;
 import com.aresstack.spaceharvester.app.ui.Problems;
 import com.aresstack.spaceharvester.app.ui.content.viewer.VideoSeekBar;
@@ -491,12 +492,11 @@ public final class PodcastControl<S> {
     }
 
     /**
-     * Der gezeigte Podcast, wenn jeder Abschnitt sein Audio hat (dann lässt er sich als WAV oder Video exportieren);
-     * sonst {@code null}.
+     * Der gezeigte Podcast im zuletzt gelesenen Stand, {@code null} ohne; ob er sich in einem Format exportieren lässt,
+     * sagt {@code PodcastExport.exportable(podcast, format)}.
      */
-    Podcast exportable() {
-        Podcast podcast = last;
-        return com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(podcast) ? podcast : null;
+    Podcast podcastShown() {
+        return last;
     }
 
     /** Ob es zum Gezeigten einen Podcast gibt, dessen Text man kopieren oder speichern kann. */

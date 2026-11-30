@@ -750,6 +750,7 @@ public final class PageDetailPanel extends JPanel {
         // Die lokalen Artefakte der Auswahl auf der leeren Seite von „Export“ (ADR 0047 §5a).
         this.localArtifacts = new LocalArtifacts(context);
         localArtifacts.onOpen(() -> tabs.select(READING), () -> tabs.select(READ));
+        localArtifacts.onExport(this::exportPodcast);
         export.extra(localArtifacts.component());
         this.chat = new ChatPanel(context);
         footTools.setOpaque(false);
@@ -6752,31 +6753,66 @@ public final class PageDetailPanel extends JPanel {
 
     static final String EXPORT_WAV = "Als WAV exportieren …";
     static final String EXPORT_VIDEO = "Als Video exportieren …";
+    static final String EXPORT_PDF = "Als PDF-Folien exportieren …";
+    static final String EXPORT_PPTX = "Als PowerPoint exportieren …";
     static final String EXPORT_WAITING = "Erst möglich, wenn alle Abschnitte des Podcasts vertont sind";
+    static final String EXPORT_SLIDES_WAITING = "Erst möglich, wenn der Text des Podcasts geschrieben ist";
+
+    /** Die Exporte eines Podcasts in Menüreihenfolge, wie sie das ▾-Menü und „Aus dieser Seite erzeugt › Podcast“ zeigen. */
+    static final List<com.aresstack.spaceharvester.app.podcast.PodcastExport.Format> EXPORTS = List.of(
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.WAV,
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.VIDEO,
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.PDF,
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.PPTX);
 
     /**
-     * „Als WAV exportieren …“, „Als Video exportieren …“ (die Bilder als Diashow, zeitlich passend zum Ton) und darunter
-     * die „Video-Einstellungen“ (Angelo 27.11.2026). Wählbar, sobald jeder Abschnitt sein Audio hat.
+     * Der Menüeintrag zu einem Export des Podcasts {@code podcast} ({@code null}: noch keiner); wählbar, sobald der
+     * Podcast dafür weit genug ist (Ton und Video: jeder Abschnitt vertont; Folien: Text geschrieben).
+     */
+    static javax.swing.JMenuItem exportItem(com.aresstack.spaceharvester.application.podcast.Podcast podcast,
+                                            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format format,
+                                            java.util.function.BiConsumer<com.aresstack.spaceharvester.application
+                                                    .podcast.Podcast, com.aresstack.spaceharvester.app.podcast
+                                                    .PodcastExport.Format> export) {
+        boolean ready = com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(podcast, format);
+        String text = switch (format) {
+            case WAV -> EXPORT_WAV;
+            case VIDEO -> EXPORT_VIDEO;
+            case PDF -> EXPORT_PDF;
+            case PPTX -> EXPORT_PPTX;
+        };
+        String tip = switch (format) {
+            case WAV -> "Der Ton des Podcasts als eine WAV-Datei";
+            case VIDEO -> "Der Podcast mit seinen Bildern als Video (MP4), zeitlich passend zum Ton; mit Untertiteln, "
+                    + "wenn sie in der Wiedergabe eingeblendet sind";
+            case PDF -> "Je Bild eine Folie, darunter der gesprochene Text als Frage und Antwort (PDF)";
+            case PPTX -> "Je Bild eine Folie, der gesprochene Text als Frage und Antwort in den Notizen (PowerPoint)";
+        };
+        return menuItem(text, ready ? tip : format.slides() ? EXPORT_SLIDES_WAITING : EXPORT_WAITING, ready,
+                () -> export.accept(podcast, format));
+    }
+
+    /**
+     * „Als WAV exportieren …“, „Als Video exportieren …“ (die Bilder als Diashow, zeitlich passend zum Ton, mit
+     * Untertiteln), „Als PDF-Folien exportieren …“, „Als PowerPoint exportieren …“ und darunter die
+     * „Video-Einstellungen“ (Angelo 27.11. und 30.11.2026).
      */
     private void addPodcastExports(javax.swing.JPopupMenu menu, PodcastControl<?> podcast) {
-        boolean ready = podcast.exportable() != null;
-        menu.add(menuItem(EXPORT_WAV, ready ? "Der Ton des Podcasts als eine WAV-Datei" : EXPORT_WAITING, ready,
-                () -> exportPodcast(podcast, com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.WAV)));
-        menu.add(menuItem(EXPORT_VIDEO, ready ? "Der Podcast mit seinen Bildern als Video (MP4), zeitlich passend "
-                + "zum Ton" : EXPORT_WAITING, ready,
-                () -> exportPodcast(podcast, com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.VIDEO)));
+        com.aresstack.spaceharvester.application.podcast.Podcast shown = podcast.podcastShown();
+        for (com.aresstack.spaceharvester.app.podcast.PodcastExport.Format format : EXPORTS) {
+            menu.add(exportItem(shown, format, this::exportPodcast));
+        }
         menu.add(PodcastVideoSettings.menu(this, text -> tabStatus(tabs.selected(), text)));
     }
 
     /**
      * Fragt nach der Datei und startet den Export als Auftrag: er läuft auf der lokalen Spur, zeigt seinen Fortschritt
-     * in der Auftragsliste und lässt sich dort abbrechen.
+     * in der Auftragsliste und lässt sich dort abbrechen. Die UI wartet nie darauf.
      */
-    private void exportPodcast(PodcastControl<?> control,
+    private void exportPodcast(com.aresstack.spaceharvester.application.podcast.Podcast podcast,
                                com.aresstack.spaceharvester.app.podcast.PodcastExport.Format format) {
-        com.aresstack.spaceharvester.application.podcast.Podcast podcast = control.exportable();
         com.aresstack.spaceharvester.app.runtime.AppRuntime runtime = context.runtime();
-        if (podcast == null || runtime == null) {
+        if (runtime == null || !com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(podcast, format)) {
             return;
         }
         String name = title.getText();
