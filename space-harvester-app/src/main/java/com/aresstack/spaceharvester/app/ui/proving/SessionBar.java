@@ -321,7 +321,7 @@ final class SessionBar {
     static final String DISCARD_TITLE = "Gesprochenes verwerfen";
     static final String DISCARD_QUESTION = "Gesprochenes wird noch erkannt. Jetzt beenden und den Rest verwerfen?";
     /** Statuszeile, nachdem der Rest verworfen wurde. */
-    static final String DISCARDED = "Der Rest des Gesprochenen ist verworfen. Die Sitzung endet.";
+    static final String DISCARDED = "Der Rest des Gesprochenen wurde verworfen. Die Sitzung endet.";
     /** Tooltip, solange die letzte Aufnahme erkannt wird. */
     static final String MIC_BUSY_TIP = "Bemerkung wird erkannt. Danach kannst du wieder sprechen.";
 
