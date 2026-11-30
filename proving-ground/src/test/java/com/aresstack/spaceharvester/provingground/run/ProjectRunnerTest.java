@@ -175,4 +175,45 @@ class ProjectRunnerTest {
         assertFalse(blocked.passed());
         assertTrue(blocked.error().contains("keine Vorbedingung"), result.render());
     }
+
+    @Test
+    void aGherkinStepNotDoneYetFailsTheTestCase(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder)
+            throws Exception {
+        java.nio.file.Path feature = folder.resolve("korb.feature");
+        java.nio.file.Files.writeString(feature, """
+                # language: de
+                Funktionalität: Korb
+
+                  Szenario: Bezahlen
+                    Wenn ich bezahle
+                """);
+        TestCaseEntry gherkin = TestCaseEntry.of("korb", "Korb", "s/korb.jsonl").withFeatureFile("s/korb.feature");
+        TestProject project = new TestProject("P", Scope.EMPTY, List.of(), List.of(), null,
+                List.of(TestSuite.of("s", "S", List.of(gherkin))));
+        ProjectRunner.CaseSource steps = new ProjectRunner.CaseSource() {
+            @Override
+            public TestCase read(TestCaseEntry testCase) {
+                return new TestCase(testCase.name());
+            }
+
+            @Override
+            public java.nio.file.Path feature(TestCaseEntry testCase) {
+                return feature;
+            }
+
+            @Override
+            public List<String> steps() {
+                return List.of(com.aresstack.spaceharvester.provingground.gherkin.StepWriter.add(
+                        com.aresstack.spaceharvester.provingground.gherkin.StepWriter.emptyClass("Schritte"), "Wenn",
+                        "ich bezahle", null).source());
+            }
+        };
+
+        ProjectRunResult result = new ProjectRunner().run(project, steps, noBrowser, Credentials.NONE,
+                RunOptions.defaults());
+
+        CaseRunResult ran = result.cases().get(0);
+        assertFalse(ran.passed(), result.render());
+        assertEquals(ProjectRunner.NOT_IMPLEMENTED, ran.steps().failure().error(), result.render());
+    }
 }

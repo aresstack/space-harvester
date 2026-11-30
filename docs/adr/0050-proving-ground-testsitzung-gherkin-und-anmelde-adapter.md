@@ -4,6 +4,9 @@
   plus Java-Schritte“ gewählt. Damit gilt der Plan; zuerst laufen der Versuch (Schritt 0b) und die
   Schritte 1 bis 3 (Abschnitt 10). Was nicht Angelos Wortlaut ist, steht in Abschnitt 11 als Entscheidung des
   Architekten.
+- Stand 30.11.2026: Schritte 1 bis 3 gebaut (#1818, #1825, #1826, #1847). Schritt 5 (Gherkin auf Cucumber-JVM) und
+  Schritt 6 (Export als Cucumber-Paket) im PR nach #1847; Cucumber läuft über seine eigene Laufzeit, nicht über
+  `cucumber-junit-platform-engine` (Abschnitt 9, Nachweis-Test `GherkinRunTest`).
 - Quellen (Angelos Nachrichten vom 28.11.2026, Zeiten in MEZ):
   - 22:45: „Also ich finde, dass dieser JUnit-Test als Java-Code tatsächlich ein zentrales Feature ist, weil nämlich
     der Fachbereich, der die Sachen beauftragt, dann die Software testen kann, dabei diese Tests ausführen kann und
@@ -241,6 +244,10 @@ und dessen Module selbst nach. **Cucumber wird nicht nachgebaut und nicht selbst
   nicht über einen eigenen Ablauf: Eine von Hand geschriebene Klasse muss in der App laufen wie bei den Programmierern
   (Nachtrag 1b vom 28.11.2026 nach dem Review von #1818). Ob Cucumber in der App über seine eigene Startklasse oder
   über `cucumber-junit-platform-engine` auf derselben Laufzeit läuft, entscheidet Schritt 5 am Nachweis-Test.
+  **Ergebnis (30.11.2026):** über Cucumbers eigene Laufzeit (`io.cucumber.core.runtime.Runtime`) mit dem Class-Loader
+  der übersetzten Schritte und den Schritt-Klassen beim Namen. Die JUnit-Engine lädt Schritte nur mit ihrem eigenen
+  Class-Loader und findet zur Laufzeit übersetzte Klassen nicht. Cucumbers JSON-Modul wird zur Laufzeit nicht
+  gebraucht. Das exportierte Paket (Schritt 6) startet dagegen ganz normal über `cucumber-junit-platform-engine`.
 - Schritt 5 beginnt mit einem Nachweis-Test: ein deutsches `.feature` mit erfundenem Inhalt und eine zur Laufzeit
   übersetzte Schritt-Klasse (`@Angenommen`, `@Wenn`, `@Dann`); dazu eine Zeile ohne Schritt, die als „nicht
   umgesetzt“ erkennbar ist. Der Test zeigt auch, ob Cucumbers JSON-Modul mit der vorhandenen Jackson-Fassung läuft.
