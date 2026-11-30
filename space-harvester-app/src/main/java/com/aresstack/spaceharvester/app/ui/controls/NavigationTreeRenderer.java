@@ -13,8 +13,9 @@ import java.awt.RenderingHints;
 /**
  * Die Zeile eines {@link NavigationTree}, wie in den Wissensquellen der Space-Harvester-Perspektive: Comic-Farben
  * ({@link ComicTreeRenderer}), Ordner- oder Seitensymbol davor, Treffer der Lupe gelb unterlegt, der aktuelle mit
- * Rand. Was ein Baum je Eintrag anders zeigt, liefert er polymorph über {@link #text}, {@link #icon} und {@link #tip};
- * ohne eigene Unterklasse zeigt er {@code toString()} und Ordner/Seite nach Blatt oder nicht.
+ * Rand. Was ein Baum je Eintrag anders zeigt, liefert er polymorph über {@link #text}, {@link #icon}, {@link #tip}
+ * und die Legende des Symbols {@link #iconTip}; ohne eigene Unterklasse zeigt er {@code toString()} und Ordner/Seite
+ * nach Blatt oder nicht.
  */
 public class NavigationTreeRenderer extends ComicTreeRenderer {
 
@@ -53,6 +54,14 @@ public class NavigationTreeRenderer extends ComicTreeRenderer {
 
     /** Tooltip der Zeile; ohne zeigt der Baum den ganzen Titel, wenn er abgeschnitten ist. */
     protected String tip(Object item) {
+        return null;
+    }
+
+    /**
+     * Die Legende des Symbols, nur über dem Symbol gezeigt ({@link NavigationTree#iconTip}); {@code null}, wo das
+     * Symbol nichts Eigenes bedeutet.
+     */
+    protected String iconTip(Object item) {
         return null;
     }
 

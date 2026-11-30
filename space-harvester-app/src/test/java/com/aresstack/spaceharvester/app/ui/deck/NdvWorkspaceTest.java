@@ -621,6 +621,23 @@ class NdvWorkspaceTest {
         });
         SwingUtilities.invokeAndWait(() -> browser.detailsToggle().doClick());
 
+        // Jede Art hat ihr Symbol, auch ohne Gruppierung; die Art steht als Legende nur über dem Symbol.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("LAGERN01");
+            javax.swing.tree.TreePath path = browser.tree().getSelectionPath();
+            java.awt.Component row = browser.tree().getCellRenderer().getTreeCellRendererComponent(browser.tree(),
+                    path.getLastPathComponent(), false, false, true, 0, false);
+            javax.swing.Icon icon = ((javax.swing.JLabel) row).getIcon();
+            assertThat(icon).isSameAs(NdvTypeIcons.of(com.aresstack.spaceharvester.deck.ndv.NdvTypeGroups.SUBPROGRAM))
+                    .isNotSameAs(NdvTypeIcons.of(com.aresstack.spaceharvester.deck.ndv.NdvTypeGroups.PROGRAM));
+            java.awt.Rectangle bounds = browser.tree().getPathBounds(path);
+            int middle = bounds.y + bounds.height / 2;
+            assertThat(browser.tree().standardTip(path, new java.awt.Point(bounds.x + icon.getIconWidth() / 2, middle)))
+                    .contains("Subprogram");
+            assertThat(browser.tree().iconTip(path, new java.awt.Point(bounds.x + icon.getIconWidth() * 3, middle)))
+                    .as("über dem Namen keine Legende").isNull();
+        });
+
         // Namens-Ausdruck je Bibliothek, mit Präfixen; bleibt beim Wechsel der Bibliothek gemerkt.
         SwingUtilities.invokeAndWait(() -> browser.nameFilter("^lagern"));
         assertThat(browser.visibleObjects()).containsExactly("LAGERN01");

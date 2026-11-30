@@ -406,9 +406,16 @@ final class NdvLibraryTree extends NavigationTree {
             return item instanceof NdvObject object ? label(object, details) : null;
         }
 
+        /** Objekte mit dem Symbol ihrer Art, auch ohne Gruppierung; Bibliotheken und Gruppen als Ordner. */
         @Override
         protected Icon icon(Object item, boolean leaf, boolean expanded) {
-            return item instanceof NdvObject ? NavigationTreeIcons.PAGE : NavigationTreeIcons.FOLDER;
+            return item instanceof NdvObject object ? NdvTypeIcons.of(object.type().id()) : NavigationTreeIcons.FOLDER;
+        }
+
+        /** Die Art steht nicht in der Zeile, sondern als Legende über dem Symbol, etwa „Subprogram (NSN)“. */
+        @Override
+        protected String iconTip(Object item) {
+            return item instanceof NdvObject object ? object.type().label() : null;
         }
     }
 }

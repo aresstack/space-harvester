@@ -6,17 +6,21 @@ import com.aresstack.spaceharvester.app.ui.FindBar;
 import javax.swing.AbstractAction;
 import javax.swing.Icon;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 import javax.swing.event.TreeExpansionEvent;
 import javax.swing.event.TreeWillExpandListener;
+import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
+import java.awt.Component;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -63,7 +67,7 @@ public class NavigationTree extends JTree implements FindBar.Own {
     private Consumer<TreePath> expansion = path -> { };
     private Consumer<MouseEvent> popup = event -> { };
     private ClickZone zone = (path, point, count) -> false;
-    private BiFunction<TreePath, Point, String> tips = (path, point) -> TreeTextTip.fullText(this, path);
+    private BiFunction<TreePath, Point, String> tips = this::standardTip;
     private Predicate<Object> searchable = node -> true;
     private JComponent findCorner;
     /** Ob die Lupe der Fußleiste in diesem Baum sucht; nur wo die Fußleiste unter dem Baum steht. */
@@ -139,7 +143,40 @@ public class NavigationTree extends JTree implements FindBar.Own {
         return this;
     }
 
-    /** Tooltip über einer Zeile; Vorgabe: der ganze Titel, wenn er abgeschnitten ist. */
+    /**
+     * Die Vorgabe der Tooltips: über dem Symbol seine Legende ({@link NavigationTreeRenderer#iconTip}), sonst der ganze
+     * Titel, wenn er abgeschnitten ist.
+     */
+    public String standardTip(TreePath path, Point point) {
+        String legend = iconTip(path, point);
+        return legend != null ? legend : TreeTextTip.fullText(this, path);
+    }
+
+    /**
+     * Die Legende des Symbols der Zeile {@code path}, wenn {@code point} auf dem Symbol liegt (Angelo, 30.11.2026: „nur
+     * immer, wenn man über das Icon geht … quasi als Legende“), sonst {@code null}.
+     */
+    public String iconTip(TreePath path, Point point) {
+        if (path == null || point == null || !(getCellRenderer() instanceof NavigationTreeRenderer renderer)) {
+            return null;
+        }
+        Object node = path.getLastPathComponent();
+        String legend = renderer.iconTip(node instanceof DefaultMutableTreeNode tree ? tree.getUserObject() : node);
+        Rectangle row = getPathBounds(path);
+        if (legend == null || row == null) {
+            return null;
+        }
+        Component cell = renderer.getTreeCellRendererComponent(this, node, isPathSelected(path), isExpanded(path),
+                getModel().isLeaf(node), getRowForPath(path), false);
+        Icon icon = cell instanceof JLabel label ? label.getIcon() : null;
+        if (icon == null) {
+            return null;
+        }
+        int left = row.x + ((JLabel) cell).getInsets().left;
+        return point.x >= left && point.x < left + icon.getIconWidth() ? legend : null;
+    }
+
+    /** Tooltip über einer Zeile; Vorgabe {@link #standardTip}. */
     public NavigationTree tips(BiFunction<TreePath, Point, String> value) {
         tips = Objects.requireNonNull(value, "tips");
         return this;
