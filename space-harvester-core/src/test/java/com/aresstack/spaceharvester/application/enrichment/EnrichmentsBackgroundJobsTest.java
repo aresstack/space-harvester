@@ -528,10 +528,10 @@ class EnrichmentsBackgroundJobsTest {
             assertThat(misses).hasSize(2).allSatisfy(event -> {
                 assertThat(event.severity()).isEqualTo(JobEvent.Severity.WARNING);
                 assertThat(event.message()).contains("Seite 1", "AiServiceException", "ConnectException",
-                        "wird wiederholt").doesNotContain("Verbindung abgelehnt");
+                        "nächster in").doesNotContain("Verbindung abgelehnt");
             });
-            assertThat(misses.get(0).message()).contains("Versuch 1 von 3");
-            assertThat(misses.get(1).message()).contains("Versuch 2 von 3");
+            assertThat(misses.get(0).message()).contains("Versuch 1, nächster in 0 s");
+            assertThat(misses.get(1).message()).contains("Versuch 2, nächster in 0 s");
         } finally {
             executor.shutdownNow();
         }
@@ -573,9 +573,11 @@ class EnrichmentsBackgroundJobsTest {
     }
 
     @Test
-    void afterTheLastAttemptThePageCountsAsFailedAndWaitsForTheRetryButton() throws Exception {
+    void aServiceOutageIsTriedAgainUntilTheServiceAnswersNeverGivenUp() throws Exception {
+        // Angelo 30.11.2026: KI-Fehler nie aufgeben, exponentiell bis zum Höchstwert unbegrenzt wiederholen.
+        int outages = 7;
         Remote remote = new Remote();
-        remote.unreachable.put("wiki/1", new AtomicInteger(Enrichments.ATTEMPTS));
+        remote.unreachable.put("wiki/1", new AtomicInteger(outages));
         ExecutorService executor = Enrichments.background(10);
         java.util.Queue<Runnable> held = new java.util.concurrent.ConcurrentLinkedQueue<>();
         Jobs jobs = jobs(held::add, 4);
@@ -586,12 +588,72 @@ class EnrichmentsBackgroundJobsTest {
             runAll(held);
 
             JobStatus wiki = part(background, "wiki");
-            assertThat(remote.calls.get("wiki/1").get()).isEqualTo(Enrichments.ATTEMPTS);
-            assertThat(wiki.progress().failed()).isEqualTo(1);
+            assertThat(remote.calls.get("wiki/1").get()).isEqualTo(outages + 1);
+            assertThat(wiki.progress().failed()).isZero();
+            assertThat(wiki.progress().written()).isEqualTo(1);
             assertThat(jobs.events(wiki.id()).stream()
                     .filter(event -> Enrichments.WORK_FAILED.equals(event.code()))
                     .map(JobEvent::severity).toList())
-                    .containsExactly(JobEvent.Severity.WARNING, JobEvent.Severity.WARNING, JobEvent.Severity.ERROR);
+                    .hasSize(outages).containsOnly(JobEvent.Severity.WARNING);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void thePauseBetweenAttemptsDoublesUpToTheMaximum() {
+        java.time.Duration first = java.time.Duration.ofSeconds(2);
+        java.time.Duration max = java.time.Duration.ofMinutes(5);
+        assertThat(Enrichments.retryDelay(1, first, max)).isEqualTo(java.time.Duration.ofSeconds(2));
+        assertThat(Enrichments.retryDelay(2, first, max)).isEqualTo(java.time.Duration.ofSeconds(4));
+        assertThat(Enrichments.retryDelay(4, first, max)).isEqualTo(java.time.Duration.ofSeconds(16));
+        assertThat(Enrichments.retryDelay(9, first, max)).isEqualTo(max);
+        assertThat(Enrichments.retryDelay(10_000, first, max)).isEqualTo(max);
+    }
+
+    @Test
+    void aFailureThatAnotherAttemptCannotHealCountsAtOnceWithItsStepAndReason() throws Exception {
+        Remote remote = new Remote();
+        remote.failing.add("wiki/1");
+        ExecutorService executor = Enrichments.background(10);
+        java.util.Queue<Runnable> held = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        Jobs jobs = jobs(held::add, 4);
+        BackgroundJobs background = new BackgroundJobs(jobs, "app");
+        try {
+            Enrichments enrichments = enrichments(remote, executor, background);
+            enrichments.refresh(page("wiki", "1", "Eins"));
+            runAll(held);
+
+            JobStatus wiki = part(background, "wiki");
+            assertThat(remote.calls.get("wiki/1").get()).isEqualTo(1);
+            assertThat(wiki.progress().failed()).isEqualTo(1);
+            assertThat(jobs.events(wiki.id())).filteredOn(event -> Enrichments.WORK_FAILED.equals(event.code()))
+                    .singleElement().satisfies(event -> {
+                        assertThat(event.severity()).isEqualTo(JobEvent.Severity.ERROR);
+                        assertThat(event.message()).contains("Seite 1", "IllegalStateException");
+                    });
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void thePartNamesTheSpacesOfItsPagesAndItsCurrentStep() throws Exception {
+        // Angelo 30.11.2026: „Space“ und „Phase“ standen leer.
+        Remote remote = new Remote();
+        ExecutorService executor = Enrichments.background(10);
+        java.util.Queue<Runnable> held = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        Jobs jobs = jobs(held::add, 4);
+        BackgroundJobs background = new BackgroundJobs(jobs, "app");
+        try {
+            Enrichments enrichments = enrichments(remote, executor, background);
+            enrichments.refresh(page("wiki", "1", "Eins"));
+            enrichments.refresh(page("wiki", "2", "Zwei"));
+            runAll(held);
+
+            JobStatus wiki = part(background, "wiki");
+            assertThat(com.aresstack.spaceharvester.application.jobs.JobArea.of(wiki)).isEqualTo("DEV");
+            assertThat(jobs.events(wiki.id())).extracting(JobEvent::phase).contains("Schritt remote");
         } finally {
             executor.shutdownNow();
         }
@@ -1462,6 +1524,7 @@ class EnrichmentsBackgroundJobsTest {
     private Enrichments enrichments(Remote remote, ExecutorService executor, BackgroundJobs background) {
         Enrichments enrichments = new Enrichments(PROJECTOR, List.of(remote), store, CLOCK, executor);
         enrichments.background(background, key -> Optional.ofNullable(cache.get(key)));
+        enrichments.retryDelays(java.time.Duration.ZERO, java.time.Duration.ZERO);
         return enrichments;
     }
 

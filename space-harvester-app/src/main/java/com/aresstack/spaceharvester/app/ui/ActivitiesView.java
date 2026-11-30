@@ -745,6 +745,11 @@ public final class ActivitiesView implements View {
     record Note(String label, String text, boolean skipped) {
     }
 
+    /** Zeile je Fehlschlag der KI-Aufbereitung (Angelo 30.11.2026), rot. */
+    static final String FAILURE_LABEL = "Grund";
+    /** Höchstens so viele Fehlschläge stehen einzeln in den Details, die übrigen als Zahl. */
+    static final int FAILURES_SHOWN = 10;
+
     static final String MODEL_NOT_RELEASED_LABEL = "Ohne KI-Freigabe";
     static final String MODEL_NO_MODEL_LABEL = "Ohne Modell";
     static final String MODEL_COSTS_LABEL = "KI-Analysator";
@@ -766,7 +771,15 @@ public final class ActivitiesView implements View {
      */
     static List<Note> notes(List<JobEvent> events) {
         java.util.Map<String, Note> notes = new java.util.LinkedHashMap<>();
+        int failures = 0;
         for (JobEvent event : events) {
+            if (com.aresstack.spaceharvester.application.enrichment.Enrichments.WORK_FAILED.equals(event.code())
+                    && event.severity() == JobEvent.Severity.ERROR) {
+                // Angelo 30.11.2026: Bei „Fehlgeschlagen 3“ stand nirgends, warum. Jeder Fehlschlag der
+                // KI-Aufbereitung als eigene Zeile, mit Schritt, Seite und Grund.
+                notes.put(event.code() + "#" + failures++, new Note(FAILURE_LABEL, event.message(), false));
+                continue;
+            }
             Note note = note(event.code(), event.message());
             if (note != null) {
                 notes.put(event.code(), note);
@@ -1144,8 +1157,21 @@ public final class ActivitiesView implements View {
         if (skipped(status) > 0) {
             facts.add("Bewusst ausgelassen", String.valueOf(skipped(status)));
         }
+        List<Note> failures = stageNotes.stream().filter(note -> FAILURE_LABEL.equals(note.label())).toList();
         for (Note note : stageNotes) {
-            facts.add(note.label(), note.text(), note.skipped() ? Comic.ORANGE : Comic.INK);
+            if (!FAILURE_LABEL.equals(note.label())) {
+                facts.add(note.label(), note.text(), note.skipped() ? Comic.ORANGE : Comic.INK);
+            }
+        }
+        // Nur die Fehlschläge des jüngsten Laufs: so viele, wie er zählt, die neuesten (nach ↻ zählen frühere nicht).
+        List<Note> current = failures.subList(Math.max(0, failures.size() - (int) Math.min(p.failed(),
+                failures.size())), failures.size());
+        for (Note note : current.subList(0, Math.min(FAILURES_SHOWN, current.size()))) {
+            facts.add(FAILURE_LABEL, note.text(), Comic.RED);
+        }
+        if (current.size() > FAILURES_SHOWN) {
+            facts.add(FAILURE_LABEL, "und " + (current.size() - FAILURES_SHOWN) + " weitere in der Diagnose",
+                    Comic.RED);
         }
         facts.add("Auftrags-ID", status.id());
         outputShown = outputDirectory(status,

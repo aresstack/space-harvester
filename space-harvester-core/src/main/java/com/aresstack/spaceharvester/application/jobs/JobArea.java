@@ -24,7 +24,7 @@ public final class JobArea {
         if (area == null || area.isBlank()) {
             return parameters;
         }
-        Map<String, String> copy = new LinkedHashMap<>(parameters);
+        Map<String, String> copy = new LinkedHashMap<>(parameters == null ? Map.of() : parameters);
         copy.put(PARAMETER, area);
         return Map.copyOf(copy);
     }

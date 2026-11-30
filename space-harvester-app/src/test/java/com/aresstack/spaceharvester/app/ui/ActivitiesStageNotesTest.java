@@ -74,6 +74,27 @@ class ActivitiesStageNotesTest {
                 new ActivitiesView.Note(ActivitiesView.MODEL_NO_MODEL_LABEL, "3 Seiten bewusst ausgelassen", true));
     }
 
+    /** KI-Aufbereitung (Angelo 30.11.2026): jeder Fehlschlag mit Grund, Fehlversuche, die wiederholt werden, nicht. */
+    @Test
+    void eachFailureOfThePreparationForTheAiSearchIsShownWithItsReason() {
+        String code = com.aresstack.spaceharvester.application.enrichment.Enrichments.WORK_FAILED;
+        List<JobEvent> events = List.of(
+                event(1, code, "Versuch 1, nächster in 2 s", JobEvent.Severity.WARNING),
+                event(2, code, "Seite 7: AiServiceException ← ConnectException", JobEvent.Severity.ERROR),
+                event(3, code, "Seite 8: IllegalStateException", JobEvent.Severity.ERROR));
+
+        assertThat(ActivitiesView.notes(events)).containsExactly(
+                new ActivitiesView.Note(ActivitiesView.FAILURE_LABEL,
+                        "Seite 7: AiServiceException ← ConnectException", false),
+                new ActivitiesView.Note(ActivitiesView.FAILURE_LABEL, "Seite 8: IllegalStateException", false));
+    }
+
+    private static JobEvent event(long sequence, String code, String message, JobEvent.Severity severity) {
+        return new JobEvent("job-1", sequence, Instant.parse("2026-11-17T03:00:00Z"), JobType.BACKGROUND,
+                "wiki", null, severity, JobEvent.Category.JOB, "enrichment", null, code, message, null, null, null,
+                null);
+    }
+
     private static JobEvent event(long sequence, String code, String message) {
         return new JobEvent("job-1", sequence, Instant.parse("2026-11-17T03:00:00Z"), JobType.STATEMENT_ANALYSIS,
                 "wiki", "DEV", JobEvent.Severity.INFO, JobEvent.Category.JOB, StatementAnalysisJobs.COMPONENT,
