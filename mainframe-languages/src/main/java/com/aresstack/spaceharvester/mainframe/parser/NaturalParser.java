@@ -103,9 +103,9 @@ public class NaturalParser {
             "^\\s*FETCH\\s+(?:RETURN\\s+)?['\"]?([#@$*]?[A-Za-z][A-Za-z0-9_.#@$-]*)['\"]?",
             Pattern.CASE_INSENSITIVE);
 
-    // READ [WORK] FILE name / READ name [WITH ...]
+    // READ [WORK] FILE name / READ [(limit)] name [WITH ...]; the limit is no file (READ (1) KUNDE → KUNDE)
     private static final Pattern READ = Pattern.compile(
-            "^\\s*READ\\s+(?:WORK\\s+FILE\\s+)?(\\S+)",
+            "^\\s*READ(?=[\\s(])\\s*(?:WORK\\s+FILE\\s+)?(?:\\([^)]*\\)\\s*)?([^\\s(]+)",
             Pattern.CASE_INSENSITIVE);
 
     // FIND [(number)] name WITH ...
