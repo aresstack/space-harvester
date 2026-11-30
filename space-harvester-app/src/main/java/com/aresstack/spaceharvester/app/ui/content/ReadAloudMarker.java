@@ -340,7 +340,9 @@ final class ReadAloudMarker {
             Rectangle area = first.union(last);
             Rectangle visible = block.getVisibleRect();
             if (!visible.contains(area)) {
-                block.scrollRectToVisible(area);
+                // Gewollt: die Marke folgt dem gesprochenen Text, auch im Chat, der sonst nur dem Nutzer folgt.
+                com.aresstack.spaceharvester.app.ui.controls.BottomFollow.deliberately(
+                        () -> block.scrollRectToVisible(area));
             }
         } catch (BadLocationException | RuntimeException e) {
             // ohne Lage keine Bewegung

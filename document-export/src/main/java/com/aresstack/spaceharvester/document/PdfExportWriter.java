@@ -44,9 +44,6 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.PageMode;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
@@ -77,8 +74,9 @@ import java.util.Set;
  * document outline (the bookmarks of a PDF viewer) has one entry per chapter, nested exactly like the tree, each
  * jumping to the start of its chapter. With more than one chapter a table of contents comes first, built from the same
  * chapter list: indented by depth, with page numbers, every line a link to its chapter. Content is the canonical
- * Markdown of the page laid out as headings, paragraphs, lists, quotes, code and tables in the standard PDF fonts;
- * characters those fonts cannot show are replaced.
+ * Markdown of the page laid out as headings, paragraphs, lists, quotes, code and tables in embedded Unicode fonts
+ * ({@link PdfFonts}: DejaVu Sans and DejaVu Sans Mono with glyph fallback); only characters no font can show are
+ * replaced.
  *
  * <p>Figures (#132): a Markdown image the {@link ExportGraphics} of the export resolves is drawn as a picture where it
  * stands, scaled to the text width and to one page, with its caption below; a Mermaid fence is drawn as the diagram.
@@ -87,8 +85,8 @@ import java.util.Set;
  * <p>Space Harvester: PDFBox 3 instead of 2. Chapters are handed in one by one in tree order
  * ({@link #open(String, int, Set)}); the content streams go to a temporary file (PDFBox scratch file), so a long export
  * keeps only the page tree, the outline and the links in memory, and {@code maxPages} ends a document that would grow
- * beyond it ({@link PageLimitExceededException}). Instead of the standard fonts a TrueType font can be embedded, which
- * then shows all its characters. A chapter with an anchor is the target of Markdown links {@code #<anchor>}. An image
+ * beyond it ({@link PageLimitExceededException}). Instead of DejaVu Sans a TrueType font can be embedded; DejaVu then
+ * stays the fallback for characters it lacks. A chapter with an anchor is the target of Markdown links {@code #<anchor>}. An image
  * inside a table cell is a notice (resolved or missing) instead of "[Bild: …]". Inline {@code <br>} breaks the line, an
  * empty header row is left out (as in {@link MarkdownDocxRenderer}). The file is deterministic: a fixed document ID
  * from the caller and no dates.</p>
@@ -122,7 +120,6 @@ public final class PdfExportWriter {
     private static final Color CODE_FILL = new Color(0xF4, 0xF5, 0xF7);
     private static final Color HEADER_FILL = new Color(0xEA, 0xF0, 0xF6);
     private static final String BULLET = "•";
-    private static final String REPLACEMENT = "?";
 
     private static final float PIXELS_TO_POINTS = 0.75f;
     private static final String MISSING = "Abbildung nicht verfügbar";
@@ -147,8 +144,7 @@ public final class PdfExportWriter {
     }
 
     /**
-     * @param font     a TrueType font to embed, or {@code null} for the standard fonts (WinAnsi; other characters
-     *                 become {@code ?})
+     * @param font     a TrueType font to embed for all text, or {@code null} for DejaVu Sans (see {@link PdfFonts})
      * @param maxPages more PDF pages end the document with {@link PageLimitExceededException}
      */
     public PdfExportWriter(ExportGraphics graphics, Path font, int maxPages, String creator) {
@@ -268,33 +264,8 @@ public final class PdfExportWriter {
         }
     }
 
-    private Fonts fonts(PDDocument document) throws IOException {
-        PDFont mono = new PDType1Font(Standard14Fonts.FontName.COURIER);
-        if (font != null) {
-            PDFont embedded = PDType0Font.load(document, font.toFile());
-            return new Fonts(embedded, embedded, embedded, embedded, mono);
-        }
-        return new Fonts(new PDType1Font(Standard14Fonts.FontName.HELVETICA),
-                new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD),
-                new PDType1Font(Standard14Fonts.FontName.HELVETICA_OBLIQUE),
-                new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD_OBLIQUE), mono);
-    }
-
-    /** The fonts of one document: four cuts for text (one embedded font for all) and a monospaced one. */
-    private static final class Fonts {
-        final PDFont regular;
-        final PDFont bold;
-        final PDFont italic;
-        final PDFont boldItalic;
-        final PDFont mono;
-
-        Fonts(PDFont regular, PDFont bold, PDFont italic, PDFont boldItalic, PDFont mono) {
-            this.regular = regular;
-            this.bold = bold;
-            this.italic = italic;
-            this.boldItalic = boldItalic;
-            this.mono = mono;
-        }
+    private PdfFonts fonts(PDDocument document) throws IOException {
+        return font != null ? PdfFonts.embedded(document, font) : PdfFonts.dejaVu(document);
     }
 
     // ------------------------------------------------------------------ chapters
@@ -376,7 +347,7 @@ public final class PdfExportWriter {
             return copy;
         }
 
-        PDFont font(Fonts fonts) {
+        PDFont font(PdfFonts fonts) {
             if (code) {
                 return fonts.mono;
             }
@@ -410,9 +381,8 @@ public final class PdfExportWriter {
 
     private final class Layout {
         private final PDDocument document;
-        private final Fonts fonts;
+        private final PdfFonts fonts;
         private final Set<String> anchors;
-        private final Map<PDFont, Map<Integer, Boolean>> encodable = new HashMap<PDFont, Map<Integer, Boolean>>();
         private final Map<ExportGraphics.Graphic, PDImageXObject> pictures =
                 new HashMap<ExportGraphics.Graphic, PDImageXObject>();
         private final List<Chapter> chapters = new ArrayList<Chapter>();
@@ -423,7 +393,7 @@ public final class PdfExportWriter {
         private PDPageContentStream stream;
         private float y;
 
-        Layout(PDDocument document, Fonts fonts, Set<String> anchors) {
+        Layout(PDDocument document, PdfFonts fonts, Set<String> anchors) {
             this.document = document;
             this.fonts = fonts;
             this.anchors = anchors;
@@ -1145,9 +1115,8 @@ public final class PdfExportWriter {
             }
             stream.setNonStrokingColor(color);
             stream.beginText();
-            stream.setFont(font, size);
             stream.newLineAtOffset(x, baseline);
-            stream.showText(text);
+            fonts.show(stream, text, font, size);
             stream.endText();
         }
 
@@ -1175,7 +1144,7 @@ public final class PdfExportWriter {
         // -------------------------------------------------------------- text helpers
 
         private float width(String text, PDFont font, float size) throws IOException {
-            return font.getStringWidth(text) / 1000f * size;
+            return fonts.width(text, font, size);
         }
 
         private String shorten(String text, PDFont font, float size, float width) throws IOException {
@@ -1185,12 +1154,12 @@ public final class PdfExportWriter {
             String ellipsis = "...";
             String shortened = text;
             while (shortened.length() > 1 && width(shortened + ellipsis, font, size) > width) {
-                shortened = shortened.substring(0, shortened.length() - 1);
+                shortened = shortened.substring(0, shortened.offsetByCodePoints(shortened.length(), -1));
             }
             return shortened.trim() + ellipsis;
         }
 
-        /** Keep what {@code font} can show; replace the rest (tabs as spaces, arrows as ASCII, else "?"). */
+        /** Keep what {@code font} or a fallback font can show; replace the rest (tabs as spaces, arrows as ASCII, else "?"). */
         private String fit(String text, PDFont font) {
             StringBuilder out = new StringBuilder(text.length());
             for (int i = 0; i < text.length(); ) {
@@ -1207,35 +1176,14 @@ public final class PdfExportWriter {
                 if (Character.isISOControl(codePoint)) {
                     continue;
                 }
-                String replacement = canShow(codePoint, font) ? null : substitute(codePoint);
-                if (replacement != null) {
-                    out.append(replacement);
-                } else if (canShow(codePoint, font)) {
+                if (fonts.canShowAny(codePoint, font)) {
                     out.appendCodePoint(codePoint);
                 } else {
-                    out.append(REPLACEMENT);
+                    String replacement = substitute(codePoint);
+                    out.append(replacement != null ? replacement : PdfFonts.REPLACEMENT);
                 }
             }
             return out.toString();
-        }
-
-        private boolean canShow(int codePoint, PDFont font) {
-            Map<Integer, Boolean> known = encodable.get(font);
-            if (known == null) {
-                known = new HashMap<Integer, Boolean>();
-                encodable.put(font, known);
-            }
-            Boolean shown = known.get(codePoint);
-            if (shown == null) {
-                try {
-                    font.encode(new String(Character.toChars(codePoint)));
-                    shown = font.getStringWidth(new String(Character.toChars(codePoint))) >= 0;
-                } catch (IllegalArgumentException | IOException e) {
-                    shown = Boolean.FALSE;
-                }
-                known.put(codePoint, shown);
-            }
-            return shown;
         }
     }
 

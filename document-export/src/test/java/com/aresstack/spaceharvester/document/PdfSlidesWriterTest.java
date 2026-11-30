@@ -58,6 +58,45 @@ class PdfSlidesWriterTest {
     }
 
     @Test
+    void unicodeDashesSpacesAndQuotesFromTheModelAppearUnchangedInAnEmbeddedFont() throws IOException {
+        String text = "VWP\u2011Vorhaben, z.\u202FB. Team\u00A01\u2009\u2013\u2009Team\u00A05 \u2192 \u201EFertig\u201C";
+        try (PDDocument document = write(List.of(new PptxExportWriter.Slide(png(1280, 720, Color.BLUE), null,
+                text)))) {
+            assertThat(new PDFTextStripper().getText(document)).contains("VWP\u2011Vorhaben", "\u2192", "\u201EFertig\u201C")
+                    .doesNotContain("?");
+            assertThat(fontNames(document)).isNotEmpty().allMatch(name -> name.contains("DejaVu"));
+        }
+    }
+
+    @Test
+    void anOverlongWordOfSupplementaryCharactersWrapsWithoutSplittingSurrogatePairs() throws IOException {
+        String word = "\uD835\uDDD4".repeat(400);
+        try (PDDocument document = write(List.of(new PptxExportWriter.Slide(png(1280, 720, Color.BLUE), null,
+                word)))) {
+            assertThat(document.getNumberOfPages()).isGreaterThanOrEqualTo(1);
+        }
+    }
+
+    @Test
+    void aCharacterOnlyInAnotherDejaVuCutIsShownInsteadOfReplaced() throws IOException {
+        // U+1D5D4 (mathematische fette serifenlose Großbuchstabe A) hat nur DejaVu Sans Bold
+        try (PDDocument document = write(List.of(new PptxExportWriter.Slide(png(1280, 720, Color.BLUE), null,
+                "A \uD835\uDDD4 B")))) {
+            assertThat(new PDFTextStripper().getText(document)).contains("\uD835\uDDD4").doesNotContain("?");
+        }
+    }
+
+    static java.util.Set<String> fontNames(PDDocument document) throws IOException {
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        for (org.apache.pdfbox.pdmodel.PDPage page : document.getPages()) {
+            for (org.apache.pdfbox.cos.COSName name : page.getResources().getFontNames()) {
+                names.add(page.getResources().getFont(name).getName());
+            }
+        }
+        return names;
+    }
+
+    @Test
     void aVeryLongTextContinuesOnFollowingPagesInsteadOfBeingCut() throws IOException {
         String sentence = "Dieser Satz steht sehr oft im Vortragstext und füllt mehr als eine Seite. ";
         try (PDDocument document = write(List.of(new PptxExportWriter.Slide(png(1280, 720, Color.BLUE), "00:00:05",

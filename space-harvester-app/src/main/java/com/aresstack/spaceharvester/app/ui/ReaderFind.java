@@ -478,21 +478,26 @@ final class ReaderFind {
             component = hit.label;
             area = new Rectangle(0, 0, hit.label.getWidth(), hit.label.getHeight());
         }
-        if (component instanceof JComponent) {
-            // Zuerst ein innerer Rollbereich (Codeblock, Tabelle), dann der Lesebereich selbst.
-            ((JComponent) component).scrollRectToVisible(area);
-        }
-        if (SwingUtilities.isDescendingFrom(component, root) && component != root) {
-            Rectangle inRoot = SwingUtilities.convertRectangle(component, area, root);
-            inRoot.grow(0, 24);
-            int covered = Math.max(0, coveredTop.getAsInt());
-            inRoot.y -= covered;
-            inRoot.height += covered;
-            root.scrollRectToVisible(inRoot);
-        }
-        if (hit.text != null && hit.text.isFocusable()) {
-            hit.text.setCaretPosition(Math.max(0, Math.min(hit.start, hit.text.getDocument().getLength())));
-        }
+        // Gewollt: die Suche springt zum Treffer, auch im Chat, der sonst nur dem Nutzer folgt.
+        Component target = component;
+        Rectangle targetArea = area;
+        com.aresstack.spaceharvester.app.ui.controls.BottomFollow.deliberately(() -> {
+            if (target instanceof JComponent) {
+                // Zuerst ein innerer Rollbereich (Codeblock, Tabelle), dann der Lesebereich selbst.
+                ((JComponent) target).scrollRectToVisible(targetArea);
+            }
+            if (SwingUtilities.isDescendingFrom(target, root) && target != root) {
+                Rectangle inRoot = SwingUtilities.convertRectangle(target, targetArea, root);
+                inRoot.grow(0, 24);
+                int covered = Math.max(0, coveredTop.getAsInt());
+                inRoot.y -= covered;
+                inRoot.height += covered;
+                root.scrollRectToVisible(inRoot);
+            }
+            if (hit.text != null && hit.text.isFocusable()) {
+                hit.text.setCaretPosition(Math.max(0, Math.min(hit.start, hit.text.getDocument().getLength())));
+            }
+        });
     }
 
     @SuppressWarnings("deprecation") // modelToView: modelToView2D gibt es erst ab Java 9
