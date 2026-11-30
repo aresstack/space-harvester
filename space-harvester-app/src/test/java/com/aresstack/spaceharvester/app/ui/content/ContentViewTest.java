@@ -672,7 +672,8 @@ class ContentViewTest {
         // Lupe der Platz für „Transkript kopieren“, ohne Podcast bleibt der Knopf weg.
         assertThat(onEdt(() -> menuEntries(view.detail()))).containsExactly(
                 PageDetailPanel.SAVE_TRANSCRIPT + " (gesperrt)", PageDetailPanel.EXPORT_WAV + " (gesperrt)",
-                PageDetailPanel.EXPORT_VIDEO + " (gesperrt)", PodcastVideoSettings.MENU,
+                PageDetailPanel.EXPORT_VIDEO + " (gesperrt)", PageDetailPanel.EXPORT_PDF + " (gesperrt)",
+                PageDetailPanel.EXPORT_PPTX + " (gesperrt)", PodcastVideoSettings.MENU,
                 PageDetailPanel.RENEW_PODCAST + " (gesperrt)", "—",
                 PODCAST_TEXTS, PODCAST_PICTURES, "—", MODEL_ROWS[0], MODEL_ROWS[1], MODEL_ROWS[2], MODEL_ROWS[3]);
         assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(
@@ -1092,6 +1093,7 @@ class ContentViewTest {
             assertThat(onEdt(() -> menuEntries(view.detail())))
                     .containsExactly(PageDetailPanel.SAVE_TRANSCRIPT + " (gesperrt)",
                             PageDetailPanel.EXPORT_WAV + " (gesperrt)", PageDetailPanel.EXPORT_VIDEO + " (gesperrt)",
+                            PageDetailPanel.EXPORT_PDF + " (gesperrt)", PageDetailPanel.EXPORT_PPTX + " (gesperrt)",
                             PodcastVideoSettings.MENU, "—", PODCAST_TEXTS,
                             PODCAST_PICTURES, "—", MODEL_ROWS[0], MODEL_ROWS[1], MODEL_ROWS[2], MODEL_ROWS[3]);
 

@@ -309,7 +309,8 @@ class PodcastControlTest {
             control = control();
             control.summary(summary("Das Projekt Nordlicht hat eine neue Startseite."));
             control.orb().doClick();
-            assertNull(control.exportable(), "ein Thema ist noch nicht vertont");
+            assertFalse(com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(control.podcastShown(),
+                    com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.VIDEO), "ein Thema ist noch nicht vertont");
         });
         source.parts = List.of(new Podcast.Part(0, 0, "Startseite", "Was neu ist", wav),
                 new Podcast.Part(1, 0, "Glossar", "Glossar", wav));
@@ -317,8 +318,9 @@ class PodcastControlTest {
             control = control();
             control.summary(summary("Das Projekt Nordlicht hat ein Glossar."));
             control.orb().doClick();
-            assertNotNull(control.exportable());
-            assertEquals(2, control.exportable().parts().size());
+            assertTrue(com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(control.podcastShown(),
+                    com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.VIDEO));
+            assertEquals(2, control.podcastShown().parts().size());
         });
     }
 

@@ -2,6 +2,7 @@ package com.aresstack.spaceharvester.app.podcast;
 
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.controls.PictureStage;
+import com.aresstack.spaceharvester.app.ui.controls.SubtitleLine;
 import com.aresstack.spaceharvester.application.diagrams.VectorDiagram;
 import com.aresstack.spaceharvester.application.jobs.JobContext;
 import com.aresstack.spaceharvester.application.podcast.Podcast;
@@ -53,6 +54,10 @@ public final class PodcastVideo {
     static final double CAPTION_SHARE = 1.0 / 32;
     /** Schriftgröße des Thementitels ohne Bild, als Anteil der Videohöhe. */
     static final double TITLE_SHARE = 1.0 / 14;
+    /** Schriftgröße der Untertitel, als Anteil der Videohöhe (bei 720 Pixeln 30 Pixel). */
+    static final double SUBTITLE_SHARE = 1.0 / 24;
+    /** Seitlicher Abstand der Untertitel, als Anteil der Videobreite. */
+    static final double SUBTITLE_SIDE_SHARE = 1.0 / 16;
 
     /**
      * Größe und Bildrate des Videos.
@@ -61,8 +66,14 @@ public final class PodcastVideo {
      *                         (mindestens 2)
      * @param height           Höhe in Pixeln, ebenso gerade
      * @param framesPerSecond  Bilder je Sekunde
+     * @param subtitles        ob unten die Untertitel eingebrannt werden, wie sie die Wiedergabe zeigt
      */
-    public record Options(int width, int height, int framesPerSecond) {
+    public record Options(int width, int height, int framesPerSecond, boolean subtitles) {
+
+        public Options(int width, int height, int framesPerSecond) {
+            this(width, height, framesPerSecond, false);
+        }
+
         public Options {
             if (width < 1 || height < 1 || framesPerSecond < 1) {
                 throw new IllegalArgumentException("Video braucht Breite, Höhe und Bilder je Sekunde ab 1");
@@ -103,27 +114,46 @@ public final class PodcastVideo {
             long frame = 0;
             Podcast.Picture shownPicture = null;
             String shownTitle = null;
+            BufferedImage base = null;
+            List<String> shownSubtitle = null;
             Picture yuv = null;
+            Subtitles subtitles = options.subtitles() ? new Subtitles(options) : null;
             for (Podcast.Part part : parts) {
                 context.checkpoint();
                 byte[] pcm = PodcastExport.read(part.audio(), format);
-                samples += pcm.length / format.getFrameSize();
+                long partStart = samples;
+                long partSamples = pcm.length / format.getFrameSize();
+                samples += partSamples;
                 long until = Math.round(samples * (double) fps / format.getSampleRate());
+                long partMillis = Math.round(partSamples * 1000d / format.getSampleRate());
                 String title = title(part);
-                boolean change = yuv == null || !Objects.equals(part.picture(), shownPicture)
+                boolean change = base == null || !Objects.equals(part.picture(), shownPicture)
                         || part.picture() == null && !Objects.equals(title, shownTitle);
                 if (change) {
-                    yuv = yuv(frame(part, options), toYuv);
-                    int needed = encoder.estimateBufferSize(yuv);
-                    if (buffer == null || buffer.capacity() < needed) {
-                        buffer = ByteBuffer.allocate(needed);
-                    }
+                    base = frame(part, options);
                     shownPicture = part.picture();
                     shownTitle = title;
+                    shownSubtitle = null;
+                    yuv = null;
                 }
                 boolean first = true;
                 while (frame < until) {
                     context.checkpoint();
+                    List<String> subtitle = List.of();
+                    if (subtitles != null) {
+                        // Der Satz zur Mitte des Bilds: so liegt er höchstens ein halbes Bild neben dem Ton.
+                        double at = (frame + 0.5) / fps * format.getSampleRate() - partStart;
+                        long millis = Math.max(0, Math.round(at * 1000d / format.getSampleRate()));
+                        subtitle = subtitles.lines(part.lines(), millis, partMillis);
+                    }
+                    if (yuv == null || !subtitle.equals(shownSubtitle)) {
+                        yuv = yuv(subtitles == null ? base : subtitles.paint(base, subtitle), toYuv);
+                        int needed = encoder.estimateBufferSize(yuv);
+                        if (buffer == null || buffer.capacity() < needed) {
+                            buffer = ByteBuffer.allocate(needed);
+                        }
+                        shownSubtitle = subtitle;
+                    }
                     // Ein neues Bild beginnt mit einem Schlüsselbild; danach wieder im üblichen Abstand des Kodierers.
                     encoder.setKeyInterval(change && first ? 1 : keyInterval);
                     buffer.clear();
@@ -164,8 +194,8 @@ public final class PodcastVideo {
      */
     static BufferedImage frame(Podcast.Part part, Options options) {
         int width = options.width();
-        int height = options.height();
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
+        int height = options.subtitles() ? options.height() - Subtitles.band(options) : options.height();
+        BufferedImage image = new BufferedImage(width, options.height(), BufferedImage.TYPE_3BYTE_BGR);
         Graphics2D g = image.createGraphics();
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -173,18 +203,18 @@ public final class PodcastVideo {
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
             g.setColor(Comic.SURFACE);
-            g.fillRect(0, 0, width, height);
+            g.fillRect(0, 0, width, options.height());
             PictureStage.Picture picture = load(part.picture());
-            int margin = (int) Math.round(height * MARGIN_SHARE);
+            int margin = (int) Math.round(options.height() * MARGIN_SHARE);
             if (picture == null) {
                 g.setColor(Comic.INK);
-                g.setFont(Comic.semiBold((float) (height * TITLE_SHARE)));
+                g.setFont(Comic.semiBold((float) (options.height() * TITLE_SHARE)));
                 drawCentered(g, title(part), margin, 0, width - 2 * margin, height);
                 return image;
             }
             int captionHeight = 0;
             if (!picture.caption().isEmpty()) {
-                g.setFont(Comic.regular((float) (height * CAPTION_SHARE)));
+                g.setFont(Comic.regular((float) (options.height() * CAPTION_SHARE)));
                 captionHeight = g.getFontMetrics().getHeight() + margin;
             }
             int areaWidth = width - 2 * margin;
@@ -204,6 +234,85 @@ public final class PodcastVideo {
             return image;
         } finally {
             g.dispose();
+        }
+    }
+
+    /**
+     * Die eingebrannten Untertitel (Angelo 30.11.2026: „mit Untertiteln, wir zeigen hier immer die Untertitel unten
+     * an“): derselbe Satz wie in der Wiedergabe ({@link PodcastSubtitles}), fett und mittig in einem Band unter dem
+     * Bild, in höchstens {@link SubtitleLine#LINES} Zeilen; ein langer Satz läuft seitenweise mit dem Ton mit
+     * ({@link SubtitleLine#pages}). Das Bild darüber wird dafür kleiner, nichts wird verdeckt.
+     */
+    static final class Subtitles {
+        private final Options options;
+        private final java.awt.Font font;
+        private final FontMetrics metrics;
+        private final int side;
+        private final int band;
+
+        Subtitles(Options options) {
+            this.options = options;
+            this.font = font(options);
+            BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = probe.createGraphics();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                this.metrics = g.getFontMetrics(font);
+            } finally {
+                g.dispose();
+            }
+            this.side = (int) Math.round(options.width() * SUBTITLE_SIDE_SHARE);
+            this.band = band(options);
+        }
+
+        private static java.awt.Font font(Options options) {
+            return Comic.semiBold((float) Math.max(1, options.height() * SUBTITLE_SHARE));
+        }
+
+        /** Höhe des Bands unter dem Bild: zwei Zeilen und ein Rand darüber und darunter. */
+        static int band(Options options) {
+            BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = probe.createGraphics();
+            try {
+                int line = g.getFontMetrics(font(options)).getHeight();
+                int margin = (int) Math.round(options.height() * MARGIN_SHARE);
+                return Math.min(options.height() / 2, SubtitleLine.LINES * line + 2 * margin);
+            } finally {
+                g.dispose();
+            }
+        }
+
+        /** Die Zeilen, die an {@code millis} im Abschnitt der Länge {@code length} zu sehen sind; leer ohne Satz. */
+        List<String> lines(List<Podcast.Line> lines, long millis, long length) {
+            PodcastSubtitles.Cue cue = PodcastSubtitles.at(lines == null ? List.of() : lines, millis, length);
+            List<List<String>> pages = SubtitleLine.pages(cue.text(), metrics, options.width() - 2 * side);
+            return pages.isEmpty() ? List.of() : pages.get(SubtitleLine.page(pages, cue.share()));
+        }
+
+        /** Eine Kopie von {@code base} mit den Zeilen {@code lines} im Band unten. */
+        BufferedImage paint(BufferedImage base, List<String> lines) {
+            BufferedImage image = new BufferedImage(base.getWidth(), base.getHeight(), base.getType());
+            Graphics2D g = image.createGraphics();
+            try {
+                g.drawImage(base, 0, 0, null);
+                if (lines.isEmpty()) {
+                    return image;
+                }
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setFont(font);
+                g.setColor(Comic.INK);
+                int margin = (int) Math.round(options.height() * MARGIN_SHARE);
+                // Wie in der Wiedergabe: eine einzelne Zeile steht oben, die zweite darunter.
+                int y = options.height() - band + margin + metrics.getAscent();
+                for (String line : lines) {
+                    g.drawString(line, Math.max(0, (base.getWidth() - metrics.stringWidth(line)) / 2), y);
+                    y += metrics.getHeight();
+                }
+                return image;
+            } finally {
+                g.dispose();
+            }
         }
     }
 

@@ -33,10 +33,14 @@ final class PodcastVideoSettings {
     private PodcastVideoSettings() {
     }
 
-    /** Die gemerkten Werte für den nächsten Export. */
+    /**
+     * Die gemerkten Werte für den nächsten Export. Untertitel brennt das Video ein, wenn sie in der Wiedergabe
+     * eingeblendet sind (Schalter „Untertitel“ des Players, Vorgabe an), damit das Video zeigt, was der Player zeigt.
+     */
     static PodcastVideo.Options options() {
         return new PodcastVideo.Options(ParallelChoice.stored(WIDTH_KEY, WIDTH_DEFAULT),
-                ParallelChoice.stored(HEIGHT_KEY, HEIGHT_DEFAULT), ParallelChoice.stored(RATE_KEY, RATE_DEFAULT));
+                ParallelChoice.stored(HEIGHT_KEY, HEIGHT_DEFAULT), ParallelChoice.stored(RATE_KEY, RATE_DEFAULT),
+                PodcastControl.subtitles());
     }
 
     /** Der Eintrag „Video-Einstellungen“ mit Breite, Höhe und Bildrate. */
