@@ -300,7 +300,10 @@ Adapter nicht klicken.
 Sitzungsprotokoll (`SessionLog`, Datei `*.session.jsonl`): eine JSON-Zeile je Eintrag, sofort auf die Platte
 geschrieben. Bricht die App ab, bleibt alles bis zur letzten ganzen Zeile lesbar; eine abgeschnittene letzte Zeile
 wird beim Lesen übergangen. Einen Hinweis gibt es ab einer einstellbaren Größe, eine feste Grenze nicht. Alle
-Zeitstempel kommen von einer Uhr der Sitzung, in Millisekunden. Die Einträge:
+Zeitstempel kommen von einer Uhr der Sitzung, in Millisekunden. Gelesen wird das Protokoll in der Reihenfolge der
+Zeit (stabil, gleiche Zeit in der Reihenfolge der Datei): Eine gesprochene Bemerkung wird erst geschrieben, wenn sie
+erkannt ist, also oft nach Aktionen, die währenddessen kamen; nach ihrer Zeit steht sie, wo sie gesagt wurde.
+Rückmeldung und getippte Bemerkung tragen die Zeit des Klicks auf den Knopf, nicht das Ende des Tippens. Die Einträge:
 - `start` mit Webseite und Rolle.
 - `action`: Playwrights `ActionInContext` mit Code und Seitenzustand, dazu die Adresse der Seite.
 - `feedback`: bestanden oder nicht bestanden, mit Grund.
@@ -309,13 +312,19 @@ Zeitstempel kommen von einer Uhr der Sitzung, in Millisekunden. Die Einträge:
 Das Protokoll ist Rohmaterial und wird nicht abgespielt. Ein Schritt wird erst geschrieben, wenn er fertig ist
 (der nächste Schritt, eine Rückmeldung, eine Bemerkung oder das Ende kommt): Playwright meldet ihn mit jeder Taste neu,
 und ein halb getippter Wert (die ersten Ziffern eines Einmalcodes) ist noch kein Wert der Rolle. Sein Zeitstempel ist
-der seiner letzten Meldung. Im Speicher behält der Recorder geschriebene Schritte ohne Seitenzustand.
+der seiner letzten Meldung. Im Speicher behält der Recorder geschriebene Schritte ohne Seitenzustand. Eine gesprochene
+Bemerkung beendet keinen Schritt: Sie kommt, sobald sie erkannt ist, oft mitten im Tippen, und schreibt nur sich
+selbst; ihre Stelle bekommt sie beim Lesen über die Zeit. Der Live-Test spricht mitten in den Benutzernamen und prüft,
+dass der halbe Wert nirgends in der Datei steht.
 
 Platzhalter ohne KI (`Placeholders`), angewandt, bevor ein Eintrag geschrieben wird, nach den Regeln des Recorders
 (Abschnitt 3):
 - Das Getippte wird mit den gültigen Werten der Rolle aus KeePass verglichen: Benutzername, Passwort, die geheimen
   Felder, die das Projekt nennt, und die Einmalcodes des aktuellen Zeitfensters und der Fenster davor und danach.
   Die Zahl der Fenster ist einstellbar, Vorgabe 1.
+- Geheime Felder außer dem Passwort werden nur ersetzt, wenn ein aufgezeichneter Testfall des Projekts sie als
+  `{{secret.<Feld>}}` nutzt (in der Oberfläche gesammelt aus den Testfällen der Suiten, ohne Java-Klassen). Ein Feld,
+  das noch kein Testfall nutzt, bleibt im Protokoll stehen.
 - Ist der ganze Text ein solcher Wert, wird er zu `{{user.login}}`, `{{otp()}}` oder `{{secret.<Feld>}}`. Der Schritt
   behält dann keinen Seitenzustand.
 - Im Seitenzustand werden alle Werte ersetzt. Bleibt danach ein geheimer Wert stehen, entfällt der Seitenzustand.
@@ -328,13 +337,22 @@ Platzhalter ohne KI (`Placeholders`), angewandt, bevor ein Eintrag geschrieben w
 
 Schneiden (`SessionCut`): Ein Abschnitt des Protokolls wird ein Testfall im heutigen Format. Meldet Playwright einen
 Schritt mehrmals, zählt die letzte Meldung an der Stelle der ersten. Beginnt der Abschnitt nicht mit dem Öffnen einer
-Seite, kommt `navigate` zu der Adresse davor. Rückmeldungen und Bemerkungen des Abschnitts werden daneben gezeigt.
+Seite, kommt `navigate` zu der Adresse davor. Rückmeldungen und Bemerkungen des Abschnitts werden daneben gezeigt,
+zugeordnet nach der Zeit: Der Abschnitt reicht von der Zeit seines ersten bis zu der seines letzten Eintrags; eine
+Rückmeldung gehört dazu, wenn sie darin liegt, eine Bemerkung, wenn ihre Spanne (Anfang bis Ende) ihn berührt.
 
 Gesprochene Bemerkungen (`SpeechTime`): Beim Klick auf das Mikrofon merkt sich die Sitzung den Zeitpunkt auf ihrer Uhr.
-Die Spracherkennung meldet Anfang und Ende ab diesem Zeitpunkt, beides wird darauf umgerechnet.
+Die Spracherkennung meldet Anfang und Ende ab diesem Zeitpunkt, beides wird darauf umgerechnet. Die Spracheingabe der
+App (`Dictation.startSegments`) meldet jeden fertig erkannten Abschnitt einzeln mit Anfang und Ende. Das kann nur
+„live mitschreiben“ (`LiveTranscript`, Segmente in Abtastwerten); „erst komplett“ erkennt 30-Sekunden-Fenster ohne
+Zeiten. Für die Sitzung läuft die Spracheingabe deshalb immer live, unabhängig von der Einstellung. Scheitert die
+Erkennung während der Aufnahme, wird der Rest nach dem Ausschalten erkannt und ein Abschnitt vom ersten noch nicht
+gemeldeten Moment bis zum Ende.
 
 Nachweis:
 - `PlaceholdersTest`, `SessionLogTest`, `SessionCutTest`, `SpeechTimeTest`.
+- App: `SessionBarTest` (Abschnitte sofort mit Zeit, Rest beim Ende, Mikrofon ohne Spracheingabe), `LiveTranscriptTest`
+  (`takeFresh`), `SessionCutPanelTest`, `StepWordsTest`.
 - `LoginAdapterLiveTest.aTestSessionLogsInRecordsAndCutsAPlayableTestCase`: Anmeldung über den Adapter, Benutzername,
   Einmalcode und Passwort erneut getippt, je eine Rückmeldung „bestanden“ und „nicht bestanden“ mit Grund, eine
   getippte und eine gesprochene Bemerkung. Geprüft wird: kein Wert der Rolle in der Datei, die Zeitstempel in
@@ -345,8 +363,35 @@ Hinweis zum Test: Playwrights Recorder setzt seine Werkzeugleiste (`x-pw-overlay
 Tester zieht sie zur Seite, ein Test kann das nicht; die erfundene Testseite stellt ihre Felder deshalb unter eine
 Überschrift.
 
+Oberfläche (`SessionBar`, `SessionCutPanel`, Wortlaut vom UX-Manager): sechs Knöpfe rechts in der Werkzeugleiste von
+Proving Ground.
+- „Testsitzung starten“ (eigenes Symbol: Browserfenster mit Aufnahmepunkt): die Webseite des Projekts, die im Reiter
+  Webseite gewählte Rolle, sonst die Standardrolle. Aus mit demselben Grund wie der Schlüssel „Anmeldung testen“. Das
+  Protokoll liegt im Projekt unter `sitzungen/<Beginn>.session.jsonl`. ■ beendet die Sitzung, ebenso das Schließen
+  des Browsers. Beim Start nennt die Statuszeile den Griff der Leiste von Playwright.
+- „Bestanden“, „Nicht bestanden“ (ein Feld, Platzhalter „Was hättest du erwartet?“), „Bemerkung“ (Platzhalter „Was
+  fällt dir hier auf?“) und das Mikrofon: nur bedienbar, solange eine Sitzung aufnimmt, sonst ausgegraut. Geschrieben
+  wird nie auf dem Swing-Thread.
+- Mikrofon: läuft nur nach Klick und ist dann gefüllt wie ein gewählter Knopf; es darf die ganze Sitzung anbleiben.
+  Jeder erkannte Abschnitt wird sofort eine eigene Bemerkung mit seinem Anfang und Ende auf der Uhr der Sitzung.
+  Meldet eine Spracheingabe keine Abschnitte, wird der ganze Text eine Bemerkung vom Einschalten bis zum Ausschalten.
+  Gespeichert wird nur der erkannte Text. Der Ton liegt während der Aufnahme in temporären Dateien
+  (`ChunkedPcmAudioSource`); `RecordedSpeech.close` löscht sie nach der Erkennung. Scheitert die Erkennung, verwirft
+  die Leiste die Aufnahme (`cancel`), statt sie für „Erneut“ aufzubewahren. Endet die Sitzung bei laufendem Mikrofon
+  (■ oder Browser geschlossen), schließt das Mikrofon, die Statuszeile sagt „Gesprochenes wird noch erkannt. Die
+  Sitzung endet danach.“, und die Sitzung wartet ohne Zeitgrenze, bis der Rest geschrieben ist. Solange eine Aufnahme
+  noch erkannt wird, ist das Mikrofon aus. Ohne Spracheingabe ist es aus und nennt den Grund als Satz („Bemerkung sprechen geht gerade nicht: …“).
+- Nimmt die Sitzung einen Eintrag nicht mehr an, weil sie schon endet, sagt die Statuszeile „Die Sitzung ist schon
+  beendet. Deine Eingabe steht nicht im Protokoll.“ statt „Im Protokoll: …“. Getippter Text geht dabei nicht
+  verloren: Er steht beim nächsten Öffnen des Felds wieder drin.
+- „Abschnitt als Testfall übernehmen“ (Schere): aus jedem Protokoll des Projekts, auch nach der Sitzung. Der Abschnitt
+  wird ein neuer Testfall in der gewählten Suite, mit der Rolle der Sitzung als Benutzer. Ordner und Protokoll werden
+  im Hintergrund gelesen (ein Protokoll kann groß sein); solange liegt der gemeinsame drehende Kreis (`BusyOverlay`) mit „Protokoll wird geladen …“ über der Liste.
+- Einstellungen › Browser › „Testsitzung (Proving Ground)“: Zeitfenster des Einmalcodes (Vorgabe 1) und Größe für den
+  Hinweis zum Protokoll (Vorgabe 100 MB, 0 = nie).
+
 Offen (zu klären beim Schneiden in der Oberfläche): Ein Abschnitt mit einer solchen Anmeldung von Hand spielt später
 gegen den Wächter ab, der dann selbst anmeldet.
 
-Noch offen in Auftrag 3: Knöpfe in der Leiste, Start, Mikrofon und Schneiden in der Oberfläche, der Browser-Teil
-der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im App-Paket.
+Noch offen in Auftrag 3: der Browser-Teil der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im
+App-Paket.
