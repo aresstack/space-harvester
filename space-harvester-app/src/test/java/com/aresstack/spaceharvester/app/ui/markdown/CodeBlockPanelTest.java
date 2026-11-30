@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.app.ui.markdown;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.AbstractButton;
@@ -16,6 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CodeBlockPanelTest {
 
+    /** Der Anschluss ist global: ein Hauptfenster aus einem anderen Test derselben JVM hat ihn womöglich gesetzt. */
+    @BeforeEach
     @AfterEach
     void reset() {
         CodeBlockPanel.chatExplainer(null);
