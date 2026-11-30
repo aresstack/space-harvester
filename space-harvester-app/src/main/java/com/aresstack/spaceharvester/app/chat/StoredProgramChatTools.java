@@ -124,6 +124,13 @@ public final class StoredProgramChatTools {
         };
     }
 
+    /** Wie {@link #describe(String)}; die Suche nennt ihren Suchbegriff (Angelo 30.11.2026: was er gerade tut). */
+    public static String describe(String name, JsonNode arguments) {
+        String query = arguments == null ? "" : arguments.path("query").asString("").strip();
+        return SEARCH.equals(name) && !query.isEmpty()
+                ? "Durchsucht gespeicherte Programmanalysen nach „" + ChatTools.shown(query) + "“" : describe(name);
+    }
+
     /** Preserve the tools of the current Command Deck perspective. */
     public ChatToolset attach(ChatToolset delegate, BooleanSupplier stillAllowed) {
         return new ChatToolset() {
@@ -144,7 +151,7 @@ public final class StoredProgramChatTools {
                 }
             }
             @Override public String describe(AiChat.ToolCall call) {
-                return handles(call.name()) ? StoredProgramChatTools.describe(call.name()) : delegate.describe(call);
+                return handles(call.name()) ? ChatTools.describe(call) : delegate.describe(call);
             }
             @Override public String viewContext() { return delegate.viewContext(); }
             @Override public String viewIdentity() { return delegate.viewIdentity(); }

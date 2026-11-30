@@ -237,11 +237,10 @@ public final class ChatPanel extends JPanel {
     static final String NO_MODEL = "Kein Chat-Modell";
     static final String MODEL_TIP = "Chat-Modell aus Einstellungen › KI";
     /**
-     * Ohne Auswahl antwortet der Chat trotzdem (Angelo 24.11.2026): nur mit den zugeschalteten Suchen und Anhängen,
-     * sonst aus dem eigenen Wissen des Modells.
+     * Ohne Auswahl antwortet der Chat trotzdem (Angelo 24.11.2026). Die Zeile nennt nur das; welche Suchen er nutzt,
+     * zeigen die Schalter (Angelo 30.11.2026: die feste Aufzählung nannte die Websuche auch, wenn sie aus war).
      */
-    static final String NO_SELECTION = "Keine Wissensquelle gewählt: Der Chat nutzt nur Websuche, interne Suche und "
-            + "Anhänge, sonst sein eigenes Wissen";
+    static final String NO_SELECTION = "Keine Wissensquelle gewählt";
     static final String NOT_LOADED = "Seiten noch nicht erfasst";
     static final String LOAD = "Laden";
     static final String NOT_ALLOWED = "Quelle nicht für KI freigegeben; Senden gibt die offene Seite und die Seiten, "
@@ -1576,7 +1575,7 @@ public final class ChatPanel extends JPanel {
         if (selection == null) {
             return NO_SELECTION;
         }
-        StringBuilder text = new StringBuilder("Wissen: ").append(areaText(selection, counts));
+        StringBuilder text = new StringBuilder(bubbleKnowledge(selection, counts));
         if (!complete) {
             // Ein Space ohne Inventur: der Cache kennt nur einzeln geladene Seiten, Unterseiten fehlen womöglich.
             text.append(" · ").append(ExportPanel.INCOMPLETE);
@@ -1589,6 +1588,17 @@ public final class ChatPanel extends JPanel {
             text.append(" · ").append(NOT_ALLOWED);
         }
         return text.toString();
+    }
+
+    /**
+     * Die Wissenszeile der Gedankenblase: nur der Bereich, in dem der Chat sucht („Wissen: Space … · 12 Seiten · 1
+     * davon nicht geladen“), ohne Auswahl leer. Hinweise der Statuszeile (Freigabe, keine Auswahl) gehören nicht in
+     * die Blase (Angelo 30.11.2026: „Das sind eigentlich die Bug-Ausgaben … die interessieren den User eigentlich
+     * nicht“); dort steht, was der Chat gerade tut.
+     */
+    static String bubbleKnowledge(Selection selection, HoldingCounts counts) {
+        String area = areaText(selection, counts);
+        return area == null ? "" : "Wissen: " + area;
     }
 
     /** Der gewählte Bereich in Worten, für die Zeile „Wissen:“ und die Systemnachricht; {@code null} ohne Auswahl. */
@@ -2893,7 +2903,9 @@ public final class ChatPanel extends JPanel {
         boolean withKnowledge = custom == null && (scope != null || appSearchOn);
         // Direkt hinter „… davon nicht geladen“ in derselben Zeile (Angelo 24.11.2026): Erneut laden (Kreispfeil) und
         // die nicht geladene Seite öffnen (Fadenkreuz), als Icons ohne Kasten, erst beim Darüberfahren als Knopf.
-        String anchor = withKnowledge && load.isVisible() && load.isEnabled() ? notLoadedAnchor(knowledge.getText())
+        String knowledgeLine = withKnowledge ? bubbleKnowledge(selection, resolved == null ? null : resolved.counts())
+                : "";
+        String anchor = withKnowledge && load.isVisible() && load.isEnabled() ? notLoadedAnchor(knowledgeLine)
                 : null;
         List<JComponent> inline = anchor == null ? List.of() : missingActions(scope);
         KnowledgeCard thinking = new KnowledgeCard(withKnowledge, (title, body) -> {
@@ -2901,9 +2913,7 @@ public final class ChatPanel extends JPanel {
             bubble.setInlineActions(anchor, inline);
             return bubble;
         });
-        if (withKnowledge) {
-            thinking.knowledge(knowledge.getText());
-        }
+        thinking.knowledge(knowledgeLine);
         listener.card = thinking;
         thinking.open();
         turn = new ChatTurn(runtime.workspace(), port, modelName, effort, history, question, scope, area, kind,

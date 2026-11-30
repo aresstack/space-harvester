@@ -823,7 +823,7 @@ public final class ChatTurn {
 
             @Override
             public String describe(AiChat.ToolCall call) {
-                return ChatTools.describe(call);
+                return running.describeWithTitles(call);
             }
 
             @Override

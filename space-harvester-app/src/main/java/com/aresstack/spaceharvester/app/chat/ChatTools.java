@@ -391,20 +391,81 @@ public final class ChatTools {
                                 + "\"required\":[\"begriff\"]}"));
     }
 
-    /** Kurz, was der Aufruf tut, für die Statuszeile; ohne Argumente des Modells. */
+    /** So viele Zeichen eines Suchbegriffs oder Seitentitels stehen höchstens in einem Schritt der Gedankenblase. */
+    static final int SHOWN_CHARS = 60;
+
+    /**
+     * Was der Aufruf gerade tut, für die Gedankenblase: mit dem Suchbegriff oder Fachbegriff des Modells (Angelo
+     * 30.11.2026: „eigentlich sollte da stehen, was er gerade tut“), Seiten ohne Titel nur allgemein.
+     */
     static String describe(AiChat.ToolCall call) {
+        return describe(call, ref -> null);
+    }
+
+    /** Wie {@link #describe(AiChat.ToolCall)}; Seiten nennt der Schritt mit ihrem Titel aus dem Cache. */
+    String describeWithTitles(AiChat.ToolCall call) {
+        return describe(call, this::cachedTitle);
+    }
+
+    /** @param titleOf der Titel zu einer Kennung {@code Quelle/Seite}; {@code null}, wenn unbekannt */
+    static String describe(AiChat.ToolCall call, java.util.function.Function<String, String> titleOf) {
+        JsonNode arguments = arguments(call);
         return switch (call.name()) {
-            case SEARCH -> "Sucht im Bereich";
-            case LIST -> "Listet Seiten";
-            case READ -> "Liest eine Seite";
-            case TERM -> "Schlägt einen Fachbegriff nach";
-            case APP_SEARCH -> "Durchsucht die Wissensquellen";
-            case STATEMENTS -> "Analysiert die Aussagen einer Seite";
-            case PODCAST -> "Startet den Erklär-Podcast";
+            case SEARCH -> named("Sucht im Bereich nach", arguments.path("text").asString(""), "",
+                    "Sucht im Bereich");
+            case LIST -> named("Listet die Seiten unter", titleOf.apply(arguments.path("knoten").asString("")), "",
+                    "Listet Seiten");
+            case READ -> named("Liest", titleOf.apply(arguments.path("kennung").asString("")), "", "Liest eine Seite");
+            case TERM -> named("Schlägt", arguments.path("begriff").asString(""), " nach",
+                    "Schlägt einen Fachbegriff nach");
+            case APP_SEARCH -> named("Interne Suche nach", arguments.path("text").asString(""), "", "Interne Suche");
+            case STATEMENTS -> named("Analysiert die Aussagen von", titleOf.apply(arguments.path("kennung")
+                    .asString("")), "", "Analysiert die Aussagen einer Seite");
+            case PODCAST -> named("Startet den Erklär-Podcast zu", titleOf.apply(arguments.path("kennung")
+                    .asString("")), "", "Startet den Erklär-Podcast");
+            case EVALUATE -> arguments.path("kennungen").size() == 0 ? "Wertet Treffer aus"
+                    : "Wertet " + arguments.path("kennungen").size() + " Treffer aus";
             case StoredProgramChatTools.SOURCES, StoredProgramChatTools.SEARCH, StoredProgramChatTools.ANALYSIS ->
-                    StoredProgramChatTools.describe(call.name());
+                    StoredProgramChatTools.describe(call.name(), arguments);
             default -> "Werkzeug";
         };
+    }
+
+    /** „‹vorher› „‹Wert›“‹nachher›“; ohne Wert {@code otherwise}. */
+    private static String named(String before, String value, String after, String otherwise) {
+        String shown = shown(value);
+        return shown.isEmpty() ? otherwise : before + " „" + shown + "“" + after;
+    }
+
+    /** Einzeilig und höchstens {@value #SHOWN_CHARS} Zeichen, für Schritte der Gedankenblase. */
+    static String shown(String value) {
+        String line = oneLine(value);
+        return line.length() <= SHOWN_CHARS ? line : line.substring(0, SHOWN_CHARS).strip() + "…";
+    }
+
+    /** Die Argumente eines Aufrufs; leer, wenn sie fehlen oder kein JSON-Objekt sind. */
+    private static JsonNode arguments(AiChat.ToolCall call) {
+        try {
+            JsonNode arguments = call.argumentsJson() == null || call.argumentsJson().isBlank() ? null
+                    : JSON.readTree(call.argumentsJson());
+            return arguments != null && arguments.isObject() ? arguments : JSON.createObjectNode();
+        } catch (JacksonException e) {
+            return JSON.createObjectNode();
+        }
+    }
+
+    /** Der Titel einer Seite aus dem Cache, ohne ihren Text zu lesen; {@code null}, wenn sie nicht lokal liegt. */
+    private String cachedTitle(String ref) {
+        PageKey key = parse(ref);
+        if (key == null) {
+            return null;
+        }
+        try {
+            return workspace.cachedPage(key.sourceId(), key.pageId())
+                    .map(page -> page.header().metadata().title()).orElse(null);
+        } catch (RuntimeException notLocal) {
+            return null;
+        }
     }
 
     void cancel() {
