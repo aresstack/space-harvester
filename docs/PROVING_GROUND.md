@@ -379,11 +379,15 @@ Proving Ground.
   (`ChunkedPcmAudioSource`); `RecordedSpeech.close` löscht sie nach der Erkennung. Scheitert die Erkennung, verwirft
   die Leiste die Aufnahme (`cancel`), statt sie für „Erneut“ aufzubewahren. Endet die Sitzung bei laufendem Mikrofon
   (■ oder Browser geschlossen), schließt das Mikrofon, die Statuszeile sagt „Gesprochenes wird noch erkannt. Die
-  Sitzung endet danach.“, und die Sitzung wartet ohne Zeitgrenze, bis der Rest geschrieben ist. Solange eine Aufnahme
+  Sitzung endet danach.“, und die Sitzung wartet ohne Zeitgrenze, bis der Rest geschrieben ist. Das gilt auch für eine
+  schon ausgeschaltete Aufnahme, deren Erkennung noch läuft. ■ bleibt dabei bedienbar („Beenden und den Rest des
+  Gesprochenen verwerfen“): Nach der Rückfrage „Gesprochenes wird noch erkannt. Jetzt beenden und den Rest
+  verwerfen?“ wird der Rest verworfen, die Aufnahme gelöscht, und die Sitzung endet. Solange eine Aufnahme
   noch erkannt wird, ist das Mikrofon aus. Ohne Spracheingabe ist es aus und nennt den Grund als Satz („Bemerkung sprechen geht gerade nicht: …“).
 - Nimmt die Sitzung einen Eintrag nicht mehr an, weil sie schon endet, sagt die Statuszeile „Die Sitzung ist schon
   beendet. Deine Eingabe steht nicht im Protokoll.“ statt „Im Protokoll: …“. Getippter Text geht dabei nicht
-  verloren: Er steht beim nächsten Öffnen des Felds wieder drin.
+  verloren: Das Feld bleibt gleich mit dem Text offen, zum Kopieren, und nach dem Schließen steht er beim nächsten
+  Öffnen wieder drin.
 - „Abschnitt als Testfall übernehmen“ (Schere): aus jedem Protokoll des Projekts, auch nach der Sitzung. Der Abschnitt
   wird ein neuer Testfall in der gewählten Suite, mit der Rolle der Sitzung als Benutzer. Ordner und Protokoll werden
   im Hintergrund gelesen (ein Protokoll kann groß sein); solange liegt der gemeinsame drehende Kreis (`BusyOverlay`) mit „Protokoll wird geladen …“ über der Liste.
