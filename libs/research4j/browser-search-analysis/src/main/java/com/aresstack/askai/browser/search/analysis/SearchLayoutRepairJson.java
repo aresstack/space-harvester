@@ -444,6 +444,7 @@ public final class SearchLayoutRepairJson {
             str(sb, "engineHost", c.engineHost).append(',');
             str(sb, "urlResolution", c.urlResolution.name()).append(',');
             str(sb, "originalUrl", c.originalUrl).append(',');
+            str(sb, "category", c.category).append(',');
             sb.append("\"siteLinks\":[");
             for (int j = 0; j < c.siteLinks.size(); j++) {
                 if (j > 0) {
@@ -476,7 +477,7 @@ public final class SearchLayoutRepairJson {
                     reqStr(c, "resultContainerId"), reqStr(c, "resultBlockContainerId"),
                     reqDouble(c, "structuralConfidence"), reqDouble(c, "primaryLinkConfidence"),
                     siteLinks, optStr(c, "engineHost"), urlResolutionOf(optStr(c, "urlResolution")),
-                    optStr(c, "originalUrl")));
+                    optStr(c, "originalUrl"), optStr(c, "category")));
         }
         return candidates;
     }

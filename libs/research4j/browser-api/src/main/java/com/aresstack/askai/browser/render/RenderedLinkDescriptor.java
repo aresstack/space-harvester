@@ -30,6 +30,12 @@ public final class RenderedLinkDescriptor {
     public final RenderedBox boundingBox;
     /** True when the link sits inside a heading element (h1..h6). */
     public final boolean insideHeading;
+    /**
+     * The group the page files this link under (Angelo 29.11.2026: an intranet portal lists its hits in any number of
+     * categories): the summary of the surrounding {@code <details>}, the label of its tab panel, or the nearest earlier
+     * heading that ranks above the link's own heading. Empty when the page shows none.
+     */
+    public final String groupLabel;
 
     public RenderedLinkDescriptor(String linkId, String containerId, String rawHref,
                                   String resolvedTargetUrl,
@@ -38,6 +44,18 @@ public final class RenderedLinkDescriptor {
                                   String nearestHeadingText, String displayedDomainText,
                                   DomainClassification domainClassification, boolean visible,
                                   RenderedBox boundingBox, boolean insideHeading) {
+        this(linkId, containerId, rawHref, resolvedTargetUrl, redirectResolutionStatus, visibleText,
+                surroundingTextExcerpt, nearestHeadingText, displayedDomainText, domainClassification, visible,
+                boundingBox, insideHeading, "");
+    }
+
+    public RenderedLinkDescriptor(String linkId, String containerId, String rawHref,
+                                  String resolvedTargetUrl,
+                                  LinkRedirectResolution redirectResolutionStatus,
+                                  String visibleText, String surroundingTextExcerpt,
+                                  String nearestHeadingText, String displayedDomainText,
+                                  DomainClassification domainClassification, boolean visible,
+                                  RenderedBox boundingBox, boolean insideHeading, String groupLabel) {
         this.linkId = linkId;
         this.containerId = containerId;
         this.rawHref = rawHref == null ? "" : rawHref;
@@ -51,5 +69,6 @@ public final class RenderedLinkDescriptor {
         this.visible = visible;
         this.boundingBox = boundingBox;
         this.insideHeading = insideHeading;
+        this.groupLabel = groupLabel == null ? "" : groupLabel;
     }
 }

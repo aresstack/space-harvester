@@ -204,6 +204,256 @@ public class SearchBrowserWebSearchLiveTest {
         }
     }
 
+    /**
+     * Angelo 29.11.2026: a portal files its hits in any number of categories, some shown, some collapsed (a closed
+     * {@code <details>}, a disclosure button over a hidden list). Every category's hits are found and listed under
+     * their category.
+     */
+    @Test
+    public void aPortalsHitsInShownAndCollapsedCategoriesAreListedPerCategory() throws Exception {
+        TestBrowserLauncher launcher = TestBrowserLauncher.fromEnvironment();
+        assumeTrue("SKIPPED (environment-gated): " + launcher.readiness().render(),
+                launcher.readiness().render().startsWith("READY"));
+        HttpServer portal = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        portal.createContext("/", exchange -> {
+            if (exchange.getRequestURI().getPath().startsWith("/suche")) {
+                respond(exchange, "<!doctype html><html><head><title>Suche</title></head><body>"
+                        + "<nav><a href='/'>Startseite</a></nav><main><h1>Suchergebnisse</h1>"
+                        + "<section><h2>Dokumente</h2><ul>"
+                        + "<li><h3><a href='/dokumente/reisekosten-merkblatt'>Reisekosten Merkblatt</a></h3>"
+                        + "<p>Was bei Dienstreisen erstattet wird und welche Belege nötig sind.</p></li>"
+                        + "<li><h3><a href='/dokumente/reisekosten-faq'>Reisekosten häufige Fragen</a></h3>"
+                        + "<p>Antworten zu Tagegeld, Übernachtung und Fahrtkosten.</p></li></ul></section>"
+                        + "<details><summary>Formulare (2)</summary><ul>"
+                        + "<li><h3><a href='/formulare/reisekosten-antrag'>Antrag auf Reisekosten</a></h3>"
+                        + "<p>Formular für die Erstattung nach der Dienstreise.</p></li>"
+                        + "<li><h3><a href='/formulare/reisekosten-vorschuss'>Vorschuss für Reisekosten</a></h3>"
+                        + "<p>Formular für einen Abschlag vor Antritt der Reise.</p></li></ul></details>"
+                        + "<section><h2>Richtlinien</h2>"
+                        + "<button type='button' aria-expanded='false' aria-controls='richtlinien' "
+                        + "onclick=\"document.getElementById('richtlinien').hidden=false;"
+                        + "this.setAttribute('aria-expanded','true')\">Anzeigen</button>"
+                        + "<ul id='richtlinien' hidden>"
+                        + "<li><h3><a href='/richtlinien/reisekosten-richtlinie'>Reisekostenrichtlinie</a></h3>"
+                        + "<p>Die verbindliche Richtlinie zu Dienstreisen im Haus.</p></li>"
+                        + "<li><h3><a href='/richtlinien/reisekosten-ausland'>Reisekosten im Ausland</a></h3>"
+                        + "<p>Besondere Sätze und Regeln für Reisen ins Ausland.</p></li></ul></section>"
+                        + "</main></body></html>");
+            } else {
+                respond(exchange, "<!doctype html><html><head><title>Portal</title></head><body>"
+                        + "<header><form action='/suche' method='get'><input type='search' name='text' "
+                        + "aria-label='Suche'><button>Suchen</button></form></header>"
+                        + "<main><p>Willkommen im Portal.</p></main></body></html>");
+            }
+        });
+        portal.start();
+        String page = "http://127.0.0.1:" + portal.getAddress().getPort() + "/";
+        BrowserSearchEngineSelection selection = new BrowserSearchEngineSelection(Collections.singletonList(
+                new BrowserSearchEngineSelection.Entry(page, true, 1, 0, 0, Collections.<String>emptyList(),
+                        Collections.<String>emptyList())), EngineAcquisitionMode.FIRST_USABLE);
+        SearchBrowserWebSearch search = new SearchBrowserWebSearch(launcher, () -> true,
+                LegacyBrowserSearchDefaults::create, chat -> selection);
+        BrowserInstance chatBrowser = chatBrowser(launcher);
+        try {
+            String hits = search.search(new ChatConversationId("chat-1"), chatBrowser, "Reisekosten", null,
+                    url -> false);
+            String[][] categories = {
+                    {"Dokumente", "/dokumente/reisekosten-merkblatt", "/dokumente/reisekosten-faq"},
+                    {"Formulare (2)", "/formulare/reisekosten-antrag", "/formulare/reisekosten-vorschuss"},
+                    {"Richtlinien", "/richtlinien/reisekosten-richtlinie", "/richtlinien/reisekosten-ausland"}};
+            for (String[] category : categories) {
+                int heading = hits.indexOf(SearchBrowserWebSearch.CATEGORY + category[0] + " (");
+                assertTrue("category " + category[0] + " in: " + hits, heading >= 0);
+                for (int i = 1; i < category.length; i++) {
+                    int hit = hits.indexOf(page + category[i].substring(1));
+                    assertTrue(category[i] + " in: " + hits, hit > heading);
+                    int next = hits.indexOf(SearchBrowserWebSearch.CATEGORY, heading + 1);
+                    assertTrue(category[i] + " under " + category[0] + ": " + hits, next < 0 || hit < next);
+                }
+            }
+        } finally {
+            chatBrowser.stop();
+            search.close();
+            portal.stop(0);
+        }
+    }
+
+    /**
+     * Angelo 29.11.2026: a portal that shows each category under a tab of its own (like Google): the "all" tab first,
+     * every other tab a hit list of its own. Each tab is read, its hits are listed under its name, and a hit of the
+     * "all" tab takes the category of the tab that lists it too. The pager is no tab.
+     */
+    @Test
+    public void aPortalsCategoryTabsAreReadAndTheirHitsListedUnderTheirNames() throws Exception {
+        // the page heading "Suchergebnisse" is over all hits and no category; "Alle" holds every tab and is none
+        TestBrowserLauncher launcher = TestBrowserLauncher.fromEnvironment();
+        assumeTrue("SKIPPED (environment-gated): " + launcher.readiness().render(),
+                launcher.readiness().render().startsWith("READY"));
+        HttpServer portal = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        java.util.List<String> pagerOpened = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        portal.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String query = exchange.getRequestURI().getQuery() == null ? "" : exchange.getRequestURI().getQuery();
+            if (path.startsWith("/suche")) {
+                if (query.contains("seite=")) {
+                    pagerOpened.add(query);
+                }
+                String tab = query.contains("cat=formulare") ? "formulare"
+                        : query.contains("cat=dokumente") ? "dokumente" : "alle";
+                StringBuilder list = new StringBuilder("<ul>");
+                if (!"formulare".equals(tab)) {
+                    list.append("<li><h3><a href='/dokumente/reisekosten-merkblatt'>Reisekosten Merkblatt</a></h3>"
+                            + "<p>Was bei Dienstreisen erstattet wird und welche Belege nötig sind.</p></li>"
+                            + "<li><h3><a href='/dokumente/reisekosten-faq'>Reisekosten häufige Fragen</a></h3>"
+                            + "<p>Antworten zu Tagegeld, Übernachtung und Fahrtkosten.</p></li>");
+                }
+                if ("dokumente".equals(tab)) {
+                    list.append("<li><h3><a href='/dokumente/reisekosten-beispiele'>Reisekosten Beispiele</a></h3>"
+                            + "<p>Rechenbeispiele für typische Dienstreisen im Inland.</p></li>");
+                }
+                if (!"dokumente".equals(tab)) {
+                    list.append("<li><h3><a href='/formulare/reisekosten-antrag'>Antrag auf Reisekosten</a></h3>"
+                            + "<p>Formular für die Erstattung nach der Dienstreise.</p></li>");
+                }
+                if ("formulare".equals(tab)) {
+                    list.append("<li><h3><a href='/formulare/reisekosten-vorschuss'>Vorschuss für Reisekosten</a></h3>"
+                            + "<p>Formular für einen Abschlag vor Antritt der Reise.</p></li>"
+                            + "<li><h3><a href='/formulare/reisekosten-belege'>Belegliste für Reisekosten</a></h3>"
+                            + "<p>Vordruck zum Auflisten aller Belege einer Reise.</p></li>");
+                }
+                list.append("</ul>");
+                respond(exchange, "<!doctype html><html><head><title>Suche</title></head><body><main>"
+                        + "<h1>Suchergebnisse</h1>"
+                        + "<div class='reiter'><a href='/suche?text=Reisekosten&amp;cat=alle'>Alle</a> "
+                        + "<a href='/suche?text=Reisekosten&amp;cat=dokumente'>Dokumente</a> "
+                        + "<a href='/suche?text=Reisekosten&amp;cat=formulare'>Formulare</a></div>"
+                        + list + "<a href='/suche?text=Reisekosten&amp;seite=2'>2</a></main></body></html>");
+            } else {
+                respond(exchange, "<!doctype html><html><head><title>Portal</title></head><body>"
+                        + "<header><form action='/suche' method='get'><input type='search' name='text' "
+                        + "aria-label='Suche'><button>Suchen</button></form></header>"
+                        + "<main><p>Willkommen im Portal.</p></main></body></html>");
+            }
+        });
+        portal.start();
+        String page = "http://127.0.0.1:" + portal.getAddress().getPort() + "/";
+        // the portal named by its address (searched through its field) and by its URL template
+        for (String engine : new String[]{page, page + "suche?text={query}"}) {
+            readTabsOf(launcher, portal, page, engine, pagerOpened);
+        }
+        portal.stop(0);
+    }
+
+    private void readTabsOf(TestBrowserLauncher launcher, HttpServer portal, String page, String engine,
+                            java.util.List<String> pagerOpened) throws Exception {
+        BrowserSearchEngineSelection selection = new BrowserSearchEngineSelection(Collections.singletonList(
+                new BrowserSearchEngineSelection.Entry(engine, true, 1, 0, 0, Collections.<String>emptyList(),
+                        Collections.<String>emptyList())), EngineAcquisitionMode.FIRST_USABLE);
+        SearchBrowserWebSearch search = new SearchBrowserWebSearch(launcher, () -> true,
+                LegacyBrowserSearchDefaults::create, chat -> selection);
+        BrowserInstance chatBrowser = chatBrowser(launcher);
+        try {
+            String hits = search.search(new ChatConversationId("chat-1"), chatBrowser, "Reisekosten", null,
+                    url -> false);
+            String[][] categories = {
+                    {"Dokumente", "/dokumente/reisekosten-merkblatt", "/dokumente/reisekosten-faq"},
+                    {"Formulare", "/formulare/reisekosten-antrag", "/formulare/reisekosten-vorschuss"}};
+            for (String[] category : categories) {
+                int heading = hits.indexOf(SearchBrowserWebSearch.CATEGORY + category[0] + " (");
+                assertTrue("category " + category[0] + " in: " + hits, heading >= 0);
+                for (int i = 1; i < category.length; i++) {
+                    int hit = hits.indexOf(page + category[i].substring(1));
+                    assertTrue(category[i] + " in: " + hits, hit > heading);
+                    int next = hits.indexOf(SearchBrowserWebSearch.CATEGORY, heading + 1);
+                    assertTrue(category[i] + " under " + category[0] + ": " + hits, next < 0 || hit < next);
+                }
+            }
+            assertFalse(engine + ": every hit has its tab's category: " + hits,
+                    hits.contains(SearchBrowserWebSearch.WITHOUT_CATEGORY));
+            assertTrue("the pager is no category tab: " + pagerOpened, pagerOpened.isEmpty());
+        } finally {
+            chatBrowser.stop();
+            search.close();
+        }
+    }
+
+    /**
+     * A portal whose categories form an exclusive accordion: opening one closes the one open before. Every category's
+     * hits are read, the one open at first included.
+     */
+    @Test
+    public void anExclusiveAccordionsCategoriesAreAllRead() throws Exception {
+        TestBrowserLauncher launcher = TestBrowserLauncher.fromEnvironment();
+        assumeTrue("SKIPPED (environment-gated): " + launcher.readiness().render(),
+                launcher.readiness().render().startsWith("READY"));
+        String[][] groups = {
+                {"Dokumente", "/dokumente/reisekosten-merkblatt", "Reisekosten Merkblatt",
+                        "/dokumente/reisekosten-faq", "Reisekosten häufige Fragen",
+                        "/dokumente/reisekosten-beispiele", "Reisekosten Beispiele"},
+                {"Formulare", "/formulare/reisekosten-antrag", "Antrag auf Reisekosten",
+                        "/formulare/reisekosten-vorschuss", "Vorschuss für Reisekosten",
+                        "/formulare/reisekosten-belege", "Belegliste für Reisekosten"},
+                {"Richtlinien", "/richtlinien/reisekosten-richtlinie", "Reisekostenrichtlinie",
+                        "/richtlinien/reisekosten-ausland", "Reisekosten im Ausland",
+                        "/richtlinien/reisekosten-inland", "Reisekosten im Inland"}};
+        StringBuilder accordion = new StringBuilder("<main><h1>Suchergebnisse</h1><script>"
+                + "function zeige(id){document.querySelectorAll('.gruppe').forEach(g=>g.hidden=g.id!==id);"
+                + "document.querySelectorAll('[aria-controls]').forEach(b=>b.setAttribute('aria-expanded',"
+                + "String(b.getAttribute('aria-controls')===id)));}</script>");
+        for (int g = 0; g < groups.length; g++) {
+            String id = "g" + g;
+            accordion.append("<h2><button type='button' aria-controls='").append(id).append("' aria-expanded='")
+                    .append(g == 0).append("' onclick=\"zeige('").append(id).append("')\">").append(groups[g][0])
+                    .append("</button></h2><ul class='gruppe' id='").append(id).append("'")
+                    .append(g == 0 ? "" : " hidden").append(">");
+            for (int h = 1; h < groups[g].length; h += 2) {
+                accordion.append("<li><h3><a href='").append(groups[g][h]).append("'>").append(groups[g][h + 1])
+                        .append("</a></h3><p>Erläuterungen und Hinweise zu ").append(groups[g][h + 1])
+                        .append(" für Beschäftigte.</p></li>");
+            }
+            accordion.append("</ul>");
+        }
+        accordion.append("</main>");
+        HttpServer portal = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        portal.createContext("/", exchange -> {
+            if (exchange.getRequestURI().getPath().startsWith("/suche")) {
+                respond(exchange, "<!doctype html><html><head><title>Suche</title></head><body>" + accordion
+                        + "</body></html>");
+            } else {
+                respond(exchange, "<!doctype html><html><head><title>Portal</title></head><body>"
+                        + "<header><form action='/suche' method='get'><input type='search' name='text' "
+                        + "aria-label='Suche'><button>Suchen</button></form></header>"
+                        + "<main><p>Willkommen im Portal.</p></main></body></html>");
+            }
+        });
+        portal.start();
+        String page = "http://127.0.0.1:" + portal.getAddress().getPort() + "/";
+        BrowserSearchEngineSelection selection = new BrowserSearchEngineSelection(Collections.singletonList(
+                new BrowserSearchEngineSelection.Entry(page, true, 1, 0, 0, Collections.<String>emptyList(),
+                        Collections.<String>emptyList())), EngineAcquisitionMode.FIRST_USABLE);
+        SearchBrowserWebSearch search = new SearchBrowserWebSearch(launcher, () -> true,
+                LegacyBrowserSearchDefaults::create, chat -> selection);
+        BrowserInstance chatBrowser = chatBrowser(launcher);
+        try {
+            String hits = search.search(new ChatConversationId("chat-1"), chatBrowser, "Reisekosten", null,
+                    url -> false);
+            for (String[] group : groups) {
+                int heading = hits.indexOf(SearchBrowserWebSearch.CATEGORY + group[0] + " (");
+                assertTrue("category " + group[0] + " in: " + hits, heading >= 0);
+                for (int h = 1; h < group.length; h += 2) {
+                    int hit = hits.indexOf(page + group[h].substring(1));
+                    assertTrue(group[h] + " in: " + hits, hit > heading);
+                    int next = hits.indexOf(SearchBrowserWebSearch.CATEGORY, heading + 1);
+                    assertTrue(group[h] + " under " + group[0] + ": " + hits, next < 0 || hit < next);
+                }
+            }
+        } finally {
+            chatBrowser.stop();
+            search.close();
+            portal.stop(0);
+        }
+    }
+
     /** A chat's browser as the chat runtime starts it, on a profile folder of its own. */
     private static BrowserInstance chatBrowser(TestBrowserLauncher launcher) throws Exception {
         return new PlaywrightChatEngine(launcher, true, 30_000L).start(

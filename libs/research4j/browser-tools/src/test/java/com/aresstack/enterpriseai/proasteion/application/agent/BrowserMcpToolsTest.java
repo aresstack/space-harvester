@@ -55,6 +55,20 @@ public class BrowserMcpToolsTest {
     /** The control snapshot the tools take after every load to look for the site's search. */
     private static final String SEARCH_HINT = "controls " + BrowserMcpTools.SEARCH_HINT_CONTROLS + " null";
 
+    /** Angelo 30.11.2026: hits are read together in parallel tabs, the result says so; no hits, no hint. */
+    @Test
+    public void searchHitsPointToOpeningSeveralTogether() {
+        ChatConversationId a = new ChatConversationId("chat-a");
+        port.browser(a).hits = "1: Reisekosten — https://example.org/reisekosten";
+
+        McpToolResult result = invoke(tools.contributionsFor(a), BrowserMcpTools.SEARCH, "query", "reisekosten");
+
+        assertTrue(result.getText(), result.getText().endsWith(BrowserMcpTools.READ_HITS_HINT));
+        port.browser(a).hits = "";
+        assertFalse(invoke(tools.contributionsFor(a), BrowserMcpTools.SEARCH, "query", "nichts").getText()
+                .contains(BrowserMcpTools.OPEN_MANY));
+    }
+
     @Test
     public void callsReachOnlyTheBrowserOfTheBoundChat() {
         ChatConversationId a = new ChatConversationId("chat-a");
@@ -518,6 +532,13 @@ public class BrowserMcpToolsTest {
         final List<String> calls = new ArrayList<String>();
         boolean fail;
         BrowserProbe probe = BrowserProbe.clear();
+        String hits = "";
+
+        @Override
+        public String search(String query, List<String> engines) {
+            calls.add("search " + query);
+            return hits;
+        }
 
         private void check() throws BrowserException {
             if (fail) {

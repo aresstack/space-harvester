@@ -270,6 +270,24 @@ public final class ChatBrowserRuntime implements ChatBrowserPort {
             Map<String, BrowserException> hosts = new HashMap<String, BrowserException>();
             Set<String> seen = new HashSet<String>();
             List<Integer> admitted = new ArrayList<Integer>();
+            // All sites of the batch are admitted together: the user is asked once for every unknown site, not once
+            // per site (Angelo 30.11.2026).
+            List<String> candidates = new ArrayList<String>();
+            Set<String> listed = new HashSet<String>();
+            for (String raw : urls) {
+                String url = raw == null ? "" : raw.trim();
+                if (usableUrl(url) != null && listed.add(withoutFragment(url))) {
+                    candidates.add(url);
+                }
+            }
+            if (!candidates.isEmpty()) {
+                for (Map.Entry<String, BrowserException> decision : guard.admitAll(conversation, candidates).entrySet()) {
+                    String key = hostKey(decision.getKey());
+                    if (!hosts.containsKey(key) || decision.getValue() != null) {
+                        hosts.put(key, decision.getValue());
+                    }
+                }
+            }
             for (int i = 0; i < urls.size(); i++) {
                 String url = urls.get(i) == null ? "" : urls.get(i).trim();
                 if (usableUrl(url) == null) {
@@ -389,15 +407,20 @@ public final class ChatBrowserRuntime implements ChatBrowserPort {
             }
         }
 
-        /** Admits the host of {@code url} once per batch; {@code null} when admitted, else the refusal. */
-        private BrowserException admitOnce(Map<String, BrowserException> hosts, String url) {
+        /** The key of a host decision within one batch: the lower-case host, else the address itself. */
+        private String hostKey(String url) {
             String host;
             try {
                 host = new URI(url).getHost();
             } catch (URISyntaxException e) {
                 host = null;
             }
-            String key = host == null ? url : host.toLowerCase(Locale.ROOT);
+            return host == null ? url : host.toLowerCase(Locale.ROOT);
+        }
+
+        /** Admits the host of {@code url} once per batch; {@code null} when admitted, else the refusal. */
+        private BrowserException admitOnce(Map<String, BrowserException> hosts, String url) {
+            String key = hostKey(url);
             if (hosts.containsKey(key)) {
                 return hosts.get(key);
             }

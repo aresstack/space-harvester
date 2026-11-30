@@ -148,6 +148,28 @@ class BrowserSettingsPanelTest {
         assertThat(settings.engines(BrowserProfile.EXTERNAL).resultPagesFor(engine)).isEqualTo(5);
     }
 
+    /** Angelo 30.11.2026: zwei eigene Häkchen; ohne sie bleibt alles wie bisher (schließen nach jeder Antwort, Fenster). */
+    @Test
+    void reuseAndHeadlessAreOffByDefaultAndSavedSeparately() {
+        BrowserSettingsPanel panel = new BrowserSettingsPanel(settings);
+        assertThat(panel.reuse.isSelected()).isFalse();
+        assertThat(panel.headless.isSelected()).isFalse();
+        assertThat(settings.reuseBrowser()).isFalse();
+        assertThat(settings.headless()).isFalse();
+
+        panel.reuse.doClick();
+        assertThat(settings.reuseBrowser()).isTrue();
+        assertThat(settings.headless()).as("getrennt").isFalse();
+        panel.headless.doClick();
+        panel.reuse.doClick();
+        panel.load();
+
+        assertThat(settings.reuseBrowser()).isFalse();
+        assertThat(settings.headless()).isTrue();
+        assertThat(panel.headless.isSelected()).isTrue();
+        assertThat(panel.reuse.isSelected()).isFalse();
+    }
+
     @Test
     void theSearchWindowSwitchIsSaved() {
         BrowserSettingsPanel panel = new BrowserSettingsPanel(settings);
