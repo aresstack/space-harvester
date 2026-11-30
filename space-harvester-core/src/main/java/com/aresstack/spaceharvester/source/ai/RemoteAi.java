@@ -288,6 +288,20 @@ public final class RemoteAi {
         }
     }
 
+    /**
+     * Die Meldung des Adapters; bei einem Verbindungsfehler mit dem Grund des Netzes dahinter (etwa „Connection
+     * refused“ oder „connect timed out“), denn der Adapter (Kopie aus enterprise-ai-sources) nennt nur die Klasse der
+     * Ausnahme (Angelo 30.11.2026: „ConnectException“ allein sagte nicht, woran es lag).
+     */
+    static String withNetworkReason(ChatCompletionException error) {
+        Throwable cause = error.getCause();
+        if (error.kind() != ChatErrorKind.TRANSPORT || cause == null || cause.getMessage() == null
+                || cause.getMessage().isBlank() || String.valueOf(error.getMessage()).contains(cause.getMessage())) {
+            return error.getMessage();
+        }
+        return error.getMessage() + " (" + cause.getMessage() + ")";
+    }
+
     /** Der Chat über {@code adapter}: Nachrichten, Optionen und Rückmeldungen wie im Enterprise AI Client. */
     private static AiChat streaming(ChatCompletionPort adapter) {
         return (request, listener) -> {
@@ -358,7 +372,7 @@ public final class RemoteAi {
                 @Override
                 public void onError(ChatCompletionException error) {
                     listener.failed(new AiChatException(AiChatException.Kind.valueOf(error.kind().name()),
-                            error.statusCode(), error.getMessage(), error));
+                            error.statusCode(), withNetworkReason(error), error));
                 }
 
                 @Override

@@ -599,6 +599,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `MediaStreamBridge.CHUNK_BYTES` | `256 * 1024` | fest | Stapel-/Seitengröße | einstellbar |
 | `MermaidDiagramPanel.MAX_RENDER_WIDTH` | `2400` | fest | Invariante/Darstellung | im Code belassen |
 | `ModelRetry.MAX` | `Duration.ofSeconds(60)` | fest | Timeout | einstellbar |
+| `ModelRetry.MAX_BACKOFF_MILLIS` | `30_000` | fest | Timeout | einstellbar |
 | `Mp4AudioOnlySource.MAX_BOX_BYTES` | `32 * 1024 * 1024` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `Mp4AudioOnlySource.MAX_CHUNKS` | `2_000_000` | fest | Stapel-/Seitengröße | einstellbar |
 | `Mp4AudioOnlySource.REMOTE_READ_BYTES` | `256 * 1024` | fest | Stapel-/Seitengröße | einstellbar |
