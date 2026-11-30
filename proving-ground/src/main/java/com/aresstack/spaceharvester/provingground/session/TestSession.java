@@ -106,18 +106,37 @@ public final class TestSession implements AutoCloseable {
 
     /** The tester's verdict now: passed, or failed with {@code reason}. */
     public void feedback(boolean passed, String reason) {
-        write(new SessionEntry.Feedback(clock.millis(), passed, blankToNull(reason)));
+        feedback(clock.millis(), passed, reason);
+    }
+
+    /**
+     * The tester's verdict given at {@code at} on the session's clock (the click on the button; the reason may be
+     * typed afterwards). The log is read in the order of time ({@link SessionLog#read}).
+     */
+    public void feedback(long at, boolean passed, String reason) {
+        write(new SessionEntry.Feedback(at, passed, blankToNull(reason)));
     }
 
     /** A remark typed now. */
     public void remark(String text) {
-        long now = clock.millis();
-        write(new SessionEntry.Remark(now, now, text, false));
+        remark(clock.millis(), text);
     }
 
-    /** A spoken remark, recognized: its start and end already on the session's clock ({@link SpeechTime}). */
-    public void spoken(long start, long end, String text) {
-        write(new SessionEntry.Remark(start, end, text, true));
+    /** A remark begun at {@code at} on the session's clock (the click on the button), typed afterwards. */
+    public void remark(long at, String text) {
+        write(new SessionEntry.Remark(at, at, text, false));
+    }
+
+    /**
+     * A spoken remark, recognized: its start and end already on the session's clock ({@link SpeechTime}). It writes
+     * only itself and finishes no step: it may come in the middle of typing, and a half typed value (the first digits
+     * of a one-time code) is no value of the role and must not reach the file. Its place comes from its time when the
+     * log is read ({@link SessionLog#read}).
+     */
+    public synchronized void spoken(long start, long end, String text) {
+        if (!ended) {
+            append(new SessionEntry.Remark(start, end, text, true));
+        }
     }
 
     public Clock clock() {

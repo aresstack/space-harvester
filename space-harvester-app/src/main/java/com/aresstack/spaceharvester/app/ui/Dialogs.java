@@ -321,6 +321,71 @@ public final class Dialogs {
         return askText(parent, title, text, current, true, false);
     }
 
+    /**
+     * Fragt einen freien Text in einem mehrzeiligen Feld ab, dessen Frage als Platzhalter im leeren Feld steht (etwa
+     * „Bemerkung“ in einer Testsitzung). Strg+Eingabe übernimmt.
+     *
+     * @param required ob „Übernehmen“ erst mit Text geht; sonst ist ein leeres Feld eine gültige Antwort ("")
+     * @param current  Text, der schon im Feld steht (etwa ein nicht gespeicherter von vorhin), oder null
+     * @return der Text oder {@code null}, wenn abgebrochen wurde
+     */
+    public static String askNote(Component parent, String title, String placeholder, boolean required,
+                                 String current) {
+        String[] result = {null};
+        JDialog dialog = dialog(parent, title);
+        com.aresstack.enterpriseai.ui.comic.control.PlaceholderTextArea field =
+                new com.aresstack.enterpriseai.ui.comic.control.PlaceholderTextArea(placeholder, NOTE_ROWS, NOTE_COLUMNS);
+        field.setLineWrap(true);
+        field.setWrapStyleWord(true);
+        Comic.style(field);
+        field.getAccessibleContext().setAccessibleName(placeholder);
+        if (current != null) {
+            field.setText(current);
+        }
+        ComposerButton ok = Comic.primary("Übernehmen", null);
+        ComposerButton cancel = Comic.button("Abbrechen", null);
+        Runnable check = () -> ok.setEnabled(accepts(field.getText(), !required));
+        field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                check.run();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                check.run();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+                check.run();
+            }
+        });
+        check.run();
+        ok.addActionListener(e -> {
+            if (accepts(field.getText(), !required)) {
+                result[0] = field.getText().strip();
+                dialog.dispose();
+            }
+        });
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, java.awt.event.InputEvent.CTRL_DOWN_MASK),
+                "accept");
+        field.getActionMap().put("accept", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                ok.doClick();
+            }
+        });
+        cancel.addActionListener(e -> dialog.dispose());
+        SwingUtilities.invokeLater(field::requestFocusInWindow);
+        show(dialog, title, Comic.scroll(field), cancel, ok);
+        return result[0];
+    }
+
+    /** Größe des Felds von {@link #askNote}, in Zeilen und Zeichen. */
+    private static final int NOTE_ROWS = 4;
+    private static final int NOTE_COLUMNS = 40;
+
     private static String askText(Component parent, String title, String text, String current, boolean inFront,
                                   boolean emptyAllowed) {
         String[] result = {null};
@@ -610,9 +675,21 @@ public final class Dialogs {
      */
     public static boolean formOverlaySized(Component parent, String title, JComponent body, String action,
                                            String sizeKey, double share) {
+        return formOverlaySized(parent, title, body, action, sizeKey, share, accept -> { });
+    }
+
+    /**
+     * Wie {@link #formOverlaySized(Component, String, JComponent, String, String, double)}; {@code wire} bekommt den
+     * Knopf {@code action}, bevor das Fenster erscheint, etwa um ihn erst wählbar zu machen, wenn das Formular
+     * vollständig ist.
+     */
+    public static boolean formOverlaySized(Component parent, String title, JComponent body, String action,
+                                           String sizeKey, double share,
+                                           java.util.function.Consumer<? super ComposerButton> wire) {
         boolean[] result = {false};
         JDialog dialog = dialog(parent, title);
         ComposerButton accept = Comic.primary(action, null);
+        wire.accept(accept);
         presentSized(dialog, title, confirmStack(body, accept), sizeKey, share, true, close -> {
             accept.addActionListener(e -> {
                 result[0] = true;

@@ -89,4 +89,18 @@ class LiveTranscriptTest {
         assertThat(live.finish(List.of(seg(1, 4, "zwei drei vier")))).isEqualTo("Eins zwei drei vier");
         assertThat(live.provisional()).isEmpty();
     }
+
+    @Test
+    void handsOutEachCommittedSegmentOnceWithItsTimes() {
+        LiveTranscript live = new LiveTranscript(0, TUNING);
+        live.accept(live.next(2 * R), List.of(seg(0, 2, "Guten Morgen")));
+        assertThat(live.takeFresh()).as("noch vorläufig").isEmpty();
+        live.accept(live.next(3 * R), List.of(seg(0, 2, "Guten Morgen"), seg(2, 3, "zusammen")));
+        assertThat(live.takeFresh()).containsExactly(seg(0, 2, "Guten Morgen"));
+        assertThat(live.takeFresh()).as("nur einmal").isEmpty();
+
+        // der Rest nach dem Stopp, ohne das schon Übernommene am Anfang
+        live.finish(List.of(seg(1.5, 4, "Morgen zusammen heute")));
+        assertThat(live.takeFresh()).containsExactly(seg(1.5, 4, "zusammen heute"));
+    }
 }

@@ -421,6 +421,14 @@ public final class Comic {
         }
     }
 
+    /** Eine Liste im Stil der App: normale Schrift, gelbe Auswahl mit Tusche (wie {@link #table}). */
+    public static <T> javax.swing.JList<T> list(javax.swing.JList<T> list) {
+        list.setFont(regular(13f));
+        list.setSelectionBackground(YELLOW);
+        list.setSelectionForeground(INK);
+        return list;
+    }
+
     /** Eingabefeld mit Knopf IM Feld (etwa ▾): das Feld füllt die Breite, der Knopf sitzt rechts innen. */
     public static JPanel fieldWithButton(JComponent field, JComponent button) {
         com.aresstack.spaceharvester.app.ui.controls.InputFrame frame =
