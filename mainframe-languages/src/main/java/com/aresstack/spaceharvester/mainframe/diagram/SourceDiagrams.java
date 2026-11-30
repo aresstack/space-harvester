@@ -38,10 +38,16 @@ public final class SourceDiagrams {
      * @param collapsed ob kompakt erzeugt wurde (große Modelle schalten das selbst ein)
      */
     public record Result(Optional<String> mermaid, DiagramType type, boolean collapsed,
-                         java.util.Map<String, FlowLabels.Detail> details) {
+                         java.util.Map<String, FlowLabels.Detail> details, java.util.Set<String> waiting) {
 
         public Result {
             details = details == null ? java.util.Map.of() : java.util.Map.copyOf(details);
+            waiting = waiting == null ? java.util.Set.of() : java.util.Set.copyOf(waiting);
+        }
+
+        public Result(Optional<String> mermaid, DiagramType type, boolean collapsed,
+                java.util.Map<String, FlowLabels.Detail> details) {
+            this(mermaid, type, collapsed, details, null);
         }
 
         public Result(Optional<String> mermaid, DiagramType type, boolean collapsed) {
@@ -122,12 +128,93 @@ public final class SourceDiagrams {
     public static Result generate(String content, String sourceName, Optional<SourceLanguage> language,
             DiagramType type, int mindmapDepth, boolean collapsed, boolean autoCollapse, SourceResolver resolver,
             Outline preparedOutline, boolean ai, Progress progress) {
+        Labelling labelling = labelling(content, sourceName, language, type, mindmapDepth, collapsed, autoCollapse,
+                resolver, preparedOutline, ai, progress);
+        if (!labelling.asks()) {
+            return labelling.first();
+        }
+        labelling.run(null, null);
+        return labelling.draw();
+    }
+
+    /**
+     * Ein Diagramm, dessen KI-Beschriftung nach dem ersten Zeichnen kommt (Angelo 30.11.2026: nicht auf die KI
+     * warten, Blöcke und Nummern sofort, die Titel nachträglich, zuerst die, die der Nutzer gerade sieht).
+     * {@link #first()} steht sofort; {@link #run} stellt die Fragen, {@link #draw()} zeichnet mit den bis dahin
+     * gekommenen Antworten neu, die übrigen Knoten tragen ihre Nummer und {@link FlowLabels#WAITING}.
+     */
+    public static final class Labelling {
+
+        private final Result first;
+        private final ParallelLabels labels;
+        private final java.util.function.Supplier<Result> redraw;
+
+        private Labelling(Result first, ParallelLabels labels, java.util.function.Supplier<Result> redraw) {
+            this.first = first;
+            this.labels = labels;
+            this.redraw = redraw;
+        }
+
+        private static Labelling done(Result result) {
+            return new Labelling(result, null, () -> result);
+        }
+
+        /** Ein schon fertiges Diagramm ohne Fragen an die KI (etwa Mermaid-Quelltext). */
+        public static Labelling of(Result result) {
+            return done(result);
+        }
+
+        /** Das Diagramm ohne Warten auf die KI. */
+        public Result first() {
+            return first;
+        }
+
+        /** Ob es Fragen an die KI gibt; ohne steht {@link #first()} schon fertig da. */
+        public boolean asks() {
+            return labels != null && labels.any();
+        }
+
+        /**
+         * Stellt die Fragen und kehrt zurück, wenn alle beantwortet sind oder {@link #cancel()} gerufen wurde. Darf
+         * lange blockieren; nie aus dem EDT.
+         *
+         * @param preferred die Mermaid-IDs der Knoten, die der Nutzer gerade sieht (aus den Fäden der KI gelesen);
+         *                  darf {@code null} sein
+         * @param answered  nach jeder Antwort, aus einem Faden der KI; darf {@code null} sein
+         */
+        public void run(java.util.function.Supplier<? extends java.util.Collection<String>> preferred,
+                Runnable answered) {
+            if (labels != null) {
+                labels.run(preferred, answered);
+            }
+        }
+
+        /** Zeichnet mit den Antworten, die bis jetzt da sind. Darf blockieren; nie aus dem EDT. */
+        public Result draw() {
+            return redraw.get();
+        }
+
+        /** Keine weiteren Fragen (etwa weil neu gezeichnet wird). */
+        public void cancel() {
+            if (labels != null) {
+                labels.cancel();
+            }
+        }
+    }
+
+    /**
+     * Wie {@link #generate}, aber ohne auf die KI zu warten: das erste Bild steht sofort, die Fragen stellt
+     * {@link Labelling#run}. Ohne KI ({@code ai = false}, ausgeschaltet) ist {@link Labelling#first()} schon fertig.
+     */
+    public static Labelling labelling(String content, String sourceName, Optional<SourceLanguage> language,
+            DiagramType type, int mindmapDepth, boolean collapsed, boolean autoCollapse, SourceResolver resolver,
+            Outline preparedOutline, boolean ai, Progress progress) {
         if (content == null || content.isEmpty()) {
-            return new Result(Optional.empty(), type, collapsed);
+            return Labelling.done(new Result(Optional.empty(), type, collapsed));
         }
         SourceLanguage lang = language.or(() -> SourceLanguage.detect(sourceName, content)).orElse(null);
         if (lang == null) {
-            return new Result(Optional.empty(), type, collapsed);
+            return Labelling.done(new Result(Optional.empty(), type, collapsed));
         }
 
         // DDM: immer ER-Diagramm; scheitert das, mit der normalen Gliederung weiter
@@ -136,12 +223,12 @@ public final class SourceDiagrams {
             if (definition != null) {
                 String er = OutlineToMermaidConverter.convertDdmToErDiagram(definition);
                 if (er != null) {
-                    return new Result(Optional.of(er), DiagramType.ER_DIAGRAM, collapsed);
+                    return Labelling.done(new Result(Optional.of(er), DiagramType.ER_DIAGRAM, collapsed));
                 }
             }
         }
 
-        // Aufgerufene Programme je Erzeugung nur einmal laden, auch wenn zweimal gezeichnet wird (siehe unten)
+        // Aufgerufene Programme je Erzeugung nur einmal laden, auch wenn mehrmals gezeichnet wird (siehe unten)
         java.util.Map<String, java.util.Optional<String>> loaded = new java.util.concurrent.ConcurrentHashMap<>();
         SourceResolver once = resolver == null ? null : target -> loaded.computeIfAbsent(
                 target.toUpperCase(Locale.ROOT), key -> java.util.Optional.ofNullable(resolver.resolve(target)))
@@ -152,14 +239,13 @@ public final class SourceDiagrams {
                 mindmapDepth, collapsed, autoCollapse, once, preparedOutline, labels);
         if (summarizer != null && enabled(summarizer)) {
             // Parallel statt nacheinander (Angelo 28.11.2026): erst ohne Warten zeichnen und dabei alle Fragen an die
-            // KI sammeln, sie dann gleichzeitig stellen (so viele, wie der Dienst parallel erlaubt), dann mit den
-            // Antworten zeichnen; die zweite Runde nimmt die gesammelten Antworten.
+            // KI sammeln, sie dann gleichzeitig stellen (so viele, wie der Dienst parallel erlaubt); jede weitere
+            // Runde nimmt die bis dahin gekommenen Antworten.
             ParallelLabels parallel = new ParallelLabels(summarizer, progress);
-            draw.apply(FlowLabels.of(content, once, parallel, layout));
-            parallel.askAll();
-            return draw.apply(FlowLabels.of(content, once, parallel, layout));
+            Result first = draw.apply(FlowLabels.of(content, once, parallel, layout));
+            return new Labelling(first, parallel, () -> draw.apply(FlowLabels.of(content, once, parallel, layout)));
         }
-        return draw.apply(FlowLabels.of(content, once, summarizer, layout));
+        return Labelling.done(draw.apply(FlowLabels.of(content, once, summarizer, layout)));
     }
 
     private static boolean enabled(BlockLabelSummarizer summarizer) {
@@ -183,7 +269,8 @@ public final class SourceDiagrams {
                 boolean compact = collapsed
                         || autoCollapse && procedure.nodes().size() > OutlineToMermaidConverter.COLLAPSE_THRESHOLD;
                 String mermaid = CobolControlFlowDiagram.render(procedure, labels, compact);
-                return new Result(Optional.of(mermaid), DiagramType.FLOWCHART, compact, labels.details());
+                return new Result(Optional.of(mermaid), DiagramType.FLOWCHART, compact, labels.details(),
+                        labels.waiting());
             }
         }
 
@@ -227,7 +314,7 @@ public final class SourceDiagrams {
             result = (result.endsWith("\n") ? result : result + "\n");
         }
         return new Result(Optional.ofNullable(result).filter(s -> !s.trim().isEmpty()), produced, compact,
-                labels.details());
+                labels.details(), labels.waiting());
     }
 
     private static com.aresstack.spaceharvester.mainframe.cobol.CobolControlFlow.Procedure cobolProcedure(
