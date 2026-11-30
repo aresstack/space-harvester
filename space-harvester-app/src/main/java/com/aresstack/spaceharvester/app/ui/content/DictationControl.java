@@ -2,7 +2,7 @@ package com.aresstack.spaceharvester.app.ui.content;
 
 /**
  * Bedienabsicht „Diktieren“ für den Composer (wie {@link ReadAloudControl} nur Absichten, keine Ports): Mikrofon an,
- * Mikrofon aus und erkennen, verwerfen, nach einem Fehler erneut erkennen; dazu der Live-Pegel für Pegelbalken und
+ * Mikrofon aus und erkennen, verwerfen, nach einem Fehler erneut erkennen; dazu der Live-Pegel für die
  * Wellenform. Der erkannte Text landet am Cursor im Eingabefeld. Ist keine Spracheingabe verfügbar
  * (kein STT-Modell gewählt oder nicht installiert), bleibt der Mikrofon-Knopf deaktiviert und sein Tooltip nennt den
  * Grund. Alle Methoden laufen auf dem EDT, die Rückrufe ebenso.
@@ -84,7 +84,7 @@ public interface DictationControl {
 
     /**
      * Der Mikrofonpegel seit dem letzten Aufruf in Prozent auf der dB-Skala (0 = -60 dB, 100 = Vollausschlag), 0
-     * ohne laufende Aufnahme. Der Composer fragt ihn während der Aufnahme alle 100 ms ab (Pegelbalken, Wellenform).
+     * ohne laufende Aufnahme. Der Composer fragt ihn während der Aufnahme alle 100 ms ab (Wellenform).
      */
     int level();
 
