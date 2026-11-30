@@ -176,6 +176,13 @@ public final class ChatTurn {
          */
         default void progress(int done, int total) {
         }
+
+        /**
+         * Stand der laufenden Suche in den Wissensquellen, für den Balken der Gedankenblase: {@code finished} von
+         * {@code total} Suchanfragen; {@code total == 0}, sobald sie fertig ist (Angelo 30.11.2026).
+         */
+        default void searching(int finished, int total) {
+        }
     }
 
     /**
@@ -796,6 +803,11 @@ public final class ChatTurn {
                 if (foundHere.add(key)) {
                     reportProgress();
                 }
+            }
+
+            @Override
+            public void searching(int finished, int total) {
+                onUi(() -> listener.searching(finished, total));
             }
         }).neighbors(neighbors).glossarySynonyms(glossarySynonyms).collection(collection)
                 .liveArea(liveRoots.isEmpty() ? LiveArea.NONE : new LiveArea(navigation != null ? navigation
