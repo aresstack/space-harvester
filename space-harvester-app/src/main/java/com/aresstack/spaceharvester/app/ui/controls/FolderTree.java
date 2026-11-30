@@ -197,6 +197,11 @@ public final class FolderTree<T> {
         tree.clicked(clicked);
     }
 
+    /** Für Tests: das Eingabefeld des Umbenennens. */
+    javax.swing.text.JTextComponent editorField() {
+        return tree.editor.field().orElse(null);
+    }
+
     /** Ob gerade ein Eintrag im Baum umbenannt wird. */
     public boolean isEditing() {
         return tree.isEditing();

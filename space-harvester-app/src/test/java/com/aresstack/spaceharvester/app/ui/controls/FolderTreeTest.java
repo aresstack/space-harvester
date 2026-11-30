@@ -270,24 +270,7 @@ class FolderTreeTest {
     }
 
     private static javax.swing.text.JTextComponent field(FolderTree<Entry> tree) {
-        java.awt.Component editor = tree.component().getComponentCount() == 0 ? null
-                : tree.component().getComponent(0);
-        return find(editor);
-    }
-
-    private static javax.swing.text.JTextComponent find(java.awt.Component component) {
-        if (component instanceof javax.swing.text.JTextComponent text) {
-            return text;
-        }
-        if (component instanceof java.awt.Container container) {
-            for (java.awt.Component child : container.getComponents()) {
-                javax.swing.text.JTextComponent found = find(child);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
+        return tree.editorField();
     }
 
     @Test
