@@ -343,6 +343,15 @@ public final class RemoteAi {
                                 .toList());
                         return;
                     }
+                    if (full.isBlank()) {
+                        // Ohne jeden Text ist das keine Antwort: der Grund des Dienstes (etwa das Tokenlimit beim
+                        // Nachdenken) kommt sichtbar an, statt einer leeren Blase (Angelo 30.11.2026).
+                        listener.failed(new AiChatException(AiChatException.Kind.PROTOCOL, 0,
+                                "Die Antwort enthielt keinen Text (finish_reason="
+                                        + (response == null ? "nicht gemeldet" : response.finishReason()) + ").",
+                                null));
+                        return;
+                    }
                     listener.completed(full);
                 }
 
