@@ -59,10 +59,10 @@ class CobolJclBlocksTest {
         String full = cobol(false, false);
         String compact = cobol(true, false);
 
-        assertThat(full).doesNotContain("📦");
+        assertThat(full).doesNotContain("\uD83D\uDCE6");
         // MOVE, ADD, MOVE werden ein Block, in Quelltextreihenfolge; die Verzweigung bleibt eine Raute
         // Ohne KI nur die Tatsache, kein nacherzählter Code im Knoten
-        assertThat(compact).contains("📦 3 Anweisungen (L9–L11)\"]").doesNotContain("\\nMOVE 1 TO WS-A");
+        assertThat(compact).contains("3 Anweisungen (L9–L11)\"]").doesNotContain("\\nMOVE 1 TO WS-A");
         assertThat(compact).contains("IF WS-A");
         assertThat(compact).contains("PERFORM_CALL", "TERMINATE");
         // jede Kante des Blocks führt zu einem Knoten, den es gibt; keine Kante innerhalb des Blocks
@@ -77,7 +77,7 @@ class CobolJclBlocksTest {
 
         String compact = cobol(true, true);
 
-        assertThat(compact).contains("① Frage").doesNotContain("Beschreibung");
+        assertThat(compact).contains("(1) Frage").doesNotContain("Beschreibung");
         assertThat(ai.codes).anySatisfy(code -> assertThat(code).contains("MOVE 1 TO WS-A")
                 .contains("MOVE WS-A TO WS-B"));
         assertThat(cobol(true, false)).as("das erste Bild fragt keine KI").doesNotContain("Frage");
@@ -123,8 +123,8 @@ class CobolJclBlocksTest {
         String compact = SourceDiagrams.generate(JCL, "SORT.jcl", Optional.of(SourceLanguage.JCL),
                 DiagramType.FLOWCHART, 0, true, false, null, null, true).mermaid().orElseThrow();
 
-        assertThat(flow).contains("STEP_STEP1[\"STEP1\\nPGM=SORT\\n① Frage").doesNotContain("erklaerung");
-        assertThat(compact).contains("① Frage");
+        assertThat(flow).contains("STEP_STEP1[\"STEP1\\nPGM=SORT\\n(1) Frage").doesNotContain("erklaerung");
+        assertThat(compact).contains("(1) Frage");
         // Der Block nach dem Schritt kennt auch die EXEC-Zeile: welches Programm die Dateien benutzt
         assertThat(ai.codes).allSatisfy(code -> assertThat(code).contains("EXEC PGM=SORT").contains("SORTIN"));
         assertThat(ai.purposes).anySatisfy(purpose -> assertThat(purpose).isEqualTo(FlowLabels.STEP_TITLE_PURPOSE));

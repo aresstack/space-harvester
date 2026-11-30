@@ -42,7 +42,7 @@ public record CaseRunResult(String reference, String name, List<CheckResult> set
     }
 
     public String render() {
-        StringBuilder text = new StringBuilder(passed() ? "✓ " : "✗ ").append(name).append(" (").append(reference)
+        StringBuilder text = new StringBuilder(passed() ? "OK " : "FEHLER ").append(name).append(" (").append(reference)
                 .append(")\n");
         if (error != null) {
             text.append("  ").append(error).append('\n');

@@ -299,9 +299,9 @@ public final class FlowLabels {
         return line;
     }
 
-    /** Nummer eines Schritts: ① bis ⑳, danach (21), (22) … */
+    /** Nummer eines Schritts als (1), (2) …: Kreiszahlen (①) fehlen manchen Windows-Schriften und erscheinen als Kästchen. */
     public static String mark(int number) {
-        return number >= 1 && number <= 20 ? String.valueOf((char) ('\u2460' + number - 1)) : "(" + number + ")";
+        return "(" + number + ")";
     }
 
     /** Was beim Klick auf einen Knoten im Detailbereich steht, je Mermaid-ID des Knotens. */

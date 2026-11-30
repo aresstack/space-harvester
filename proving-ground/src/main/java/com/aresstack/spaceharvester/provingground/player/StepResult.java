@@ -16,10 +16,10 @@ public record StepResult(int index, String description, Status status, long dura
 
     public String render() {
         String mark = switch (status) {
-            case PASSED -> "✓";
-            case FAILED -> "✗";
+            case PASSED -> "OK";
+            case FAILED -> "FEHLER";
             case SKIPPED -> "○";
-            case ABORTED -> "⊘";
+            case ABORTED -> "■";
         };
         return mark + " " + (index + 1) + ". " + description + (error == null ? "" : " – " + error);
     }

@@ -202,8 +202,8 @@ class OutlineToMermaidConverterTest {
         // The collapsed block should show the multiplier
         assertTrue(result.contains("\u00D75") || result.contains("XML_ZEILE"),
                 "Collapsed block should indicate call count");
-        // Should contain the "📦" summary block indicator
-        assertTrue(result.contains("\uD83D\uDCE6") || result.contains("Anweisung"),
+        // Should contain the summary block
+        assertTrue(result.contains("Anweisung"),
                 "Must contain summary block");
         // IF and FOR must still be present as structural nodes
         assertTrue(result.contains("#FLAG"));
