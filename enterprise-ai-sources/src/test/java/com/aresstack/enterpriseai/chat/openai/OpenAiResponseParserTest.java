@@ -35,6 +35,20 @@ public class OpenAiResponseParserTest {
         assertEquals("{\"id\":\"p1\"}", calls.calls().get(0).argumentsJson());
     }
 
+    /** Angelo 30.11.2026: Ein Fehler im Strom trägt Code und Typ des Dienstes, nicht nur „interner Fehler“. */
+    @Test
+    public void anErrorInTheStreamCarriesTheCodeAndTypeOfTheService() {
+        try {
+            parser.parseChunk("{\"error\":{\"message\":\"Ein interner Fehler ist aufgetreten (Referenz: ERR-1)\","
+                    + "\"type\":\"server_error\",\"code\":\"context_length_exceeded\"}}");
+            fail("expected a provider error");
+        } catch (ChatCompletionException expected) {
+            assertEquals(ChatErrorKind.PROVIDER_ERROR, expected.kind());
+            assertTrue(expected.getMessage(), expected.getMessage().contains("Referenz: ERR-1")
+                    && expected.getMessage().contains("code=context_length_exceeded, type=server_error"));
+        }
+    }
+
     @Test
     public void parsesCompletion() {
         ChatResponse response = parser.parseCompletion("{\"id\":\"x\",\"model\":\"gpt-intern\",\"choices\":[{\"index\":0,"
