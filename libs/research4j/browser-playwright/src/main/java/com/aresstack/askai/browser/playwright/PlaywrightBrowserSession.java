@@ -687,6 +687,8 @@ final class PlaywrightBrowserSession implements BrowserSession, EngineGroupSessi
                 boolean housePage = form != null && com.aresstack.askai.browser.search.engine
                         .BrowserSearchEngineCatalog.isSearchPage(engine.getId());
                 boolean derivedOpened = false;
+                // The category tabs of a search page of the user's own, read after its pages (Angelo 29.11.2026).
+                java.util.Map<String, String> categoryTabs = java.util.Collections.<String, String>emptyMap();
                 for (int resultPage = 1; resultPage <= resultPages; resultPage++) {
                     String pageUrl = form != null ? null : engine.pageUrl(endpointIndex, encoded, resultPage);
                     if (form == null && pageUrl == null) {
@@ -774,8 +776,20 @@ final class PlaywrightBrowserSession implements BrowserSession, EngineGroupSessi
                     // A3: judge the STRUCTURED rendered page — container hierarchy, repeated result
                     // blocks, primary links, snippets. Navigation targets are the RESOLVED direct URLs.
                     com.aresstack.askai.browser.render.RenderedPageDocument document;
+                    // A portal's collapsed groups hold hits too: opened before the capture (an exclusive accordion
+                    // gives one more document per group, read after this page).
+                    java.util.List<com.aresstack.askai.browser.render.RenderedPageDocument> groupPages =
+                            java.util.Collections.emptyList();
                     try {
-                        document = driver.captureRenderedPage(domainKeys, ++snapshotGeneration);
+                        if (com.aresstack.askai.browser.search.engine.BrowserSearchEngineCatalog
+                                .isSearchPage(engine.getId())) {
+                            java.util.List<com.aresstack.askai.browser.render.RenderedPageDocument> captured =
+                                    captureWithGroupsOpen(domainKeys);
+                            document = captured.get(0);
+                            groupPages = captured.subList(1, captured.size());
+                        } else {
+                            document = driver.captureRenderedPage(domainKeys, ++snapshotGeneration);
+                        }
                     } catch (BrowserException captureFailed) {
                         attempts.add(attempt(host,
                                 com.aresstack.askai.browser.LegacySearchAttemptOutcome.EXTRACTION_FAILED,
@@ -791,8 +805,9 @@ final class PlaywrightBrowserSession implements BrowserSession, EngineGroupSessi
                     if (com.aresstack.askai.browser.search.engine.BrowserSearchEngineCatalog
                             .isSearchPage(engine.getId())) {
                         // A search page of the user's own (an intranet portal) lists the site's own pages as its
-                        // hits; a public engine's own pages (verticals, settings) are never results.
-                        document = document.withOwnSiteAsResults();
+                        // hits; a public engine's own pages (verticals, settings) are never results. The page as it
+                        // came before an exclusive accordion was opened shows one group: that group is a category.
+                        document = document.withOwnSiteAsResults(groupPages.isEmpty());
                     }
                     java.util.Set<String> results = externalTargets(document);
                     if (!results.isEmpty() && !resultPagesRead.add(results)) {
@@ -808,6 +823,19 @@ final class PlaywrightBrowserSession implements BrowserSession, EngineGroupSessi
                     // An ununderstood layout does NOT: the user configured N pages, and downstream
                     // rescue (AI layout repair, link harvest) works per captured page.
                     CapturedPageVerdict verdict = consumer.accept(document, host, attempts);
+                    for (com.aresstack.askai.browser.render.RenderedPageDocument groupPage : groupPages) {
+                        com.aresstack.askai.browser.render.RenderedPageDocument own =
+                                groupPage.withOwnSiteAsResults(false);
+                        if (resultPagesRead.add(externalTargets(own))
+                                && consumer.accept(own, host, attempts) == CapturedPageVerdict.DELIVERED) {
+                            verdict = CapturedPageVerdict.DELIVERED;
+                        }
+                    }
+                    if (resultPage == 1 && com.aresstack.askai.browser.search.engine.BrowserSearchEngineCatalog
+                            .isSearchPage(engine.getId())) {
+                        // a search page of the user's own, by its field or by its URL template
+                        categoryTabs = document.categoryTabs(query.trim());
+                    }
                     if (housePage && resultPage == 1) {
                         if (verdict == CapturedPageVerdict.DELIVERED) {
                             SearchUrl searchUrl = deriveSearchUrl(page.getUrl(), query.trim());
@@ -826,6 +854,68 @@ final class PlaywrightBrowserSession implements BrowserSession, EngineGroupSessi
                         break;
                     }
                 }
+                // Each category tab of the portal is a hit list of its own: its hits carry the tab's name. A tab whose
+                // hits hold those of all other tabs is the "all" tab: read, but no category. A challenged family is
+                // not asked again.
+                java.util.List<CategoryTabPage> tabPages = new java.util.ArrayList<CategoryTabPage>();
+                for (java.util.Map.Entry<String, String> tab : categoryTabs.entrySet()) {
+                    if (engineFamily.equals(challengeFamily)) {
+                        break;
+                    }
+                    if (engineDelayMillis > 0) {
+                        paceBeforeRepeatRequest(engineDelayMillis);
+                    }
+                    String tabHost = domainKeys.resolve(tab.getValue()).getHost();
+                    try {
+                        BrowserPageSnapshot tabSnapshot = open(tab.getValue());
+                        if (driver.tryDismissConsent().startsWith("clicked")) {
+                            tabSnapshot = checkedSnapshot(driver.current());
+                        }
+                        if (driver.challengePresent()) {
+                            String family = domainKeys.resolve(tabSnapshot.getUrl()).getRegistrableDomain();
+                            if (challengeFamily == null && driver.parkChallenge()) {
+                                challengeFamily = family;
+                                challengeUrl = tabSnapshot.getUrl();
+                            }
+                            challenges.add(new com.aresstack.askai.browser.search.repair.SearchChallengeState(
+                                    family, tabSnapshot.getUrl()));
+                            attempts.add(attempt(tabHost,
+                                    com.aresstack.askai.browser.LegacySearchAttemptOutcome.CHALLENGE_PENDING,
+                                    "manual challenge on category tab " + tab.getKey()));
+                            break;
+                        }
+                        CategoryTabPage tabPage = new CategoryTabPage(tab.getKey(), tabHost);
+                        java.util.List<com.aresstack.askai.browser.render.RenderedPageDocument> captured =
+                                captureWithGroupsOpen(domainKeys);
+                        for (com.aresstack.askai.browser.render.RenderedPageDocument one : captured) {
+                            if (one != null) {
+                                tabPage.add(one.withOwnSiteAsResults(captured.size() == 1));
+                            }
+                        }
+                        tabPages.add(tabPage);
+                    } catch (BrowserException tabFailed) {
+                        if (tabFailed.getMessage() != null && tabFailed.getMessage().contains("BROWSER_CLOSED")) {
+                            throw tabFailed;
+                        }
+                        attempts.add(attempt(tabHost,
+                                com.aresstack.askai.browser.LegacySearchAttemptOutcome.NAVIGATION_FAILED,
+                                "category tab " + tab.getKey() + ": " + bounded(tabFailed.getMessage())));
+                    }
+                }
+                for (CategoryTabPage tabPage : tabPages) {
+                    boolean allTab = tabPage.holdsAllOf(tabPages);
+                    for (com.aresstack.askai.browser.render.RenderedPageDocument captured : tabPage.documents) {
+                        if (externalTargets(captured).isEmpty()) {
+                            continue;
+                        }
+                        // Hits read before (on the "all" page) are handed on again: they take the tab's category.
+                        com.aresstack.askai.browser.render.RenderedPageDocument labelled =
+                                allTab ? captured : captured.withGroupLabel(tabPage.label);
+                        if (consumer.accept(labelled, tabPage.host, attempts) == CapturedPageVerdict.DELIVERED) {
+                            engineDelivered = true;
+                        }
+                    }
+                }
                 if (endpointReached && engineDelivered) {
                     break; // this transport answered — the remaining endpoints are its fallbacks
                 }
@@ -839,6 +929,79 @@ final class PlaywrightBrowserSession implements BrowserSession, EngineGroupSessi
         }
         return new EngineNavigation(providerHosts, attempts, challenges, anyEngineReached,
                 lastFailure);
+    }
+
+    /**
+     * The current result page of a search page of the user's own, with its collapsed groups opened (Angelo
+     * 29.11.2026): one document when all groups stay open together; for an exclusive accordion (opening one group
+     * closes another) the page as it came first, then one document per group. The first entry is null when this
+     * driver cannot capture.
+     */
+    private java.util.List<com.aresstack.askai.browser.render.RenderedPageDocument> captureWithGroupsOpen(
+            com.aresstack.askai.browser.domain.DomainKeyResolver domainKeys) throws BrowserException {
+        java.util.List<com.aresstack.askai.browser.render.RenderedPageDocument> documents =
+                new java.util.ArrayList<com.aresstack.askai.browser.render.RenderedPageDocument>();
+        int groups = driver.markCollapsedGroups();
+        if (groups == 0) {
+            documents.add(driver.captureRenderedPage(domainKeys, ++snapshotGeneration));
+            return documents;
+        }
+        com.aresstack.askai.browser.render.RenderedPageDocument asItCame =
+                driver.captureRenderedPage(domainKeys, ++snapshotGeneration);
+        for (int group = 0; group < groups; group++) {
+            driver.openMarkedGroup(group);
+        }
+        if (asItCame == null || driver.markedGroupsOpen()) {
+            documents.add(driver.captureRenderedPage(domainKeys, ++snapshotGeneration));
+            return documents;
+        }
+        documents.add(asItCame);
+        for (int group = 0; group < groups; group++) {
+            if (driver.openMarkedGroup(group)) {
+                documents.add(driver.captureRenderedPage(domainKeys, ++snapshotGeneration));
+            }
+        }
+        return documents;
+    }
+
+    /** The documents read on one category tab of a portal, under the tab's name. */
+    static final class CategoryTabPage {
+        final String label;
+        final String host;
+        final java.util.List<com.aresstack.askai.browser.render.RenderedPageDocument> documents =
+                new java.util.ArrayList<com.aresstack.askai.browser.render.RenderedPageDocument>();
+        final java.util.Set<String> targets = new java.util.HashSet<String>();
+
+        CategoryTabPage(String label, String host) {
+            this.label = label;
+            this.host = host;
+        }
+
+        void add(com.aresstack.askai.browser.render.RenderedPageDocument document) {
+            documents.add(document);
+            targets.addAll(externalTargets(document));
+        }
+
+        /**
+         * Whether this is the "all" tab: every hit it shows is shown by another tab too, and its hits come from at
+         * least two other tabs. A category tab shows hits no other tab shows, or the hits of one other tab only.
+         */
+        boolean holdsAllOf(java.util.List<CategoryTabPage> tabs) {
+            if (targets.isEmpty()) {
+                return false;
+            }
+            java.util.Set<String> others = new java.util.HashSet<String>();
+            int overlapping = 0;
+            for (CategoryTabPage tab : tabs) {
+                if (tab != this) {
+                    others.addAll(tab.targets);
+                    if (!java.util.Collections.disjoint(tab.targets, targets)) {
+                        overlapping++;
+                    }
+                }
+            }
+            return others.containsAll(targets) && overlapping > 1;
+        }
     }
 
     /**

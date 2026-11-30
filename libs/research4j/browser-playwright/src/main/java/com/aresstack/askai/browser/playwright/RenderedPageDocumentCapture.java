@@ -227,7 +227,8 @@ final class RenderedPageDocumentCapture {
             links.add(new RenderedLinkDescriptor(str(l.get("id")), str(l.get("containerId")),
                     rawHref, target, status, str(l.get("text")), str(l.get("surrounding")),
                     str(l.get("heading")), str(l.get("displayedDomain")), classification,
-                    bool(l.get("visible")), box(l.get("box")), bool(l.get("insideHeading"))));
+                    bool(l.get("visible")), box(l.get("box")), bool(l.get("insideHeading")),
+                    str(l.get("group"))));
         }
 
         if (opaqueWrappers > 0) {
@@ -353,6 +354,41 @@ final class RenderedPageDocumentCapture {
                 + "    linkStats.noBox++;\n"
                 + "    return false;\n"
                 + "  };\n"
+                // The group a page files a link under (an intranet portal's categories, Angelo 29.11.2026): the
+                // summary of its <details>, the label of its tab panel, else the nearest EARLIER heading that ranks
+                // above the hit's own heading (a link in an h3, or in a list item titled by an h3, belongs to the h2
+                // before it). Headings are read once per capture, in document order.
+                + "  const HEADINGS = 'h1,h2,h3,h4,h5,h6,[role=heading]';\n"
+                + "  const pageHeadings = Array.from(document.querySelectorAll(HEADINGS));\n"
+                + "  const levelOf = h => {\n"
+                + "    const m = /^H([1-6])$/.exec(h.tagName);\n"
+                + "    if (m) return +m[1];\n"
+                + "    const l = parseInt(h.getAttribute('aria-level'), 10);\n"
+                + "    return l > 0 ? l : 2;\n"
+                + "  };\n"
+                + "  const groupOf = a => {\n"
+                + "    const details = a.closest('details');\n"
+                + "    const summary = details ? Array.from(details.children).find(c => c.tagName === 'SUMMARY') : null;\n"
+                + "    if (summary && !summary.contains(a)) return textOf(summary).slice(0, 120);\n"
+                + "    const panel = a.closest('[role=tabpanel]');\n"
+                + "    if (panel) {\n"
+                + "      const by = (panel.getAttribute('aria-labelledby') || '').split(/\\s+/)[0];\n"
+                + "      const label = by ? document.getElementById(by) : null;\n"
+                + "      const text = label ? textOf(label) : clean(panel.getAttribute('aria-label'));\n"
+                + "      if (text) return text.slice(0, 120);\n"
+                + "    }\n"
+                + "    const own = a.closest(HEADINGS);\n"
+                + "    const item = own ? null : a.closest('li,article,[role=listitem]');\n"
+                + "    const itemHeading = item ? item.querySelector(HEADINGS) : null;\n"
+                + "    const ownLevel = own ? levelOf(own) : itemHeading ? levelOf(itemHeading) : 7;\n"
+                + "    let group = null;\n"
+                + "    for (const h of pageHeadings) {\n"
+                + "      if (h.contains(a)) continue;\n"
+                + "      if (!(h.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)) break;\n"
+                + "      if (levelOf(h) < ownLevel) group = h;\n"
+                + "    }\n"
+                + "    return group ? textOf(group).slice(0, 120) : '';\n"
+                + "  };\n"
                 + "  const recordLink = (a, containerId, ctx) => {\n"
                 + "    if (ctx.links >= MAX_LINKS_PER) { truncated = true; linkCapReached = true; return; }\n"
                 + "    ctx.links++;\n"
@@ -370,6 +406,7 @@ final class RenderedPageDocumentCapture {
                 + "      heading: ctx.lastHeading.slice(0, 200),\n"
                 + "      displayedDomain: displayedDomainOf(a),\n"
                 + "      insideHeading: !!a.closest('h1,h2,h3,h4,h5,h6'),\n"
+                + "      group: groupOf(a),\n"
                 + "      visible: linkVisible(a, st, rect),\n"
                 + "      box: { x: rect.x, y: rect.y, w: rect.width, h: rect.height }\n"
                 + "    });\n"

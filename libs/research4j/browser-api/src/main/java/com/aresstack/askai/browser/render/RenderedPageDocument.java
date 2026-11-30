@@ -65,6 +65,14 @@ public final class RenderedPageDocument {
      * footer, search form): start page, help and login are menus, not documents.
      */
     public RenderedPageDocument withOwnSiteAsResults() {
+        return withOwnSiteAsResults(true);
+    }
+
+    /**
+     * {@link #withOwnSiteAsResults()}; with {@code pageWideGroups} false a group shared by all hits stays their
+     * category: the page shows one group of an exclusive accordion at a time.
+     */
+    public RenderedPageDocument withOwnSiteAsResults(boolean pageWideGroups) {
         String searchPath = withoutQuery(pageUrl);
         List<RenderedLinkDescriptor> mapped = new java.util.ArrayList<RenderedLinkDescriptor>(links.size());
         for (RenderedLinkDescriptor link : links) {
@@ -77,10 +85,147 @@ public final class RenderedPageDocument {
                     link.redirectResolutionStatus, link.visibleText, link.surroundingTextExcerpt,
                     link.nearestHeadingText, link.displayedDomainText,
                     com.aresstack.askai.browser.domain.DomainClassification.EXTERNAL_DOMAIN, link.visible,
-                    link.boundingBox, link.insideHeading));
+                    link.boundingBox, link.insideHeading, link.groupLabel));
+        }
+        return new RenderedPageDocument(snapshotId, snapshotGeneration, pageUrl, pageTitle, viewport,
+                documentFingerprint, rootContainerIds, containers,
+                pageWideGroups ? withoutPageWideGroup(mapped) : mapped, captureTruncated,
+                captureWarnings);
+    }
+
+    /**
+     * The links without a group that every hit of the page shares: a page heading over all hits ("Suchergebnisse")
+     * files nothing into a category, so it must not hide the name of the category tab the page belongs to.
+     */
+    private static List<RenderedLinkDescriptor> withoutPageWideGroup(List<RenderedLinkDescriptor> links) {
+        java.util.Set<String> groups = new java.util.HashSet<String>();
+        for (RenderedLinkDescriptor link : links) {
+            if (link.domainClassification == com.aresstack.askai.browser.domain.DomainClassification.EXTERNAL_DOMAIN
+                    && !link.groupLabel.isEmpty()) {
+                groups.add(link.groupLabel);
+            }
+        }
+        if (groups.size() != 1) {
+            return links;
+        }
+        List<RenderedLinkDescriptor> cleared = new java.util.ArrayList<RenderedLinkDescriptor>(links.size());
+        for (RenderedLinkDescriptor link : links) {
+            cleared.add(link.groupLabel.isEmpty() ? link : new RenderedLinkDescriptor(
+                    link.linkId, link.containerId, link.rawHref, link.resolvedTargetUrl,
+                    link.redirectResolutionStatus, link.visibleText, link.surroundingTextExcerpt,
+                    link.nearestHeadingText, link.displayedDomainText, link.domainClassification, link.visible,
+                    link.boundingBox, link.insideHeading, ""));
+        }
+        return cleared;
+    }
+
+    /**
+     * This page with {@code label} as the group of every link the page itself files under none: the result page of one
+     * category tab of a portal (Angelo 29.11.2026), whose hits belong to that tab.
+     */
+    public RenderedPageDocument withGroupLabel(String label) {
+        if (label == null || label.trim().isEmpty()) {
+            return this;
+        }
+        List<RenderedLinkDescriptor> mapped = new java.util.ArrayList<RenderedLinkDescriptor>(links.size());
+        for (RenderedLinkDescriptor link : links) {
+            mapped.add(!link.groupLabel.isEmpty() ? link : new RenderedLinkDescriptor(
+                    link.linkId, link.containerId, link.rawHref, link.resolvedTargetUrl,
+                    link.redirectResolutionStatus, link.visibleText, link.surroundingTextExcerpt,
+                    link.nearestHeadingText, link.displayedDomainText, link.domainClassification, link.visible,
+                    link.boundingBox, link.insideHeading, label.trim()));
         }
         return new RenderedPageDocument(snapshotId, snapshotGeneration, pageUrl, pageTitle, viewport,
                 documentFingerprint, rootContainerIds, containers, mapped, captureTruncated, captureWarnings);
+    }
+
+    /**
+     * The category tabs of this result page of a site's own search (Angelo 29.11.2026: a portal may show each
+     * category's hits under a tab of its own, like Google): links back to the search page that keep the query
+     * {@code query} and differ from this page only in parameters with a non-numeric value ({@code cat=formulare}), or
+     * that sit in a tab list. A pager link changes a number ({@code seite=2}) and is no tab. In page order, one per
+     * address, by label (the link text) and address.
+     */
+    public java.util.Map<String, String> categoryTabs(String query) {
+        java.util.Map<String, String> tabs = new java.util.LinkedHashMap<String, String>();
+        String searchPath = withoutQuery(pageUrl);
+        java.util.Map<String, String> current = parameters(pageUrl);
+        String wanted = query == null ? "" : query.trim();
+        for (RenderedLinkDescriptor link : links) {
+            String target = link.resolvedTargetUrl.isEmpty() ? link.rawHref : link.resolvedTargetUrl;
+            String label = link.visibleText.trim();
+            if (label.isEmpty() || !withoutQuery(target).equals(searchPath) || tabs.containsValue(target)) {
+                continue;
+            }
+            java.util.Map<String, String> own = parameters(target);
+            if (wanted.isEmpty() || !own.containsValue(wanted) || own.equals(current)) {
+                continue; // not the same search, or this very page
+            }
+            if (insideTabList(link.containerId) || changesOnlyWords(current, own)) {
+                tabs.put(label, target);
+            }
+        }
+        return tabs;
+    }
+
+    /** Whether every parameter {@code own} sets differently from {@code current} has a value that is not a number. */
+    private static boolean changesOnlyWords(java.util.Map<String, String> current, java.util.Map<String, String> own) {
+        boolean changed = false;
+        for (java.util.Map.Entry<String, String> parameter : own.entrySet()) {
+            if (parameter.getValue().equals(current.get(parameter.getKey()))) {
+                continue;
+            }
+            if (parameter.getValue().isEmpty() || parameter.getValue().matches("\\d+")) {
+                return false;
+            }
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** The decoded query parameters of {@code url}, by name. */
+    private static java.util.Map<String, String> parameters(String url) {
+        java.util.Map<String, String> parameters = new java.util.LinkedHashMap<String, String>();
+        String plain = url == null ? "" : url;
+        int hash = plain.indexOf('#');
+        if (hash >= 0) {
+            plain = plain.substring(0, hash);
+        }
+        int question = plain.indexOf('?');
+        if (question < 0) {
+            return parameters;
+        }
+        for (String pair : plain.substring(question + 1).split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
+            int equals = pair.indexOf('=');
+            String name = equals < 0 ? pair : pair.substring(0, equals);
+            String value = equals < 0 ? "" : pair.substring(equals + 1);
+            parameters.put(decode(name), decode(value).trim());
+        }
+        return parameters;
+    }
+
+    private static String decode(String part) {
+        try {
+            return java.net.URLDecoder.decode(part, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException | IllegalArgumentException e) {
+            return part;
+        }
+    }
+
+    /** Whether the container or one of its ancestors is a tab list or a tab. */
+    private boolean insideTabList(String containerId) {
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        RenderedContainerDescriptor current = containersById.get(containerId);
+        while (current != null && seen.add(current.containerId)) {
+            if ("tablist".equals(current.role) || "tab".equals(current.role)) {
+                return true;
+            }
+            current = containersById.get(current.parentContainerId);
+        }
+        return false;
     }
 
     /** Flags of the page chrome around the results: a site's own links there are menus. */

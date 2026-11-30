@@ -75,6 +75,26 @@ public class SearchLayoutRepairJsonTest {
         assertEquals(a.signalScores.size(), b.signalScores.size());
     }
 
+    /** The category a portal files a hit under survives the way from the search tool to the chat (Angelo 29.11.2026). */
+    @Test
+    public void aHitKeepsItsCategoryOnTheWayThroughJson() {
+        com.aresstack.askai.browser.search.SearchResultCandidate hit =
+                new com.aresstack.askai.browser.search.SearchResultCandidate("c1", "s", "https://portal.example/f/1",
+                        "https://portal.example/f/1", "Antrag", "", "", 1, "", "", 1, 1,
+                        Collections.<com.aresstack.askai.browser.search.SearchResultSiteLink>emptyList(), "",
+                        com.aresstack.askai.browser.search.UrlResolutionStatus.DIRECT, "", "Formulare");
+        PreparedWebSearchResult prepared = new PreparedWebSearchResult(WebSearchPreparationStatus.ORGANIC_RESULTS,
+                Arrays.asList(hit), Collections.<SearchLayoutRepairRequest>emptyList(), Arrays.asList("portal.example"),
+                Collections.<com.aresstack.askai.browser.LegacySearchEngineAttemptResult>emptyList(),
+                Collections.<com.aresstack.askai.browser.search.repair.SearchChallengeState>emptyList(),
+                Collections.<String>emptyList());
+
+        PreparedWebSearchResult decoded = SearchLayoutRepairJson.decodePrepared(
+                SearchLayoutRepairJson.encodePrepared(prepared));
+
+        assertEquals("Formulare", decoded.candidates.get(0).category);
+    }
+
     @Test
     public void submissionRoundTripsTheDecisionAndBinding() {
         SearchLayoutRepairRequest request = aRepairRequest(null);

@@ -214,7 +214,22 @@ final class OpenAiResponseParser {
                 return error.getAsString();
             }
             if (error.isJsonObject()) {
-                return string(error.getAsJsonObject(), "message");
+                // Code, Typ und Parameter des Dienstes gehören zur Meldung: „interner Fehler“ allein sagt nicht, was
+                // der Dienst an der Anfrage bemängelt (Angelo 30.11.2026, ERR-Referenz ohne Ursache).
+                JsonObject object = error.getAsJsonObject();
+                String message = string(object, "message");
+                StringBuilder details = new StringBuilder();
+                for (String field : new String[]{"code", "type", "param"}) {
+                    JsonElement value = object.get(field);
+                    if (value != null && value.isJsonPrimitive() && !value.getAsString().trim().isEmpty()) {
+                        details.append(details.length() == 0 ? "" : ", ").append(field).append('=')
+                                .append(value.getAsString());
+                    }
+                }
+                if (details.length() == 0) {
+                    return message;
+                }
+                return (message == null ? "" : message + " ") + "(" + details + ")";
             }
             return null;
         } catch (JsonParseException e) {
