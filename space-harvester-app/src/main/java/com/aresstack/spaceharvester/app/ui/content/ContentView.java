@@ -529,6 +529,10 @@ public final class ContentView implements View {
         } else {
             openPage(source, pageId);
         }
+        if (!followTree.getAsBoolean()) {
+            // Ausdrücklich „im Baum zeigen“: gilt auch bei ausgeschaltetem Kettenschalter.
+            locatePage.accept(source, pageId);
+        }
     }
 
     private String title(String id) {
