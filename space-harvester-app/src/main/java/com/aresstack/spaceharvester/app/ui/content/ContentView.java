@@ -38,6 +38,8 @@ public final class ContentView implements View {
     private java.util.function.BiConsumer<String, String> locate = (source, space) -> { };
     /** Wählt eine Seite im Baum, wenn Zurück/Vor sie wieder zeigt. */
     private java.util.function.BiConsumer<String, String> locatePage = (source, pageId) -> { };
+    /** Ob der Baum dem Zurück/Vor und dem Reiterwechsel folgt (Kettenschalter im Explorer, Standard ja). */
+    private java.util.function.BooleanSupplier followTree = () -> true;
     private final PageDetailPanel detail;
     /** Mehrere Seiten offen wie im Command Deck; vorn steht immer genau eine (Angelo 30.11.2026). */
     private final ReaderTabs readerTabs;
@@ -118,6 +120,10 @@ public final class ContentView implements View {
             spaceKey = place.page() && detail.showsLoadedPage(place.sourceId(), place.pageId())
                     ? detail.shownSpaceKey() : level.spaceKey();
             renderCrumbs();
+            if (!followTree.getAsBoolean()) {
+                // Kettenschalter aus (Angelo 30.11.2026): der Baum bleibt, wie er ist; das Fadenkreuz führt hin.
+                return;
+            }
             if (place.page()) {
                 locatePage.accept(place.sourceId(), place.pageId());
             } else if (level.subtree()) {
@@ -452,6 +458,14 @@ public final class ContentView implements View {
         locatePage = Objects.requireNonNull(listener, "listener");
     }
 
+    /**
+     * Ob der Baum beim Zurück/Vor und beim Reiterwechsel selbst zur Seite aufklappt (Kettenschalter). Die Klicks in der
+     * Bereichsanzeige („Im Baum zeigen“) gelten immer.
+     */
+    public void followTree(java.util.function.BooleanSupplier follow) {
+        followTree = Objects.requireNonNull(follow, "follow");
+    }
+
     /** Nach dem Laden kennt die Seite ihren Space. */
     private void pageShown(String sourceId, String spaceKey) {
         // Wählt der Benutzer links etwas, kommt der Export der Auswahl zurück; offene Export-Reiter bleiben stehen.
@@ -514,6 +528,10 @@ public final class ContentView implements View {
             navigator.openPage(source, pageId);
         } else {
             openPage(source, pageId);
+        }
+        if (!followTree.getAsBoolean()) {
+            // Ausdrücklich „im Baum zeigen“: gilt auch bei ausgeschaltetem Kettenschalter.
+            locatePage.accept(source, pageId);
         }
     }
 

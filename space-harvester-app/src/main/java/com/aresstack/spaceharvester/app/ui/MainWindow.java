@@ -501,6 +501,11 @@ public final class MainWindow implements AppContext.Navigator {
             explorer.currentPage(position);
             if (position != null && revealOpened) {
                 revealOpened = false;
+                if (!explorer.followsReader()) {
+                    // Kettenschalter aus (Angelo 30.11.2026): kein Aufklappen, nur über das Fadenkreuz.
+                    hintOpened = false;
+                    return;
+                }
                 // Aus der Suche geöffnet: nur aufklappen und hervorheben, die Auswahl (der Suchfilter) bleibt
                 // (Angelo, 23.11.2026); sonst wie bisher wählen.
                 if (hintOpened) {
@@ -515,6 +520,7 @@ public final class MainWindow implements AppContext.Navigator {
         content.onLocate(explorer::reveal);
         // Zurück/Vor zeigt eine Seite wieder: der Baum wählt sie, ohne die Mitte erneut zu laden.
         content.onLocatePage(explorer::revealPage);
+        content.followTree(explorer::followsReader);
         // Die Diagnose ist kein eigener Bereich mehr, sondern die Seite „Diagnose“ der Einstellungen.
         settings.diagnosis(statusView);
         views.put(AppContext.Section.SOURCES, sources);
