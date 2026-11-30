@@ -17,9 +17,11 @@ import java.util.List;
  * @param adapter        how it logs in
  * @param chatMayLogin   whether the chat may log in (default off; used from step 4 on)
  * @param recordingsToAi whether recordings of the website may go to the AI (default off; used from step 8 on)
+ * @param passwordChange how a role's password is changed on the website (Auftrag 3b)
  */
 public record Website(String id, String name, List<TestUser> roles, String defaultRole, LoginDetection detection,
-                      LoginAdapter adapter, boolean chatMayLogin, boolean recordingsToAi) {
+                      LoginAdapter adapter, boolean chatMayLogin, boolean recordingsToAi,
+                      PasswordChange passwordChange) {
 
     public Website {
         if (id == null || id.isBlank()) {
@@ -30,6 +32,13 @@ public record Website(String id, String name, List<TestUser> roles, String defau
         defaultRole = defaultRole == null || defaultRole.isBlank() ? null : defaultRole.strip();
         detection = detection == null ? LoginDetection.DEFAULTS : detection;
         adapter = adapter == null ? LoginAdapter.NONE : adapter;
+        passwordChange = passwordChange == null ? PasswordChange.NONE : passwordChange;
+    }
+
+    /** Without a password change entered yet. */
+    public Website(String id, String name, List<TestUser> roles, String defaultRole, LoginDetection detection,
+                   LoginAdapter adapter, boolean chatMayLogin, boolean recordingsToAi) {
+        this(id, name, roles, defaultRole, detection, adapter, chatMayLogin, recordingsToAi, null);
     }
 
     /** A new website without roles and login. */
@@ -42,27 +51,36 @@ public record Website(String id, String name, List<TestUser> roles, String defau
     }
 
     public Website withName(String value) {
-        return new Website(id, value, roles, defaultRole, detection, adapter, chatMayLogin, recordingsToAi);
+        return new Website(id, value, roles, defaultRole, detection, adapter, chatMayLogin, recordingsToAi,
+                passwordChange);
     }
 
     public Website withRoles(List<TestUser> value, String defaultRoleName) {
-        return new Website(id, name, value, defaultRoleName, detection, adapter, chatMayLogin, recordingsToAi);
+        return new Website(id, name, value, defaultRoleName, detection, adapter, chatMayLogin, recordingsToAi,
+                passwordChange);
     }
 
     public Website withDetection(LoginDetection value) {
-        return new Website(id, name, roles, defaultRole, value, adapter, chatMayLogin, recordingsToAi);
+        return new Website(id, name, roles, defaultRole, value, adapter, chatMayLogin, recordingsToAi,
+                passwordChange);
     }
 
     public Website withAdapter(LoginAdapter value) {
-        return new Website(id, name, roles, defaultRole, detection, value, chatMayLogin, recordingsToAi);
+        return new Website(id, name, roles, defaultRole, detection, value, chatMayLogin, recordingsToAi,
+                passwordChange);
     }
 
     public Website withChatMayLogin(boolean value) {
-        return new Website(id, name, roles, defaultRole, detection, adapter, value, recordingsToAi);
+        return new Website(id, name, roles, defaultRole, detection, adapter, value, recordingsToAi,
+                passwordChange);
     }
 
     public Website withRecordingsToAi(boolean value) {
-        return new Website(id, name, roles, defaultRole, detection, adapter, chatMayLogin, value);
+        return new Website(id, name, roles, defaultRole, detection, adapter, chatMayLogin, value, passwordChange);
+    }
+
+    public Website withPasswordChange(PasswordChange value) {
+        return new Website(id, name, roles, defaultRole, detection, adapter, chatMayLogin, recordingsToAi, value);
     }
 
     @Override

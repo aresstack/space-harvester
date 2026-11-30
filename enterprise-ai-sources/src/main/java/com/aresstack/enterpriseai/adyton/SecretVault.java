@@ -27,6 +27,18 @@ public interface SecretVault {
      */
     void create(VaultEntryDraft entry) throws SecretUnavailableException;
 
+    /**
+     * Ändert nur das Passwort des Eintrags; alles andere bleibt. Der Vorgabeweg liest und speichert den Entwurf; ein
+     * Adapter, dessen Einträge mehr halten als ein {@link VaultEntryDraft} (KeePass: mehrere URLs), überschreibt das.
+     */
+    default void changePassword(String title, char[] password) throws SecretUnavailableException {
+        try (VaultEntryDraft current = read(title);
+             VaultEntryDraft changed = new VaultEntryDraft(current.title(), current.userName(), password,
+                     current.location(), current.fields())) {
+            save(changed);
+        }
+    }
+
     /** Löscht den Eintrag mit diesem Titel. */
     void remove(String title) throws SecretUnavailableException;
 }

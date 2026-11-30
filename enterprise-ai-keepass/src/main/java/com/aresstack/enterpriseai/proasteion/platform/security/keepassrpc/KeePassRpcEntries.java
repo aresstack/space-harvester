@@ -89,6 +89,32 @@ final class KeePassRpcEntries {
         return copy;
     }
 
+    /**
+     * Kopie des Login-DTOs mit neuem Passwort: das Feld vom Typ {@code FFTpassword} bekommt den Wert, sonst kommt eines
+     * dazu wie in {@link #login}; URLs und alle übrigen Felder bleiben unverändert.
+     */
+    static JsonObject withPassword(JsonObject entry, String password) {
+        JsonObject copy = entry.deepCopy();
+        String text = password == null ? "" : password;
+        JsonElement listElement = copy.get("formFieldList");
+        com.google.gson.JsonArray fields = listElement != null && listElement.isJsonArray()
+                ? listElement.getAsJsonArray() : new com.google.gson.JsonArray();
+        boolean found = false;
+        for (JsonElement element : fields) {
+            if (element.isJsonObject() && PASSWORD_TYPE.equals(string(element.getAsJsonObject(), "type"))) {
+                element.getAsJsonObject().addProperty("value", text);
+                found = true;
+            }
+        }
+        if (!found) {
+            fields.add(formFieldObject("KeePass password", text, PASSWORD_TYPE, ""));
+        }
+        copy.add("formFieldList", fields);
+        return copy;
+    }
+
+    private static final String PASSWORD_TYPE = "FFTpassword";
+
     /** Alle Einträge mit Titel, Benutzer, Adresse und Zusatzfeldern, ohne Passwort (Auswahlliste, Verwaltung). */
     static java.util.List<KeePassEntry> withoutSecrets(JsonElement result) {
         java.util.List<KeePassEntry> entries = new java.util.ArrayList<KeePassEntry>();

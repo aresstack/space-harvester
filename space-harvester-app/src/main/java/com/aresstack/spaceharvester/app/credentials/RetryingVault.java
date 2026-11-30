@@ -64,6 +64,12 @@ final class RetryingVault implements SecretVault {
     }
 
     @Override
+    public void changePassword(String title, char[] password) throws SecretUnavailableException {
+        delegate.changePassword(title, password);
+        reachable.run();
+    }
+
+    @Override
     public void create(VaultEntryDraft entry) throws SecretUnavailableException {
         delegate.create(entry);
         reachable.run();

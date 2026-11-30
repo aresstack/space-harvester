@@ -31,12 +31,16 @@ public final class RolesEditor extends JPanel {
     /** So viele Zeilen zeigt die Tabelle mindestens, auch mit weniger Rollen. */
     public static final int MIN_VISIBLE_ROWS = 3;
     public static final String DELETE_TIP = "Rolle löschen";
+    public static final String CHANGE_PASSWORD_TIP = "Passwort dieser Rolle auf der Webseite ändern und in KeePass "
+            + "speichern";
 
     private final Rows rows = new Rows();
     private final JTable table = Tables.commitOnFocusLost(Comic.table(new JTable(rows)));
     private final JComboBox<String> entries = Comic.combo();
     private final IconButton add = new IconButton(ComposerIcons.plus(12), ADD_TIP).compact();
     private final IconButton delete = new IconButton(Glyph.TRASH, DELETE_TIP).compact();
+    /** „Passwort ändern“ der gewählten Rolle (Auftrag 3b); wer die Rollen zeigt, schaltet ihn und sagt warum. */
+    private final IconButton changePassword = new IconButton(Glyph.KEY_CHANGE, CHANGE_PASSWORD_TIP).compact();
     /** KeePass-Einträge, die während einer Eingabe in der Spalte ankamen. */
     private List<String> pendingEntries;
 
@@ -70,7 +74,8 @@ public final class RolesEditor extends JPanel {
             }
             rows.remove(table.getSelectedRow());
         });
-        add(new SideHead(HEADING, null).actions(add, delete), BorderLayout.NORTH);
+        changePassword.setEnabled(false);
+        add(new SideHead(HEADING, null).actions(add, delete, changePassword), BorderLayout.NORTH);
         // So hoch wie die Rollen (mindestens MIN_VISIBLE_ROWS Zeilen), nicht die ganze Resthöhe (UX 28.11.2026).
         JPanel sized = new JPanel(new BorderLayout()) {
             @Override
@@ -119,6 +124,20 @@ public final class RolesEditor extends JPanel {
             pendingEntries = null;
             SwingUtilities.invokeLater(() -> entries(titles));
         }
+    }
+
+    /** Der Knopf „Passwort ändern“ der gewählten Rolle. */
+    public IconButton changePassword() {
+        return changePassword;
+    }
+
+    /** {@code listener} hört jede Änderung der gewählten Rolle. */
+    public void onSelection(Runnable listener) {
+        table.getSelectionModel().addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting()) {
+                listener.run();
+            }
+        });
     }
 
     /** Der Name der gewählten Rolle, oder null. */

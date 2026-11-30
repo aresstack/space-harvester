@@ -37,6 +37,16 @@ interface KeePassRpcTransport {
             throw new KeePassRpcException(KeePassRpcException.Kind.PROTOCOL, "Schreiben nicht unterstützt");
         }
 
+        /**
+         * Setzt im Eintrag mit exakt diesem Titel nur das Passwort (Feld {@code FFTpassword}); Benutzer, alle URLs und
+         * übrigen Felder bleiben, wie sie sind (Passwortwechsel, Auftrag 3b).
+         *
+         * @return {@code false}, wenn kein Eintrag mit dem Titel existiert
+         */
+        default boolean setPassword(String title, String password) throws KeePassRpcException {
+            throw new KeePassRpcException(KeePassRpcException.Kind.PROTOCOL, "Schreiben nicht unterstützt");
+        }
+
         /** Alle Einträge mit Titel und Adresse, ohne Benutzer und Passwort. */
         default java.util.List<KeePassEntry> allEntries() throws KeePassRpcException {
             return java.util.Collections.emptyList();

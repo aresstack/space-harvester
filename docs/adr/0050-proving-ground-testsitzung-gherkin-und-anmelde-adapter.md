@@ -273,7 +273,7 @@ einen Umbau verlangt.
 | 1 | Java-Editor in der Mitte: Java des gewählten Testfalls immer sichtbar, bearbeitbar, ausführbar; freie JUnit-Klassen | nichts |
 | 2 | Webseiten-Bibliothek mit Rollen und Anmelde-Adapter; Tests melden sich darüber an | nichts |
 | 3 | Testsitzung: durchgehende Aufnahme, Protokoll, Rückmeldung, Bemerkungen, Platzhalter; Testfälle von Hand herausschneiden | Schritt 2 |
-| 3b | Passwortwechsel einer Rolle auf Klick: neues Passwort auf der Webseite setzen und in den KeePass-Eintrag der Rolle schreiben | Schritt 2; gebaut wird nach Schritt 3 |
+| 3b | Passwortwechsel einer Rolle auf Klick: neues Passwort auf der Webseite setzen und in den KeePass-Eintrag der Rolle schreiben. Gebaut am 30.11.2026 (docs/PROVING_GROUND.md, Abschnitt 11) | Schritt 2; gebaut wird nach Schritt 3 |
 | 4 | Chat-Browser mit Rolle und unsichtbarer Anmeldung (Anschlussstelle zuerst in research4j, dann Sync) | Schritt 2 |
 | 5 | Gherkin in Proving Ground, zuerst der Nachweis-Test aus Abschnitt 9; heutige Testfälle laufen als Schritte weiter | Schritt 1 |
 | 6 | Export als Cucumber-Paket (`.feature`, Java-Schritte, Startklasse für JUnit 5); der JUnit-Export bleibt | Schritt 5 |
