@@ -1,0 +1,144 @@
+package com.aresstack.spaceharvester.provingground.gherkin;
+
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.warrenstrange.googleauth.GoogleAuthenticator;
+import com.warrenstrange.googleauth.GoogleAuthenticatorConfig;
+import com.warrenstrange.googleauth.HmacHashFunction;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Aus Proving Ground exportiert: was die Java-Schritte benutzen, ohne Proving Ground. Dieselben Aufrufe wie dort
+ * (Browser.page(), Browser.page(rolle), Browser.v(text), Browser.testCase(referenz)); jede Rolle bekommt einen eigenen
+ * Browserkontext.
+ *
+ * <p>Werte stehen nie in dieser Datei. Sie kommen aus Umgebungsvariablen: ohne Benutzer {{name}} aus NAME; für den
+ * Benutzer (z. B. sb): {{user.login}} aus SB_LOGIN, {{secret.Passwort}} aus SB_SECRET_PASSWORT, {{otp()}} als
+ * Einmalcode aus SB_OTP (Base32 oder otpauth://-Adresse); {{user}} ist der Name selbst. Den Benutzer der Testfälle nennt
+ * die Systemeigenschaft playwright.user (beim Export: @user@).</p>
+ *
+ * <p>Die Anmeldung über den Anmelde-Adapter der Webseite ist nicht enthalten: Proving Ground meldet an, wenn es die
+ * Testfälle ausführt; hier meldet niemand an.</p>
+ *
+ * <p>Den Browser nennen die Systemeigenschaften playwright.browser (firefox oder chromium), playwright.channel und
+ * playwright.executable; ohne sie gilt, was beim Export unter Einstellungen › Browser stand.</p>
+ */
+public final class Browser {
+
+  private static final String TYPE = System.getProperty("playwright.browser", "@browser@");
+  private static final String CHANNEL = System.getProperty("playwright.channel", "@channel@");
+  private static final String EXECUTABLE = System.getProperty("playwright.executable", "@executable@");
+  private static final String USER = System.getProperty("playwright.user", "@user@");
+
+  private static Playwright playwright;
+  private static BrowserContext start;
+  private static Path profile;
+  private static final Map<String, BrowserContext> contexts = new LinkedHashMap<>();
+
+  private Browser() {
+  }
+
+  /** Die Seite des Benutzers der Testfälle. */
+  public static Page page() {
+    return page(null);
+  }
+
+  /** Die Seite der Rolle role (null = der Benutzer der Testfälle), in ihrem eigenen Browserkontext. */
+  public static Page page(String role) {
+    if (playwright == null) {
+      throw new IllegalStateException("Kein Browser: Der Schritt läuft nur in einem Szenario");
+    }
+    String user = role == null ? user() : role;
+    BrowserContext context = contexts.computeIfAbsent(String.valueOf(user), name -> newContext());
+    return context.pages().isEmpty() ? context.newPage() : context.pages().get(context.pages().size() - 1);
+  }
+
+  /** text mit seinen {{...}} ersetzt, für den Benutzer der Testfälle. */
+  public static String value(String text) {
+    String user = user();
+    StringBuilder result = new StringBuilder();
+    int at = 0;
+    while (true) {
+      int open = text.indexOf("{{", at);
+      int close = open < 0 ? -1 : text.indexOf("}}", open + 2);
+      if (close < 0) {
+        return result.append(text.substring(at)).toString();
+      }
+      result.append(text, at, open).append(value(text.substring(open + 2, close).strip(), user));
+      at = close + 2;
+    }
+  }
+
+  /** Kurz für value(text). */
+  public static String v(String text) {
+    return value(text);
+  }
+
+  /** Spielt den aufgenommenen Testfall reference ab (Suite/Testfall). */
+  public static void testCase(String reference) {
+    new com.aresstack.spaceharvester.provingground.gherkin.schritte.Testfaelle().testCase(reference);
+  }
+
+  static void open() throws IOException {
+    profile = Files.createTempDirectory("proving-ground-");
+    playwright = Playwright.create();
+    BrowserType type = TYPE.equals("firefox") ? playwright.firefox() : playwright.chromium();
+    BrowserType.LaunchPersistentContextOptions options = new BrowserType.LaunchPersistentContextOptions()
+        .setHeadless(false);
+    if (!CHANNEL.isBlank()) {
+      options.setChannel(CHANNEL);
+    }
+    if (!EXECUTABLE.isBlank()) {
+      options.setExecutablePath(Paths.get(EXECUTABLE));
+    }
+    // Firefox öffnet beim Start selbst ein Fenster; der erste eigene Kontext schließt es.
+    start = type.launchPersistentContext(profile, options);
+  }
+
+  static void close() throws IOException {
+    contexts.clear();
+    try {
+      if (playwright != null) {
+        playwright.close();
+      }
+    } finally {
+      playwright = null;
+      start = null;
+      if (profile != null) {
+        try (var files = Files.walk(profile)) {
+          files.sorted(Comparator.reverseOrder()).forEach(file -> file.toFile().delete());
+        }
+      }
+    }
+  }
+
+  private static BrowserContext newContext() {
+    BrowserContext context = start.browser().newContext();
+    context.onPage(page -> {
+      for (Page first : new ArrayList<>(start.pages())) {
+        first.close();
+      }
+    });
+    return context;
+  }
+
+  private static String user() {
+    return USER.isBlank() ? null : USER;
+  }
+
+@values@}

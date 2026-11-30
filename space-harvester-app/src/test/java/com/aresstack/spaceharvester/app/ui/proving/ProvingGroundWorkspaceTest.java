@@ -510,6 +510,15 @@ class ProvingGroundWorkspaceTest {
         });
         String steps = Files.readString(directory.resolve("schritte/Schritte.java"));
         assertThat(com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.check(List.of(steps))).isEmpty();
+
+        // Export als Cucumber-Paket: Feature, Schritte, Start- und Browserklasse im gewählten Ordner.
+        Path target = directory.resolve("export");
+        SwingUtilities.invokeAndWait(() -> workspace.get().writeCucumberExport(target));
+        await(() -> Files.exists(target.resolve("src/test/java/CucumberTest.java")));
+        assertThat(Files.readString(target.resolve("src/test/resources/features/bestellung/apfel-kaufen.feature")))
+                .contains("Dann steht 1 Artikel im Korb");
+        assertThat(target.resolve("src/test/java/schritte/Schritte.java")).exists();
+        assertThat(target.resolve("build.gradle")).exists();
     }
 
     /** Was der Test am Gherkin-Editor anfasst. */

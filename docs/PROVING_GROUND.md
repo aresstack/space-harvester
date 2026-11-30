@@ -395,3 +395,39 @@ gegen den Wächter ab, der dann selbst anmeldet.
 
 Noch offen in Auftrag 3: der Browser-Teil der Knöpfe (wartet auf das Ergebnis zur Erweiterung) und ein Durchgang im
 App-Paket.
+
+## 9. Gherkin-Testfälle auf Cucumber-JVM (ADR 0050, Schritt 5)
+
+Ein Gherkin-Testfall ist eine `.feature`-Datei im Projekt (`<suite>/<testfall>.feature`, Eintrag `featureFile` in
+`proving-ground.json`). Seine Schritte sind gewöhnliche Step-Definitionen von cucumber-java im Ordner `schritte/` des
+Projekts (Paket `schritte`). Ausgeführt wird er von der echten Cucumber-JVM aus Maven Central
+(`io.cucumber:cucumber-java`), nicht von einem eigenen Ablauf.
+
+| Teil | Klasse | Aufgabe |
+|---|---|---|
+| Lauf | `gherkin.GherkinRun` | übersetzt die Schritte mit dem einen Übersetzer (`compile.InMemoryCompiler.compileAll`) und startet Cucumber über seine eigene Laufzeit (`io.cucumber.core.runtime.Runtime`) mit dem Class-Loader der Schritte; jede Zeile meldet Cucumber selbst: bestanden, fehlgeschlagen mit Fehler, übersprungen oder ohne Schritt |
+| Seiten und Werte | `gherkin.Browser` | `Browser.page()`, `Browser.page(rolle)`, `Browser.v("{{user.login}}")`, `Browser.testCase("suite/fall")`; die Seiten sind die des Laufs, angemeldet über den Anmelde-Adapter der Webseite |
+| Heutige Testfälle | `gherkin.schritte.Testfaelle` | `Angenommen der Testfall "suite/fall" wurde abgespielt` spielt einen aufgenommenen Testfall als einen Schritt ab |
+| Zeile → Schritt | `gherkin.StepIndex` | findet zu jeder Zeile den Schritt (Cucumber Expressions), ohne zu übersetzen; Zeilen ohne Schritt sind „noch nicht umgesetzt“ |
+| Neuer Schritt | `gherkin.StepWriter` | schreibt die Step-Definition einer Zeile; ohne Code wirft sie `PendingException`, eine Aufnahme setzt den Code ein |
+
+Cucumbers JUnit-Engine (`cucumber-junit-platform-engine`) läuft in der App nicht: Sie lädt Schritte nur mit ihrem
+eigenen Class-Loader und fände die zur Laufzeit übersetzten Klassen nicht (Nachweis-Test `GherkinRunTest`).
+
+Bedienung: „Neuer Gherkin-Testfall …“ im Plus-Menü legt die Datei an. In der Mitte steht der Gherkin-Text, darunter
+der Java-Schritt der Zeile an der Schreibmarke im selben Editor wie beim Java-Testfall. Zeilen ohne Schritt sind
+unterstrichen („Noch nicht umgesetzt: Zu dieser Zeile gibt es keinen Schritt.“); die Meldung darüber bietet
+„Schritt anlegen“. ● nimmt in den Schritt der gewählten Zeile auf und legt ihn an, wenn es noch keinen gibt. ▶
+speichert Text und Schritte, übersetzt die Schritte (Fehler stehen unterstrichen im Schritt) und startet den Lauf.
+
+## 10. Export als Cucumber-Paket (ADR 0050, Schritt 6)
+
+Export › „Gherkin-Testfälle als Cucumber-Paket speichern …“ schreibt alle Gherkin-Testfälle des Projekts in einen
+Ordner, der ohne Proving Ground läuft (`./gradlew test`): `build.gradle` mit Cucumber-JVM, JUnit Platform Suite,
+Playwright über Playwright4j (ohne Microsofts Node-Treiber) und googleauth aus Maven Central, in den Fassungen der App
+(`gherkin/export/cucumber-export.properties`, beim Bau aus dem Versionskatalog eingesetzt); die `.feature`-Dateien unter
+`src/test/resources/features`; die Schritte unverändert; die Startklasse `CucumberTest`; ein eigener `Browser` mit
+denselben Aufrufen. Aufgenommene Testfälle, die ein Feature abspielt, kommen samt Vorbedingungen als Java in
+`Testfaelle`. Werte stehen nie im Paket: Sie kommen wie beim JUnit-Export aus Umgebungsvariablen
+(`JUnitExport.VALUES`, gemeinsam für beide Exporte). Die Anmeldung über den Anmelde-Adapter ist nicht enthalten; das
+sagt die Statuszeile nach dem Export. Der JUnit-Export bleibt, wie er ist.

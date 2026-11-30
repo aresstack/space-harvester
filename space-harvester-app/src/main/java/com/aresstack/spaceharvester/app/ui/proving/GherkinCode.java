@@ -144,6 +144,11 @@ final class GherkinCode extends JPanel {
         return List.copyOf(steps.values());
     }
 
+    /** The project's step classes by simple name, as they stand in the editors. */
+    Map<String, String> stepFiles() {
+        return new LinkedHashMap<>(steps);
+    }
+
     /** Saves both editors' texts (before a run). */
     void saveAll() {
         feature.save();

@@ -201,6 +201,7 @@ public final class ProvingGroundWorkspace extends JPanel {
     static final String USED_NOTE = " Damit sie weiter läuft, bleibt sie eine Aufnahme; der Code hier ist nur zum Lesen.";
     static final String NEW_JAVA_CASE = "Neuer Java-Testfall …";
     static final String NEW_GHERKIN_CASE = "Neuer Gherkin-Testfall …";
+    static final String EXPORT_CUCUMBER = "Gherkin-Testfälle als Cucumber-Paket speichern …";
     /** Aufnahme in einen Gherkin-Testfall ohne gewählte Schrittzeile. */
     static final String RECORD_NEEDS_LINE = "Zuerst die Schreibmarke in die Zeile setzen, deren Schritt aufgenommen "
             + "werden soll.";
@@ -407,8 +408,11 @@ public final class ProvingGroundWorkspace extends JPanel {
         exportFile.addActionListener(event -> askExport());
         JMenuItem exportRun = new JMenuItem("Als JUnit-Test ausführen (Werte aus KeePass)");
         exportRun.addActionListener(event -> runShownCaseAsJUnit());
+        JMenuItem exportCucumber = new JMenuItem(EXPORT_CUCUMBER);
+        exportCucumber.addActionListener(event -> askCucumberExport());
         exportMenu.add(exportFile);
         exportMenu.add(exportRun);
+        exportMenu.add(exportCucumber);
         export.addActionListener(event -> exportMenu.show(export, 0, export.getHeight()));
         steps.onEdit(this::bindingEdited);
         table.getColumnModel().getColumn(0).setMaxWidth(48);
@@ -1562,12 +1566,17 @@ public final class ProvingGroundWorkspace extends JPanel {
     private void startGherkin(List<String> only) {
         TestCaseEntry entry = gherkin.entry();
         String text = gherkin.featureText();
-        List<String> sources = gherkin.stepSources();
+        Map<String, String> stepFiles = gherkin.stepFiles();
+        List<String> sources = List.copyOf(stepFiles.values());
         Path base = directory;
         status.show(StatusNote.plain("Gherkin-Schritte werden übersetzt …"));
         CompletableFuture.supplyAsync(() -> {
             try {
+                // Text und Schritte stehen vor dem Lauf auf der Platte: der Lauf liest sie dort
                 ProjectFile.writeFeature(base, entry, text);
+                for (Map.Entry<String, String> step : stepFiles.entrySet()) {
+                    ProjectFile.writeStep(base, step.getKey(), step.getValue());
+                }
             } catch (IOException broken) {
                 throw new IllegalStateException("Speichern fehlgeschlagen: " + broken.getMessage(), broken);
             }
@@ -2446,6 +2455,54 @@ public final class ProvingGroundWorkspace extends JPanel {
             return;
         }
         startChecked(List.of(TestProject.reference(shownSuite, shownEntry)), junitLaunch());
+    }
+
+    /** Fragt den Zielordner und speichert die Gherkin-Testfälle des Projekts als Cucumber-Paket (ADR 0050, 6). */
+    private void askCucumberExport() {
+        if (project == null || directory == null) {
+            status.show(new StatusNote(NO_PROJECT, StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        JFileChooser chooser = new JFileChooser(directory.toFile());
+        chooser.setDialogTitle("Ordner für das Cucumber-Paket");
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION && chooser.getSelectedFile() != null) {
+            writeCucumberExport(chooser.getSelectedFile().toPath());
+        }
+    }
+
+    /** Speichert die Gherkin-Testfälle des Projekts als Cucumber-Paket nach {@code target}. */
+    void writeCucumberExport(Path target) {
+        if (gherkin.shown()) {
+            gherkin.saveAll(); // speichert über dieselbe Warteschlange (io), vor dem Lesen des Exports
+        }
+        TestProject current = project;
+        Path base = directory;
+        JUnitExport.Launch launch = junitLaunch();
+        boolean adapter = hasLoginAdapter();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                var exported = com.aresstack.spaceharvester.provingground.gherkin.CucumberExport.export(current, base,
+                        launch);
+                exported.write(target);
+                return exported.notExported();
+            } catch (IOException broken) {
+                throw new IllegalStateException(broken.getMessage(), broken);
+            }
+        }, io).whenComplete((notExported, failure) -> SwingUtilities.invokeLater(() -> {
+            if (failure != null) {
+                status.show(new StatusNote("Export fehlgeschlagen: " + cause(failure), StatusNote.Tone.ERROR, null,
+                        null));
+                return;
+            }
+            List<String> lost = new ArrayList<>(notExported);
+            if (adapter) {
+                lost.add(LOGIN_NOT_TAKEN);
+            }
+            status.show(new StatusNote("Cucumber-Paket gespeichert: " + target.getFileName()
+                    + (lost.isEmpty() ? "" : " – nicht übernommen (braucht Proving Ground): " + String.join(" · ",
+                    lost)), lost.isEmpty() ? StatusNote.Tone.PLAIN : StatusNote.Tone.WARNING, null, null));
+        }));
     }
 
     void writeExport(JUnitExport.Result result, Path target) {

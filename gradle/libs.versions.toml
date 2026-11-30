@@ -4,6 +4,8 @@
 [versions]
 # Gherkin-Testfälle in Proving Ground (ADR 0050, Abschnitt 9)
 cucumber = "8.1.0"
+# Fassung der Quellkopie libs/googleauth (UPSTREAM.md); das Cucumber-Paket des Exports holt sie aus Maven Central
+googleauth = "1.5.0"
 # Bibliotheken der Ask-AI-Aufteilung: Gradle ersetzt diese Koordinaten durch die Kopien unter libs/ (Composite Build,
 # settings.gradle, libs/README.md); die Versionen hier haben deshalb keine Wirkung.
 knowledge4j = "0.3.0"

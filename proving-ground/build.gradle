@@ -65,3 +65,23 @@ tasks.register('liveTest', Test) {
     // die Meldung eines fehlgeschlagenen Live-Tests steht im Log der CI, nicht nur im Bericht (wie playwright4j)
     testLogging { events "failed"; exceptionFormat "full" }
 }
+
+// Das Cucumber-Paket des Exports (ADR 0050, Schritt 6) nennt dieselben Fassungen, mit denen Proving Ground die
+// Gherkin-Testfälle ausführt: Cucumber, Playwright-API, Playwright4j, googleauth und die JUnit-Fassung der App.
+def junitVersion = providers.provider {
+    configurations.runtimeClasspath.incoming.resolutionResult.allComponents
+            .collect { it.moduleVersion }
+            .find { it != null && it.group == 'org.junit.jupiter' && it.name == 'junit-jupiter-api' }
+            ?.version
+}
+tasks.named('processResources') {
+    def versions = [cucumber    : libs.versions.cucumber.get(),
+                    playwright  : libs.versions.playwright.get(),
+                    playwright4j: libs.versions.playwright4j.get(),
+                    googleauth  : libs.versions.googleauth.get()]
+    inputs.properties(versions)
+    inputs.property('junit', junitVersion)
+    filesMatching('**/cucumber-export.properties') {
+        expand(versions + [junit: junitVersion.get()])
+    }
+}
