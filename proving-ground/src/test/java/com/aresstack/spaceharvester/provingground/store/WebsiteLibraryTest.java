@@ -6,6 +6,8 @@ import com.aresstack.spaceharvester.provingground.site.LoginAdapter;
 import com.aresstack.spaceharvester.provingground.site.LoginAdapters;
 import com.aresstack.spaceharvester.provingground.site.LoginDetection;
 import com.aresstack.spaceharvester.provingground.site.LoginFields;
+import com.aresstack.spaceharvester.provingground.site.PasswordChange;
+import com.aresstack.spaceharvester.provingground.site.PasswordRules;
 import com.aresstack.spaceharvester.provingground.site.Website;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -51,6 +53,22 @@ class WebsiteLibraryTest {
         assertFalse(wiki.chatMayLogin() || wiki.recordingsToAi(), "both checkboxes default to off");
         String text = Files.readString(directory.resolve(WebsiteLibrary.FILE_NAME), StandardCharsets.UTF_8);
         assertFalse(text.contains("http"), "no address in the library: " + text);
+    }
+
+    @Test
+    void thePasswordChangeSurvivesTheFileAndAnOlderFileHasWd4jsRules() throws Exception {
+        PasswordRules rules = new PasswordRules(10, "abcXYZ123", false, true, 2, false, 4, true, 1, 50);
+        Website website = Website.named("obst", "Obstladen").withPasswordChange(new PasswordChange("/konto/passwort",
+                "", "#neu", "#wdh", "#speichern", rules, 5));
+        WebsiteLibrary.write(List.of(website), directory);
+        assertEquals(List.of(website), WebsiteLibrary.read(directory));
+
+        // written before Auftrag 3b: no passwordChange at all
+        Files.writeString(directory.resolve(WebsiteLibrary.FILE_NAME), "{\"websites\":1,\"entries\":[{\"id\":"
+                + "\"obst\",\"name\":\"Obstladen\",\"roles\":[]}]}", StandardCharsets.UTF_8);
+        Website old = WebsiteLibrary.read(directory).get(0);
+        assertEquals(PasswordChange.NONE, old.passwordChange());
+        assertEquals(PasswordRules.DEFAULTS, old.passwordChange().rules());
     }
 
     /**

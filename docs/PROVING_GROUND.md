@@ -282,7 +282,7 @@ einer Anmeldung, Anmeldeserver auf anderem Rechner mit und ohne Häkchen, fremde
 Klasse ohne das Feld, fehlgeschlagene Anmeldung im JUnit-Modus, Aufruf ohne Warten direkt nach der Umleitung), `LoginAdaptersTest`,
 `WebsiteLibraryTest` (Migration, Wiederverwendung, alte Datei bleibt lesbar), `ProvingGroundWebsiteTest`.
 
-Offen: automatischer Passwortwechsel nicht gebaut (Auftrag 3b).
+Passwortwechsel einer Rolle: Abschnitt 11.
 
 ## 8. Testsitzung mit Daueraufnahme (ADR 0050, Schritt 3)
 
@@ -436,3 +436,41 @@ selbst aufruft, kommen samt Vorbedingungen als Java in `Testfaelle`. Jedes Szena
 Testfalls (die Systemeigenschaft `playwright.user` nennt bei Bedarf einen für alle). Werte stehen nie im Paket: Sie kommen wie beim JUnit-Export aus Umgebungsvariablen
 (`JUnitExport.VALUES`, gemeinsam für beide Exporte). Die Anmeldung über den Anmelde-Adapter ist nicht enthalten; das
 sagt die Statuszeile nach dem Export. Der JUnit-Export bleibt, wie er ist.
+
+## 11. Passwortwechsel einer Rolle (ADR 0050, Schritt 3b)
+
+Der Ablauf ist aus WD4J (`LoginTool.changePassword`) übernommen, in derselben Reihenfolge, und läuft nur auf Klick:
+Der Knopf mit Schlüssel und Kreispfeil im Kopf „Rollen“ des Reiters „Webseite“ wirkt auf die gewählte Rolle.
+
+1. Sichtbarer Browser, Anmeldung über den Anmelde-Adapter der Webseite (`ProjectRunner.logIn`).
+2. Die Wechselseite öffnen: Pfad aus „Erweitert › Passwortwechsel“ auf dem Rechner aus dem URL-Feld des
+   KeePass-Eintrags (`site.PasswordChange.address`); gespeichert wird keine Adresse.
+3. Das aktuelle Passwort eintragen, wenn die Webseite dafür ein Feld hat (Selektor leer = kein Feld).
+4. Nach dem neuen Passwort fragen (`app.ui.PasswordDialogs.askNew`): im Feld ein Vorschlag, der die Regeln erfüllt,
+   „Neuer Vorschlag“ und eigene Eingabe; alle verletzten Regeln stehen rot untereinander, „Ändern“ ist aus, solange eine
+   verletzt ist oder die Wiederholung nicht passt. Findet der Vorschlag nach der eingestellten Zahl Versuche nichts,
+   sagt der Dialog das, statt still ein schwächeres Passwort zu nehmen.
+5. Neues Passwort und Wiederholung eintragen, absenden.
+6. Rückfrage „Hat die Webseite das neue Passwort angenommen?“; „Ja“ wird erst nach der eingestellten Zeit bedienbar
+   (WD4J: drei Sekunden).
+7. Nur bei Ja ändert `KeePassLink.changePassword` im KeePass-Eintrag das Passwort; Benutzer, URL und weitere Felder
+   bleiben. Laufende Tests lesen KeePass bei jeder Anmeldung neu (`KeePassTestCredentials`) und nehmen ab dann das neue.
+
+Scheitert das Speichern, bleibt das neue Passwort in einem Dialog (verdeckt, Anzeigen, Kopieren, „Erneut speichern“);
+nach Nein ebenso, mit „Doch in KeePass speichern“. „Schließen“ fragt nach. Gesperrt ist der Knopf ohne gewählte Rolle,
+ohne KeePass-Eintrag, ohne Wechselseite oder Felder und während Aufnahme, Testsitzung oder Lauf; der Tooltip sagt
+jeweils warum. Kein Passwort steht in Protokoll, Statuszeile, Fehlermeldung oder geht an ein Modell; Fehlermeldungen
+werden vor der Anzeige um bekannte Geheimnisse bereinigt.
+
+Regeln (`site.PasswordRules`, Einstellungen der Webseite, Vorgaben aus WD4J): Länge 8, erlaubte Zeichen, kein Monat
+und kein Jahr zweistellig, höchstens 3 Zeichen aus dem Benutzernamen, keine auf- oder absteigende Ziffernfolge mit mehr
+als 3 Ziffern, ab Stelle 4 kein Zeichen an derselben Stelle wie im alten Passwort, 1000 Versuche für einen Vorschlag.
+Jede Regel lässt sich abschalten, jede Zahl ändern. Ältere Bibliotheksdateien ohne den Abschnitt bekommen diese
+Vorgaben.
+
+Nachweis: `PasswordChangeLiveTest` (erfundene Seite mit echtem Browser: Wechsel mit und ohne Feld für das aktuelle
+Passwort, nach Ja meldet sich die Rolle mit denselben Zugangsdaten mit dem neuen Passwort an, nach Nein bleibt der
+Tresor unverändert, Abbrechen sendet nichts), `PasswordRulesTest`, `WebsiteLibraryTest`, `PasswordDialogsTest`
+(Regeln untereinander, „Ändern“ aus, Schreibfehler hält den Dialog offen ohne das Passwort im Text, erneutes Speichern
+gelingt), `KeePassLinkPasswordTest` (nur das Passwort ändert sich), `ProvingGroundWebsiteTest` (Sperre ohne Rolle,
+ohne Eintrag und während etwas läuft). Kein Test ändert einen echten KeePass-Eintrag.

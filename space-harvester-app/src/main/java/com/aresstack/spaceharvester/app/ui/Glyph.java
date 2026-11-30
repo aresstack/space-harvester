@@ -33,6 +33,8 @@ public enum Glyph implements Icon {
     SESSION,
     /** „Abschnitt als Testfall übernehmen“: eine Schere. */
     SCISSORS,
+    /** „Passwort ändern“ einer Rolle (Proving Ground, Auftrag 3b): ein Schlüssel mit Kreispfeil (UX 30.11.2026). */
+    KEY_CHANGE,
     /** „Alles auswählen“ (Kasten mit Haken, dahinter ein zweiter Kasten): neben der Überschrift des Explorers. */
     SELECT_ALL,
     /** Gegenstück zu {@link #SELECT_ALL}: derselbe Doppelkasten, vorne leer (nichts gewählt). */
@@ -215,6 +217,19 @@ public enum Glyph implements Icon {
                     g.draw(new RoundRectangle2D.Double(1.5, 2.5, 13, 10.5, 2, 2));
                     g.draw(new Line2D.Double(1.5, 5.3, 14.5, 5.3));
                     g.fill(new Ellipse2D.Double(5.4, 6.8, 5.2, 5.2));
+                }
+                case KEY_CHANGE -> {
+                    // kleiner Schlüssel unten links, darüber rechts ein Kreispfeil
+                    g.draw(new Ellipse2D.Double(1.5, 9, 4.6, 4.6));
+                    g.draw(new Line2D.Double(6.1, 11.3, 10.5, 11.3));
+                    g.draw(new Line2D.Double(8.6, 11.3, 8.6, 13.4));
+                    g.draw(new Line2D.Double(10.3, 11.3, 10.3, 12.8));
+                    g.draw(new Arc2D.Double(7.5, 1.2, 7, 7, 100, 260, Arc2D.OPEN));
+                    Path2D head = new Path2D.Double();
+                    head.moveTo(9.6, 0.4);
+                    head.lineTo(11.6, 1.6);
+                    head.lineTo(10.0, 3.4);
+                    g.draw(head);
                 }
                 case SCISSORS -> {
                     g.draw(new Ellipse2D.Double(1.8, 9.6, 4.4, 4.4));

@@ -400,6 +400,9 @@ public final class ProvingGroundWorkspace extends JPanel {
         loginTest.setEnabled(false);
         loginTest.setToolTipText(LOGIN_TEST_NO_WEBSITE);
         site.roles().rows().addTableModelListener(event -> updateLoginTest());
+        site.roles().onSelection(this::updatePasswordChange);
+        // Aufnahme, Testsitzung und Läufe schalten „Abspielen“ aus: dann ist auch der Passwortwechsel gesperrt (3b).
+        run.addPropertyChangeListener("enabled", event -> updatePasswordChange());
         pause.setEnabled(false);
         pause.addActionListener(event -> togglePause());
         up.addActionListener(event -> moveSelected(-1));
@@ -790,6 +793,11 @@ public final class ProvingGroundWorkspace extends JPanel {
         }
 
         @Override
+        public void changePassword(Website website, TestUser role) {
+            ProvingGroundWorkspace.this.changePassword(website, role);
+        }
+
+        @Override
         public void rolesWithoutWebsite(List<TestUser> roles, String defaultRole) {
             if (project == null) {
                 return;
@@ -900,6 +908,153 @@ public final class ProvingGroundWorkspace extends JPanel {
         sessionBar.start.setEnabled(sessionWhy == null && directory != null && run.isEnabled());
         sessionBar.start.setToolTipText(sessionWhy == null ? SessionBar.START_TIP : sessionWhy);
         sessionBar.cut.setEnabled(project != null && directory != null);
+        updatePasswordChange();
+    }
+
+    /** Tooltips von „Passwort ändern“, wenn es nicht geht (UX 30.11.2026). */
+    static final String PASSWORD_NO_ROLE = "Wähl zuerst eine Rolle in der Tabelle.";
+    static final String PASSWORD_NO_ENTRY = "Die Rolle hat keinen KeePass-Eintrag.";
+    static final String PASSWORD_BUSY = "Während einer Aufnahme oder Testsitzung geht das nicht.";
+
+    /**
+     * „Passwort ändern“ an der gewählten Rolle (Auftrag 3b): nur bedienbar, wenn die Rolle einen KeePass-Eintrag hat,
+     * die Webseite eine Wechselseite und nichts läuft; sonst sagt der Tooltip warum.
+     */
+    private void updatePasswordChange() {
+        Website current = currentSite();
+        String chosen = site.roles().selectedName();
+        TestUser role = current == null || chosen == null ? null : current.role(chosen);
+        String why = role == null ? PASSWORD_NO_ROLE
+                : role.vaultEntry().isEmpty() ? PASSWORD_NO_ENTRY
+                : current.passwordChange().missing() != null ? current.passwordChange().missing()
+                : runs.busy() || !run.isEnabled() ? PASSWORD_BUSY : null;
+        site.changePasswordButton().setEnabled(why == null);
+        site.changePasswordButton().setToolTipText(why == null
+                ? com.aresstack.spaceharvester.app.ui.sites.RolesEditor.CHANGE_PASSWORD_TIP : why);
+    }
+
+    /**
+     * Wechselt das Passwort von {@code role} (Auftrag 3b), im Ablauf von WD4J: Browser, Anmeldung über den Adapter,
+     * Wechselseite, aktuelles Passwort, dann der Dialog mit dem Vorschlag, absenden, Rückfrage. Erst bei Ja wird
+     * KeePass geändert; scheitert das oder war es Nein, hält ein Dialog das neue Passwort, bis man schließt.
+     */
+    void changePassword(Website website, TestUser role) {
+        updatePasswordChange();
+        if (!site.changePasswordButton().isEnabled()) {
+            return;
+        }
+        com.aresstack.spaceharvester.provingground.site.PasswordChange change = website.passwordChange();
+        String[] submitted = {null};
+        boolean[] accepted = {false};
+        run.setEnabled(false);
+        record.setEnabled(false);
+        loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
+        stop.setEnabled(true);
+        updatePasswordChange();
+        status.show(StatusNote.plain("Passwortwechsel der Rolle " + role.name() + ": Anmeldung …"));
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        runs.changePassword(website, role, this::setup, () -> new KeePassTestCredentials(keePass),
+                () -> book.login(website, true), new ProvingGroundRuns.PasswordAnswers() {
+                    @Override
+                    public String newPassword(String userName, String oldPassword) {
+                        return onSwing(() -> com.aresstack.spaceharvester.app.ui.PasswordDialogs.askNew(
+                                ProvingGroundWorkspace.this, change.rules(), userName, oldPassword, () -> {
+                                    try {
+                                        return change.rules().suggest(userName, oldPassword,
+                                                java.time.LocalDate.now(), random);
+                                    } catch (IllegalStateException none) {
+                                        status.show(new StatusNote(none.getMessage(), StatusNote.Tone.WARNING,
+                                                null, null));
+                                        return "";
+                                    }
+                                }));
+                    }
+
+                    @Override
+                    public void submitted(String newPassword) {
+                        submitted[0] = newPassword;
+                        accepted[0] = Boolean.TRUE.equals(onSwing(() -> com.aresstack.spaceharvester.app.ui
+                                .PasswordDialogs.askAccepted(ProvingGroundWorkspace.this,
+                                        change.confirmDelaySeconds())));
+                    }
+                },
+                sent -> SwingUtilities.invokeLater(() -> {
+                    finishedRun();
+                    if (!sent) {
+                        status.show(StatusNote.plain(PASSWORD_CANCELLED));
+                    } else if (accepted[0]) {
+                        savePassword(role, submitted[0]);
+                    } else {
+                        keepPassword(role, submitted[0], null);
+                    }
+                    submitted[0] = null;
+                }),
+                problem -> SwingUtilities.invokeLater(() -> {
+                    finishedRun();
+                    status.show(new StatusNote("Passwortwechsel: " + problem, StatusNote.Tone.ERROR, null, null));
+                }));
+    }
+
+    static final String PASSWORD_CANCELLED = "Passwortwechsel abgebrochen. Nichts wurde abgeschickt.";
+    static final String PASSWORD_NOTHING_SAVED = "Nichts gespeichert. In KeePass steht weiter das alte Passwort.";
+
+    static String passwordSaved(TestUser role) {
+        return "Das neue Passwort der Rolle " + role.name() + " steht in KeePass.";
+    }
+
+    /** Bei Ja: nur das Passwort des Eintrags ändern, im Hintergrund; scheitert es, hält ein Dialog das Passwort. */
+    private void savePassword(TestUser role, String password) {
+        io.execute(() -> {
+            String why = null;
+            char[] value = password.toCharArray();
+            try {
+                pairedKeePass().changePassword(role.vaultEntry(), value);
+            } catch (Exception failed) {
+                why = failed.getMessage() == null ? failed.getClass().getSimpleName()
+                        : failed.getMessage().replace(password,
+                        com.aresstack.spaceharvester.provingground.site.PasswordChange.HIDDEN);
+            } finally {
+                java.util.Arrays.fill(value, '\0');
+            }
+            String reason = why;
+            SwingUtilities.invokeLater(() -> {
+                if (reason == null) {
+                    status.show(StatusNote.plain(passwordSaved(role)));
+                } else {
+                    keepPassword(role, password, reason);
+                }
+            });
+        });
+    }
+
+    /** Hält das neue Passwort, bis man schließt (nach Nein oder einem Schreibfehler); Statuszeile erst danach. */
+    private void keepPassword(TestUser role, String password, String reason) {
+        boolean saved = com.aresstack.spaceharvester.app.ui.PasswordDialogs.keep(this, password, reason,
+                value -> pairedKeePass().changePassword(role.vaultEntry(), value));
+        status.show(StatusNote.plain(saved ? passwordSaved(role) : PASSWORD_NOTHING_SAVED));
+    }
+
+    private KeePassLink pairedKeePass() {
+        KeePassLink link = keePass.get();
+        if (link == null || !link.paired()) {
+            throw new IllegalStateException("KeePass ist nicht gekoppelt");
+        }
+        return link;
+    }
+
+    /** {@code ask} auf dem EDT, aus dem Lauf-Thread, mit seiner Antwort. */
+    private static <T> T onSwing(java.util.function.Supplier<T> ask) {
+        java.util.concurrent.atomic.AtomicReference<T> answer = new java.util.concurrent.atomic.AtomicReference<>();
+        try {
+            SwingUtilities.invokeAndWait(() -> answer.set(ask.get()));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (java.lang.reflect.InvocationTargetException broken) {
+            throw new IllegalStateException(broken.getCause().getMessage(), broken.getCause());
+        }
+        return answer.get();
     }
 
     /** Vor dem Grund, warum keine Testsitzung starten kann (derselbe wie beim Schlüssel). */
@@ -1956,6 +2111,10 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     IconButton loginTest() {
         return loginTest;
+    }
+
+    IconButton runButton() {
+        return run;
     }
 
     SessionBar sessionBar() {

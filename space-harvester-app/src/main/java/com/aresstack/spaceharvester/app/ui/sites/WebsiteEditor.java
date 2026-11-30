@@ -9,11 +9,14 @@ import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.provingground.site.LoginAdapter;
 import com.aresstack.spaceharvester.provingground.site.LoginDetection;
 import com.aresstack.spaceharvester.provingground.site.LoginFields;
+import com.aresstack.spaceharvester.provingground.site.PasswordChange;
+import com.aresstack.spaceharvester.provingground.site.PasswordRules;
 import com.aresstack.spaceharvester.provingground.site.Website;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -30,7 +33,9 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
 import javax.swing.JTextField;
+import javax.swing.SpinnerNumberModel;
 
 /**
  * Ein Eintrag der Webseiten-Bibliothek (ADR 0050 Abschnitt 6) zum Bearbeiten: welche Webseite, ihre Rollen mit
@@ -52,6 +57,10 @@ public final class WebsiteEditor extends JPanel {
     static final int LABEL_GAP = 12;
     /** Abstand über und unter der Rollentabelle. */
     static final int SECTION_GAP = 8;
+    /** Breite eines Zahlenfelds in Zeichen. */
+    static final int NUMBER_COLUMNS = 5;
+    private static final String NUMBER_PATTERN = "#";
+    private static final float NUMBER_FONT_SIZE = 13f;
 
     /** Was das Steuerelement braucht: Speichern und Fragen übernimmt, wer es zeigt. */
     public interface Host {
@@ -81,6 +90,10 @@ public final class WebsiteEditor extends JPanel {
 
         /** Eine Eingabe ist ungültig (für die Statuszeile). */
         void problem(String message);
+
+        /** „Passwort ändern“ für {@code role} der Webseite (Auftrag 3b). */
+        default void changePassword(Website website, com.aresstack.spaceharvester.provingground.model.TestUser role) {
+        }
     }
 
     /** Ein aufgenommener Testfall, der als Adapter gewählt werden kann. */
@@ -102,7 +115,7 @@ public final class WebsiteEditor extends JPanel {
     private final JPanel wayRow = new JPanel(new BorderLayout(8, 0));
     private final JLabel wayLabel = Comic.formLabel(" ");
     private final JButton advanced = Comic.disclosure("Erweitert",
-            "Felder des Anmeldeformulars, Erkennung der Anmeldeseite und was der Chat darf");
+            "Felder des Anmeldeformulars, Erkennung der Anmeldeseite, was der Chat darf und der Passwortwechsel");
     private final List<JComponent> advancedContent = new java.util.ArrayList<>();
     private final JPanel form = new JPanel(new GridBagLayout());
     private final JTextField userField = Comic.field(18);
@@ -114,6 +127,24 @@ public final class WebsiteEditor extends JPanel {
     private final JCheckBox otherServer = Comic.checkBox("Anmeldeseite darf auf einem anderen Server liegen");
     private final JCheckBox chatMayLogin = Comic.checkBox("Chat darf sich anmelden");
     private final JCheckBox recordingsToAi = Comic.checkBox("Aufzeichnungen dürfen an die KI");
+    // Passwortwechsel einer Rolle (Auftrag 3b): Seite, Felder, Regeln aus WD4J, alles einstellbar (UX 30.11.2026)
+    private final JTextField changePath = Comic.field(18);
+    private final JTextField currentField = Comic.field(18);
+    private final JTextField newField = Comic.field(18);
+    private final JTextField repeatField = Comic.field(18);
+    private final JTextField changeSubmit = Comic.field(18);
+    private final JSpinner length = number(PasswordRules.DEFAULT_LENGTH, 1);
+    private final JTextField allowed = Comic.field(18);
+    private final JCheckBox noMonthYear = Comic.checkBox("Kein Monat und kein Jahr zweistellig");
+    private final JCheckBox limitUserChars = Comic.checkBox("Höchstens");
+    private final JSpinner maxUserChars = number(PasswordRules.DEFAULT_MAX_USER_CHARS, 0);
+    private final JCheckBox limitDigitRun = Comic.checkBox("Keine Ziffernfolge mit mehr als");
+    private final JSpinner maxDigitRun = number(PasswordRules.DEFAULT_MAX_DIGIT_RUN, 1);
+    private final JCheckBox differFromOld = Comic.checkBox("Ab Stelle");
+    /** Die Stelle ab 1, wie man zählt; gespeichert ab 0 wie in WD4J. */
+    private final JSpinner differFrom = number(PasswordRules.DEFAULT_DIFFER_FROM + 1, 1);
+    private final JSpinner confirmDelay = number(PasswordChange.DEFAULT_CONFIRM_DELAY_SECONDS, 0);
+    private final JSpinner attempts = number(PasswordRules.DEFAULT_ATTEMPTS, 1);
 
     private Host host;
     private Website shown;
@@ -195,6 +226,28 @@ public final class WebsiteEditor extends JPanel {
             }
         });
 
+        changePasswordButton().addActionListener(event -> {
+            String chosen = roles.selectedName();
+            if (host != null && shown != null && chosen != null && shown.role(chosen) != null) {
+                host.changePassword(shown, shown.role(chosen));
+            }
+        });
+        for (JTextField field : List.of(changePath, currentField, newField, repeatField, changeSubmit, allowed)) {
+            field.addActionListener(event -> passwordChangeEdited());
+            field.addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusLost(FocusEvent event) {
+                    passwordChangeEdited();
+                }
+            });
+        }
+        for (JCheckBox box : List.of(noMonthYear, limitUserChars, limitDigitRun, differFromOld)) {
+            box.addActionListener(event -> passwordChangeEdited());
+        }
+        for (JSpinner spinner : List.of(length, maxUserChars, maxDigitRun, differFrom, confirmDelay, attempts)) {
+            spinner.addChangeListener(event -> passwordChangeEdited());
+        }
+
         // Ein Formular, eine Beschriftungsspalte, alle Felder in einer Flucht (UX 28.11.2026); die Rollen dazwischen
         // nur so hoch wie ihre Zeilen, darunter gleich die Anmeldung.
         form.setOpaque(false);
@@ -243,6 +296,31 @@ public final class WebsiteEditor extends JPanel {
         form.add(boxes, fieldAt(row, 2));
         advancedContent.add(boxes);
         row++;
+        JLabel changeHeading = Comic.formLabel("Passwortwechsel");
+        changeHeading.setFont(changeHeading.getFont().deriveFont(Font.BOLD));
+        form.add(changeHeading, new GridBagConstraints(0, row, 3, 1, 0, 0, GridBagConstraints.WEST,
+                GridBagConstraints.NONE, new Insets(SECTION_GAP, 0, GAP, 0), 0, 0));
+        advancedContent.add(changeHeading);
+        row++;
+        row = line(row, "Pfad der Wechselseite", changePath, "Pfad der Seite, auf der die Webseite das Passwort ändert; "
+                + "der Rechner kommt aus dem URL-Feld des KeePass-Eintrags; leer = kein Passwortwechsel");
+        row = line(row, "Feld aktuelles Passwort", currentField, "Playwright-Selektor; leer = die Seite fragt das "
+                + "aktuelle Passwort nicht");
+        row = line(row, "Feld neues Passwort", newField, "Playwright-Selektor");
+        row = line(row, "Feld Wiederholung", repeatField, "Playwright-Selektor des Felds, das das neue Passwort "
+                + "wiederholt");
+        row = line(row, "Knopf Absenden", changeSubmit, "Playwright-Selektor");
+        row = line(row, "Länge", inline(length, null), "Genau so viele Zeichen; Vorgabe "
+                + PasswordRules.DEFAULT_LENGTH);
+        row = line(row, "Erlaubte Zeichen", allowed, "Aus diesen Zeichen besteht ein Passwort; Vorgabe aus WD4J");
+        row = rule(row, inline(noMonthYear, null));
+        row = rule(row, inline(limitUserChars, maxUserChars, "Zeichen aus dem Benutzernamen"));
+        row = rule(row, inline(limitDigitRun, maxDigitRun, "Ziffern"));
+        row = rule(row, inline(differFromOld, differFrom, "kein Zeichen an derselben Stelle wie im alten Passwort"));
+        JLabel delayFirst = Comic.text("Ja erst nach");
+        row = rule(row, inline(delayFirst, confirmDelay, "Sekunden"));
+        row = line(row, "Versuche für einen Vorschlag", inline(attempts, null), "So oft würfelt der Vorschlag höchstens, "
+                + "bis ein Passwort alle Regeln erfüllt; Vorgabe " + PasswordRules.DEFAULT_ATTEMPTS);
         // Die Beschriftungsspalte ist immer so breit wie ihre längste Beschriftung, auch mit zugeklapptem
         // „Erweitert“: Die Felder springen beim Aufklappen nicht.
         int widest = 0;
@@ -278,7 +356,7 @@ public final class WebsiteEditor extends JPanel {
                 GridBagConstraints.HORIZONTAL, new Insets(GAP, 0, GAP, 0), 0, 0);
     }
 
-    private int line(int row, String label, JTextField field, String tip) {
+    private int line(int row, String label, JComponent field, String tip) {
         JLabel caption = Comic.formLabel(label);
         caption.setToolTipText(tip);
         field.setToolTipText(tip);
@@ -288,6 +366,51 @@ public final class WebsiteEditor extends JPanel {
         advancedContent.add(caption);
         advancedContent.add(field);
         return row + 1;
+    }
+
+    /** Eine Regelzeile im Feldbereich (Häkchen mit Zahl in der Zeile, UX 30.11.2026). */
+    private int rule(int row, JComponent content) {
+        form.add(content, fieldAt(row, 2));
+        advancedContent.add(content);
+        return row + 1;
+    }
+
+    /** {@code first}, dahinter {@code number} und {@code after} in einer Zeile. */
+    private static JPanel inline(JComponent first, JSpinner number, String after) {
+        JPanel line = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        line.setOpaque(false);
+        line.add(first);
+        if (number != null) {
+            line.add(number);
+        }
+        if (after != null) {
+            line.add(Comic.text(after));
+        }
+        return line;
+    }
+
+    private static JPanel inline(JComponent only, String after) {
+        return inline(only, null, after);
+    }
+
+    /** Ein Zahlenfeld ab {@code minimum}, ohne Obergrenze. */
+    private static JSpinner number(int value, int minimum) {
+        JSpinner spinner = new JSpinner(new SpinnerNumberModel(value, minimum, Integer.MAX_VALUE, 1));
+        // wie die übrigen Zahlenfelder der App (LengthField), ohne Tausenderpunkt
+        spinner.setEditor(new JSpinner.NumberEditor(spinner, NUMBER_PATTERN));
+        spinner.setFont(Comic.regular(NUMBER_FONT_SIZE));
+        if (spinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
+            Comic.style(editor.getTextField());
+            editor.getTextField().setColumns(NUMBER_COLUMNS);
+            editor.getTextField().setBorder(javax.swing.BorderFactory.createEmptyBorder(2, 6, 2, 4));
+        }
+        spinner.setBorder(Comic.fieldBorder());
+        return spinner;
+    }
+
+    /** Der Knopf „Passwort ändern“ der gewählten Rolle (Auftrag 3b). */
+    public IconButton changePasswordButton() {
+        return roles.changePassword();
     }
 
     /**
@@ -350,9 +473,12 @@ public final class WebsiteEditor extends JPanel {
             recorded.setEnabled(editable);
             java.setEnabled(editable);
             for (JComponent field : List.of(userField, passwordField, otpField, submitField, prefixes, statusCodes,
-                    otherServer, chatMayLogin, recordingsToAi)) {
+                    otherServer, chatMayLogin, recordingsToAi, changePath, currentField, newField, repeatField,
+                    changeSubmit, length, allowed, noMonthYear, limitUserChars, maxUserChars, limitDigitRun,
+                    maxDigitRun, differFromOld, differFrom, confirmDelay, attempts)) {
                 field.setEnabled(editable);
             }
+            setPasswordChange(current == null ? PasswordChange.NONE : current.passwordChange());
             if (current == null) {
                 roles.show(List.of(), null, next == null ? null
                         : (list, standard, renamed) -> next.rolesWithoutWebsite(list, standard));
@@ -407,6 +533,44 @@ public final class WebsiteEditor extends JPanel {
         wayLabel.setVisible(wayRow.isVisible());
         revalidate();
         repaint();
+    }
+
+    private void setPasswordChange(PasswordChange change) {
+        changePath.setText(change.path());
+        currentField.setText(change.currentField());
+        newField.setText(change.newField());
+        repeatField.setText(change.repeatField());
+        changeSubmit.setText(change.submit());
+        PasswordRules rules = change.rules();
+        length.setValue(rules.length());
+        allowed.setText(rules.allowed());
+        noMonthYear.setSelected(rules.noMonthYear());
+        limitUserChars.setSelected(rules.limitUserChars());
+        maxUserChars.setValue(rules.maxUserChars());
+        limitDigitRun.setSelected(rules.limitDigitRun());
+        maxDigitRun.setValue(rules.maxDigitRun());
+        differFromOld.setSelected(rules.differFromOld());
+        differFrom.setValue(rules.differFrom() + 1);
+        confirmDelay.setValue(change.confirmDelaySeconds());
+        attempts.setValue(rules.attempts());
+    }
+
+    private void passwordChangeEdited() {
+        if (filling || shown == null || host == null) {
+            return;
+        }
+        PasswordRules rules = new PasswordRules(value(length), allowed.getText(), noMonthYear.isSelected(),
+                limitUserChars.isSelected(), value(maxUserChars), limitDigitRun.isSelected(), value(maxDigitRun),
+                differFromOld.isSelected(), value(differFrom) - 1, value(attempts));
+        PasswordChange next = new PasswordChange(changePath.getText(), currentField.getText(), newField.getText(),
+                repeatField.getText(), changeSubmit.getText(), rules, value(confirmDelay));
+        if (!next.equals(shown.passwordChange())) {
+            changed(shown.withPasswordChange(next));
+        }
+    }
+
+    private static int value(JSpinner spinner) {
+        return ((Number) spinner.getValue()).intValue();
     }
 
     private void fieldsEdited() {
