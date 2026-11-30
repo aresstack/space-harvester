@@ -928,6 +928,7 @@ public final class Explorer {
         deck.add(favorites.component(), FAVORITES);
         deck.add(artifacts.component(), ARTIFACTS);
         context.favorites().onChange(() -> javax.swing.SwingUtilities.invokeLater(this::favoritesChanged));
+        installFavoriteDrag();
         root.setOpaque(false);
         // Kopf wie in der Quellenverwaltung: Comic-Überschrift, darunter das Filterfeld.
         // Die Überschrift ist anklickbar: sie wählt alle Wissensquellen; dann ist der ganze Kopf samt Filterfeld
@@ -3190,6 +3191,116 @@ public final class Explorer {
             note.setText(empty ? NO_FAVORITES : " ");
         }
         tree.repaint();
+    }
+
+    /** Knoten des Quellenbaums, die gerade gezogen werden (nur innerhalb der App). */
+    record Dragged(List<Item> items) {
+    }
+
+    /** Format der aus dem Quellenbaum gezogenen Knoten. */
+    static final java.awt.datatransfer.DataFlavor DRAGGED =
+            new java.awt.datatransfer.DataFlavor(Dragged.class, "Wissensquellen-Knoten");
+
+    /**
+     * Knoten des Quellenbaums lassen sich in die Favoritenliste ziehen (Angelo 30.11.2026, beide können zugleich offen
+     * sein): an die Stelle der Einfügemarke, in einen Ordner hinein oder auf die oberste Ebene. Was schon Favorit ist,
+     * wandert dorthin. Kopieren (Strg+C) liefert weiter die Titel als Text.
+     */
+    private void installFavoriteDrag() {
+        tree.setTransferHandler(new javax.swing.TransferHandler() {
+            @Override
+            public int getSourceActions(JComponent component) {
+                return COPY;
+            }
+
+            @Override
+            protected java.awt.datatransfer.Transferable createTransferable(JComponent component) {
+                List<Item> items = draggableItems();
+                if (items.isEmpty()) {
+                    return null;
+                }
+                String text = String.join("\n", items.stream().map(Explorer::itemTitle).toList());
+                return new java.awt.datatransfer.Transferable() {
+                    @Override
+                    public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                        return new java.awt.datatransfer.DataFlavor[]{DRAGGED,
+                                java.awt.datatransfer.DataFlavor.stringFlavor};
+                    }
+
+                    @Override
+                    public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+                        return DRAGGED.equals(flavor) || java.awt.datatransfer.DataFlavor.stringFlavor.equals(flavor);
+                    }
+
+                    @Override
+                    public Object getTransferData(java.awt.datatransfer.DataFlavor flavor)
+                            throws java.awt.datatransfer.UnsupportedFlavorException {
+                        if (DRAGGED.equals(flavor)) {
+                            return new Dragged(items);
+                        }
+                        if (java.awt.datatransfer.DataFlavor.stringFlavor.equals(flavor)) {
+                            return text;
+                        }
+                        throw new java.awt.datatransfer.UnsupportedFlavorException(flavor);
+                    }
+                };
+            }
+        });
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            tree.setDragEnabled(true);
+        }
+        favorites.acceptDrops(DRAGGED, (data, target) -> {
+            if (!(data instanceof Dragged dragged) || dragged.items().isEmpty()) {
+                return false;
+            }
+            dropFavorites(dragged.items(), target.folderId(), target.index());
+            return true;
+        });
+    }
+
+    /** Die gewählten Knoten, die einen Stern tragen können, in Baumreihenfolge. */
+    List<Item> draggableItems() {
+        int[] rows = tree.getSelectionRows();
+        if (rows == null) {
+            return List.of();
+        }
+        int[] sorted = rows.clone();
+        java.util.Arrays.sort(sorted);
+        List<Item> items = new ArrayList<>();
+        for (int row : sorted) {
+            if (tree.getPathForRow(row).getLastPathComponent() instanceof Node node
+                    && node.item() instanceof KnowledgeNode knowledge && knowledge.starrable()) {
+                items.add(node.item());
+            }
+        }
+        return List.copyOf(items);
+    }
+
+    /**
+     * Legt die Knoten der Reihe nach als Favoriten in {@code folderId} ab Position {@code index} ab ({@code -1} = ans
+     * Ende); eine Seite merkt sich dabei ihren Pfad (im Hintergrund), die Reihenfolge bleibt die des Baums.
+     */
+    void dropFavorites(List<Item> items, String folderId, int index) {
+        if (items.isEmpty()) {
+            return;
+        }
+        withFavorite(items.get(0), favorite -> {
+            String id = context.favorites().place(favorite, folderId, index);
+            // Weiter direkt hinter dem eben abgelegten: Ein schon vorhandener Favorit kann aus demselben Ordner
+            // gewandert sein, dann stimmt „index + 1“ nicht mehr.
+            int at = id == null ? -1 : context.favorites().positionOf(id);
+            int next = index < 0 ? index : at >= 0 ? at + 1 : index + 1;
+            dropFavorites(items.subList(1, items.size()), folderId, next);
+        });
+    }
+
+    private static String itemTitle(Item item) {
+        return switch (item) {
+            case SourceItem source -> source.title();
+            case SpaceItem space -> space.name();
+            case PageItem page -> page.title();
+            default -> String.valueOf(item);
+        };
     }
 
     /** Der im Baum gewählte Knoten, null ohne Auswahl. */

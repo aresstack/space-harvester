@@ -36,6 +36,21 @@ import java.util.function.Supplier;
 final class FavoritesView {
 
     static final String NEW_FOLDER_TIP = "Neuer Ordner";
+    static final String RESTORE_NAME = "Originalnamen wiederherstellen";
+
+    /** Tooltip eines Lesezeichens: Originalname, darunter der Pfad; gekennzeichnet, wenn es umbenannt ist. */
+    static String bookmarkTip(Favorites.Bookmark bookmark) {
+        Favorites.Favorite favorite = bookmark.favorite();
+        StringBuilder tip = new StringBuilder("<html>");
+        if (bookmark.alias() != null) {
+            tip.append("Originalname: ");
+        }
+        tip.append(Explorer.escape(favorite.title()));
+        if (!favorite.where().isEmpty()) {
+            tip.append("<br><font color='#7a7a7a'>").append(Explorer.escape(favorite.where())).append("</font>");
+        }
+        return tip.append("</html>").toString();
+    }
 
     private final AppContext context;
     /** Der im Baum gewählte Knoten, damit die Ansicht dessen Favoriten markiert; null ohne Auswahl. */
@@ -77,8 +92,13 @@ final class FavoritesView {
             public String name(Favorites.Entry entry) {
                 return switch (entry) {
                     case Favorites.Folder folder -> folder.name();
-                    case Favorites.Bookmark bookmark -> bookmark.favorite().title();
+                    case Favorites.Bookmark bookmark -> bookmark.name();
                 };
+            }
+
+            @Override
+            public boolean renamable(Favorites.Entry entry) {
+                return true; // Ordner und Lesezeichen (Alternativname, Angelo 30.11.2026)
             }
         }, new FolderTree.Actions() {
             @Override
@@ -87,8 +107,8 @@ final class FavoritesView {
             }
 
             @Override
-            public void renameFolder(String id, String name) {
-                favorites.renameFolder(id, name);
+            public void rename(String id, String name) {
+                favorites.rename(id, name);
             }
 
             @Override
@@ -117,7 +137,7 @@ final class FavoritesView {
                     case Favorites.Bookmark bookmark -> {
                         Favorites.Favorite favorite = bookmark.favorite();
                         // Der Favorit selbst in Tinte, seine Eltern als Pfad gedämpft darunter.
-                        setText("<html>" + Explorer.escape(favorite.title()) + "<br><font color='#7a7a7a'>"
+                        setText("<html>" + Explorer.escape(bookmark.name()) + "<br><font color='#7a7a7a'>"
                                 + Explorer.escape(favorite.where()) + "</font></html>");
                         setIcon(favorite.isSource() ? MainWindow.database()
                                 : favorite.pageId() == null ? SidebarIcons.folder() : SidebarIcons.page());
@@ -143,6 +163,22 @@ final class FavoritesView {
             @Override
             public void actionPerformed(ActionEvent e) {
                 open();
+            }
+        });
+        // Tooltip eines Lesezeichens: sein Originalname samt Pfad, auch wenn es umbenannt ist (Angelo 30.11.2026).
+        tree.component().tips((path, point) -> {
+            if (path != null && tree.entryOf(path.getLastPathComponent()) instanceof Favorites.Bookmark bookmark) {
+                return bookmarkTip(bookmark);
+            }
+            return tree.component().standardTip(path, point);
+        });
+        tree.leafItems((id, menu) -> {
+            if (tree.selection().size() == 1 && tree.selection().get(0) instanceof Favorites.Bookmark bookmark
+                    && bookmark.alias() != null) {
+                javax.swing.JMenuItem original = new javax.swing.JMenuItem(RESTORE_NAME);
+                original.setToolTipText(bookmark.favorite().title());
+                original.addActionListener(e -> favorites.renameBookmark(id, null));
+                menu.add(original);
             }
         });
         newFolder.addActionListener(e -> tree.createFolder());
@@ -233,6 +269,15 @@ final class FavoritesView {
     }
 
 
+    /**
+     * Nimmt aus dem Quellenbaum gezogene Knoten an (Angelo 30.11.2026: Einträge per Drag and Drop direkt in die
+     * Favoritenliste); {@code drop} bekommt die Knoten, den Zielordner ({@code null} = oberste Ebene) und die Position.
+     */
+    void acceptDrops(java.awt.datatransfer.DataFlavor flavor,
+                     java.util.function.BiPredicate<Object, FolderTree.Target> drop) {
+        tree.acceptExternal(flavor, drop);
+    }
+
     /** „Neuer Ordner“ für die Fußleiste des Explorers (Angelo 24.11.: unten in der Leiste, keine eigene Leiste oben). */
     IconButton newFolderButton() {
         return newFolder;
@@ -261,6 +306,9 @@ final class FavoritesView {
      * gewählt, solange der Seitenbaum nichts markiert, das ein Favorit ist.
      */
     void markCurrent() {
+        if (tree.isEditing()) {
+            return; // ein Wechsel der Auswahl beendete das Umbenennen mitten im Tippen
+        }
         Explorer.Item item = current.get();
         if (item == null) {
             if (!(selected() instanceof Favorites.Folder)) {
