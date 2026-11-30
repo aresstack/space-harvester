@@ -399,10 +399,12 @@ public class MermaidDiagramPanel extends JPanel {
                         error = true;
                         return null;
                     }
-                    publish("Diagramm-Layout wird extrahiert\u2026");
-                    renderedDiagram = DiagramLayoutExtractor.extract(svgResult);
                     publish("SVG wird f\u00FCr Darstellung aufbereitet\u2026");
                     renderedSvg = MermaidSvgFixup.fixForBatik(svgResult, source);
+                    // Lage der Knoten aus dem SVG, das auch gezeichnet wird: die Aufbereitung vergrößert den
+                    // Bildausschnitt (viewBox); aus dem rohen SVG lagen Auswahl, Klickflächen und Sanduhren daneben.
+                    publish("Diagramm-Layout wird extrahiert\u2026");
+                    renderedDiagram = DiagramLayoutExtractor.extract(renderedSvg);
 
                     // ── Decide: tiled or single-image rendering ──
                     double vbW = renderedDiagram.getViewBoxWidth();
@@ -467,6 +469,10 @@ public class MermaidDiagramPanel extends JPanel {
                 final double oldScale = keep ? screenScale() : 0;
                 final double oldViewX = keep ? viewBoxX() : 0;
                 final double oldViewY = keep ? viewBoxY() : 0;
+                // Der gewählte oder der mittig sichtbare Knoten bleibt an seiner Stelle auf dem Bildschirm
+                final DiagramNode anchor = keep ? anchorNode() : null;
+                final String anchorId = anchor == null ? null : anchor.getId();
+                final java.awt.geom.Point2D anchorAt = anchor == null ? null : screenCenter(anchor);
                 loading = false;
                 loadingMessage = "";
                 renderError = error;
@@ -496,8 +502,15 @@ public class MermaidDiagramPanel extends JPanel {
                     // neuen Fassung
                     if (diagram != null && baseW > 0 && oldScale > 0) {
                         zoom = tiledMode ? oldScale : oldScale * diagram.getViewBoxWidth() / baseW;
-                        panOffsetX += (viewBoxX() - oldViewX) * oldScale;
-                        panOffsetY += (viewBoxY() - oldViewY) * oldScale;
+                        DiagramNode moved = nodeById(anchorId);
+                        if (moved != null) {
+                            java.awt.geom.Point2D now = screenCenter(moved);
+                            panOffsetX += anchorAt.getX() - now.getX();
+                            panOffsetY += anchorAt.getY() - now.getY();
+                        } else {
+                            panOffsetX += (viewBoxX() - oldViewX) * oldScale;
+                            panOffsetY += (viewBoxY() - oldViewY) * oldScale;
+                        }
                         lastRefreshZoom = zoom;
                     }
                     selectedNode = keepSelected == null ? null : nodeById(keepSelected);
@@ -549,6 +562,50 @@ public class MermaidDiagramPanel extends JPanel {
             }
         };
         worker.execute();
+    }
+
+    /** Der gewählte Knoten, wenn er zu sehen ist, sonst der Knoten am nächsten an der Mitte des Ausschnitts. */
+    private DiagramNode anchorNode() {
+        if (diagram == null) {
+            return null;
+        }
+        if (selectedNode != null && isNodeVisibleInViewport(selectedNode)) {
+            return selectedNode;
+        }
+        double midX = imagePanel.getWidth() / 2.0;
+        double midY = imagePanel.getHeight() / 2.0;
+        DiagramNode best = null;
+        double nearest = Double.MAX_VALUE;
+        for (DiagramNode node : diagram.getNodes()) {
+            if (node instanceof SequenceFragment || node.getId() == null) {
+                continue;
+            }
+            java.awt.geom.Point2D at = screenCenter(node);
+            double distance = at.distance(midX, midY);
+            if (distance < nearest) {
+                nearest = distance;
+                best = node;
+            }
+        }
+        return best;
+    }
+
+    /** Mitte des Knotens auf dem Bildschirm, beim jetzigen Zoom und Ausschnitt. */
+    private java.awt.geom.Point2D screenCenter(DiagramNode node) {
+        Rectangle r = computeScreenRect(node.getX(), node.getY(), node.getWidth(), node.getHeight(),
+                (int) Math.round(panOffsetX), (int) Math.round(panOffsetY));
+        return new java.awt.geom.Point2D.Double(r.getCenterX(), r.getCenterY());
+    }
+
+    /** Die Mitte des Knotens {@code id} auf dem Bildschirm, {@code null} ohne ihn (für Tests). */
+    java.awt.geom.Point2D screenCenterOf(String id) {
+        DiagramNode node = nodeById(id);
+        return node == null ? null : screenCenter(node);
+    }
+
+    /** Bildschirmpunkte je SVG-Einheit (für Tests). */
+    double scale() {
+        return screenScale();
     }
 
     /** Bildschirmpunkte je SVG-Einheit. */
@@ -628,14 +685,33 @@ public class MermaidDiagramPanel extends JPanel {
         visibleNodes = java.util.Set.copyOf(seen);
     }
 
-    /** Die kleine Sanduhr rechts neben jedem Knoten, dessen Beschriftung noch kommt; so groß wie eine Textzeile. */
+    /** Schriftgröße der Mermaid-Beschriftung in SVG-Einheiten (Vorgabe von Mermaid). */
+    private static final float LABEL_FONT_SIZE = 16f;
+    /** Zeilenabstand der Mermaid-Beschriftung (jede Zeile ist ein tspan mit dy="1.1em"). */
+    private static final float LABEL_LINE_EM = 1.1f;
+    /** Schrift der Mermaid-Beschriftung, wie sie auch beim Auslegen gemessen wird. */
+    private static final String LABEL_FONTS = "trebuchet ms, verdana, arial";
+    /** Steht in der Zeile eines Knotens, dessen Titel noch kommt; die Sanduhr steht direkt dahinter. */
+    private static final String WAITING_MARK = "\u2026";
+
+    /**
+     * Die kleine Sanduhr im Knoten direkt hinter dem „…“, solange seine Beschriftung noch kommt (UX-Manager
+     * 30.11.2026: überall gleich, im Block neben dem „…“). Ohne „…“ (etwa eine Frage, die noch kommt) hinter der
+     * mittleren Zeile. So hoch wie ein Großbuchstabe der Beschriftung, wächst also mit dem Zoom.
+     */
     private void paintWaiting(Graphics2D g2, int ox, int oy) {
         java.util.Set<String> waiting = waitingNodes;
         if (waiting.isEmpty() || diagram == null) {
             return;
         }
-        int size = g2.getFontMetrics(imagePanel.getFont()).getAscent();
-        int inset = size;
+        double scale = screenScale();
+        Font font = labelFont().deriveFont((float) (LABEL_FONT_SIZE * scale));
+        java.awt.font.FontRenderContext frc = g2.getFontRenderContext();
+        int size = (int) Math.round(font.createGlyphVector(frc, "H").getVisualBounds().getHeight());
+        if (size < 2) {
+            return; // so weit herausgezoomt, dass keine Sanduhr mehr zu erkennen wäre
+        }
+        double lineHeight = LABEL_FONT_SIZE * LABEL_LINE_EM * scale;
         Graphics2D g = (Graphics2D) g2.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setColor(AppColors.of("app.MermaidDiagramPanel.mutedText"));
@@ -643,18 +719,57 @@ public class MermaidDiagramPanel extends JPanel {
             if (node instanceof SequenceFragment || !waiting.contains(node.getId())) {
                 continue;
             }
-            Rectangle r = computeScreenRect(node.getX(), node.getY(), node.getWidth(), node.getHeight(), ox, oy);
-            if (r.height < size) {
-                continue; // zu klein gezoomt: die Sanduhr wäre größer als der Knoten
+            List<String> lines = labelLines(node.getId());
+            int row = lines.size() / 2;
+            for (int i = 0; i < lines.size(); i++) {
+                if (lines.get(i).contains(WAITING_MARK)) {
+                    row = i;
+                    break;
+                }
             }
-            // Rechts neben dem Knoten, mittig: verdeckt keinen Text, auch nicht an Raute und Fähnchen
-            int x = r.x + r.width + inset;
-            int y = r.y + (r.height - size) / 2;
+            String line = lines.isEmpty() ? "" : lines.get(row);
+            Rectangle r = computeScreenRect(node.getX(), node.getY(), node.getWidth(), node.getHeight(), ox, oy);
+            double width = font.getStringBounds(line, frc).getWidth();
+            double rowCenter = r.getCenterY() + (row - (lines.size() - 1) / 2.0) * lineHeight;
+            int x = (int) Math.round(r.getCenterX() + width / 2 + size / 3.0);
+            int y = (int) Math.round(rowCenter - size / 2.0);
             g.translate(x, y);
             paintHourglass(g, size);
             g.translate(-x, -y);
         }
         g.dispose();
+    }
+
+    private static Font labelFontCache;
+
+    /** Die erste vorhandene Schrift der Mermaid-Beschriftung (wie beim Messen der Textbreiten). */
+    private static Font labelFont() {
+        if (labelFontCache == null) {
+            Font found = new Font(Font.SANS_SERIF, Font.PLAIN, 1);
+            for (String family : LABEL_FONTS.split(",")) {
+                Font candidate = new Font(family.trim(), Font.PLAIN, 1);
+                if (!candidate.getFamily().equalsIgnoreCase(Font.DIALOG)) {
+                    found = candidate;
+                    break;
+                }
+            }
+            labelFontCache = found;
+        }
+        return labelFontCache;
+    }
+
+    /** Die Zeilen der Beschriftung des Knotens {@code id}, wie sie im Mermaid-Quelltext stehen. */
+    private List<String> labelLines(String id) {
+        String source = mermaidSource;
+        if (source == null || id == null) {
+            return List.of();
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "(?m)^\\s*" + java.util.regex.Pattern.quote(id) + "\\s*[\\[\\{\\(>]+\"([^\"]*)\"").matcher(source);
+        if (!m.find()) {
+            return List.of();
+        }
+        return List.of(m.group(1).split("\\\\n", -1));
     }
 
     /** Eine Sanduhr im Quadrat {@code size}: zwei Dreiecke zwischen zwei Querbalken, oben noch Sand. */
