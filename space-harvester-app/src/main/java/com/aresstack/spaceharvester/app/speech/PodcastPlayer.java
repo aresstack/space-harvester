@@ -125,6 +125,23 @@ public final class PodcastPlayer {
         }
     }
 
+    /** Die Geschwindigkeit der Wiedergabe (1 = normal); die Zeitleiste bleibt in der Zeit des Audios. */
+    private volatile double rate = com.aresstack.enterpriseai.astu.acropolis.speech.SpeechRate.NORMAL;
+
+    /**
+     * Schneller oder langsamer abspielen, ohne die Tonhöhe zu ändern (Angelo 30.11.2026: derselbe erweiterte Knopf wie
+     * beim Vorlesen); gilt ab dem nächsten Block. Nur 16-Bit-PCM wird gestreckt, anderes spielt unverändert.
+     */
+    public void setRate(double rate) {
+        if (rate > 0) {
+            this.rate = rate;
+        }
+    }
+
+    public double rate() {
+        return rate;
+    }
+
     /** Springt an eine Stelle der Zeitleiste. */
     public void seek(long millis) {
         synchronized (lock) {
@@ -337,6 +354,12 @@ public final class PodcastPlayer {
             start = startOf(index);
         }
         long played = offset;
+        boolean pcm16 = AudioFormat.Encoding.PCM_SIGNED.equals(format.getEncoding())
+                && format.getSampleSizeInBits() == 16;
+        com.aresstack.enterpriseai.astu.acropolis.speech.PcmTimeStretch stretch = pcm16
+                ? new com.aresstack.enterpriseai.astu.acropolis.speech.PcmTimeStretch(
+                        Math.round(format.getSampleRate()), format.getChannels()) : null;
+        short[] samples = pcm16 ? new short[buffer.length / 2] : null;
         while (true) {
             synchronized (lock) {
                 while (paused && generation == mine && seekTo < 0) {
@@ -355,6 +378,10 @@ public final class PodcastPlayer {
             }
             int read = stream.read(buffer, 0, buffer.length - buffer.length % frameSize);
             if (read <= 0) {
+                if (stretch != null && rate != com.aresstack.enterpriseai.astu.acropolis.speech.SpeechRate.NORMAL) {
+                    byte[] rest = JavaSoundAudioPlayback.toBytes(stretch.flush(rate), format.isBigEndian());
+                    line.write(rest, 0, rest.length); // der Rest des gestreckten Abschnitts
+                }
                 synchronized (lock) {
                     // Während des Lesens zurückgesetzt: Abschnitte und Position gehören schon zum neuen Stand.
                     if (generation != mine) {
@@ -364,7 +391,17 @@ public final class PodcastPlayer {
                 }
                 return true;
             }
-            line.write(buffer, 0, read);
+            double speed = rate;
+            if (stretch != null && speed != com.aresstack.enterpriseai.astu.acropolis.speech.SpeechRate.NORMAL) {
+                int frames = read / frameSize;
+                JavaSoundAudioPlayback.toSamples(buffer, frames * format.getChannels(), format.isBigEndian(),
+                        samples);
+                byte[] stretched = JavaSoundAudioPlayback.toBytes(stretch.process(samples, frames, speed),
+                        format.isBigEndian());
+                line.write(stretched, 0, stretched.length);
+            } else {
+                line.write(buffer, 0, read);
+            }
             played += Math.round(read / (double) frameSize / format.getFrameRate() * 1000);
             long total;
             synchronized (lock) {

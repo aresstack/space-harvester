@@ -67,7 +67,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private boolean collapsed;
     private long ticket;
     /** Vorlesen der Erklärung eines angeklickten Blocks (Angelo 28.11.2026), wie Play im Chat. */
-    private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech);
+    private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech,
+            () -> textComponents(this.explanationView), this);
     /** Der Podcast zum Programm in der Podcast-Ansicht (Angelo 28.11.2026). */
     private final DiagramPodcast podcast = new DiagramPodcast(this, VisualAction::podcasts);
     /** Umschalter in die Podcast-Ansicht, eine Präsentationsumgebung: dort steht der Podcast. */
@@ -473,8 +474,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         podcastToggle.marked(on);
         podcastToggle.setToolTipText(on ? DIAGRAM_VIEW : PODCAST_VIEW);
         podcastTools.setVisible(on);
+        readAloud.show(!on);
         if (on) {
-            readAloud.close();
             podcast.show(new DiagramPodcast.Subject(programId(), this::program));
         } else {
             podcast.close();

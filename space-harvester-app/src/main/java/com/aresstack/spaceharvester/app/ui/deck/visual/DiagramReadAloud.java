@@ -1,10 +1,15 @@
 package com.aresstack.spaceharvester.app.ui.deck.visual;
 
 import com.aresstack.spaceharvester.app.speech.ReadAloudBinding;
+import com.aresstack.spaceharvester.app.ui.content.PageReadAloud;
 import com.aresstack.spaceharvester.app.ui.controls.PodcastOrb;
 import com.aresstack.spaceharvester.app.ui.markdown.MarkdownSpeech;
 import com.aresstack.spaceharvester.application.podcast.SpeakableText;
 
+import javax.swing.SwingUtilities;
+import javax.swing.text.JTextComponent;
+import java.awt.Component;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -12,80 +17,65 @@ import java.util.function.Supplier;
  * auf einen Block dessen Erklärung vorgelesen, bis Stopp. Vorgelesen wird nur der Erklärtext, nie Überschrift,
  * Zeilennummern oder Code („nicht irgendwelcher kryptischer Quatsch, weil das kann die Sprachausgabe nicht“), und er
  * wird gesprochen wie im Chat: nur was als Text zu sehen ist ({@link MarkdownSpeech}) und sprechbar gemacht wie der
- * Podcast ({@link SpeakableText}). Ein neuer Klick löst das laufende Vorlesen ab. Dieselbe Sprachausgabe wie Lesebereich
- * und Chat, damit immer nur eine Stimme spricht. Alles auf dem EDT.
+ * Podcast ({@link SpeakableText}). Ein neuer Klick löst das laufende Vorlesen ab.
+ *
+ * <p>Der Knopf ist derselbe erweiterte wie im Chat und in der Leseansicht ({@link PageReadAloud}, Angelo 30.11.2026:
+ * „nur diesen einen erweiterten Play-Button überall“): Geschwindigkeit und satzweises Springen auf der Skala, der
+ * gelesene Satz gelb markiert. Dieselbe Sprachausgabe, damit immer nur eine Stimme spricht. Alles auf dem EDT.
  */
 final class DiagramReadAloud {
 
     static final String PLAY_TIP = "Vorlesen einschalten: jeder Klick auf einen Block liest seine Erklärung vor";
-    static final String STOP_TIP = "Vorlesen ausschalten";
-    static final String NO_SPEECH_TIP = "Vorlesen nicht möglich: kein KI-Dienst mit Sprachausgabe eingerichtet "
-            + "(Einstellungen › KI-Dienst)";
+    static final String NO_TEXT_TIP = "Erst einen Block anklicken; vorgelesen wird seine Erklärung";
 
     private final Supplier<ReadAloudBinding> bindings;
-    private final PodcastOrb orb = new PodcastOrb(state -> switch (state) {
-        case PLAY -> "Erklärungen vorlesen";
-        case PAUSE -> STOP_TIP;
-        case WAITING -> "Vorlesen wird vorbereitet";
-        case FAILED -> "Vorlesen erneut versuchen";
-    });
-    /** Play gedrückt und nicht beendet: jede neue Erklärung wird vorgelesen. */
+    private final PageReadAloud reading;
+    /** Eingeschaltet und nicht angehalten: jede neue Erklärung wird vorgelesen. */
     private boolean active;
-    /** Die zuletzt gezeigte Erklärung, {@code null} ohne; Play liest sie sofort vor. */
-    private String shown;
-    private ReadAloudBinding speaking;
 
-    DiagramReadAloud(Supplier<ReadAloudBinding> bindings) {
+    /**
+     * @param bindings die gemeinsame Sprachausgabe, {@code null} ohne
+     * @param blocks   die angezeigten Textblöcke der Erklärung (für die Satzmarke)
+     * @param owner    verschwindet die Ansicht vom Bildschirm, endet das Vorlesen
+     */
+    DiagramReadAloud(Supplier<ReadAloudBinding> bindings, Supplier<List<JTextComponent>> blocks, Component owner) {
         this.bindings = bindings;
-        orb.setName("diagram.readAloudOrb");
-        orb.getAccessibleContext().setAccessibleName("Erklärungen vorlesen");
-        orb.addActionListener(event -> toggle());
-        style();
+        this.reading = PageReadAloud.of(blocks, owner);
+        reading.tips(PLAY_TIP, NO_TEXT_TIP);
+        reading.orb().setName("diagram.readAloudOrb");
+        reading.orb().getAccessibleContext().setAccessibleName("Erklärungen vorlesen");
+        // Nach dem Umschalten des Knopfs: eingeschaltet ist, was jetzt liest
+        reading.orb().addActionListener(event -> SwingUtilities.invokeLater(
+                () -> active = reading.speaking() && !reading.paused()));
+        bind();
     }
 
     PodcastOrb orb() {
-        return orb;
+        bind();
+        return reading.orb();
     }
 
     boolean active() {
         return active;
     }
 
-    /** Ein- und ausschalten; beim Einschalten wird die gerade gezeigte Erklärung vorgelesen. */
-    void toggle() {
-        if (active) {
-            active = false;
-            stop();
-        } else if (bindings.get() != null) {
-            active = true;
-            if (shown != null) {
-                speak(shown);
-            }
-        }
-        style();
-    }
-
     /**
-     * Die Erklärung eines angeklickten Blocks steht im Seitenbereich; {@code null}, wenn der Block keine hat. Bei
-     * eingeschaltetem Vorlesen wird sie sofort vorgelesen und löst ein laufendes Vorlesen ab.
+     * Die Erklärung eines angeklickten Blocks steht im Seitenbereich; {@code null}, wenn der Block keine hat. Ein
+     * neuer Text beendet das laufende Vorlesen; bei eingeschaltetem Vorlesen beginnt sofort der neue.
      */
     void explained(String explanation) {
-        shown = explanation == null || explanation.isBlank() ? null : explanation;
-        if (active) {
-            if (shown == null) {
-                stop();
-            } else {
-                speak(shown);
-            }
+        bind();
+        reading.speechText(explanation == null || explanation.isBlank() ? "" : speech(explanation));
+        if (active && explanation != null && !explanation.isBlank() && !reading.speaking()) {
+            reading.toggle();
         }
     }
 
     /** Die Ansicht geht zu: nichts spricht ungesehen weiter. */
     void close() {
         active = false;
-        shown = null;
-        stop();
-        style();
+        reading.stop();
+        reading.speechText("");
     }
 
     /** Nur der Erklärtext, gesprochen wie im Chat und sprechbar gemacht wie im Podcast. */
@@ -93,27 +83,20 @@ final class DiagramReadAloud {
         return SpeakableText.of(MarkdownSpeech.spokenText(explanation)).strip();
     }
 
-    private void speak(String explanation) {
+    /** In der Podcast-Ansicht gibt es nur dessen Knopf (Angelo 30.11.2026: keine doppelten Play-Knöpfe). */
+    private boolean shown = true;
+
+    void show(boolean visible) {
+        shown = visible;
+        if (!visible) {
+            close();
+        }
+        bind();
+    }
+
+    private void bind() {
         ReadAloudBinding binding = bindings.get();
-        String text = speech(explanation);
-        if (binding == null || text.isEmpty()) {
-            return;
-        }
-        speaking = binding;
-        binding.speak(text, () -> { });
-    }
-
-    private void stop() {
-        if (speaking != null) {
-            speaking.stop();
-            speaking = null;
-        }
-    }
-
-    private void style() {
-        boolean usable = bindings.get() != null;
-        orb.setEnabled(usable || active);
-        orb.setState(active ? PodcastOrb.State.PAUSE : PodcastOrb.State.PLAY);
-        orb.setToolTipText(!usable && !active ? NO_SPEECH_TIP : active ? STOP_TIP : PLAY_TIP);
+        reading.bind(binding);
+        reading.orb().setVisible(shown && binding != null);
     }
 }

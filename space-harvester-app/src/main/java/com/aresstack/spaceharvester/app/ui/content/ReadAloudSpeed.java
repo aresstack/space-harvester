@@ -27,9 +27,8 @@ final class ReadAloudSpeed {
     static ReadAloudDial dial(PodcastOrb orb, Supplier<ReadAloudBinding> binding, IntConsumer jump,
                               ReadAloudMarker marker) {
         ReadAloudRate rates = ReadAloudRate.shared();
-        ReadAloudDial dial = new ReadAloudDial(orb, rate -> {
+        return dial(orb, rate -> {
             double before = rates.rate();
-            rates.remember(rate);
             ReadAloudBinding current = binding.get();
             if (current != null) {
                 before = current.rate();
@@ -37,6 +36,19 @@ final class ReadAloudSpeed {
             }
             // die Stimme spricht ab sofort schneller oder langsamer: die Satzmarke schaltet im selben Maß weiter
             marker.rescale(before / rate);
+        }, jump);
+    }
+
+    /**
+     * Dieselbe Skala für einen anderen Spieler (Angelo 30.11.2026: der Podcast bekommt denselben erweiterten Knopf):
+     * die gemeinsam gemerkte Geschwindigkeit, {@code rate} erfährt jede Änderung, {@code jump} springt um so viele
+     * Schritte (Sätze bzw. Beiträge, negativ = zurück).
+     */
+    static ReadAloudDial dial(PodcastOrb orb, java.util.function.DoubleConsumer rate, IntConsumer jump) {
+        ReadAloudRate rates = ReadAloudRate.shared();
+        ReadAloudDial dial = new ReadAloudDial(orb, next -> {
+            rate.accept(next);
+            rates.remember(next);
         }, jump);
         Runnable limits = () -> {
             dial.setLimits(rates.min(), rates.max(), rates.step(), rates.jumpSentences());

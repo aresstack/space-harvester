@@ -176,6 +176,8 @@ public final class PodcastControl<S> {
     private final Labels labels;
     private final SourceUpdatesView.Runner runner;
     private final PodcastOrb orb = new PodcastOrb();
+    /** Die Skala um den Knopf: Geschwindigkeit und Springen je Beitrag, solange die Zeitleiste steht. */
+    private final com.aresstack.spaceharvester.app.ui.controls.ReadAloudDial dial;
     private final PodcastPlayer player;
     private final VideoSeekBar timeline;
     /** Die Zeitleiste; sie steht über der Suchleiste, solange der Podcast spielt. */
@@ -426,6 +428,10 @@ public final class PodcastControl<S> {
         this.labels = Objects.requireNonNull(labels, "labels");
         this.runner = Objects.requireNonNull(runner, "runner");
         this.player = new PodcastPlayer(new PlayerEvents());
+        // Derselbe erweiterte Knopf wie beim Vorlesen (Angelo 30.11.2026): oben Geschwindigkeit, unten springen
+        // (hier je Beitrag), dieselbe gemerkte Geschwindigkeit.
+        this.dial = ReadAloudSpeed.dial(orb, player::setRate, this::jumpTurns);
+        player.setRate(dial.rate());
         this.timeline = new VideoSeekBar(share -> player.seek(Math.round(share * player.total()))).light(this::titleAt);
         timeline.setName(labels.name() + ".podcastTimeline");
         orb.setName(labels.name() + ".podcastOrb");
@@ -719,6 +725,44 @@ public final class PodcastControl<S> {
         player.seek(target);
         followAt(target);
         return true;
+    }
+
+    /** Springt um {@code turns} Beiträge vor (negativ: zurück), vom laufenden Beitrag aus. */
+    void jumpTurns(int turns) {
+        Podcast podcast = last;
+        if (podcast == null || !timelineShown || turns == 0) {
+            return;
+        }
+        List<Long> starts = new ArrayList<>();
+        for (int track = 0; track < podcast.parts().size(); track++) {
+            long start = player.trackStart(track);
+            if (start < 0) {
+                break;
+            }
+            List<Podcast.Line> lines = podcast.parts().get(track).lines();
+            long length = player.inTrack(start)[1];
+            boolean any = false;
+            for (Podcast.Line line : lines) {
+                if (!line.text().isBlank()) {
+                    starts.add(start + Math.max(0, PodcastSubtitles.startOf(lines, line, length)));
+                    any = true;
+                }
+            }
+            if (!any) {
+                starts.add(start);
+            }
+        }
+        if (starts.isEmpty()) {
+            return;
+        }
+        long now = at();
+        int current = 0;
+        while (current + 1 < starts.size() && starts.get(current + 1) <= now) {
+            current++;
+        }
+        long target = starts.get(Math.max(0, Math.min(starts.size() - 1, current + turns)));
+        player.seek(target);
+        followAt(target);
     }
 
     /**
@@ -1137,6 +1181,10 @@ public final class PodcastControl<S> {
             return;
         }
         timelineShown = show;
+        dial.setActive(show);
+        if (show) {
+            player.setRate(com.aresstack.spaceharvester.app.speech.ReadAloudRate.shared().rate());
+        }
         subtitleAt(at());
         if (show) {
             applyMinimized();
