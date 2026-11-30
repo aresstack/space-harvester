@@ -103,6 +103,11 @@ public final class AppContext {
             openPage(sourceId, pageId);
         }
 
+        /** Wie {@link #openContainerFromTree}, in einem eigenen Reiter der Leseansicht. */
+        default void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
+            openContainerFromTree(sourceId, spaceKey, pageId, title);
+        }
+
         default void openProgram(String sourceId, String pageId, String rawSha256, int line) {
             openPage(sourceId, pageId);
         }

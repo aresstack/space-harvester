@@ -1900,12 +1900,12 @@ public final class Explorer {
     /** „In neuem Reiter öffnen“ im Kontextmenü einer Seite. */
     static final String OPEN_IN_NEW_TAB = "In neuem Reiter öffnen";
 
-    /** Öffnet eine Seite mit eigenem Inhalt in einem eigenen Reiter der Leseansicht; einen Ordner wie ein Klick. */
+    /** Öffnet eine Seite oder einen Ordner in einem eigenen Reiter der Leseansicht. */
     private void openInNewTab(PageItem page) {
         if (page.kind().hasOwnContent()) {
             context.navigator().openPageInNewTab(page.sourceId(), page.pageId());
         } else {
-            open(page);
+            context.navigator().openContainerInNewTab(page.sourceId(), page.spaceKey(), page.pageId(), page.title());
         }
     }
 
@@ -3276,9 +3276,10 @@ public final class Explorer {
                 }
             });
             menu.add(open);
-            if (page.kind().hasOwnContent()) {
+            // Für Seiten und Ordner gleich (dasselbe Kontextmenü in jeder Tiefe); eine Gruppierung hat nur „Öffnen“.
+            if (node.indexable()) {
                 javax.swing.JMenuItem newTab = new javax.swing.JMenuItem(OPEN_IN_NEW_TAB);
-                newTab.setToolTipText("Die Seite in einem eigenen Reiter der Leseansicht öffnen (auch Mittelklick)");
+                newTab.setToolTipText("In einem eigenen Reiter der Leseansicht öffnen (auch Mittelklick)");
                 newTab.addActionListener(e -> openInNewTab(page));
                 menu.add(newTab);
             }

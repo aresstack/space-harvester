@@ -45,9 +45,7 @@ final class ReaderTabs {
 
     private final PageDetailPanel detail;
     private final JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-    private final javax.swing.JScrollPane scroller = new javax.swing.JScrollPane(row,
-            javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER,
-            javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+    private final javax.swing.JScrollPane scroller = Comic.scroll(row);
     private final ButtonGroup group = new ButtonGroup();
     private final ComposerToggleButton newTab;
     private final JPanel bar;
@@ -76,6 +74,8 @@ final class ReaderTabs {
             newTab.setSelected(false);
             newTab();
         });
+        scroller.setVerticalScrollBarPolicy(javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER);
+        scroller.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroller.setBorder(javax.swing.BorderFactory.createEmptyBorder());
         scroller.setOpaque(false);
         scroller.getViewport().setOpaque(false);
@@ -150,6 +150,15 @@ final class ReaderTabs {
         if (detail.showsPage(sourceId, pageId) || select(sourceId, pageId)) {
             return;
         }
+        freshTab();
+        detail.load(sourceId, pageId, false);
+    }
+
+    /**
+     * Ein leerer Reiter vorn für etwas Neues: der vordere, wenn er schon leer ist, sonst ein neuer. Hat ein Rechtsklick
+     * im Baum die Mitte beim Auswählen geleert, bleibt die vorige Seite dabei in ihrem Reiter.
+     */
+    void freshTab() {
         if (detail.captureTab() != null) {
             newTab();
         } else {
@@ -165,7 +174,6 @@ final class ReaderTabs {
                 reveal(tab);
             }
         }
-        detail.load(sourceId, pageId, false);
     }
 
     /** Steht die Seite in einem Reiter im Hintergrund, kommt er nach vorn ({@link PageDetailPanel.TabSwitch}). */

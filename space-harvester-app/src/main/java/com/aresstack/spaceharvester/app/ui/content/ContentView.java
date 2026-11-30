@@ -365,6 +365,13 @@ public final class ContentView implements View {
         readerTabs.openInNewTab(sourceId, pageId);
     }
 
+    /** Öffnet einen Ordner (Knoten ohne eigenen Inhalt) in einem eigenen Reiter der Leseansicht. */
+    public void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
+        pageRequested();
+        readerTabs.freshTab();
+        openContainer(sourceId, spaceKey, pageId, title);
+    }
+
     /** Für Tests: die Reiter der Leseansicht. */
     ReaderTabs readerTabs() {
         return readerTabs;
