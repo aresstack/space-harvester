@@ -2922,6 +2922,8 @@ public final class ChatPanel extends JPanel {
                 listener, SwingUtilities::invokeLater).budget(() -> chatBudget(true, use))
                 // Spezialmodelle (Angelo 27.11.2026): Schaubilder über die Zeilen „Bildgenerierung“.
                 .diagrams(runtime.workspace()::composeDiagram)
+                // Angelo 30.11.2026: Seite in der Leseansicht öffnen, Favoriten im Ordner dieses Chats ablegen.
+                .readerAndFavorites(readerHost(runtime), target.id())
                 // Aussagen-, Vereinfachungs-, Prüf- und Podcast-Modell für Seiten des Bereichs.
                 .pageModels(new com.aresstack.spaceharvester.app.chat.ChatTools.PageModels(
                         () -> context.settings() == null
@@ -4683,8 +4685,41 @@ public final class ChatPanel extends JPanel {
 
     /** Ein Klick auf eine Quelle öffnet ihre Seite links in der Leseansicht und zeigt sie im Baum. */
     private void openSource(ChatRecord.Source source) {
-        context.navigator().openPage(source.sourceId(), source.pageId());
+        openPage(source.sourceId(), source.pageId());
+    }
+
+    private void openPage(String sourceId, String pageId) {
+        context.navigator().openPage(sourceId, pageId);
         sourceObserver.run();
+    }
+
+    /**
+     * Was die Werkzeuge Leseansicht und Favoriten brauchen: Öffnen wie ein Klick auf eine Quelle, Favoriten wie der
+     * Stern ({@code Favorite.page} mit der Position der Seite).
+     */
+    private com.aresstack.spaceharvester.app.chat.ReaderFavoriteChatTools.Host readerHost(AppRuntime runtime) {
+        return new com.aresstack.spaceharvester.app.chat.ReaderFavoriteChatTools.Host() {
+            @Override
+            public com.aresstack.spaceharvester.application.navigation.PageNavigation.Position position(
+                    String sourceId, String pageId) {
+                return runtime.workspace().position(sourceId, pageId);
+            }
+
+            @Override
+            public void open(String sourceId, String pageId) {
+                SwingUtilities.invokeLater(() -> openPage(sourceId, pageId));
+            }
+
+            @Override
+            public com.aresstack.spaceharvester.app.ui.Favorites favorites() {
+                return context.favorites();
+            }
+
+            @Override
+            public String sourceTitle(String sourceId) {
+                return context.sourceTitle(sourceId);
+            }
+        };
     }
 
     /**
