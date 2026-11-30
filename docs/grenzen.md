@@ -565,6 +565,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ChatPanel.PARALLEL_MAX` | `com.aresstack.spaceharvester.app.ui.ParallelChoice.CUSTOM_MAX` | fest | Parallelität | einstellbar |
 | `ChatPanel.QUOTE_CHIP_CHARS` | `28` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.QUOTE_TOOLTIP_CHARS` | `240` | fest | Invariante/Darstellung | im Code belassen |
+| `LeftSidebarPane.NO_MAX_WIDTH` | `Integer.MAX_VALUE` | fest | keine Grenze (Seitenleisten ohne Höchstbreite, Angelo 30.11.2026) | **beseitigt**: früher 520 px (Space Harvester) bzw. 1200 px (Deck); nur die Arbeitsfläche behält `Comic.WORKSPACE_MIN_WIDTH` |
 | `ReaderTabs.MAX_LABEL` | `28` | fest | Invariante/Darstellung | im Code belassen: wie `DocumentPane.MAX_PILL` |
 | `SvgElements.LABEL_CHARS` | `60` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.QUIET_ROUNDS_DEFAULT` | `3` | Vorgabe | Stillstand der Werkzeugrunden (askai `stagnationRounds`) | einstellbar (Menü am Dreieck des Chats) |
