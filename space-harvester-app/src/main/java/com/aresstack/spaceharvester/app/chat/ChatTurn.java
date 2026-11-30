@@ -617,8 +617,10 @@ public final class ChatTurn {
             try {
                 run();
             } catch (RuntimeException | Error e) {
-                busy.close();
-                throw e;
+                failUnexpectedly(e);
+                if (e instanceof Error error) {
+                    throw error;
+                }
             }
         }), "chat-turn");
         worker.setDaemon(true);
@@ -962,9 +964,7 @@ public final class ChatTurn {
                         channelReminded = true;
                         List<AiChat.Message> next = new ArrayList<>(messages);
                         next.add(AiChat.Message.user(TOOL_CHANNEL_REMINDER));
-                        Thread again = new Thread(() -> round(next, round + 1), "chat-turn-round");
-                        again.setDaemon(true);
-                        again.start();
+                        spawn("chat-turn-round", () -> round(next, round + 1));
                         return;
                     }
                     finish(() -> listener.failed(TOOL_TEXT_FAILED));
@@ -980,9 +980,7 @@ public final class ChatTurn {
                             + ")");
                     List<AiChat.Message> next = new ArrayList<>(messages);
                     next.add(AiChat.Message.user(WRITING_REMINDER));
-                    Thread again = new Thread(() -> round(next, round + 1), "chat-turn-round");
-                    again.setDaemon(true);
-                    again.start();
+                    spawn("chat-turn-round", () -> round(next, round + 1));
                     return;
                 }
                 String unshown;
@@ -1002,6 +1000,12 @@ public final class ChatTurn {
                     onUi(() -> listener.delta(below));
                 }
                 String answered = full + below;
+                if (answered.isBlank()) {
+                    // Ohne jeden Text endete die Antwort früher als leere Blase (Angelo 30.11.2026: nie stumm enden).
+                    ChatTools.diagnosis.accept("Chat: leere Antwort des Modells (Runde " + (round + 1) + ")");
+                    finish(() -> listener.failed(EMPTY_ANSWER));
+                    return;
+                }
                 finish(() -> listener.completed(answered));
             }
 
@@ -1120,10 +1124,49 @@ public final class ChatTurn {
     /** Führt die Aufrufe auf eigenem Thread aus: nie auf dem Strom-Thread des Adapters und nie auf dem EDT. */
     private void startTools(List<AiChat.Message> messages, String text, List<AiChat.ToolCall> calls, int round) {
         calls.forEach(call -> callOrder.add(call.id()));
-        Thread worker = new Thread(() -> runTools(messages, text, calls, round), "chat-turn-tools");
-        worker.setDaemon(true);
-        worker.start();
+        spawn("chat-turn-tools", () -> runTools(messages, text, calls, round));
     }
+
+    /**
+     * Startet einen Arbeitsschritt des Turns auf eigenem Thread. Scheitert er unerwartet, endet der Turn sichtbar mit
+     * der Ursache (Angelo 30.11.2026: der Chat endet nie stumm); früher starb der Thread, und die Blase blieb leer.
+     */
+    private void spawn(String name, Runnable step) {
+        Thread thread = new Thread(() -> {
+            try {
+                step.run();
+            } catch (RuntimeException | Error e) {
+                failUnexpectedly(e);
+                if (e instanceof Error error) {
+                    throw error;
+                }
+            }
+        }, name);
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** Beendet den Turn sichtbar als gescheitert, mit der technischen Ursache. */
+    private void failUnexpectedly(Throwable e) {
+        TOOL_LOG.log(System.Logger.Level.WARNING, "Chat-Zug unerwartet gescheitert", e);
+        String message = UNEXPECTED + "\nTechnische Ursache: " + cause(e);
+        finish(() -> listener.failed(message));
+    }
+
+    /** Klasse und Meldung eines Fehlers, ohne Stapel. */
+    static String cause(Throwable e) {
+        String detail = e.getMessage();
+        return e.getClass().getSimpleName() + (detail == null || detail.isBlank() ? "" : ": " + detail.strip());
+    }
+
+    /** Meldung, wenn ein Schritt des Turns unerwartet scheitert. */
+    static final String UNEXPECTED = "Die Antwort ist an einem unerwarteten Fehler gescheitert.";
+
+    /** Meldung, wenn die KI ohne jeden Antworttext endet. */
+    static final String EMPTY_ANSWER = "Die KI hat keine Antwort geschrieben.";
+
+    /** Text für das Modell, wenn ein Werkzeug mit einem Fehler abbricht; das Modell kann damit weiterarbeiten. */
+    static final String TOOL_FAILED = "Das Werkzeug ist gescheitert";
 
     /** Führt die Aufrufe einer Runde aus (auf eigenem Thread) und stellt die nächste Anfrage. */
     private void runTools(List<AiChat.Message> messages, String text, List<AiChat.ToolCall> calls, int round) {
@@ -1172,6 +1215,11 @@ public final class ChatTurn {
                                     }
                                 }),
                                 () -> ChatRoom.within(room, () -> toolset.run(call)));
+                    } catch (RuntimeException failed) {
+                        // Ein Werkzeug, das wirft (etwa ein geschlossener Browser), beendet nicht den Turn: das Modell
+                        // erfährt die Ursache und antwortet damit (Angelo 30.11.2026).
+                        TOOL_LOG.log(System.Logger.Level.WARNING, kind + call.name() + " gescheitert", failed);
+                        results[index] = TOOL_FAILED + ": " + cause(failed);
                     } finally {
                         TOOL_LOG.log(System.Logger.Level.INFO, kind + call.name()
                                 + " fertig nach " + (System.nanoTime() - started) / 1_000_000L + " ms");
@@ -1202,7 +1250,7 @@ public final class ChatTurn {
         boolean anythingNew = false;
         for (int i = 0; i < calls.size(); i++) {
             String result = results[i] != null ? results[i]
-                    : cancelRequested ? "Abgebrochen." : "Das Werkzeug ist gescheitert.";
+                    : cancelRequested ? "Abgebrochen." : TOOL_FAILED + ".";
             next.add(AiChat.Message.tool(calls.get(i).id(), result));
             anythingNew |= seenResults.add(result);
         }
