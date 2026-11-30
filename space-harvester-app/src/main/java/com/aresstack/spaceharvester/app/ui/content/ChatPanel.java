@@ -2099,7 +2099,10 @@ public final class ChatPanel extends JPanel {
         return new ChatTurn.WebSearch(new com.aresstack.spaceharvester.app.chat.browser.BrowserChatTools(
                 browser.tools(chatId), call -> browser.asking(prompt, call)), rules,
                 () -> begun.set(browser.beginTurn(chatId,
-                        progress -> SwingUtilities.invokeLater(() -> card.update(progress)))),
+                        progress -> SwingUtilities.invokeLater(() -> {
+                            card.update(progress);
+                            scrollDown(); // die Karte wächst mit jedem Schritt: unten bleiben, wer unten stand
+                        }))),
                 () -> {
                     long turn = begun.get();
                     var last = turn < 0 ? null : browser.endTurn(chatId, turn);
@@ -2182,10 +2185,12 @@ public final class ChatPanel extends JPanel {
             row.remove(buttons);
             if (thought.getVisualState()
                     == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.RUNNING) {
+                // Wie im EAC (ChatTranscriptPanel.showApproval): nach dem Platzen verschwindet die Zeile.
+                Runnable remove = () -> dropRow(row);
                 if (approved) {
-                    thought.completeSuccessfully(outcome, null);
+                    thought.completeSuccessfully(outcome, remove);
                 } else {
-                    thought.completeWithFailure(outcome, null);
+                    thought.completeWithFailure(outcome, remove);
                 }
             }
             row.revalidate();
@@ -2230,6 +2235,22 @@ public final class ChatPanel extends JPanel {
         transcript.repaint();
         scrollDown();
         return bubble;
+    }
+
+    /**
+     * Nimmt die Zeile einer fertig geplatzten gelben Blase aus dem Verlauf, wie {@code removeRowAndSpacer} im EAC.
+     * Eine geplatzte Blase zeichnet nichts mehr, behält aber die Höhe ihres Textes; bliebe ihre Zeile stehen, stünde
+     * zwischen Frage und Antwort eine leere Fläche (Angelo 30.11.2026). Steht die Zeile nicht mehr im Verlauf (ein
+     * anderer Chat ist offen), bleibt alles, wie es ist.
+     */
+    private void dropRow(Component row) {
+        if (row == null || row.getParent() != transcript) {
+            return;
+        }
+        transcript.remove(row);
+        transcript.revalidate();
+        transcript.repaint();
+        scrollDown();
     }
 
     /** Tooltip des Kreispfeils hinter „… davon nicht geladen“. */
@@ -3376,7 +3397,7 @@ public final class ChatPanel extends JPanel {
             }
             if (cloud.getVisualState()
                     == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.RUNNING) {
-                cloud.completeSuccessfully("", null);
+                cloud.completeSuccessfully("", () -> removeCloud(cloud));
             }
         }
 
@@ -3521,7 +3542,12 @@ public final class ChatPanel extends JPanel {
 
         private void finishWebCard(boolean cancelled) {
             if (webCard != null) {
-                webCard.finish(null, cancelled);
+                WebSearchCard shown = webCard;
+                shown.finish(null, cancelled, () -> {
+                    if (shown.bubble() != null) {
+                        dropRow(shown.bubble().getParent());
+                    }
+                });
             }
             burst(cancelled);
         }
