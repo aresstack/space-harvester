@@ -163,7 +163,7 @@ public final class PageDetailPanel extends JPanel {
     private final ExportPanel export;
     /** Die Artefakte des Chats in der Export-Ansicht; {@code null}, solange keine eingesetzt sind. */
     private ArtifactTabs artifactTabs;
-    /** „Aus dieser Seite erzeugt“: auf der Seite von „Export“ und im ▾-Menü dieselben Einträge. */
+    /** „Aus dieser Seite erzeugt“: auf der Seite von „Export“ und im ▼-Menü dieselben Einträge. */
     private final LocalArtifacts localArtifacts;
     /**
      * Die untere Leiste von „Export“: mittig die Knöpfe der Ausgabe (Angelo 27.11.2026), je nach Reiter die der

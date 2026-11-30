@@ -70,6 +70,8 @@ public final class AskAiTheme {
         put(t, "comic.accentOrange", 0xE39A18);
         put(t, "comic.accentRed", 0xC94C4C);
         put(t, "comic.buttonPlate", 0xFFFFFF);
+        // text and glyphs on filled accent plates (blue, red, yellow); a dark theme keeps it light while the plate turns dark
+        put(t, "comic.onAccent", 0xFFFFFF);
         put(t, "comic.warmFocus", 0xFFF8E1);
         put(t, "comic.fieldBg", 0xFFFFFF);
         put(t, "comic.fieldBgQuiet", 0xFAFAFA);

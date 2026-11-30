@@ -39,4 +39,44 @@ class WebSearchCardTest {
         card.finish(null, false);
         assertThat(opened[0]).isZero();
     }
+
+    /**
+     * Angelo 30.11.2026 („ganz viel Weiß zwischen Frage und Antwort“): Eine geplatzte Blase zeichnet nichts mehr, behält
+     * aber die Höhe ihres Textes. Die Karte meldet deshalb, wann sie fertig geplatzt ist, damit der Chat ihre Zeile
+     * entfernt (wie {@code ChatTranscriptPanel} im EAC).
+     */
+    @Test
+    void afterTheBurstTheCardReportsSoItsEmptyRowCanGo() throws Exception {
+        WebExplorationProgress progress = new WebExplorationProgress(true, true, 3, 9, 1, 0, 0, 1,
+                List.of(new WebExplorationProgress.Step(WebExplorationProgress.StepKind.OPENED, "Reisekosten", 0)),
+                "");
+        com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel[] bubble = {null};
+        java.util.concurrent.CountDownLatch settled = new java.util.concurrent.CountDownLatch(1);
+        int[] heightWhenSettled = {0};
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            WebSearchCard card = new WebSearchCard(body -> bubble[0] =
+                    new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(
+                            com.aresstack.enterpriseai.ui.comic.bubble.BubbleSide.LEFT,
+                            com.aresstack.enterpriseai.ui.comic.bubble.BubblePalette.windowsPhoneInspired(), WebSearchCard.TITLE, body));
+            card.update(progress);
+            assertThat(card.bubble()).isSameAs(bubble[0]);
+            card.finish(null, false, () -> {
+                heightWhenSettled[0] = bubble[0].getPreferredSize().height;
+                settled.countDown();
+            });
+        });
+        assertThat(settled.await(10, java.util.concurrent.TimeUnit.SECONDS)).as("Platzen gemeldet").isTrue();
+        assertThat(bubble[0].getVisualState()).isEqualTo(
+                com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.FINISHED);
+        // Der Grund, warum die Zeile weg muss: leer, aber nicht flach.
+        assertThat(heightWhenSettled[0]).isPositive();
+    }
+
+    @Test
+    void withoutACardTheReportComesAtOnce() {
+        WebSearchCard card = new WebSearchCard(body -> null);
+        boolean[] settled = {false};
+        card.finish(null, false, () -> settled[0] = true);
+        assertThat(settled[0]).isTrue();
+    }
 }

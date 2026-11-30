@@ -105,7 +105,7 @@ public final class ComicFormControls {
                 } finally {
                     g2.dispose();
                 }
-                c.setForeground(button.isSelected() && c.isEnabled() ? ThemeColor.of("comic.buttonPlate") : palette.getInk());
+                c.setForeground(button.isSelected() && c.isEnabled() ? ThemeColor.of("comic.onAccent") : palette.getInk());
                 super.paint(g, c);
             }
         });

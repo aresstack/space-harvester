@@ -32,7 +32,7 @@ class OutlinePanelIconsTest {
                 var label = (JLabel) tree.getCellRenderer().getTreeCellRendererComponent(
                         tree, node, false, true, tree.getModel().isLeaf(node), row, false);
                 assertThat(label.getIcon()).isNotNull();
-                assertThat(label.getText()).doesNotContain("📂", "📁", "📞", "🔢", "🏷", "▶");
+                assertThat(label.getText()).doesNotContain("📂", "📁", "📞", "🔢", "🏷", "►");
                 if (label.getText().equals("IDENTIFICATION DIVISION")) {
                     assertThat(label.getIcon()).isSameAs(NavigationTreeIcons.FOLDER);
                     divisionFound = true;

@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Ein Symbol je Art eines Natural-Objekts (Angelo, 30.11.2026: „je nach Art ein anderes Icon“), wie die Zeichen der
- * Arten in MainframeMate ({@code NdvConnectionTab.getGroupIcon}: Programm ▶, Subprogramm ⚙, Subroutine 🔧 …), aber neu
+ * Arten in MainframeMate ({@code NdvConnectionTab.getGroupIcon}: Programm ►, Subprogramm ⚙, Subroutine 🔧 …), aber neu
  * gezeichnet im Stil der Seite des Explorers ({@code SidebarIcons.page}): dasselbe Blatt mit Eselsohr, auf dem Blatt
  * statt der Textzeilen das Zeichen der Art. Unbekannte Arten zeigen die Textzeilen, also die gewohnte Seite.
  */
@@ -69,7 +69,7 @@ final class NdvTypeIcons {
     private static void mark(Graphics2D g, int typeId) {
         switch (typeId) {
             case NdvTypeGroups.PROGRAM -> {
-                // Starten: das Dreieck von MainframeMate (▶), gefüllt.
+                // Starten: das Dreieck von MainframeMate (►), gefüllt.
                 Path2D.Float play = new Path2D.Float();
                 play.moveTo(6f, 6.5f);
                 play.lineTo(10.8f, 9.5f);

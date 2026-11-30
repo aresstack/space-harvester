@@ -16,7 +16,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/** ▶ an „Buch schreiben“ findet den Ordner des Buchs wieder (Angelo 27.11.2026). */
+/** ► an „Buch schreiben“ findet den Ordner des Buchs wieder (Angelo 27.11.2026). */
 class BookFlowResumeTest {
 
     @TempDir

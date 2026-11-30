@@ -20,17 +20,48 @@ import java.awt.Insets;
  */
 public final class PasswordReveal {
 
-    public static final String SHOW = "👁";
     public static final String TOOLTIP_SHOW = "Anzeigen";
     public static final String TOOLTIP_HIDE = "Verbergen";
 
     private PasswordReveal() {
     }
 
+    /** Ein gezeichnetes Auge (Umriss mit Pupille) statt eines Zeichens, damit es in jeder Schrift erscheint. */
+    private static final class EyeIcon implements javax.swing.Icon {
+        private static final int WIDTH = 18;
+        private static final int HEIGHT = 12;
+        private static final float STROKE = 1.5f;
+        private static final int PUPIL = 5;
+
+        @Override
+        public void paintIcon(Component c, java.awt.Graphics g, int x, int y) {
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(c.getForeground());
+                g2.setStroke(new java.awt.BasicStroke(STROKE));
+                g2.draw(new java.awt.geom.Ellipse2D.Double(x + 1, y + 1, WIDTH - 2, HEIGHT - 2));
+                g2.fill(new java.awt.geom.Ellipse2D.Double(x + (WIDTH - PUPIL) / 2.0, y + (HEIGHT - PUPIL) / 2.0, PUPIL, PUPIL));
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return WIDTH;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return HEIGHT;
+        }
+    }
+
     /** Installiert den Umschalter im Feld; nach dem Styling aufrufen. Gibt den Knopf zurück. */
     public static JButton install(JPasswordField field) {
         char mask = field.getEchoChar() == 0 ? '•' : field.getEchoChar();
-        JButton toggle = new JButton(SHOW);
+        JButton toggle = new JButton(new EyeIcon());
         toggle.setName("passwordReveal");
         toggle.setFocusable(false);
         toggle.setBorderPainted(false);

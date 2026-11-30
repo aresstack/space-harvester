@@ -1,4 +1,4 @@
-# upstream https://github.com/aresstack/enterprise-ai-client.git fb025f2f24949b0b38d1b64af0809dda408ecc63
+# upstream https://github.com/aresstack/enterprise-ai-client.git 6625fc9bf44927c24b4c6783855bbe0810ccb92e
 51b332c97f18977459a53e680970e822e6ea8cfbb12b5fd63ea88ad65eb9c2d4  LICENSE
 765d09baf95be1883d2d4adf2dd0ae431c8570ef29bb0d39a67252d3c5ce66c1  src/main/java/com/aresstack/enterpriseai/ui/comic/border/ComicBorder.java
 27f9434d0a518aa63b3f45f610ff949d996d240ee98001a792f68402161abbd2  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/AgentActivityBubblePanel.java
@@ -19,7 +19,7 @@ a5c4d6d51e47371ed65080ecc4f5f83c96fc8c14bb67873b9e2fb698350d3a29  src/main/java/
 1dc55b5a4dd9557b98014a93dbc22cda51e222504b78bf9adf39c311c2e8ff2e  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/WidthBoundedBubble.java
 605d20eae9948d118dfc3c318771ade32aed143bfb054bf53dd214a5b8c6b7ed  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicButton.java
 48090a747dd36cae67208cfe38958698176b6193ca1924077d1fdef613529f4c  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicComboBoxUI.java
-f8d5b9357f22401c558c9c975deae097761fba79e461933a24af842f9f037691  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicFormControls.java
+7635f25957ee961594075108773c5fc61c983e57cf0e1025d847a70188bb83d1  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicFormControls.java
 afd79e7408fc20af6679e31bcf6336d7e35c596962256be196d2f03b42c3497b  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicHoverMenu.java
 61a7eb2c4012fc34a9eeec6b6457f38d36f6b5dfba12533570c28ba6c2c14926  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicMenuItemUI.java
 c6799ec8b1da736f1690cab55c5f9ff3c663af5ae924cf48e51e6833f0d241be  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicMenuUI.java
@@ -29,10 +29,10 @@ aa52af8fe6320af9934ab415ab575ad15c870031c1021f4e9ce896b02bf0f853  src/main/java/
 3c4c4839a162e46266304e3905cc03ffedee42d8c535eadc4e2b265f99462206  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicSearchBar.java
 96fcef2aa32af1ea8a7091fb5b3fea5a49776ec7ebab813b7b79c608edc0db63  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicSectionPanel.java
 88abb222213ff8d5cfdb61405b11525eb3709537e7047ad3e35bef3a98e0cbd0  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicSplitPane.java
-13145b30310fdf5915fc9f85180c4f184648eed4dfb80b13aff024fe46517bae  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicToggleButton.java
-5cda16ac7cdcd61b12445d7658f011bc5606a65633bd8c6211c2f3149c94b299  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowCloseButton.java
+51b41e943095b73e6343bf3418fbeee9744aca9f672c09b34b0134fc11595145  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicToggleButton.java
+a4bb5d1b68df8e9d7c6e75e382572fd610ad53f0bf0cc8e268b572d95fbfabe6  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowCloseButton.java
 11c4c3479158526a14615cf692f187e2b060e8ba27b2a1b2206dbc72ad92db9e  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowDragger.java
-684bcd657cb6fbca6dceac1e348a6c01b8d7af3edec4dbe905a14776e7eaa9e1  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowHoldCloseButton.java
+8472c6c308daf9c43a3ff7ff11523ef95f174414a350bdb273f5d2d05e428a43  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowHoldCloseButton.java
 b2b60099a9c450c48cc26f3c2354688b3d07c2b3e47d642113c78da91f129c36  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowResizer.java
 89831e4f95813d15a0afb2089d8348984b10d9fd375192b52fca2c6308d8b810  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComicWindowShape.java
 bf779c86b667aa1a709b352bb3b855024a9d09c1dd6f1c1b09225bde711a0cbd  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ComposerButton.java
@@ -41,17 +41,17 @@ a722f288ff433d0d487058f79c3b7e6ee632d763249d28900f9328ff911a9fd9  src/main/java/
 46bb9db796d17599bb59db0d456778f82aeff3c0eb4520f34779ce117f34c936  src/main/java/com/aresstack/enterpriseai/ui/comic/control/PlaceholderTextArea.java
 d60e50d8589e53638f74515c40a59968b2d44c101c1ae0e3d40ec2a0cde1c349  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ReadAloudOrb.java
 dec803bfa97c6cf54ae6804f4d1babc47ade1a7d4d534d495efae90d4a7e964e  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ResearchIconButton.java
-8492da5d2b1d5e8ac78886125386816c65ccafd0a3307d96f5b1af3c3f89940d  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ResearchPillButton.java
+a70ea2c1819d5211e7d1f82aa2d512af70ce9ca3e7a55fbccd7521a8fc7b5ef2  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ResearchPillButton.java
 f2372c82d98644da2bdbf1445030cd8d1db96fc1a472084ff0a5a4d3da360de8  src/main/java/com/aresstack/enterpriseai/ui/comic/control/ResearchPillDropdown.java
 fda46bd5a44c5cbaf293c73e4e3798d4f5f1e03af286d1301a05961523da7b6f  src/main/java/com/aresstack/enterpriseai/ui/comic/package-info.java
 e4b16d0472c6dd7b67de7cc1542fa401c330697a1eaa0df0ec2e8f3f84febb4a  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/ComicImpactPainter.java
 85c4c0d31b9dc7ce4e122397bdc491d2b4d87fd80ba57e6b2cef644859ef1df4  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/ComposerIcons.java
-0e915e9bf4e97b61e00ba6c3f0dcd08fc7d275fdedc812db6a730ea43493ba46  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/CountBadgeIcon.java
-5dcfc97d61f080ebf30409b019c37f67af27529bb5b57a4c3c68b0831365044c  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/ResearchCheckIcon.java
+d42f296c1c0607911f8e2eddbec92e5a0ef59a3fa470cf08cd2c0baeb6ccca72  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/CountBadgeIcon.java
+6842c12bda4d1971f20604cbc3d0038f60736aaa96febc552c26fbb6a455b58d  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/ResearchCheckIcon.java
 0084403e5f017f06dac75ca09f22859956d730b02b70e0795e15d409bf98f863  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/SidebarIcons.java
 15be6134f62646d1fafeb7abe23b42b067a1de565f4d2b5a07f5db1b46efdf8b  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/SkyClouds.java
 6e4bf9067d2a6bc50a57b2e6407e2891bdf61bedf833e06a15f744eda4fbcc93  src/main/java/com/aresstack/enterpriseai/ui/comic/paint/StrokeIcon.java
-ba1732c7a8df33b620ef316949550f5a63c77c2905e85df1530d5f814add5c63  src/main/java/com/aresstack/enterpriseai/ui/comic/theme/AskAiTheme.java
+440b100e4d1e0c7afa95df1c234d762207c5af55d2dddbf38014060d0ff78925  src/main/java/com/aresstack/enterpriseai/ui/comic/theme/AskAiTheme.java
 705cddae1b61849928a22616467b8e557d51cb13b496e7d6995b1ef848cce07f  src/main/java/com/aresstack/enterpriseai/ui/comic/theme/ColorContrast.java
 fc016ae9d0c752ed4f0ffd55b62c305fc342e299a906f48704c6ecc8ccebeaa5  src/main/java/com/aresstack/enterpriseai/ui/comic/theme/ComicPalette.java
 98ea5cca4e50aa848ec421eac9eab22de64a5153cda101047ac530bb0966d03f  src/main/java/com/aresstack/enterpriseai/ui/comic/theme/ComicTheme.java
@@ -81,7 +81,7 @@ d85664758dc42539168f3689a0b54710e6bfe28639a87e16f5d8788f2717d420  src/test/java/
 aa0095fc8e785e762c20d0510bafce99556575d2ae14b316f9e1823ab1354dbd  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ComposerButtonTest.java
 8f6fcc1905ffb90eb67422e2e6fe73139375d2b06cc924fc73eacc43594e18f2  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ResearchPillButtonTest.java
 0abb7dbf56e6f7f64bce251cac0acae0ac7f3a52724a70fa093eb0154f5d17b9  src/test/java/com/aresstack/enterpriseai/ui/comic/control/ResearchPillDropdownTest.java
-3860305a310601201244b3b797b7429e58517ba5784fe85d6a6a395eef3e56b8  src/test/java/com/aresstack/enterpriseai/ui/comic/theme/AskAiThemeTest.java
+d1ec6b6ed99da8fe9f94be6439d405d9917a72a30a9e9278c4ebf95cc1288631  src/test/java/com/aresstack/enterpriseai/ui/comic/theme/AskAiThemeTest.java
 cfbdb27d956330fac6107e4e595b0fa047c091aefb8efb3a1122e0e9859b2914  src/test/java/com/aresstack/enterpriseai/ui/comic/theme/ComicThemeTest.java
 d5430f0f2191f2fea711ca6145a8f5f7f768987a5cd788c3e0e06da54a090cd3  src/test/java/com/aresstack/enterpriseai/ui/comic/theme/ResearchUiPaletteDelegationTest.java
 97174ca13a25c11af8ae1fc2dfd83e2557e482f6fbd013005b2ac448c61b22ca  src/test/java/com/aresstack/enterpriseai/ui/comic/theme/ResearchUiTypographyTest.java

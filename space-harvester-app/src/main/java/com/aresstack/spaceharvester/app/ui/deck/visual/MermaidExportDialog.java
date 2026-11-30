@@ -168,7 +168,7 @@ public class MermaidExportDialog extends JDialog {
         // ── Buttons ──
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttonPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        exportButton = new JButton("\uD83D\uDCBE Exportieren"); // 💾
+        exportButton = new JButton("Exportieren");
         cancelButton = new JButton("Abbrechen");
         exportButton.addActionListener(new ActionListener() {
             @Override
@@ -376,13 +376,13 @@ public class MermaidExportDialog extends JDialog {
             protected void done() {
                 exportButton.setEnabled(true);
                 if (error != null) {
-                    progressLabel.setText("\u26A0 " + error);
+                    progressLabel.setText("Fehler: " + error);
                     progressBar.setValue(0);
                     JOptionPane.showMessageDialog(MermaidExportDialog.this,
                             error, "Export-Fehler", JOptionPane.ERROR_MESSAGE);
                 } else {
                     progressBar.setValue(100);
-                    progressLabel.setText("\u2713 Exportiert: " + target.getName());
+                    progressLabel.setText("Exportiert: " + target.getName());
                     result = ExportResult.EXPORTED;
                     // Auto-close after short delay
                     Timer closeTimer = new Timer(1200, new ActionListener() {
@@ -463,14 +463,14 @@ public class MermaidExportDialog extends JDialog {
             protected void done() {
                 exportButton.setEnabled(true);
                 if (error != null) {
-                    progressLabel.setText("\u26A0 " + error);
+                    progressLabel.setText("Fehler: " + error);
                     progressBar.setValue(0);
                     JOptionPane.showMessageDialog(MermaidExportDialog.this,
                             error, "Export-Fehler", JOptionPane.ERROR_MESSAGE);
                 } else {
                     int count = files != null ? files.size() - 1 : 0; // -1 for index
                     progressBar.setValue(100);
-                    progressLabel.setText("\u2713 " + count + " SVG-Teile + Index nach " + outputDir.getName());
+                    progressLabel.setText(count + " SVG-Teile + Index nach " + outputDir.getName());
                     result = ExportResult.EXPORTED;
 
                     // Ask user if they want to open the index file

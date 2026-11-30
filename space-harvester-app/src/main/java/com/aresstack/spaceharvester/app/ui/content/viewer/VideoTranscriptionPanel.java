@@ -69,7 +69,7 @@ public final class VideoTranscriptionPanel extends JPanel {
     private Runnable onCorrect = () -> { };
     private Runnable onDelete = () -> { };
     /** Tooltip der Auswahl des Originals. */
-    public static final String ORIGINAL_TIP = "Original-Transkript je Whisper-Modell (✓ = vorhanden); zu einem Modell "
+    public static final String ORIGINAL_TIP = "Original-Transkript je Whisper-Modell („vorhanden“ = gespeichert); zu einem Modell "
             + "ohne Transkript erzeugt das Mikrofon eines";
     /**
      * Die Originale je Whisper-Modell (Angelo 20.11.2026): die Auswahl zeigt das Original eines Modells samt seinen
@@ -148,7 +148,7 @@ public final class VideoTranscriptionPanel extends JPanel {
             WhisperModel model = WhisperModel.of(whisper);
             String name = whisper.isEmpty() ? "Älteres Transkript"
                     : "Whisper " + (model == null ? whisper : model.label());
-            return stored ? name + " ✓" : name;
+            return stored ? name + " (vorhanden)" : name;
         }
     }
 

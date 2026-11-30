@@ -87,7 +87,7 @@ public class ComicWindowCloseButton extends JButton {
             g2.setStroke(new BasicStroke(1.6f));
             g2.draw(chip);
             // the ✕ strokes
-            g2.setColor(hot ? ThemeColor.of("comic.buttonPlate") : palette.getInk());
+            g2.setColor(hot ? ThemeColor.of("comic.onAccent") : palette.getInk());
             g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             int cx = getWidth() / 2;
             int cy = getHeight() / 2;

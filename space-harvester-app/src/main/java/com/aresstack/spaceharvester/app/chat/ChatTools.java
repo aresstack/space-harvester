@@ -70,7 +70,7 @@ public final class ChatTools {
     static final String APP_SEARCH = "wissensquellen_durchsuchen";
     /**
      * Nur für den Suchagenten mit Wissen: mehrere Treffer gleichzeitig von Unteragenten im Volltext auswerten lassen
-     * (Angelo 24.11.2026, „Parallele Agenten (intern)“ im ▾-Menü des Chats).
+     * (Angelo 24.11.2026, „Parallele Agenten (intern)“ im ▼-Menü des Chats).
      */
     static final String EVALUATE = "treffer_auswerten";
     /** Aussagenanalyse einer Seite mit den Zeilen „Aussagen-“, „Vereinfachungs-“ und „Prüf-Modell“ (27.11.2026). */
