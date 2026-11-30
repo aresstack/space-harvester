@@ -71,16 +71,6 @@ final class NdvNavigatorState {
         state.put(PREFIX + "sideTab", value);
     }
 
-    /** Sortierung als {@code Spalte:ASCENDING}, leer = Name aufsteigend. */
-    String sort() {
-        String value = state.get(PREFIX + "sort");
-        return value == null ? "" : value;
-    }
-
-    void sort(String value) {
-        state.put(PREFIX + "sort", value == null ? "" : value);
-    }
-
     Set<Integer> hiddenTypes() {
         return ints(state.get(PREFIX + "hiddenTypes"));
     }

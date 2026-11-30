@@ -109,8 +109,25 @@ class VisualActionTest {
                 assertThat(javax.swing.SwingUtilities.isDescendingFrom(tool, fixture.editor)).isTrue();
                 assertThat(javax.swing.SwingUtilities.isDescendingFrom(tool, view)).isFalse();
             }
+            // Neu zeichnen, Export, im Chat erklären (Angelo 30.11.2026: aufgeräumt wie die Textansicht); die
+            // Podcast-Ansicht wählt der Umschalter „Text | Podcast“ bei der Adresse, das Auge zeigt jetzt Textzeilen.
             assertThat(java.util.Arrays.stream(view.barTools())
-                    .filter(c -> c instanceof com.aresstack.spaceharvester.app.ui.IconButton)).hasSize(7); // + Podcast-Ansicht
+                    .filter(c -> c instanceof com.aresstack.spaceharvester.app.ui.IconButton)).hasSize(3);
+            assertThat(fixture.action.button().getToolTipText()).isEqualTo(VisualAction.BACK);
+            assertThat(fixture.action.views().names())
+                    .containsExactly(VisualAction.TEXT_VIEW, VisualAction.PODCAST_VIEW);
+            assertThat(fixture.action.views().selected()).isEqualTo(VisualAction.TEXT_VIEW);
+            // Zoom und Einpassen rechts neben dem Sprachwähler, der eine Play-Knopf oben.
+            for (javax.swing.JComponent tool : view.cornerTools()) {
+                assertThat(javax.swing.SwingUtilities.isDescendingFrom(tool, fixture.editor.findCorner())).isTrue();
+            }
+            assertThat(java.util.Arrays.stream(view.cornerTools())
+                    .filter(c -> c instanceof com.aresstack.spaceharvester.app.ui.IconButton)).hasSize(3);
+            for (javax.swing.JComponent tool : view.headTools()) {
+                assertThat(javax.swing.SwingUtilities.isDescendingFrom(tool, fixture.editor)).isTrue();
+            }
+            assertThat(java.util.Arrays.stream(view.headTools()).filter(java.awt.Component::isVisible))
+                    .as("nur ein Play-Knopf").hasSize(1);
             fixture.action.toggle();
             return null;
         });

@@ -19,7 +19,6 @@ import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
-import javax.swing.tree.TreeSelectionModel;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
@@ -118,13 +117,7 @@ public final class FolderTree<T> {
     public FolderTree(Shape<T> shape, Actions actions) {
         this.shape = Objects.requireNonNull(shape, "shape");
         this.actions = Objects.requireNonNull(actions, "actions");
-        tree.setRootVisible(false);
-        tree.setShowsRootHandles(true);
-        tree.setRowHeight(0);
-        tree.setOpaque(false);
-        tree.setFont(Comic.regular(13f));
-        tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
-        tree.setToggleClickCount(2);
+        // Aussehen, Klicks (Doppelklick klappt) und Tooltip vom gemeinsamen Baum (NavigationTree).
         tree.setEditable(true);
         tree.setInvokesStopCellEditing(true);
         tree.setCellRenderer(new ComicTreeRenderer() {
@@ -178,7 +171,7 @@ public final class FolderTree<T> {
     }
 
     /** Der Baum selbst; ein Rollbereich gehört zur Ansicht. */
-    public JTree component() {
+    public NavigationTree component() {
         return tree;
     }
 
@@ -516,9 +509,9 @@ public final class FolderTree<T> {
     }
 
     /** Der Baum: füllt die Höhe (Ablegen und Rechtsklick auf der freien Fläche) und zeichnet eine deutliche Marke. */
-    private final class Tree extends JTree {
+    private final class Tree extends NavigationTree {
         Tree(DefaultTreeModel model) {
-            super(model);
+            super(model, "Ordnerbaum");
             setCellEditor(new DefaultTreeCellEditor(this, new DefaultTreeCellRenderer()) {
                 @Override
                 public boolean isCellEditable(java.util.EventObject event) {

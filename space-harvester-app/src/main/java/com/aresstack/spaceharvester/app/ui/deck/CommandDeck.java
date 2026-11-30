@@ -257,12 +257,47 @@ public final class CommandDeck {
         com.aresstack.spaceharvester.app.ui.controls.MouseNavigation.install(stage, () -> navigate(true),
                 () -> navigate(false));
         show(DeckArea.HOME);
-        // Angelo, 23.11.2026: Wer ins Deck wechselt, landet auf Home. Die Bereiche verbinden beim Öffnen sofort; das
-        // soll erst passieren, wenn man einen davon anklickt. Schon beim Verlassen auf Home zurück: Beim Wiederkommen
-        // wird die Arbeitsfläche sichtbar, bevor onShown läuft, und der zuletzt gewählte Bereich würde sonst verbinden.
+        // Angelo, 30.11.2026: Nach einem Perspektivwechsel steht das Deck wieder im zuvor offenen Bereich (etwa NDV),
+        // nicht auf Home. Die Bereiche verbinden aber beim Zeigen, solange sie keine Sitzung haben (Angelo, 23.11.:
+        // erst auf Klick verbinden), und beim Wiederkommen wird die Arbeitsfläche sichtbar, bevor onShown läuft.
+        // Deshalb steht das verdeckte Deck auf Home (Chat-Werkzeuge und Freigaben des Bereichs verfallen dabei), und
+        // erst onShown holt den gemerkten Bereich zurück, wenn er dann noch eine Sitzung hat.
         perspective = new Perspective(Perspectives.COMMAND_DECK, "Command Deck",
                 "Interaktiv mit Host-Systemen arbeiten: Terminal, FTP, NDV, BetaView, Dateien, E-Akte", true, navigation,
-                stage, null, tools, () -> show(DeckArea.HOME), () -> show(DeckArea.HOME), status);
+                stage, null, tools, this::returning, this::leaving, status);
+    }
+
+    /** Der Bereich, der beim Verlassen zu sehen war; beim Wiederkommen wird er wieder gezeigt. */
+    private DeckArea beforeLeaving = DeckArea.HOME;
+
+    /** Das Deck wird verlassen: Bereich merken, verdeckt auf Home stehen. */
+    private void leaving() {
+        beforeLeaving = area;
+        show(DeckArea.HOME);
+    }
+
+    /**
+     * Das Deck ist wieder zu sehen: der Bereich von vorhin mit seinen offenen Reitern, solange er nicht von selbst
+     * verbinden würde (etwa weil seine letzte Sitzung verdeckt fehlgeschlagen ist); sonst bleibt Home.
+     */
+    private void returning() {
+        if (keepOnLeave(beforeLeaving)) {
+            show(beforeLeaving);
+        }
+    }
+
+    /**
+     * Ob {@code shown} beim Wiederkommen gefahrlos wieder zu sehen ist. Terminal, FTP und NDV verbinden beim Zeigen,
+     * wenn sie keine Sitzung haben; BetaView und E-Akte versuchen es nur beim ersten Zeigen, Dateien und Home melden
+     * sich nirgends an.
+     */
+    boolean keepOnLeave(DeckArea shown) {
+        return switch (shown) {
+            case TERMINAL -> !sessions.all().isEmpty();
+            case FTP -> !ftpSessions.all().isEmpty();
+            case NDV -> !ndvSessions.all().isEmpty();
+            case HOME, BETAVIEW, FILES, EAKTE -> true;
+        };
     }
 
     /**

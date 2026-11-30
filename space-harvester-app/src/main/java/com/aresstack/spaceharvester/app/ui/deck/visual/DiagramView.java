@@ -61,6 +61,10 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private final IconButton collapseToggle = new IconButton(Glyph.OVERVIEW, "Übersicht (kompaktes Diagramm)");
     private final java.util.Map<DiagramType, IconButton> typeButtons = new java.util.EnumMap<>(DiagramType.class);
     private final JComponent[] barTools;
+    /** Zoom und Einpassen, rechts neben dem Sprachwähler. */
+    private final JComponent[] cornerTools;
+    /** Der eine Play-Knopf, oben auf Höhe des Chats. */
+    private final JComponent[] headTools;
     private final JComponent sideTools;
     private DiagramType type;
     private int mindmapDepth;
@@ -71,11 +75,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             () -> textComponents(this.explanationView), this);
     /** Der Podcast zum Programm in der Podcast-Ansicht (Angelo 28.11.2026). */
     private final DiagramPodcast podcast = new DiagramPodcast(this, VisualAction::podcasts);
-    /** Umschalter in die Podcast-Ansicht, eine Präsentationsumgebung: dort steht der Podcast. */
-    private final IconButton podcastToggle = new IconButton(
-            com.aresstack.spaceharvester.app.ui.content.PageTabIcons.text(), PODCAST_VIEW);
-    /** Die Knöpfe des Podcasts; nur in der Podcast-Ansicht sichtbar. */
+    /**
+     * Meldet den Wechsel zwischen Diagramm- und Podcast-Ansicht an den Umschalter „Text | Podcast“ an der Adresszeile
+     * ({@link VisualAction}).
+     */
+    private java.util.function.Consumer<Boolean> presented = on -> { };
+    /** Der Play-Knopf des Podcasts; steht in der Podcast-Ansicht an Stelle des Vorlesens (nur ein Play-Knopf). */
     private final JPanel podcastTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+    /** Transkript kopieren, Untertitel, Minimieren: nur in der Podcast-Ansicht, unten neben der Lupe. */
+    private final JPanel podcastExtras = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
     private boolean presenting;
     /** Wartet darauf, dass die vom Podcast gewählte Ansicht gezeichnet ist; {@code null} = niemand. */
     private Runnable whenShown;
@@ -115,27 +123,24 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             }
         });
 
-        // Zoom, Einpassen, Neu zeichnen und Export als Symbolknöpfe vorn in der Werkzeugzeile des Editors, keine eigene
-        // Zeile und nichts über dem Diagramm.
+        // Aufgeräumt wie die Textansicht (Angelo 30.11.2026): Neu zeichnen, Export, KI und Podcast unten neben der Lupe,
+        // Zoom und Einpassen abgesetzt rechts neben dem Sprachwähler, Vorlesen oben auf Höhe des Chats.
         JLabel zoom = diagram.getZoomLabel();
         zoom.setFont(Comic.regular(12f));
         zoom.setForeground(Comic.MUTED);
         zoom.setPreferredSize(new Dimension(44, 24));
         zoom.setToolTipText("Vergrößerung");
         barTools = new JComponent[] {
-                action(VisualIcons.minus(), "Verkleinern", diagram::zoomOut),
-                zoom,
-                action(Glyph.PLUS, "Vergrößern", diagram::zoomIn),
-                action(Glyph.FIT, "Einpassen", diagram::fit),
                 action(Glyph.REFRESH, "Neu zeichnen in dieser Vergrößerung", diagram::reRender),
                 action(Glyph.EXPORT, "Diagramm exportieren (SVG oder PNG)", this::export),
                 action(Glyph.SPARKLE, ASK_IN_CHAT, this::askInChat),
-                readAloud.orb(),
-                podcastToggle,
-                podcastTools};
-        podcastToggle.getAccessibleContext().setAccessibleName("Podcast-Ansicht");
-        podcastToggle.setVisible(!mermaid);
-        podcastToggle.addActionListener(e -> present(!presenting));
+                podcastExtras};
+        cornerTools = new JComponent[] {
+                action(VisualIcons.minus(), "Verkleinern", diagram::zoomOut),
+                zoom,
+                action(Glyph.PLUS, "Vergrößern", diagram::zoomIn),
+                action(Glyph.FIT, "Einpassen", diagram::fit)};
+        headTools = new JComponent[] {readAloud.orb(), podcastTools};
         // Wird der Editor geschlossen, endet auch das Vorlesen und der Podcast (nicht nur beim Umschalten der Ansicht)
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED) != 0 && !isDisplayable()) {
@@ -145,11 +150,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
             }
         });
+        // Ein Play-Knopf wie in der Leseansicht der Wissensquellen (Angelo 30.11.2026): in der Diagrammansicht liest er
+        // die Erklärung vor, in der Podcast-Ansicht (Kopfhörer) spielt er den Podcast.
         podcastTools.setOpaque(false);
         podcastTools.add(podcast.orb());
-        podcastTools.add(podcast.transcriptCopy());
-        podcastTools.add(podcast.footTools());
         podcastTools.setVisible(false);
+        podcastExtras.setOpaque(false);
+        podcastExtras.add(podcast.transcriptCopy());
+        podcastExtras.add(podcast.footTools());
+        podcastExtras.setVisible(false);
         sideTools = buildSideTools();
 
         add(plate, BorderLayout.NORTH);
@@ -178,6 +187,16 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     @Override
     public JComponent[] barTools() {
         return barTools;
+    }
+
+    @Override
+    public JComponent[] cornerTools() {
+        return cornerTools;
+    }
+
+    @Override
+    public JComponent[] headTools() {
+        return headTools;
     }
 
     @Override
@@ -471,9 +490,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
      */
     void present(boolean on) {
         presenting = on;
-        podcastToggle.marked(on);
-        podcastToggle.setToolTipText(on ? DIAGRAM_VIEW : PODCAST_VIEW);
         podcastTools.setVisible(on);
+        podcastExtras.setVisible(on);
         readAloud.show(!on);
         if (on) {
             podcast.show(new DiagramPodcast.Subject(programId(), this::program));
@@ -481,8 +499,14 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             podcast.close();
             clearCodeMark();
         }
+        presented.accept(on);
         revalidate();
         repaint();
+    }
+
+    /** Wer den Wechsel der Ansicht erfährt (der Umschalter an der Adresszeile). */
+    void onPresent(java.util.function.Consumer<Boolean> listener) {
+        presented = listener == null ? on -> { } : listener;
     }
 
     boolean presenting() {
