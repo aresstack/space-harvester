@@ -6,7 +6,7 @@ Unveränderte Kopie der Swing-/Java2D-Comic-Bibliothek `comic-controls` aus
 ohne dessen Oberfläche oder Fachlogik zu kopieren.
 
 Der genaue Upstream-Commit steht in der ersten Zeile von [`UPSTREAM.sha256`](UPSTREAM.sha256); derzeit
-`fb025f2f24949b0b38d1b64af0809dda408ecc63` (EAC #269: Haltezeit am ✕ einstellbar, Schließ-Anfrage nach gelöstem Knopf).
+`6625fc9bf44927c24b4c6783855bbe0810ccb92e` (EAC #270: Token comic.onAccent für Schrift auf gefüllten Platten).
 
 ## Inhalt und Lizenz
 

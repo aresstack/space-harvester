@@ -82,7 +82,7 @@ public final class TerminalWorkspace extends JPanel implements DeckBars.FootTool
     private final com.aresstack.spaceharvester.app.ui.IconButton copy;
     private final com.aresstack.spaceharvester.app.ui.IconButton paste;
     /**
-     * Das ▾-Menü ganz rechts: Eingabe-Verlauf (📜 in MainframeMate), Neu verbinden, Trennen, Schließen. Trennen und
+     * Das ▼-Menü ganz rechts: Eingabe-Verlauf (📜 in MainframeMate), Neu verbinden, Trennen, Schließen. Trennen und
      * Schließen stehen nur hier bzw. als ✕ am Reiter (Angelo, 23.11.2026).
      */
     private final com.aresstack.spaceharvester.app.ui.IconButton more;
@@ -181,7 +181,7 @@ public final class TerminalWorkspace extends JPanel implements DeckBars.FootTool
             special.add(button);
         }
         head.add(special, HeadLayout.CENTER);
-        // Rechts: KI-Hinweis, Kopieren, Einfügen, Lesezeichen (Stern wie in MainframeMate) und das ▾-Menü.
+        // Rechts: KI-Hinweis, Kopieren, Einfügen, Lesezeichen (Stern wie in MainframeMate) und das ▼-Menü.
         copy = new com.aresstack.spaceharvester.app.ui.IconButton(
                 com.aresstack.spaceharvester.app.ui.controls.CopyButton.glyph(),
                 "Kopieren: Auswahl oder ganzes Bild (Strg+C)").compact();
@@ -951,7 +951,7 @@ public final class TerminalWorkspace extends JPanel implements DeckBars.FootTool
     }
 
     /**
-     * Das ▾-Menü: Verlauf, Neu verbinden (nur beendet), Trennen (nur laufend), Schließen. Schließen gibt es auch als ✕
+     * Das ▼-Menü: Verlauf, Neu verbinden (nur beendet), Trennen (nur laufend), Schließen. Schließen gibt es auch als ✕
      * am Reiter.
      */
     javax.swing.JPopupMenu moreMenu() {

@@ -443,7 +443,7 @@ class FtpWorkspaceTest {
             assertThat(host.submitted()).containsExactly("//ORBIT    JOB\n");
             assertThat(onEdt(view::statusText)).contains("JOB04711").contains("ORBIT");
 
-            // „▶ Ausführen“ im Editor reicht den Editor-Inhalt (JCL) ein, wie in MainframeMate.
+            // „► Ausführen“ im Editor reicht den Editor-Inhalt (JCL) ein, wie in MainframeMate.
             SwingUtilities.invokeAndWait(() -> datasets.runJcl(datasets.editor(build)));
             waitFor(() -> host.submitted().size() == 2 || onEdt(view::statusText).contains("nur mit JCL"), until);
             assertThat(host.submitted()).hasSize(2);

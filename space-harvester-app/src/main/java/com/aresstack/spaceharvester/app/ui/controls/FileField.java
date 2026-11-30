@@ -55,7 +55,7 @@ public final class FileField extends InputFrame {
     /** Hängt ein ✕ ins Feld, das die Datei leert; sichtbar nur mit Datei. */
     public FileField clearable(String tooltip) {
         if (clear == null) {
-            clear = flatButton("✕", tooltip);
+            clear = flatButton("×", tooltip);
             clear.addActionListener(event -> commit(null));
             clear.setVisible(current != null);
             addButton(clear);

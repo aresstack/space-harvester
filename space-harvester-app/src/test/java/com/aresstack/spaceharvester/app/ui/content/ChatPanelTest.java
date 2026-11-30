@@ -232,7 +232,7 @@ class ChatPanelTest {
             assertThat(panel[0].chat().id()).isEqualTo(earlier.id());
             assertThat(panel[0].bubbles()).isEqualTo(5);
             assertThat(panel[0].knowledge()).startsWith("Wissen: Handbuch · alle Spaces");
-            // Unter ▾ zuerst die Chats des gewählten Bereichs, darunter abgetrennt alle übrigen; der offene mit Haken.
+            // Unter ▼ zuerst die Chats des gewählten Bereichs, darunter abgetrennt alle übrigen; der offene mit Haken.
             assertThat(menuTexts(panel[0])).containsExactly(ChatPanel.CHATS_HERE, "    Ganz andere Frage", "—",
                     ChatPanel.CHATS_ELSEWHERE, "✓ Zugriffsrechte");
             // Ein Chat aus der Liste öffnet sich aus seinem eigenen Bereich und bleibt dort gespeichert.
@@ -618,7 +618,7 @@ class ChatPanelTest {
             trash.doClick();
             enabled[1] = trash.isEnabled();
             assertThat(panel.chat().id()).isNotEqualTo(deletedId[0]);
-            // Bis zum Neustart steht er durchgestrichen unter ▾; ein Klick holt ihn zurück.
+            // Bis zum Neustart steht er durchgestrichen unter ▼; ein Klick holt ihn zurück.
             for (Component item : panel.chatMenuItems()) {
                 if (item instanceof javax.swing.JMenuItem menuItem && menuItem.getText().startsWith("<html><s>")) {
                     struck.add(menuItem.getText());

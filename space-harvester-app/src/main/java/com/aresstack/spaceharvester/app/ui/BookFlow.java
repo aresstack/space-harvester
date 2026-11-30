@@ -189,7 +189,7 @@ final class BookFlow {
     }
 
     /**
-     * ▶ an einem abgebrochenen oder unterbrochenen „Buch schreiben“ (Angelo 27.11.2026): bereitet im selben Eintrag
+     * ► an einem abgebrochenen oder unterbrochenen „Buch schreiben“ (Angelo 27.11.2026): bereitet im selben Eintrag
      * mit den Angaben am Ordner neu vor; fertige Quellensteckbriefe kommen aus dem Gedächtnis am Ordner. Danach geht es
      * weiter wie nach jedem Vorbereiten.
      */

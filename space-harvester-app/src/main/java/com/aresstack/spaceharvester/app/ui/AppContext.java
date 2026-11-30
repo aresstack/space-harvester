@@ -695,7 +695,7 @@ public final class AppContext {
                     editor.editable(configFile, sourceId);
             if (!editable.plaintextSecrets().isEmpty()) {
                 throw new IllegalStateException("Der Eintrag enthält ein Geheimnis im Klartext. Bitte unter "
-                        + "Wissensquellen über ⋯ › „Bearbeiten …“ an der Karte ändern; das Formular legt es sicher ab.");
+                        + "Wissensquellen über … › „Bearbeiten …“ an der Karte ändern; das Formular legt es sicher ab.");
             }
             boolean backup = !editor.fileHasPlaintextSecret(configFile);
             editor.save(configFile, editor.replace(configFile, change.apply(editable.draft())), backup);

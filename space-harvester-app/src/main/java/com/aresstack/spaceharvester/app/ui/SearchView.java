@@ -318,7 +318,7 @@ public final class SearchView implements View {
             com.aresstack.spaceharvester.app.ui.controls.InputFrame.search(query, modeIcon);
     /** Pfeil rechts im Suchfeld: öffnet {@link #options}. */
     final javax.swing.JButton optionsButton =
-            com.aresstack.spaceharvester.app.ui.controls.InputFrame.flatButton("\u25BE", "Suchoptionen");
+            com.aresstack.spaceharvester.app.ui.controls.InputFrame.flatButton("\u25BC", "Suchoptionen");
     /** Die Suchoptionen als Popup am Suchfeld: Quellen, Dateitypen, Semantische Suche, Umfang, Modus, Hinweise. */
     final javax.swing.JPopupMenu options = new javax.swing.JPopupMenu();
     /** Warum die semantische Suche gesperrt ist bzw. woher ihre Varianten kommen, lesbar im Popup. */
@@ -877,7 +877,7 @@ public final class SearchView implements View {
         optionsButton.getAccessibleContext().setAccessibleName("Suchoptionen");
         optionsButton.setFocusable(true);
         optionsButton.addActionListener(e -> showOptions());
-        // Wie in AskAI: Lupe links, ✕ (bei Text) und ▾ rechts IM Feld, kein loser Knopf daneben.
+        // Wie in AskAI: Lupe links, ✕ (bei Text) und ▼ rechts IM Feld, kein loser Knopf daneben.
         searchBar.addButton(optionsButton);
         // Alt+Pfeil nach unten im Feld öffnet die Optionen auch per Tastatur.
         query.getInputMap().put(javax.swing.KeyStroke.getKeyStroke("alt DOWN"), "searchOptions");

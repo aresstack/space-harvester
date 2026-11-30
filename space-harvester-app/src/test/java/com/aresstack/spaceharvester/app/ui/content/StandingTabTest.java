@@ -218,7 +218,7 @@ class StandingTabTest {
         tab.deleteAnalysesButton().doClick();
         assertThat(fixture.status.get()).startsWith("Keine Aussagen-Analysen unter „DEV“");
 
-        // ▾ „Alles löschen“: eigene Rückfrage mit „wirklich“, danach Analysen und KI-Urteile, Meldung nennt beides.
+        // ▼ „Alles löschen“: eigene Rückfrage mit „wirklich“, danach Analysen und KI-Urteile, Meldung nennt beides.
         List<String> asked = new ArrayList<>();
         tab.confirmDeleteWith(question -> asked.add(question));
         fixture.deleted = 2;

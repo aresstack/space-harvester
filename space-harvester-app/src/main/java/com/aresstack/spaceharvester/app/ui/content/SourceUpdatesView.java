@@ -378,7 +378,7 @@ final class SourceUpdatesView extends JPanel {
         loadPictures();
     }
 
-    /** Ob „Podcast neu erstellen“ gerade geht (für den Eintrag im Menü ▾ oben rechts). */
+    /** Ob „Podcast neu erstellen“ gerade geht (für den Eintrag im Menü ▼ oben rechts). */
     boolean podcastRenewable() {
         return mode == Mode.CHANGES && podcast.renewable();
     }

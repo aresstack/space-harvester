@@ -18,8 +18,8 @@ public final class HoldTimes {
 
     /** Die einstellbaren Haltezeiten, in Millisekunden. */
     public enum Value implements NumberSetting {
-        CLOSE("close-ms", "✕ gedrückt halten zum Beenden (Millisekunden)",
-                "So lange das ✕ oben rechts gedrückt halten, bis die Rückfrage „wirklich beenden?“ kommt; früheres "
+        CLOSE("close-ms", "Schließen-Knopf gedrückt halten zum Beenden (Millisekunden)",
+                "So lange das X oben rechts im Fenster gedrückt halten, bis die Rückfrage „wirklich beenden?“ kommt; früheres "
                         + "Loslassen minimiert das Fenster", 400, 100, 5_000);
 
         private final String key;

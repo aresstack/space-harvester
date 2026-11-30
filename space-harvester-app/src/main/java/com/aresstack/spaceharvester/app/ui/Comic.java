@@ -345,7 +345,7 @@ public final class Comic {
 
     /**
      * Aufklappbare Überschrift wie „Erweitert“ im Assistenten von AskAI ({@code CollapsiblePanel}): linksbündig,
-     * ohne Knopfrahmen, halbfett, mit gezeichnetem Pfeil davor (kein Textzeichen: Segoe UI Semibold hat ▸/▾ nicht und
+     * ohne Knopfrahmen, halbfett, mit gezeichnetem Pfeil davor (kein Textzeichen: Segoe UI Semibold hat ▸/▼ nicht und
      * zeigt sonst ein Kästchen). Der Aufrufer schaltet mit {@link #disclose} den Pfeil und die Zeilen darunter.
      */
     public static javax.swing.JButton disclosure(String text, String tooltip) {
@@ -429,7 +429,7 @@ public final class Comic {
         return list;
     }
 
-    /** Eingabefeld mit Knopf IM Feld (etwa ▾): das Feld füllt die Breite, der Knopf sitzt rechts innen. */
+    /** Eingabefeld mit Knopf IM Feld (etwa ▼): das Feld füllt die Breite, der Knopf sitzt rechts innen. */
     public static JPanel fieldWithButton(JComponent field, JComponent button) {
         com.aresstack.spaceharvester.app.ui.controls.InputFrame frame =
                 new com.aresstack.spaceharvester.app.ui.controls.InputFrame(field);

@@ -26,7 +26,7 @@ public class ResearchPillButton extends JButton {
     private Color pressedFill = ResearchUiPalette.ACCENT_BLUE;
     private Color normalForeground = ResearchUiPalette.TEXT_PRIMARY;
     private Color hoverForeground = ResearchUiPalette.TEXT_PRIMARY;
-    private Color pressedForeground = ThemeColor.of("comic.buttonPlate");
+    private Color pressedForeground = ThemeColor.of("comic.onAccent");
     private Color normalBorder;
     private Color hoverBorder;
     private Color pressedBorder;

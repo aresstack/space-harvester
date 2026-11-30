@@ -1263,7 +1263,7 @@ class KnowledgeGraphTabTest {
     }
 
     /**
-     * Der Kreispfeil wiederholt nur die gescheiterten Teile der gescheiterten Stufe (über den Weg von ▶), nie vom Benutzer
+     * Der Kreispfeil wiederholt nur die gescheiterten Teile der gescheiterten Stufe (über den Weg von ►), nie vom Benutzer
      * abgebrochene (Auflage W5) und keine anderen Stufen; der Reiter verfolgt die Gruppe wieder, zeigt Fortschritt mit ✕
      * und lädt am Ende neu.
      */

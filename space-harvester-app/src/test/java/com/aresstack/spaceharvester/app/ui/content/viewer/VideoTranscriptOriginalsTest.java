@@ -30,8 +30,8 @@ final class VideoTranscriptOriginalsTest {
             panel.showOriginals(source, List.of("", "small"), "small");
             panel.showStored(source, "[00:00:00 – 00:00:05] Zahlbuch");
             assertThat(panel.originalChoice().getItemCount()).isEqualTo(WhisperModel.values().length + 1);
-            assertThat(panel.originalChoice().getItemAt(0)).hasToString("Älteres Transkript ✓");
-            assertThat(panel.originalChoice().getSelectedItem()).hasToString("Whisper Small ✓");
+            assertThat(panel.originalChoice().getItemAt(0)).hasToString("Älteres Transkript (vorhanden)");
+            assertThat(panel.originalChoice().getSelectedItem()).hasToString("Whisper Small (vorhanden)");
             assertThat(panel.transcriptionModel()).isEqualTo(WhisperModel.SMALL);
             assertThat(loaded).as("Füllen lädt nichts").isEmpty();
 
@@ -59,7 +59,7 @@ final class VideoTranscriptOriginalsTest {
 
             panel.followStored(source, "base", "[00:00:00 – 00:00:05] Zahlbuch", true);
 
-            assertThat(panel.originalChoice().getSelectedItem()).hasToString("Whisper Base ✓");
+            assertThat(panel.originalChoice().getSelectedItem()).hasToString("Whisper Base (vorhanden)");
             assertThat(panel.shownText()).isEqualTo("[00:00:00 – 00:00:05] Zahlbuch");
             assertThat(panel.originalChoice().isEnabled()).as("während der Auftrag schreibt").isFalse();
         });

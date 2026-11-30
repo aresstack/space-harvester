@@ -63,10 +63,10 @@ final class DiagnosisPanel extends JPanel {
 
     static String status(ConnectionStep.Status status) {
         return switch (status) {
-            case OK -> "✓ in Ordnung";
-            case INFO -> "ℹ Hinweis";
-            case WARNING -> "⚠ Warnung";
-            case FAILED -> "✗ Fehler";
+            case OK -> "In Ordnung";
+            case INFO -> "Hinweis";
+            case WARNING -> "Warnung";
+            case FAILED -> "Fehler";
             case SKIPPED -> "– übersprungen";
         };
     }

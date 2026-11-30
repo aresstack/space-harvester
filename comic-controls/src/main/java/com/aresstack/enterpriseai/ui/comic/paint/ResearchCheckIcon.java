@@ -46,7 +46,7 @@ public final class ResearchCheckIcon implements Icon {
                 g2.setStroke(new BasicStroke(1.4f));
                 g2.drawRoundRect(1, 1, SIZE - 3, SIZE - 3, 6, 6);
             } else {
-                g2.setColor(ThemeColor.of("comic.buttonPlate"));
+                g2.setColor(ThemeColor.of("comic.onAccent"));
                 g2.setStroke(new BasicStroke(1.9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g2.drawPolyline(new int[]{4, 7, 12}, new int[]{8, 11, 5}, 3);
             }

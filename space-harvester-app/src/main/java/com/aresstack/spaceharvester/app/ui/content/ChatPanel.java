@@ -280,7 +280,7 @@ public final class ChatPanel extends JPanel {
     /** Die „wirklich“-Rückfrage (Ja/Nein) vor dem Löschen; Tests antworten selbst. */
     java.util.function.BiPredicate<String, String> confirm = (title, question) -> Dialogs.confirm(this, title,
             question);
-    /** „Chat: ‹Name› ▾“ für die Mitte der Kopfzeile; der Name kürzt sich mit „…“, wenn der Platz nicht reicht. */
+    /** „Chat: ‹Name› ▼“ für die Mitte der Kopfzeile; der Name kürzt sich mit „…“, wenn der Platz nicht reicht. */
     private final JPanel header = new JPanel(new BorderLayout(6, 0));
     private final JPanel headerActions = Comic.row(newChat, deleteChat);
     private final ChatStore store;
@@ -288,7 +288,7 @@ public final class ChatPanel extends JPanel {
     private final ProjectStore projects;
     /** Die in der Chat-Liste aufgeklappten Gruppen. */
     private final Set<String> expandedGroups = new HashSet<>();
-    /** Die gerade offene Chat-Liste unter ▾, damit Auf- und Zuklappen sie an Ort und Stelle neu aufbaut. */
+    /** Die gerade offene Chat-Liste unter ▼, damit Auf- und Zuklappen sie an Ort und Stelle neu aufbaut. */
     private JPopupMenu chatsMenu;
     /** Der Bereich der Chats: die Auswahl links als Knoten; {@code null} ohne Auswahl. */
     private ChatNode node;
@@ -4019,7 +4019,7 @@ public final class ChatPanel extends JPanel {
         updateQuickActions();
     }
 
-    /** „Chat: ‹Name› ▾“ für die Kopfzeile der Seitenleiste ({@link ChatSidebar}). */
+    /** „Chat: ‹Name› ▼“ für die Kopfzeile der Seitenleiste ({@link ChatSidebar}). */
     public JComponent header() {
         return header;
     }
@@ -4194,7 +4194,7 @@ public final class ChatPanel extends JPanel {
         menu.repaint();
     }
 
-    /** Die Einträge des Menüs unter ▾; für Tests ohne geöffnetes Popup. */
+    /** Die Einträge des Menüs unter ▼; für Tests ohne geöffnetes Popup. */
     List<Component> chatMenuItems() {
         List<Component> items = new ArrayList<>();
         Path here = store.folder(stored());
@@ -4427,7 +4427,7 @@ public final class ChatPanel extends JPanel {
         menu.add(rename);
         JMenu colors = new JMenu(GROUP_COLOR);
         for (GroupColor color : GroupColor.values()) {
-            JMenuItem item = new JMenuItem((color == group.color() ? "✓ " : "") + color.label(),
+            JMenuItem item = new JMenuItem((color == group.color() ? "• " : "") + color.label(),
                     new ColorDot(GroupColors.of(color)));
             item.addActionListener(e -> projects.updateGroup(project, group.withColor(color)));
             colors.add(item);
@@ -4900,7 +4900,7 @@ public final class ChatPanel extends JPanel {
 
     /**
      * Löscht den offenen Chat ohne Rückfrage (Angelo 24.11.2026): Er bleibt bis zum nächsten Start durchgestrichen im
-     * Menü unter ▾ stehen, ein Klick dort holt ihn zurück; endgültig weg ist er erst nach dem Neustart. Danach steht der
+     * Menü unter ▼ stehen, ein Klick dort holt ihn zurück; endgültig weg ist er erst nach dem Neustart. Danach steht der
      * nächste Chat des Bereichs da.
      */
     private void deleteChat() {

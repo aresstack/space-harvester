@@ -26,6 +26,10 @@ public final class ThemeSwitcher {
     /** Bezeichnung des Vorgabe-Themes in der Auswahl. */
     static final String DEFAULT_LABEL = "Standard";
 
+    static {
+        AppThemes.register();
+    }
+
     private ThemeSwitcher() {
     }
 
@@ -63,15 +67,24 @@ public final class ThemeSwitcher {
         window.repaint();
     }
 
-    /** Die Namen der wählbaren Themes in Reihenfolge der Auswahl (Vorgabe zuerst). */
+    /** Die Namen der wählbaren Themes: Vorgabe zuerst, die übrigen nach ihrer Bezeichnung. */
     public static List<String> names() {
-        return new ArrayList<String>(AskAiTheme.themeNames());
+        List<String> names = new ArrayList<String>(AskAiTheme.themeNames());
+        List<String> others = new ArrayList<String>(names.subList(1, names.size()));
+        others.sort(java.util.Comparator.comparing(ThemeSwitcher::label));
+        names.subList(1, names.size()).clear();
+        names.addAll(others);
+        return names;
     }
 
     /** Die Bezeichnung eines Themes in der Auswahl. */
     public static String label(String name) {
         if (AskAiTheme.CLASSIC.equals(name)) {
             return DEFAULT_LABEL;
+        }
+        String known = AppThemes.label(name);
+        if (known != null) {
+            return known;
         }
         return name.isEmpty() ? name : name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
     }

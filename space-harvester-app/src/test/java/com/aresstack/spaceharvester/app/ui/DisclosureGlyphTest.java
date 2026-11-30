@@ -13,7 +13,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * „Erweitert“ zeichnet seinen Pfeil selbst: Segoe UI Semibold (die halbfette Schrift unter Windows) hat ▸ und ▾
+ * „Erweitert“ zeichnet seinen Pfeil selbst: Segoe UI Semibold (die halbfette Schrift unter Windows) hat ▸ und ▼
  * nicht und zeigte ein Kästchen. Hilfetexte nennen das Auswahlmenü in Worten statt mit dem Zeichen.
  */
 class DisclosureGlyphTest {
@@ -37,10 +37,10 @@ class DisclosureGlyphTest {
                 try {
                     return Files.readAllLines(file, StandardCharsets.UTF_8).stream()
                             .filter(line -> !line.strip().startsWith("*") && !line.strip().startsWith("//"))
-                            .filter(line -> line.contains("über ▾") || line.contains("▸ Erweitert")
-                                    || line.contains("▾ Erweitert")
+                            .filter(line -> line.contains("über ▼") || line.contains("▸ Erweitert")
+                                    || line.contains("▼ Erweitert")
                                     // Aufklapp-Pfeil als Textzeichen vor einer Beschriftung (Update-Zusammenfassung)
-                                    || line.contains("\"▸ ") || line.contains("\"▾ "))
+                                    || line.contains("\"▸ ") || line.contains("\"▼ "))
                             .map(line -> file.getFileName() + ": " + line.strip());
                 } catch (IOException e) {
                     throw new java.io.UncheckedIOException(e);
