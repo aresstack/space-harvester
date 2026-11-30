@@ -24,7 +24,7 @@ import com.aresstack.spaceharvester.app.ui.controls.HelpButton;
 import com.aresstack.spaceharvester.app.ui.Texts;
 import com.aresstack.spaceharvester.app.ui.controls.CenterOffer;
 import com.aresstack.spaceharvester.app.ui.controls.ComicDivider;
-import com.aresstack.spaceharvester.app.ui.controls.ComicTreeRenderer;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
 import com.aresstack.spaceharvester.app.ui.controls.FolderField;
 import com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane;
 import com.aresstack.spaceharvester.app.ui.controls.SideHead;
@@ -84,7 +84,6 @@ import javax.swing.JPopupMenu;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
-import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -224,7 +223,8 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final FolderField folder = new FolderField(Comic.field(20));
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode("Kein Testprojekt");
     private final DefaultTreeModel treeModel = new DefaultTreeModel(root);
-    private final JTree tree = new JTree(treeModel);
+    /** Derselbe Baum wie überall; die Wurzel (das Testprojekt) bleibt sichtbar. */
+    private final NavigationTree tree = new NavigationTree(treeModel, "Testprojekt");
     private final JLabel title = Comic.caption("Proving Ground");
     private final StepsModel steps = new StepsModel();
     private final JTable table = Comic.table(new JTable(steps));
@@ -325,7 +325,6 @@ public final class ProvingGroundWorkspace extends JPanel {
         setBackground(Comic.SURFACE);
         folder.dialogTitle("Ordner des Testprojekts wählen");
         folder.onChange(this::open);
-        tree.setCellRenderer(new ComicTreeRenderer());
         tree.setRootVisible(true);
         tree.addTreeSelectionListener(event -> selected());
         JPopupMenu createMenu = new JPopupMenu();

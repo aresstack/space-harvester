@@ -50,10 +50,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
-import javax.swing.event.TreeExpansionEvent;
-import javax.swing.event.TreeWillExpandListener;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
@@ -91,7 +88,9 @@ final class EakteBrowser extends JPanel {
     private final DocumentStore preview;
     private final Folder root = new Folder(null, "E-Akte (" + READ_ONLY + ")");
     private final DefaultTreeModel treeModel = new DefaultTreeModel(root, true);
-    private final JTree tree = new JTree(treeModel);
+    /** Derselbe Baum wie die Wissensquellen; die Wurzel (die Akte) bleibt sichtbar. */
+    private final com.aresstack.spaceharvester.app.ui.controls.NavigationTree tree =
+            new com.aresstack.spaceharvester.app.ui.controls.NavigationTree(treeModel, "Mappen der E-Akte");
     private final CardLayout previewCards = new CardLayout();
     private final JPanel previewStage = new JPanel(previewCards);
     /** Kurz warten, bevor ein gewähltes Dokument geladen wird (Pfeiltasten durch den Baum laden nicht alles). */
@@ -151,24 +150,11 @@ final class EakteBrowser extends JPanel {
 
         treeModel.setAsksAllowsChildren(true);
         tree.setRootVisible(true);
-        tree.setShowsRootHandles(true);
-        tree.setOpaque(false);
-        tree.setRowHeight(0);
-        tree.setFont(Comic.regular(13f));
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
-        tree.getAccessibleContext().setAccessibleName("Mappen der E-Akte");
         tree.setCellRenderer(new FolderRenderer());
-        javax.swing.ToolTipManager.sharedInstance().registerComponent(tree);
-        tree.addTreeWillExpandListener(new TreeWillExpandListener() {
-            @Override
-            public void treeWillExpand(TreeExpansionEvent event) {
-                if (event.getPath().getLastPathComponent() instanceof Folder folder && !folder.loaded) {
-                    load(folder);
-                }
-            }
-
-            @Override
-            public void treeWillCollapse(TreeExpansionEvent event) {
+        tree.onExpand(path -> {
+            if (path.getLastPathComponent() instanceof Folder folder && !folder.loaded) {
+                load(folder);
             }
         });
         tree.addTreeSelectionListener(event -> selectionChanged());
@@ -1107,13 +1093,12 @@ final class EakteBrowser extends JPanel {
         }
     }
 
-    private final class FolderRenderer extends DefaultTreeCellRenderer {
+    private final class FolderRenderer extends com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer {
 
         @Override
         public Component getTreeCellRendererComponent(JTree t, Object value, boolean selected, boolean expanded,
                                                       boolean leaf, int row, boolean focus) {
             super.getTreeCellRendererComponent(t, value, selected, expanded, leaf, row, focus);
-            setBackgroundNonSelectionColor(null);
             if (value instanceof Doc doc) {
                 setIcon(FilesIcons.forName(doc.entry.name()));
                 setText(doc.entry.name());
@@ -1123,7 +1108,7 @@ final class EakteBrowser extends JPanel {
                 setText(part.entry.name());
                 setToolTipText("Anlage der E-Mail „" + ((Doc) part.getParent()).entry.name() + "“");
             } else if (value instanceof Folder folder) {
-                setIcon(FilesIcons.folder());
+                setIcon(com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons.FOLDER);
                 setText(folder.loading ? folder.name + " …" : folder.name);
                 if (folder.error != null) {
                     setForeground(Comic.RED);
