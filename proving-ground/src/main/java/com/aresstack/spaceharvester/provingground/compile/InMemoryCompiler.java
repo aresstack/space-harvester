@@ -102,6 +102,9 @@ public final class InMemoryCompiler {
      */
     public static Batch compileAll(Map<String, ? extends CharSequence> sources, ClassLoader runtime,
                                    String fileClasspath, List<Class<?>> anchors) {
+        if (sources.isEmpty()) {
+            return new Batch(Map.of(), List.of(), null); // nothing to compile is no error (a project without steps)
+        }
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             return new Batch(Map.of(), List.of(), NO_COMPILER);

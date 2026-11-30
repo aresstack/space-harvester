@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
  *
  * <p>Werte stehen nie in dieser Datei. Sie kommen aus Umgebungsvariablen: ohne Benutzer {{name}} aus NAME; für den
  * Benutzer (z. B. sb): {{user.login}} aus SB_LOGIN, {{secret.Passwort}} aus SB_SECRET_PASSWORT, {{otp()}} als
- * Einmalcode aus SB_OTP (Base32 oder otpauth://-Adresse); {{user}} ist der Name selbst. Den Benutzer der Testfälle nennt
- * die Systemeigenschaft playwright.user (beim Export: @user@).</p>
+ * Einmalcode aus SB_OTP (Base32 oder otpauth://-Adresse); {{user}} ist der Name selbst. Jedes Szenario läuft als der
+ * Benutzer, den sein Testfall beim Export hatte; die Systemeigenschaft playwright.user nennt einen für alle.</p>
  *
  * <p>Die Anmeldung über den Anmelde-Adapter der Webseite ist nicht enthalten: Proving Ground meldet an, wenn es die
  * Testfälle ausführt; hier meldet niemand an.</p>
@@ -43,11 +43,14 @@ public final class Browser {
   private static final String TYPE = System.getProperty("playwright.browser", "@browser@");
   private static final String CHANNEL = System.getProperty("playwright.channel", "@channel@");
   private static final String EXECUTABLE = System.getProperty("playwright.executable", "@executable@");
-  private static final String USER = System.getProperty("playwright.user", "@user@");
+  private static final String USER = System.getProperty("playwright.user", "");
+  /** Der Benutzer jedes Testfalls beim Export, nach seiner Datei unter features/. */
+  private static final Map<String, String> USERS = pairs(@users@);
 
   private static Playwright playwright;
   private static BrowserContext start;
   private static Path profile;
+  private static String featureUser;
   private static final Map<String, BrowserContext> contexts = new LinkedHashMap<>();
 
   private Browser() {
@@ -94,7 +97,13 @@ public final class Browser {
     new com.aresstack.spaceharvester.provingground.gherkin.schritte.Testfaelle().testCase(reference);
   }
 
-  static void open() throws IOException {
+  static void open(java.net.URI feature) throws IOException {
+    featureUser = null;
+    for (Map.Entry<String, String> each : USERS.entrySet()) {
+      if (feature.toString().endsWith("features/" + each.getKey())) {
+        featureUser = each.getValue();
+      }
+    }
     profile = Files.createTempDirectory("proving-ground-");
     playwright = Playwright.create();
     BrowserType type = TYPE.equals("firefox") ? playwright.firefox() : playwright.chromium();
@@ -138,7 +147,18 @@ public final class Browser {
   }
 
   private static String user() {
-    return USER.isBlank() ? null : USER;
+    if (!USER.isBlank()) {
+      return USER;
+    }
+    return featureUser;
+  }
+
+  private static Map<String, String> pairs(String... pairs) {
+    Map<String, String> map = new LinkedHashMap<>();
+    for (int i = 0; i + 1 < pairs.length; i += 2) {
+      map.put(pairs[i], pairs[i + 1]);
+    }
+    return map;
   }
 
 @values@}

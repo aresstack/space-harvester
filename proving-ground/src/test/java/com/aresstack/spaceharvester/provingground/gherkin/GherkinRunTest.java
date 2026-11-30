@@ -143,6 +143,59 @@ class GherkinRunTest {
     }
 
     @Test
+    void aFailingHookFailsTheScenario() throws Exception {
+        Path feature = folder.resolve("vorbereitung.feature");
+        Files.writeString(feature, """
+                # language: de
+                Funktionalität: Vorbereitung
+
+                  Szenario: Die Vorbereitung bricht ab
+                    Angenommen ein leerer Warenkorb
+                """);
+        String hook = """
+                package schritte;
+
+                import io.cucumber.java.After;
+
+                public class Aufraeumen {
+                    @After
+                    public void aufraeumen() {
+                        throw new IllegalStateException("Korb klemmt");
+                    }
+                }
+                """;
+
+        GherkinRun.Outcome outcome = GherkinRun.run(feature, List.of(STEPS, hook), new Written());
+
+        assertFalse(outcome.passed(), String.valueOf(outcome));
+        GherkinRun.Scenario scenario = outcome.scenarios().get(0);
+        assertFalse(scenario.passed());
+        GherkinRun.Line failed = scenario.lines().get(scenario.lines().size() - 1);
+        assertEquals(GherkinRun.Status.FAILED, failed.status());
+        assertTrue(failed.keyword().startsWith(GherkinRun.HOOK), failed.keyword());
+        assertTrue(failed.error().contains("Korb klemmt"), failed.error());
+    }
+
+    @Test
+    void aProjectWithoutOwnStepsRunsTheBuiltInOnes() throws Exception {
+        Path feature = folder.resolve("nur-testfall.feature");
+        Files.writeString(feature, """
+                # language: de
+                Funktionalität: Nur ein Testfall
+
+                  Szenario: Anmelden
+                    Angenommen der Testfall "anmeldung/anmelden" wurde abgespielt
+                """);
+        Written session = new Written();
+
+        assertTrue(GherkinRun.check(List.of()).isEmpty());
+        GherkinRun.Outcome outcome = GherkinRun.run(feature, List.of(), session);
+
+        assertTrue(outcome.passed(), String.valueOf(outcome));
+        assertEquals(List.of("anmeldung/anmelden"), session.played);
+    }
+
+    @Test
     void aStepOutsideARunSaysSo() {
         IllegalStateException outside = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 Browser::page);

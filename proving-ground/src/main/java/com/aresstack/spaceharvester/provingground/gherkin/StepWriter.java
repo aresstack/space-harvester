@@ -83,8 +83,8 @@ public final class StepWriter {
      */
     public static Written fill(String source, int line, String code) {
         int annotation = offsetOfLine(source, line);
-        int open = source.indexOf('{', annotation);
-        if (annotation < 0 || open < 0) {
+        int open = annotation < 0 ? -1 : opening(source, annotation);
+        if (open < 0) {
             throw new IllegalArgumentException("Kein Schritt in Zeile " + line);
         }
         int close = closing(source, open);
@@ -121,17 +121,26 @@ public final class StepWriter {
         return offset;
     }
 
+    /** The first brace opening a block from {@code from} on: not one inside the annotation's text, e.g. {@code {int}}. */
+    private static int opening(String source, int from) {
+        for (int i = from; i < source.length(); i++) {
+            char c = source.charAt(i);
+            if (c == '"' || c == '\'') {
+                i = endOfLiteral(source, i);
+            } else if (c == '{') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /** The closing brace of the block opened at {@code open} (strings and characters skipped). */
     private static int closing(String source, int open) {
         int depth = 0;
         for (int i = open; i < source.length(); i++) {
             char c = source.charAt(i);
             if (c == '"' || c == '\'') {
-                for (i++; i < source.length() && source.charAt(i) != c; i++) {
-                    if (source.charAt(i) == '\\') {
-                        i++;
-                    }
-                }
+                i = endOfLiteral(source, i);
             } else if (c == '{') {
                 depth++;
             } else if (c == '}' && --depth == 0) {
@@ -139,6 +148,16 @@ public final class StepWriter {
             }
         }
         throw new IllegalArgumentException("Schritt ohne schließende Klammer");
+    }
+
+    /** Where the string or character literal starting at {@code start} ends (its closing quote). */
+    private static int endOfLiteral(String source, int start) {
+        char quote = source.charAt(start);
+        int i = start + 1;
+        while (i < source.length() && source.charAt(i) != quote) {
+            i += source.charAt(i) == '\\' ? 2 : 1;
+        }
+        return i;
     }
 
     /** {@code text} as a Cucumber expression that matches exactly it: its special characters escaped. */

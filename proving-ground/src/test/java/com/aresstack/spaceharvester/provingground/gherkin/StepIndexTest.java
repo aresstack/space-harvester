@@ -86,4 +86,27 @@ class StepIndexTest {
         assertTrue(again.contains("click();\n        assertThat(page).hasTitle(\"Start\");\n    }\n"), again);
         assertTrue(GherkinRun.check(List.of(again)).isEmpty(), () -> GherkinRun.check(List.of(again)).toString());
     }
+
+    @Test
+    void recordedCodeGoesIntoTheBodyEvenWhenTheAnnotationHasBraces() {
+        String source = """
+                package schritte;
+
+                import io.cucumber.java.de.Wenn;
+                import io.cucumber.java.PendingException;
+
+                public class Mengen {
+
+                    @Wenn("ich {int} Birnen nehme")
+                    public void birnen(int stueck) {
+                        throw new PendingException("Noch nicht umgesetzt");
+                    }
+                }
+                """;
+        String filled = StepWriter.fill(source, 8, "page.getByText(\"Birne\").click();").source();
+        assertTrue(filled.contains("@Wenn(\"ich {int} Birnen nehme\")\n    public void birnen(int stueck) {\n"
+                + "        Page page = Browser.page();\n"), filled);
+        assertFalse(filled.contains("PendingException(\""), filled);
+        assertTrue(GherkinRun.check(List.of(filled)).isEmpty(), () -> GherkinRun.check(List.of(filled)).toString());
+    }
 }

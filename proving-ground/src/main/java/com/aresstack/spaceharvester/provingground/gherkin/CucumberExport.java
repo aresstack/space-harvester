@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
  * build with Cucumber-JVM from Maven Central and Playwright over Playwright4j, the {@code .feature} files, the Java
  * steps as they are, a start class for JUnit 5 and a portable {@link Browser} with the same calls. Recorded test cases a
  * feature plays („der Testfall … wurde abgespielt“) come as Java in the step class {@link Testfaelle}, with their
- * preconditions before them. The JUnit export stays as it is.
+ * preconditions before them, and so do the ones a Java step plays itself ({@code Browser.testCase("...")}). Each feature
+ * runs as the user of its test case. The JUnit export stays as it is.
  *
  * <p>Values never go into the package: like the JUnit export, they come from environment variables
  * ({@link JUnitExport#VALUES}). The login through the website's adapter is not part of it.</p>
@@ -45,6 +46,8 @@ public final class CucumberExport {
     private static final String TEMPLATES = "export/";
     private static final Pattern PLAYED = Pattern.compile("der Testfall \"((?:[^\"\\\\]|\\\\.)*)\" (?:wurde|wird) "
             + "abgespielt");
+    /** A recorded test case a Java step plays itself ({@code Browser.testCase("...")}). */
+    private static final Pattern CALLED = Pattern.compile("\\btestCase\\(\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*\\)");
 
     /** The package's files by path, and what could not be taken over (needs Proving Ground). */
     public record Package(Map<String, String> files, List<String> notExported) {
@@ -73,7 +76,7 @@ public final class CucumberExport {
         Map<String, String> files = new LinkedHashMap<>();
         List<String> notExported = new ArrayList<>();
         Set<String> played = new LinkedHashSet<>();
-        String user = null;
+        List<String> users = new ArrayList<>();
         for (TestSuite suite : project.suites()) {
             for (TestCaseEntry entry : suite.cases()) {
                 if (!entry.gherkin()) {
@@ -85,9 +88,11 @@ public final class CucumberExport {
                 while (reference.find()) {
                     played.add(StepIndex.unescape(reference.group(1)));
                 }
+                // each feature keeps the user of its test case (the package picks it by the scenario's file)
                 String own = entry.user() != null && !entry.user().isBlank() ? entry.user() : project.defaultUser();
-                if (user == null && own != null && !own.isBlank()) {
-                    user = own;
+                if (own != null && !own.isBlank()) {
+                    users.add(TestStep.javaString(entry.featureFile()));
+                    users.add(TestStep.javaString(own));
                 }
             }
         }
@@ -98,6 +103,10 @@ public final class CucumberExport {
             String name = JavaSource.className(source);
             if (name != null) {
                 files.put(JAVA + name.replace('.', '/') + ".java", source);
+                Matcher called = CALLED.matcher(source);
+                while (called.find()) {
+                    played.add(StepIndex.unescape(called.group(1)));
+                }
             }
         }
         files.put(GHERKIN + "schritte/Testfaelle.java", testCases(project, directory, played, notExported));
@@ -106,7 +115,7 @@ public final class CucumberExport {
         tokens.put("browser", launch.firefox() ? "firefox" : "chromium");
         tokens.put("channel", launch.channel() == null ? "" : launch.channel());
         tokens.put("executable", launch.executable() == null ? "" : launch.executable());
-        tokens.put("user", user == null ? "" : user);
+        tokens.put("users", String.join(", ", users));
         tokens.put("values", JUnitExport.VALUES);
         files.put("build.gradle", template("build.gradle.txt", tokens));
         files.put("settings.gradle", "rootProject.name = '" + packageName(project) + "'\n");
@@ -223,10 +232,13 @@ public final class CucumberExport {
         return text;
     }
 
+    /** Tokens that are Java code already (not text inside a string literal). */
+    private static final Set<String> CODE_TOKENS = Set.of("values", "users");
+
     /** A template of Java source: the tokens inside string literals are written as Java strings. */
     private static String javaTemplate(String name, Map<String, String> tokens) {
         Map<String, String> quoted = new LinkedHashMap<>();
-        tokens.forEach((key, value) -> quoted.put(key, key.equals("values") ? value
+        tokens.forEach((key, value) -> quoted.put(key, CODE_TOKENS.contains(key) ? value
                 : TestStep.javaString(value).substring(1, TestStep.javaString(value).length() - 1)));
         return template(name, quoted);
     }

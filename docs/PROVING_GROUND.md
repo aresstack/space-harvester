@@ -405,7 +405,7 @@ Projekts (Paket `schritte`). Ausgeführt wird er von der echten Cucumber-JVM aus
 
 | Teil | Klasse | Aufgabe |
 |---|---|---|
-| Lauf | `gherkin.GherkinRun` | übersetzt die Schritte mit dem einen Übersetzer (`compile.InMemoryCompiler.compileAll`) und startet Cucumber über seine eigene Laufzeit (`io.cucumber.core.runtime.Runtime`) mit dem Class-Loader der Schritte; jede Zeile meldet Cucumber selbst: bestanden, fehlgeschlagen mit Fehler, übersprungen oder ohne Schritt |
+| Lauf | `gherkin.GherkinRun` | übersetzt die Schritte mit dem einen Übersetzer (`compile.InMemoryCompiler.compileAll`) und startet Cucumber über seine eigene Laufzeit (`io.cucumber.core.runtime.Runtime`) mit dem Class-Loader der Schritte; jede Zeile meldet Cucumber selbst: bestanden, fehlgeschlagen mit Fehler, übersprungen oder ohne Schritt; ein angelegter, noch leerer Schritt und ein fehlgeschlagener Hook (`@Before`, `@After`) lassen das Szenario scheitern |
 | Seiten und Werte | `gherkin.Browser` | `Browser.page()`, `Browser.page(rolle)`, `Browser.v("{{user.login}}")`, `Browser.testCase("suite/fall")`; die Seiten sind die des Laufs, angemeldet über den Anmelde-Adapter der Webseite |
 | Heutige Testfälle | `gherkin.schritte.Testfaelle` | `Angenommen der Testfall "suite/fall" wurde abgespielt` spielt einen aufgenommenen Testfall als einen Schritt ab |
 | Zeile → Schritt | `gherkin.StepIndex` | findet zu jeder Zeile den Schritt (Cucumber Expressions), ohne zu übersetzen; Zeilen ohne Schritt sind „noch nicht umgesetzt“ |
@@ -427,7 +427,8 @@ Ordner, der ohne Proving Ground läuft (`./gradlew test`): `build.gradle` mit Cu
 Playwright über Playwright4j (ohne Microsofts Node-Treiber) und googleauth aus Maven Central, in den Fassungen der App
 (`gherkin/export/cucumber-export.properties`, beim Bau aus dem Versionskatalog eingesetzt); die `.feature`-Dateien unter
 `src/test/resources/features`; die Schritte unverändert; die Startklasse `CucumberTest`; ein eigener `Browser` mit
-denselben Aufrufen. Aufgenommene Testfälle, die ein Feature abspielt, kommen samt Vorbedingungen als Java in
-`Testfaelle`. Werte stehen nie im Paket: Sie kommen wie beim JUnit-Export aus Umgebungsvariablen
+denselben Aufrufen. Aufgenommene Testfälle, die ein Feature abspielt oder ein Java-Schritt mit `Browser.testCase("…")`
+selbst aufruft, kommen samt Vorbedingungen als Java in `Testfaelle`. Jedes Szenario läuft als der Benutzer seines
+Testfalls (die Systemeigenschaft `playwright.user` nennt bei Bedarf einen für alle). Werte stehen nie im Paket: Sie kommen wie beim JUnit-Export aus Umgebungsvariablen
 (`JUnitExport.VALUES`, gemeinsam für beide Exporte). Die Anmeldung über den Anmelde-Adapter ist nicht enthalten; das
 sagt die Statuszeile nach dem Export. Der JUnit-Export bleibt, wie er ist.

@@ -544,11 +544,12 @@ public final class ProjectRunner {
                 for (var line : scenario.lines()) {
                     StepResult.Status status = switch (line.status()) {
                         case PASSED -> StepResult.Status.PASSED;
-                        case FAILED, UNDEFINED, AMBIGUOUS -> StepResult.Status.FAILED;
-                        case PENDING -> StepResult.Status.ABORTED;
+                        // a step written „noch nicht umgesetzt“ fails the run like a line without a step
+                        case FAILED, UNDEFINED, AMBIGUOUS, PENDING -> StepResult.Status.FAILED;
                         case SKIPPED, UNUSED -> StepResult.Status.SKIPPED;
                     };
-                    String error = line.undefined() ? NOT_IMPLEMENTED : line.error();
+                    String error = line.undefined() || line.status() == com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.Status.PENDING ? NOT_IMPLEMENTED
+                            : line.error();
                     results.add(new StepResult(results.size(), scenario.name() + " › " + line.keyword() + " "
                             + line.text(), status, 0, error == null ? null : variables.redact(error.strip())));
                 }
@@ -578,14 +579,21 @@ public final class ProjectRunner {
             @Override
             public com.microsoft.playwright.Page page(String role) {
                 TestUser user = role == null ? userOf(entry) : project.user(role);
-                if (user == null) {
+                if (role != null && user == null) {
                     throw new IllegalArgumentException("Rolle unbekannt: " + role);
                 }
-                BrowserContext context = sessions.context(user);
-                if (sentry != null && watched.add(context)) {
-                    // a step may open and check in one line: its page logs in before the next action, as in a class
-                    context.onPage(this::watch);
-                    context.pages().forEach(this::watch);
+                BrowserContext context = sessions.context(user); // no user: the context without login, as elsewhere
+                if (watched.add(context)) {
+                    context.onPage(opened -> {
+                        // a page a step opened (a popup, a new tab) is the page of the next step, as when recording
+                        pages.setCurrent(opened);
+                        if (sentry != null) {
+                            watch(opened); // it logs in before the next action, as in a class
+                        }
+                    });
+                    if (sentry != null) {
+                        context.pages().forEach(this::watch);
+                    }
                 }
                 com.microsoft.playwright.Page current = pages.current();
                 if (current != null && !current.isClosed() && current.context() == context) {

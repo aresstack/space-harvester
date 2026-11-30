@@ -8,6 +8,7 @@ import io.cucumber.core.options.RuntimeOptionsBuilder;
 import io.cucumber.core.runtime.Runtime;
 import io.cucumber.plugin.ConcurrentEventListener;
 import io.cucumber.plugin.event.EventPublisher;
+import io.cucumber.plugin.event.HookTestStep;
 import io.cucumber.plugin.event.PickleStepTestStep;
 import io.cucumber.plugin.event.TestCaseStarted;
 import io.cucumber.plugin.event.TestStepFinished;
@@ -40,6 +41,9 @@ public final class GherkinRun {
             com.microsoft.playwright.assertions.PlaywrightAssertions.class,
             com.microsoft.playwright.options.AriaRole.class, io.cucumber.java.de.Angenommen.class,
             io.cucumber.java.Before.class, org.junit.jupiter.api.Assertions.class, Browser.class);
+
+    /** The keyword of a failed hook's line, before its kind (BEFORE, AFTER, …); its text is the hook's method. */
+    public static final String HOOK = "Hook ";
 
     /** How a line ended, as Cucumber reports it. */
     public enum Status { PASSED, FAILED, SKIPPED, UNDEFINED, PENDING, AMBIGUOUS, UNUSED }
@@ -166,22 +170,35 @@ public final class GherkinRun {
                         event.getTestCase().getLocation().getLine(), lines));
             });
             publisher.registerHandlerFor(TestStepFinished.class, event -> {
-                if (!(event.getTestStep() instanceof PickleStepTestStep step)) {
-                    return; // hooks (@Before, @After) are no lines of the file
-                }
                 List<Line> lines = target.open.get(event.getTestCase().getId());
                 if (lines == null) {
+                    return;
+                }
+                Throwable error = event.getResult().getError();
+                if (event.getTestStep() instanceof HookTestStep hook) {
+                    // a hook (@Before, @After) is no line of the file, but when it fails the scenario fails
+                    Status status = Status.valueOf(event.getResult().getStatus().name());
+                    if (status != Status.PASSED && status != Status.SKIPPED) {
+                        lines.add(new Line(event.getTestCase().getLocation().getLine(), HOOK + hook.getHookType(),
+                                hook.getCodeLocation(), status, message(error)));
+                    }
+                    return;
+                }
+                if (!(event.getTestStep() instanceof PickleStepTestStep step)) {
                     return;
                 }
                 Browser.Session session = Browser.session();
                 if (session != null) {
                     session.afterLine();
                 }
-                Throwable error = event.getResult().getError();
                 lines.add(new Line(step.getStep().getLine(), step.getStep().getKeyword().strip(),
                         step.getStep().getText(), Status.valueOf(event.getResult().getStatus().name()),
-                        error == null ? null : error.getMessage() == null ? error.toString() : error.getMessage()));
+                        message(error)));
             });
+        }
+
+        private static String message(Throwable error) {
+            return error == null ? null : error.getMessage() == null ? error.toString() : error.getMessage();
         }
 
         List<Scenario> scenarios() {
