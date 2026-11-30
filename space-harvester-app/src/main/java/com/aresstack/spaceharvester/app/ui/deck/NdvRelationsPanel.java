@@ -1,15 +1,15 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
 import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer;
 import com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle;
 import com.aresstack.spaceharvester.deck.ndv.analysis.NaturalDependencyGraph;
 import com.aresstack.spaceharvester.mainframe.dependency.NaturalDependencyService;
 import com.aresstack.spaceharvester.deck.ndv.analysis.NdvAnalysis;
 import java.awt.BorderLayout;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +55,7 @@ final class NdvRelationsPanel extends JPanel {
     private final SegmentedToggle view = new SegmentedToggle();
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode();
     private final DefaultTreeModel model = new DefaultTreeModel(root);
-    private final JTree tree = new JTree(model);
+    private final NavigationTree tree = new NavigationTree(model, "Beziehungen");
     private final JLabel note = Comic.muted(" ");
     private String object;
     private Optional<NaturalDependencyGraph> graph = Optional.empty();
@@ -69,39 +69,32 @@ final class NdvRelationsPanel extends JPanel {
         view.segment(CALLEES).segment(CALLERS).segment(DATA);
         view.select(CALLEES);
         view.onSelect(name -> fill());
-        tree.setRootVisible(false);
-        tree.setShowsRootHandles(true);
-        tree.setFont(Comic.regular(12.5f));
-        tree.setCellRenderer(new javax.swing.tree.DefaultTreeCellRenderer() {
+        tree.setCellRenderer(new NavigationTreeRenderer() {
             @Override
-            public java.awt.Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
-                    boolean expanded, boolean leaf, int row, boolean focus) {
-                super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
-                String label = String.valueOf(((DefaultMutableTreeNode) value).getUserObject());
-                setText(NavigationTreeIcons.plainLabel(label));
-                setIcon(NavigationTreeIcons.legacyIcon(label,
-                        leaf ? NavigationTreeIcons.PAGE : NavigationTreeIcons.FOLDER));
-                putClientProperty("html.disable", Boolean.TRUE);
-                return this;
+            protected String text(Object item) {
+                return NavigationTreeIcons.plainLabel(String.valueOf(item));
+            }
+
+            @Override
+            protected javax.swing.Icon icon(Object item, boolean leaf, boolean expanded) {
+                return NavigationTreeIcons.legacyIcon(String.valueOf(item),
+                        leaf ? NavigationTreeIcons.PAGE : NavigationTreeIcons.FOLDER);
             }
         });
-        tree.getAccessibleContext().setAccessibleName("Beziehungen");
-        tree.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                TreePath path = tree.getPathForLocation(event.getX(), event.getY());
-                Entry entry = entry(path);
-                if (entry == null) {
-                    return;
-                }
-                if (event.getClickCount() == 2) {
-                    if (!entry.target().isEmpty()) {
-                        navigator.target(entry.target());
-                    }
-                } else if (entry.line() > 0) {
-                    navigator.site(entry.siteObject(), entry.line());
-                }
+        // Wie bisher: ein Klick springt zur Fundstelle, der Doppelklick öffnet das Ziel; Gruppen klappen wie überall.
+        tree.clickZone((path, point, count) -> {
+            Entry entry = entry(path);
+            if (entry == null) {
+                return false;
             }
+            if (count == 2) {
+                if (!entry.target().isEmpty()) {
+                    navigator.target(entry.target());
+                }
+            } else if (entry.line() > 0) {
+                navigator.site(entry.siteObject(), entry.line());
+            }
+            return true;
         });
         tree.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "ndv-relation-open");
         tree.getActionMap().put("ndv-relation-open", new javax.swing.AbstractAction() {

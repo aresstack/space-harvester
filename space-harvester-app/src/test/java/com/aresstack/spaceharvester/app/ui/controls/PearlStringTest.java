@@ -288,6 +288,38 @@ class PearlStringTest {
     }
 
     /**
+     * Angelo 30.11.2026: Ist die Knopfleiste nicht unterteilt (keine Kugel auf der Kette), steht sie immer mittig,
+     * auch wenn sie vorher woanders saß und nachdem die letzte Kugel zurückgeschoben wurde.
+     */
+    @Test
+    void anUndividedRailAlwaysReturnsToTheMiddle() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            threeTools();
+            int width = dock.column().getPreferredSize().width;
+            Runnable stretched = () -> {
+                dock.column().setSize(width, 600);
+                layoutAll(dock.column());
+            };
+            dock.seats(PearlString.RAIL + "=100000", null);
+            stretched.run();
+            int middle = 300 - rail.getHeight() / 2;
+            assertThat(rail.getY()).as("gemerkte Höhe gilt nicht, solange sie nicht unterteilt ist")
+                    .isCloseTo(middle, org.assertj.core.data.Offset.offset(1));
+
+            // Unterteilt: Kugel heraus und weit oben abgelegt, die Leiste darf wandern.
+            dock.detach(CHAT, 1);
+            dock.drop(CHAT, new Point(5, 20));
+            stretched.run();
+            // Zurück auf die Leiste: wieder ungeteilt, also wieder mittig.
+            dock.attach(CHAT, 0);
+            stretched.run();
+            assertThat(dock.units()).containsExactly(PearlString.RAIL);
+            assertThat(rail.getY()).isCloseTo(300 - rail.getHeight() / 2, org.assertj.core.data.Offset.offset(1));
+            assertThat(dock.seats()).startsWith(PearlString.RAIL + "=500000");
+        });
+    }
+
+    /**
      * Angelo 28.11.2026: Eine Kugel auf einer anderen abgelegt fügt beide zu einer Leiste, in der höchstens ein Bereich
      * offen ist (waren beide offen, bleibt der obere). Das gilt auch für die Knopfleiste und eine Kugel vom anderen
      * Rand, die nicht in sie hineingehört. Herausgezogen ist ein Symbol wieder eine eigene Kugel.

@@ -2,33 +2,27 @@ package com.aresstack.spaceharvester.app.ui.deck.editor;
 
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Glyph;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
 import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer;
 import com.aresstack.spaceharvester.mainframe.model.JclElement;
 import com.aresstack.spaceharvester.mainframe.outline.Outline;
 import java.awt.BorderLayout;
-import java.awt.Component;
-import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.IntConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.JComboBox;
-import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTree;
-import javax.swing.KeyStroke;
-import javax.swing.ToolTipManager;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 
 /**
  * Gliederung neben dem Editor wie das Outline von MainframeMate ({@code JclOutlinePanel}): Überschrift je Sprache,
- * Filter („Alle“ gruppiert, sonst flach), Baum mit Tooltip je Element, Doppelklick oder Enter springt zur Zeile, unten
+ * Filter („Alle“ gruppiert, sonst flach), Baum mit Tooltip je Element, ein Klick oder Enter springt zur Zeile, unten
  * die Zählzeile. Die Gliederung selbst kommt aus {@code mainframe-languages}.
  */
 final class OutlinePanel extends JPanel {
@@ -37,7 +31,7 @@ final class OutlinePanel extends JPanel {
     private final JComboBox<String> filter = Comic.combo();
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode("Gliederung");
     private final DefaultTreeModel model = new DefaultTreeModel(root);
-    private final JTree tree = new JTree(model);
+    private final NavigationTree tree = new NavigationTree(model, "Gliederung");
     private final JLabel status = Comic.muted(" ");
     private final IntConsumer navigator;
     /** Für die Diagramm-Ansicht: gewähltes Element (Klick oder Enter); {@code null} im Text. */
@@ -69,29 +63,11 @@ final class OutlinePanel extends JPanel {
         head.add(title, BorderLayout.CENTER);
         head.add(filter, BorderLayout.EAST);
 
-        tree.setRootVisible(false);
-        tree.setShowsRootHandles(true);
-        tree.setFont(Comic.regular(13f));
         tree.setCellRenderer(new Renderer());
-        tree.getAccessibleContext().setAccessibleName("Gliederung");
-        ToolTipManager.sharedInstance().registerComponent(tree);
-        tree.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2) {
-                    jump();
-                }
-            }
-        });
+        // Ein Klick oder Enter springt zur Zeile wie überall im Baum; der Doppelklick klappt auf und zu.
+        tree.onActivate(path -> jump());
         // Wie MainframeMate: Auswahl in der Gliederung zeigt das Element im Diagramm (nur mit chooser)
         tree.addTreeSelectionListener(event -> chosen());
-        tree.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "outline-jump");
-        tree.getActionMap().put("outline-jump", new javax.swing.AbstractAction() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent e) {
-                jump();
-            }
-        });
 
         add(head, BorderLayout.NORTH);
         add(Comic.scroll(tree), BorderLayout.CENTER);
@@ -241,7 +217,7 @@ final class OutlinePanel extends JPanel {
         return status.getText();
     }
 
-    private static final class Renderer extends DefaultTreeCellRenderer {
+    private static final class Renderer extends NavigationTreeRenderer {
 
         private javax.swing.Icon elementIcon(JclElement element) {
             return switch (element.getType()) {
@@ -260,20 +236,19 @@ final class OutlinePanel extends JPanel {
             };
         }
 
-        Renderer() {
-            putClientProperty("html.disable", Boolean.TRUE);
+        @Override
+        protected String text(Object item) {
+            return item instanceof JclElement element ? element.getDisplayText() : String.valueOf(item);
         }
 
         @Override
-        public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded,
-                                                      boolean leaf, int row, boolean focus) {
-            Object item = ((DefaultMutableTreeNode) value).getUserObject();
-            JLabel label = (JLabel) super.getTreeCellRendererComponent(tree, item instanceof JclElement element
-                    ? element.getDisplayText() : String.valueOf(item), selected, expanded, leaf, row, focus);
-            label.setIcon(item instanceof JclElement element ? elementIcon(element)
-                    : leaf ? null : NavigationTreeIcons.FOLDER);
-            label.setToolTipText(item instanceof JclElement element ? element.getTooltipText() : null);
-            return label;
+        protected javax.swing.Icon icon(Object item, boolean leaf, boolean expanded) {
+            return item instanceof JclElement element ? elementIcon(element) : leaf ? null : NavigationTreeIcons.FOLDER;
+        }
+
+        @Override
+        protected String tip(Object item) {
+            return item instanceof JclElement element ? element.getTooltipText() : null;
         }
     }
 }
