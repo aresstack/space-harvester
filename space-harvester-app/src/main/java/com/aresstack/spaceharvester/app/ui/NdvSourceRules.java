@@ -181,7 +181,7 @@ final class NdvSourceRules implements NdvSearchLink {
         SourceDraft draft = new SourceDraft(d.id(), d.type(), d.title(), d.baseUrl(), d.directory(), d.include(),
                 d.authType(), d.username(), d.secretVariable(), d.certificateType(), d.certificatePath(),
                 d.certificatePasswordVariable(), d.certificateAlias(), d.thumbprint(), d.trustBundle(), options,
-                d.baseUrlType(), d.showInExplorer(), d.includeInGlobalSearch());
+                d.baseUrlType(), d.showInExplorer(), d.includeInGlobalSearch(), d.color());
         return new SourceDraft.Editable(draft, editable.plaintextSecrets());
     }
 

@@ -750,7 +750,7 @@ public final class SourcesView implements View {
         return new SourceDraft(d.id(), d.type(), title, baseUrl, directory, d.include(), d.authType(), d.username(),
                 d.secretVariable(), d.certificateType(), d.certificatePath(), d.certificatePasswordVariable(),
                 d.certificateAlias(), d.thumbprint(), d.trustBundle(), d.extraOptions(), d.baseUrlType(),
-                d.showInExplorer(), d.includeInGlobalSearch());
+                d.showInExplorer(), d.includeInGlobalSearch(), d.color());
     }
 
     /**

@@ -6,6 +6,7 @@ import com.aresstack.spaceharvester.app.runtime.AppRuntime;
 import com.aresstack.spaceharvester.app.runtime.SearchMethods;
 import com.aresstack.spaceharvester.app.ui.controls.InfoPopup;
 import com.aresstack.spaceharvester.app.ui.controls.MarkedTextRenderer;
+import com.aresstack.spaceharvester.app.ui.controls.SourceTints;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 import com.aresstack.spaceharvester.application.query.progressive.NeighborLoader;
 import com.aresstack.spaceharvester.application.query.DocumentKind;
@@ -333,7 +334,17 @@ public final class SearchView implements View {
     private boolean more;
     /** Paketweit für Tests. */
     final HitsModel model = new HitsModel();
-    private final JTable table = Comic.table(new JTable(model));
+    private final JTable table = Comic.table(new JTable(model) {
+        /** Jede Quelle hinterlegt ihre Trefferzeilen dezent in ihrer Farbe (Angelo, 30.11.2026); die Auswahl bleibt. */
+        @Override
+        public java.awt.Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
+            java.awt.Component cell = super.prepareRenderer(renderer, row, column);
+            if (!isRowSelected(row)) {
+                cell.setBackground(hitBackground(convertRowIndexToModel(row), getBackground()));
+            }
+            return cell;
+        }
+    });
     /** Einzelheiten des Treffergrunds (R1). */
     private final InfoPopup reasons = new InfoPopup();
     /** Auszug mit der Marke des Treffergrunds vorn. */
@@ -848,6 +859,15 @@ public final class SearchView implements View {
                             + com.aresstack.spaceharvester.app.ui.controls.GroupStripe.WIDTH, 0, 0));
             return this;
         }
+    }
+
+    /** Der Hintergrund einer Trefferzeile: der Grund der Tabelle mit der Farbe der Quelle ({@link SourceTints}). */
+    private java.awt.Color hitBackground(int modelRow, java.awt.Color ground) {
+        if (modelRow < 0 || modelRow >= model.rows.size() || context.settings() == null) {
+            return ground;
+        }
+        return SourceTints.row(SourceTints.of(context.settings().sources(), model.rows.get(modelRow).sourceId()),
+                ground);
     }
 
     /** Ob die Maus auf der Marke des Treffergrunds steht; dasselbe Maß wie beim Zeichnen. */

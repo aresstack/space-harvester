@@ -459,9 +459,9 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
     }
 
     /**
-     * Die Quellen {@code current} mit den Anzeigenamen aus {@code next}, wenn sich beide nur darin unterscheiden: Der
-     * Name ist reine Anzeige, die Laufzeit übernimmt ihn ohne Neustart (Rechtsklick „Umbenennen“). Unterscheidet sich
-     * mehr, bleibt {@code current}, und der Vergleich in {@code AppRuntime.liveChange} verlangt einen Neustart.
+     * Die Quellen {@code current} mit den Anzeigenamen und Kennfarben aus {@code next}, wenn sich beide nur darin
+     * unterscheiden: Name und Farbe sind reine Anzeige, die Laufzeit übernimmt beides ohne Neustart (Rechtsklick
+     * „Umbenennen“, Farbe in der Quelle). Unterscheidet sich mehr, bleibt {@code current}, und der Vergleich in {@code AppRuntime.liveChange} verlangt einen Neustart.
      */
     static List<SourceEntry> retitled(List<SourceEntry> current, List<SourceEntry> next) {
         if (current.size() != next.size()) {
@@ -472,7 +472,7 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
             SourceEntry before = current.get(i);
             SourceEntry after = next.get(i);
             SourceEntry renamed = new SourceEntry(before.config().withTitle(after.config().title()),
-                    before.secretMissing(), before.secretVariable(), before.placeholderOptions());
+                    before.secretMissing(), before.secretVariable(), before.placeholderOptions(), after.color());
             if (!renamed.equals(after)) {
                 return current;
             }
@@ -588,13 +588,22 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
      * @param secretMissing  Passwort bzw. Token ist weder in der Datei noch in der Umgebung gesetzt; die App fragt es
      *                       für die Sitzung ab
      * @param secretVariable Name der Umgebungsvariable, die das Geheimnis liefern sollte, oder {@code null}
+     * @param color          eigene Kennfarbe der Quelle in der Trefferliste ({@code color}, {@code #RRGGBB}) oder
+     *                       {@code null} für die automatische Farbe ihrer Art ({@code ui.controls.SourceTints});
+     *                       reine Anzeige, nur die App liest sie
      */
     public record SourceEntry(SourceSettingsConfig config, boolean secretMissing, String secretVariable,
-                              Map<String, String> placeholderOptions) {
+                              Map<String, String> placeholderOptions, String color) {
 
         public SourceEntry {
             Objects.requireNonNull(config, "config");
             placeholderOptions = placeholderOptions == null ? Map.of() : Map.copyOf(placeholderOptions);
+            color = color == null || color.isBlank() ? null : color.strip();
+        }
+
+        public SourceEntry(SourceSettingsConfig config, boolean secretMissing, String secretVariable,
+                           Map<String, String> placeholderOptions) {
+            this(config, secretMissing, secretVariable, placeholderOptions, null);
         }
 
         public SourceEntry(SourceSettingsConfig config, boolean secretMissing, String secretVariable) {
