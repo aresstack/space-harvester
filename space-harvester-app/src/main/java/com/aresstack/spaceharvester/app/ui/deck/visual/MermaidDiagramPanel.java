@@ -492,8 +492,8 @@ public class MermaidDiagramPanel extends JPanel {
 
     /**
      * Markiert die Knoten mit diesen IDs wie Suchtreffer: der erste ist gewählt (sein Detail erscheint wie nach einem
-     * Klick), die übrigen hell hinterlegt; das Diagramm rollt zum ersten, ohne die Vergrößerung zu ändern, außer er
-     * läge außerhalb. Leer hebt die Markierung auf.
+     * Klick), die übrigen hell hinterlegt; das Diagramm zoomt auf den ersten, bis er lesbar ist, und rollt ihn in die
+     * Mitte. Leer hebt die Markierung auf.
      *
      * @return wie viele der Knoten es gibt
      */
@@ -526,12 +526,12 @@ public class MermaidDiagramPanel extends JPanel {
         selectedEdge = null;
         updateDetailArea();
         updateEditPanel();
-        if (isNodeVisibleInViewport(first)) {
-            panToNode(first);
-        } else {
-            zoomToNode(first);
-        }
+        // Immer heranzoomen (Angelo 30.11.2026): Nach dem Einpassen ist jeder Block im Bild, nur zu klein zum Lesen;
+        // bloß hinrollen ließe den Podcast bei 9 % stehen. zoomToNode vergrößert nur, verkleinert nie.
+        zoomToNode(first);
         imagePanel.repaint();
+        scheduleAutoRefreshCheck();
+        if (tiledMode) scheduleVisibleTileRefresh();
         if (nodeSelectionListener != null) nodeSelectionListener.onNodeSelected(first);
         return found.size();
     }
