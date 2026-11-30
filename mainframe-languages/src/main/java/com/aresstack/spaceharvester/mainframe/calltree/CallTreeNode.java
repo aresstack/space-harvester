@@ -43,7 +43,7 @@ public class CallTreeNode {
             sb.append("  Zeile ").append(lineNumber);
         }
         if (recursive) {
-            sb.append("  \uD83D\uDD04 (rekursiv)"); // 🔄
+            sb.append("  (rekursiv)");
         }
         return sb.toString();
     }

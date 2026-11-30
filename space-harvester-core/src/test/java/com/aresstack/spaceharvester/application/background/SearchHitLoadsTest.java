@@ -143,7 +143,7 @@ class SearchHitLoadsTest {
         eventually(() -> onlyGroup().orElseThrow().finished());
         JobStatus part = onlyGroup().orElseThrow().parts().getFirst();
         // Angelo 26.11.2026: verständlich auf Deutsch, ↻ angeboten, der Grund je Seite in Worten in der Diagnose.
-        assertThat(part.error().message()).contains("↻ lädt nur ihn erneut").doesNotContain("nächste Suche");
+        assertThat(part.error().message()).contains("„Erneut laden“ lädt nur ihn erneut").doesNotContain("nächste Suche");
         assertThat(jobs.events(part.id())).anySatisfy(event -> assertThat(event.message())
                 .contains("Quelle nicht erreichbar", "(UNAVAILABLE)"));
         assertThat(com.aresstack.spaceharvester.application.jobs.JobLifecycleState.of(part).actions())
