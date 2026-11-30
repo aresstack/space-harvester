@@ -745,6 +745,25 @@ public final class ActivitiesView implements View {
     record Note(String label, String text, boolean skipped) {
     }
 
+    /**
+     * Die Zeilen „Grund“: die Gründe des jüngsten Laufs ({@link #notes(List, Instant)}), höchstens
+     * {@link #FAILURES_SHOWN}. Zählt der Lauf mehr Fehlschläge, als Gründe vorliegen (aus einem früheren Lauf
+     * übernommen oder jenseits der Grenze der Diagnose nicht mehr aufgezeichnet), sagt eine Zeile das, statt fremde
+     * Gründe zu zeigen.
+     */
+    static List<String> failureLines(List<String> reasons, long failed) {
+        List<String> lines = new ArrayList<>(reasons.subList(0, Math.min(FAILURES_SHOWN, reasons.size())));
+        if (reasons.size() > FAILURES_SHOWN) {
+            lines.add("und " + (reasons.size() - FAILURES_SHOWN) + " weitere in der Diagnose");
+        }
+        long unexplained = failed - reasons.size();
+        if (unexplained > 0) {
+            lines.add(unexplained + (unexplained == 1 ? " weiterer" : " weitere")
+                    + " aus einem früheren Lauf oder ohne aufgezeichneten Grund, siehe Diagnose");
+        }
+        return lines;
+    }
+
     /** Zeile je Fehlschlag der KI-Aufbereitung (Angelo 30.11.2026), rot. */
     static final String FAILURE_LABEL = "Grund";
     /** Höchstens so viele Fehlschläge stehen einzeln in den Details, die übrigen als Zahl. */
@@ -770,11 +789,24 @@ public final class ActivitiesView implements View {
      * Regelphase. Den Text deutet die App nicht.
      */
     static List<Note> notes(List<JobEvent> events) {
+        return notes(events, null);
+    }
+
+    /**
+     * Wie {@link #notes(List)}; Fehlschläge der KI-Aufbereitung nur ab {@code since}, dem Start des jüngsten Laufs
+     * (Codex #1895: ↻ behält die Ereignisse früherer Läufe, deren Gründe gehörten sonst zum neuen Lauf).
+     *
+     * @param since Start des jüngsten Laufs oder {@code null} für alle
+     */
+    static List<Note> notes(List<JobEvent> events, Instant since) {
         java.util.Map<String, Note> notes = new java.util.LinkedHashMap<>();
         int failures = 0;
         for (JobEvent event : events) {
             if (com.aresstack.spaceharvester.application.enrichment.Enrichments.WORK_FAILED.equals(event.code())
                     && event.severity() == JobEvent.Severity.ERROR) {
+                if (since != null && event.at() != null && event.at().isBefore(since)) {
+                    continue;
+                }
                 // Angelo 30.11.2026: Bei „Fehlgeschlagen 3“ stand nirgends, warum. Jeder Fehlschlag der
                 // KI-Aufbereitung als eigene Zeile, mit Schritt, Seite und Grund.
                 notes.put(event.code() + "#" + failures++, new Note(FAILURE_LABEL, event.message(), false));
@@ -1163,15 +1195,8 @@ public final class ActivitiesView implements View {
                 facts.add(note.label(), note.text(), note.skipped() ? Comic.ORANGE : Comic.INK);
             }
         }
-        // Nur die Fehlschläge des jüngsten Laufs: so viele, wie er zählt, die neuesten (nach ↻ zählen frühere nicht).
-        List<Note> latest = failures.subList(Math.max(0, failures.size() - (int) Math.min(p.failed(),
-                failures.size())), failures.size());
-        for (Note note : latest.subList(0, Math.min(FAILURES_SHOWN, latest.size()))) {
-            facts.add(FAILURE_LABEL, note.text(), Comic.RED);
-        }
-        if (latest.size() > FAILURES_SHOWN) {
-            facts.add(FAILURE_LABEL, "und " + (latest.size() - FAILURES_SHOWN) + " weitere in der Diagnose",
-                    Comic.RED);
+        for (String line : failureLines(failures.stream().map(Note::text).toList(), p.failed())) {
+            facts.add(FAILURE_LABEL, line, Comic.RED);
         }
         facts.add("Auftrags-ID", status.id());
         outputShown = outputDirectory(status,
@@ -3162,8 +3187,10 @@ public final class ActivitiesView implements View {
         Object current = null;
         String currentPhase = null;
         boolean real = id != null && !synthetic(id);
+        Instant started = null;
         if (real) {
             JobStatus status = workspace.job(id);
+            started = status.startedAt();
             if (!status.state().terminal()) {
                 currentPhase = workspace.events(id).stream().map(JobEvent::phase)
                         .filter(Objects::nonNull).reduce((first, second) -> second).orElse(null);
@@ -3173,7 +3200,7 @@ public final class ActivitiesView implements View {
                 current = new ExportDetail(status, workspace.exportArtifact(id).orElse(null));
             }
         }
-        return new Object[] {jobs, current, currentPhase, notes(real ? workspace.events(id) : List.of())};
+        return new Object[] {jobs, current, currentPhase, notes(real ? workspace.events(id) : List.of(), started)};
     }
 
     private record ExportDetail(JobStatus status, ExportArtifact artifact) {
