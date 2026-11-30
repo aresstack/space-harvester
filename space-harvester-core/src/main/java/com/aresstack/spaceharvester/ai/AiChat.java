@@ -163,6 +163,10 @@ public interface AiChat {
             completed(text);
         }
 
+        /** Ein Stück der Gedanken des Modells ({@code reasoning}), getrennt von der Antwort; sonst ignoriert. */
+        default void reasoning(String text) {
+        }
+
         /** Das Modell wird gerade geladen (etwa bei Ollama); die Antwort kommt, sobald es läuft. */
         default void loading() {
         }
