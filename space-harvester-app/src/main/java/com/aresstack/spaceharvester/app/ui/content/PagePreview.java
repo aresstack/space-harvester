@@ -2,11 +2,8 @@ package com.aresstack.spaceharvester.app.ui.content;
 
 import com.aresstack.spaceharvester.app.runtime.AppRuntime;
 import com.aresstack.spaceharvester.app.ui.Background;
-import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Problems;
 
-import javax.swing.BorderFactory;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.util.Objects;
@@ -15,8 +12,9 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Die Vorschau einer Seite unter einer Trefferliste, wie im Mail-Postfach (Angelo 28.11.2026): oben der Titel,
- * darunter die Leseansicht der angeklickten Seite. Gezeigt wird der Stand aus dem Cache; nur wenn dort nichts liegt,
+ * Die Vorschau einer Seite unter einer Trefferliste, wie im Mail-Postfach (Angelo 28.11.2026): die Leseansicht der
+ * angeklickten Seite. Keine eigene Titelzeile darüber (Angelo 30.11.2026): der Titel steht schon im markierten Treffer,
+ * die Überschrift der Seite selbst zeigt die Leseansicht. Gezeigt wird der Stand aus dem Cache; nur wenn dort nichts liegt,
  * wird die Quelle gefragt, wie beim Öffnen der Seite. Gelesen wird im Hintergrund; ein neuer Klick überholt den
  * vorigen. Nur auf dem EDT.
  */
@@ -36,7 +34,6 @@ public final class PagePreview extends JPanel {
     }
 
     private final ReadingPane pane = new ReadingPane();
-    private final JLabel title = Comic.text(" ");
     private final Loader loader;
     Runner runner = Background::run;
     /** Zählt Anfragen; die Antwort einer überholten verfällt. */
@@ -51,9 +48,8 @@ public final class PagePreview extends JPanel {
         super(new BorderLayout());
         this.loader = Objects.requireNonNull(loader, "loader");
         setOpaque(false);
-        title.setFont(Comic.semiBold(14f));
-        title.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
-        add(title, BorderLayout.NORTH);
+        // Die Seite beginnt direkt am Trenner über der Vorschau.
+        pane.compact();
         add(pane, BorderLayout.CENTER);
         clear();
     }
@@ -71,15 +67,13 @@ public final class PagePreview extends JPanel {
     }
 
     /** Zeigt die Seite; dieselbe Seite noch einmal lädt nicht neu. */
-    public void show(String sourceId, String pageId, String pageTitle) {
+    public void show(String sourceId, String pageId) {
         String key = sourceId + "\u0000" + pageId;
         if (key.equals(shown)) {
             return;
         }
         shown = key;
         int mine = ++request;
-        title.setText(pageTitle == null || pageTitle.isBlank() ? " " : pageTitle);
-        title.setToolTipText(pageTitle);
         pane.loading();
         runner.run(() -> loader.load(sourceId, pageId), prepared -> {
             if (mine == request) {
@@ -97,14 +91,12 @@ public final class PagePreview extends JPanel {
     public void clear() {
         request++;
         shown = null;
-        title.setText(" ");
-        title.setToolTipText(null);
         pane.clear(EMPTY);
     }
 
-    /** Der gezeigte Titel. */
-    public String titleText() {
-        return title.getText();
+    /** Für Tests: Quelle und Seite der gezeigten Seite, getrennt durch {@code \u0000}; leer gibt {@code null}. */
+    public String shownKey() {
+        return shown;
     }
 
     ReadingPane pane() {
