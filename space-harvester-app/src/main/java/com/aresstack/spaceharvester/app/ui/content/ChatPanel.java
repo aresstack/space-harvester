@@ -3526,6 +3526,13 @@ public final class ChatPanel extends JPanel {
         }
 
         @Override
+        public void searching(int finished, int total) {
+            if (!detached && card != null) {
+                card.searching(finished, total);
+            }
+        }
+
+        @Override
         public void delta(String delta) {
             // Die Antwort schreibt: Die Gedankenblase platzt mit ihrer Bilanz, danach erscheint die Antwort (wie im EAC).
             burst(false);

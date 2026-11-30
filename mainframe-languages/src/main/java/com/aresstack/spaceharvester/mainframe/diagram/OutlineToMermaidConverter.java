@@ -85,25 +85,22 @@ public final class OutlineToMermaidConverter {
      */
     public enum DiagramType {
         /** Flowchart showing structural hierarchy (JOB→STEP→DD, Divisions, Subroutines). */
-        STRUCTURE("\uD83C\uDFD7", "Struktur"),   // 🏗
+        STRUCTURE("Struktur"),
         /** Flowchart focusing on control flow: branches, loops, and external calls. */
-        FLOWCHART("\uD83D\uDD00", "Ablauf"),       // 🔀
+        FLOWCHART("Ablauf"),
         /** Sequence diagram showing execution / call flow. */
-        SEQUENCE("\u21C4", "Sequenz"),              // ⇄
+        SEQUENCE("Sequenz"),
         /** Mind-map for quick bird's-eye overview. */
-        MINDMAP("\uD83E\uDDE0", "Mindmap"),        // 🧠
+        MINDMAP("Mindmap"),
         /** ER diagram for DDM / database schema visualisation. */
-        ER_DIAGRAM("\uD83D\uDDC4", "ER-Diagramm"); // 🗄
+        ER_DIAGRAM("ER-Diagramm");
 
-        private final String icon;
         private final String label;
 
-        DiagramType(String icon, String label) {
-            this.icon = icon;
+        DiagramType(String label) {
             this.label = label;
         }
 
-        public String getIcon() { return icon; }
         public String getLabel() { return label; }
     }
 
@@ -338,6 +335,11 @@ public final class OutlineToMermaidConverter {
     }
 
     /** Check if a name is a known system function. */
+    /** Vor Systemfunktionen im Knotentext: Text statt Emoji, denn Emoji fehlen den Windows-Schriften (Tofu). */
+    private static final String SYSFUNC_PREFIX = "SF ";
+    /** Hinter rekursiven Aufrufen im Knotentext. */
+    private static final String RECURSIVE_SUFFIX = " \u2013 rekursiv";
+
     private static boolean isSysFunc(String name, Set<String> sysFuncs) {
         return name != null && sysFuncs.contains(name.toUpperCase());
     }
@@ -974,7 +976,7 @@ public final class OutlineToMermaidConverter {
 
             // System function note
             if (isSysFunc(pgm, sysFuncs)) {
-                sb.append("    Note right of ").append(safe).append(": \uD83D\uDCD6 Systemfunktion\n");
+                sb.append("    Note right of ").append(safe).append(": Systemfunktion\n");
             }
 
             // DD statements as notes
@@ -1086,7 +1088,7 @@ public final class OutlineToMermaidConverter {
                 String proc = step.getParameter("PROC");
                 String target = pgm != null ? pgm : proc;
                 if (target != null && seen.add(target.toUpperCase())) {
-                    String lbl = isSysFunc(target, sysFuncs) ? "\uD83C\uDFE2 " + escMm(target) : escMm(target);
+                    String lbl = isSysFunc(target, sysFuncs) ? SYSFUNC_PREFIX + escMm(target) : escMm(target);
                     sb.append("    ").append(lbl).append("\n");
                 }
             }
@@ -1118,7 +1120,7 @@ public final class OutlineToMermaidConverter {
                 if (e.getType() == JclElementType.CALL_STMT) {
                     String target = e.getParameter("TARGET");
                     if (target != null && seen.add(target.toUpperCase())) {
-                        String lbl = isSysFunc(target, sysFuncs) ? "\uD83C\uDFE2 " + escMm(target) : escMm(target);
+                        String lbl = isSysFunc(target, sysFuncs) ? SYSFUNC_PREFIX + escMm(target) : escMm(target);
                         sb.append("    ").append(lbl).append("\n");
                     }
                 }
@@ -1153,7 +1155,7 @@ public final class OutlineToMermaidConverter {
                 String target = call.getParameter("TARGET");
                 if (target == null) target = call.getName();
                 if (target != null && seen.add(target.toUpperCase())) {
-                    String lbl = isSysFunc(target, sysFuncs) ? "\uD83C\uDFE2 " + escMm(target) : escMm(target);
+                    String lbl = isSysFunc(target, sysFuncs) ? SYSFUNC_PREFIX + escMm(target) : escMm(target);
                     sb.append("    ").append(lbl).append("\n");
                 }
             }
@@ -1187,10 +1189,10 @@ public final class OutlineToMermaidConverter {
             String label = escMm(name);
             // Prefix system functions with 🏢
             if (isSysFunc(name, sysFuncs)) {
-                label = "\uD83C\uDFE2 " + label;
+                label = SYSFUNC_PREFIX + label;
             }
             if (child.isRecursive()) {
-                label = label + " \uD83D\uDD04"; // 🔄
+                label = label + RECURSIVE_SUFFIX;
             }
             sb.append(indent).append(label).append("\n");
 
@@ -1531,7 +1533,7 @@ public final class OutlineToMermaidConverter {
             String stepId = safeId("STEP_" + label, usedIds);
             sb.append("    ").append(stepId).append("[\"").append(esc(label));
             if (!detail.isEmpty()) sb.append("\\n").append(esc(detail));
-            if (ddCount > 0) sb.append("\\n\uD83D\uDCC1 ").append(ddCount).append(" DD");
+            if (ddCount > 0) sb.append("\\n").append(ddCount).append(" DD");
             sb.append("\"]\n");
             if (isSysFunc(pgm, sysFuncs)) styleSysFunc(sb, stepId);
             if (prevId != null) sb.append("    ").append(prevId).append(" --> ").append(stepId).append("\n");
@@ -1677,7 +1679,7 @@ public final class OutlineToMermaidConverter {
             Map<String, Integer> performFreq = analyzePerformFrequency(all);
             Set<String> frequentTargets = findFrequentTargets(performFreq, FREQ_THRESHOLD);
             if (!frequentTargets.isEmpty()) {
-                StringBuilder perfLabel = new StringBuilder("\uD83D\uDCE6 H\u00E4ufige PERFORMs\\n");
+                StringBuilder perfLabel = new StringBuilder("H\u00E4ufige PERFORMs\\n");
                 int i = 0;
                 for (String ft : frequentTargets) {
                     if (i > 0) perfLabel.append("\\n");
@@ -2042,7 +2044,6 @@ public final class OutlineToMermaidConverter {
 
         // Build label
         StringBuilder label = new StringBuilder();
-        label.append("\uD83D\uDCE6 "); // 📦
         if (codeOnly) {
             int count = to - from + 1;
             label.append(count).append(count == 1 ? " Zeile" : " Zeilen");
@@ -2157,7 +2158,7 @@ public final class OutlineToMermaidConverter {
                 sb.append(ft).append(" \u00D7").append(cnt != null ? cnt : "?");
                 first = false;
             }
-            sb.append(") — in \u201E\uD83D\uDCE6\u201C-Bl\u00F6cken zusammengefasst\n");
+            sb.append(") — in Bl\u00F6cken zusammengefasst\n");
         }
 
         String prevId = startId;
@@ -2362,7 +2363,7 @@ public final class OutlineToMermaidConverter {
 
     private static void appendCaller(StringBuilder sb, com.aresstack.spaceharvester.mainframe.dependency.CallNode node,
                                      int indent, int depth) {
-        sb.append(spaces(indent)).append(escMm(callerName(node))).append(node.recursive() ? " \uD83D\uDD04" : "")
+        sb.append(spaces(indent)).append(escMm(callerName(node))).append(node.recursive() ? RECURSIVE_SUFFIX : "")
                 .append('\n');
         if (depth <= 0 || node.recursive()) return;
         java.util.Set<String> seen = new java.util.HashSet<>();

@@ -38,6 +38,9 @@ final class KnowledgeCard {
     private List<String> sources = List.of();
     private int done;
     private int total;
+    /** Die laufende Suche in den Wissensquellen: fertige von allen Suchanfragen; 0 von 0 ohne laufende Suche. */
+    private int searchDone;
+    private int searchTotal;
     private boolean finished;
 
     /**
@@ -122,6 +125,17 @@ final class KnowledgeCard {
         update();
     }
 
+    /**
+     * Stand der laufenden Suche in den Wissensquellen (Angelo 30.11.2026: der Balken stand während der Suche still):
+     * Solange sie läuft, zeigt der Balken ihre fertigen von allen Suchanfragen, danach wieder die Seiten.
+     * {@code total == 0}: die Suche ist fertig.
+     */
+    void searching(int finished, int total) {
+        searchTotal = Math.max(0, total);
+        searchDone = Math.max(0, Math.min(finished, searchTotal));
+        update();
+    }
+
     /** Die Antwort schreibt (oder der Turn endet): Die Blase platzt mit der Bilanz. */
     void finish(boolean cancelled) {
         finish(cancelled, null);
@@ -184,7 +198,9 @@ final class KnowledgeCard {
             text.append(text.isEmpty() ? "" : "\n").append(Texts.count(released, "Seite", "Seiten"))
                     .append(" für KI freigegeben");
         }
-        if (total > 0) {
+        if (searchTotal > 0) {
+            text.append(" [[bar:").append(searchDone).append('/').append(searchTotal).append("]]");
+        } else if (total > 0) {
             text.append(" [[bar:").append(done).append('/').append(total).append("]]");
         }
         return text.toString();

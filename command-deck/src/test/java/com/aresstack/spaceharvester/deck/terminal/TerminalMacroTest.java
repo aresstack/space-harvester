@@ -23,11 +23,11 @@ class TerminalMacroTest {
                 TerminalMacro.Step.aid(AidKey.ENTER), TerminalMacro.Step.aid(AidKey.PF3),
                 TerminalMacro.Step.text("x"));
         assertThat(macro.steps()).extracting(TerminalMacro.Step::display)
-                .containsExactly("\"hallo\"", "⏎ Enter", "F3", "\"x\"");
+                .containsExactly("\"hallo\"", "Enter", "F3", "\"x\"");
         macro.clear();
         assertThat(macro.steps()).isEmpty();
         macro.aid(AidKey.CLEAR);
-        assertThat(macro.steps()).extracting(TerminalMacro.Step::display).containsExactly("⌧ Clear");
+        assertThat(macro.steps()).extracting(TerminalMacro.Step::display).containsExactly("Clear");
         macro.clear();
         macro.typed("A");
         macro.tab();

@@ -692,6 +692,7 @@ public class MermaidDiagramPanel extends JPanel {
      */
     public void setWaitingNodes(java.util.Collection<String> ids) {
         waitingNodes = ids == null ? java.util.Set.of() : java.util.Set.copyOf(ids);
+        updateHourglassTimer();
         imagePanel.repaint();
     }
 
@@ -756,6 +757,7 @@ public class MermaidDiagramPanel extends JPanel {
         Graphics2D g = (Graphics2D) g2.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setColor(AppColors.of("app.MermaidDiagramPanel.mutedText"));
+        double phase = hourglassPhase();
         for (DiagramNode node : diagram.getNodes()) {
             if (node instanceof SequenceFragment || !waiting.contains(node.getId())) {
                 continue;
@@ -775,7 +777,7 @@ public class MermaidDiagramPanel extends JPanel {
             int x = (int) Math.round(r.getCenterX() + width / 2 + size / 3.0);
             int y = (int) Math.round(rowCenter - size / 2.0);
             g.translate(x, y);
-            paintHourglass(g, size);
+            paintHourglass(g, size, phase);
             g.translate(-x, -y);
         }
         g.dispose();
@@ -813,28 +815,113 @@ public class MermaidDiagramPanel extends JPanel {
         return List.of(m.group(1).split("\\\\n", -1));
     }
 
-    /** Eine Sanduhr im Quadrat {@code size}: zwei Dreiecke zwischen zwei Querbalken, oben noch Sand. */
+    /** Eine ganze Umdrehung der Sanduhr: erst rieselt der Sand, dann kippt sie. */
+    static final int HOURGLASS_PERIOD_MS = 2400;
+    /** Abstand zweier Bilder der Sanduhr. */
+    private static final int HOURGLASS_FRAME_MS = 60;
+    /** Anteil der Umdrehung, in dem der Sand rieselt; im Rest kippt die Sanduhr um 180 Grad. */
+    private static final double HOURGLASS_FALL_SHARE = 0.78;
+    /** Wie hoch der Sandhaufen unten höchstens wird (Anteil der Kammerhöhe). */
+    private static final double HOURGLASS_HEAP_SHARE = 0.9;
+
+    /** Lässt die Sanduhr laufen, solange Knoten warten. */
+    private Timer hourglassTimer;
+
+    private void updateHourglassTimer() {
+        if (waitingNodes.isEmpty()) {
+            if (hourglassTimer != null) {
+                hourglassTimer.stop();
+                hourglassTimer = null;
+            }
+            return;
+        }
+        if (hourglassTimer == null) {
+            hourglassTimer = new Timer(HOURGLASS_FRAME_MS, e -> {
+                if (waitingNodes.isEmpty()) {
+                    updateHourglassTimer();
+                } else if (imagePanel.isShowing()) {
+                    imagePanel.repaint();
+                }
+            });
+            hourglassTimer.start();
+        }
+    }
+
+    /** Läuft die Sanduhr gerade (für Tests). */
+    boolean hourglassRunning() {
+        return hourglassTimer != null && hourglassTimer.isRunning();
+    }
+
+    @Override
+    public void removeNotify() {
+        if (hourglassTimer != null) {
+            hourglassTimer.stop();
+            hourglassTimer = null;
+        }
+        super.removeNotify();
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        updateHourglassTimer();
+    }
+
+    /** Wo die Sanduhr in ihrer Umdrehung steht, 0 bis unter 1, nach der Uhr (alle Sanduhren im Takt). */
+    private static double hourglassPhase() {
+        return (System.currentTimeMillis() % HOURGLASS_PERIOD_MS) / (double) HOURGLASS_PERIOD_MS;
+    }
+
+    /** Eine Sanduhr im Quadrat {@code size}, Anfangsstellung (oben voller Sand). */
     static void paintHourglass(Graphics2D g, int size) {
+        paintHourglass(g, size, 0);
+    }
+
+    /**
+     * Die klassische Sanduhr (eigene Zeichnung): Querbalken oben und unten, zwei Glaskammern, die sich in einem
+     * Hals treffen. Im ersten Teil von {@code phase} (0 bis 1) rieselt der Sand von oben nach unten und ein dünner
+     * Faden fällt durch den Hals; im Rest kippt die Sanduhr um 180 Grad, dann fängt sie von vorn an.
+     */
+    static void paintHourglass(Graphics2D g, int size, double phase) {
         float s = size;
         float bar = Math.max(1f, s / 8f);
-        java.awt.geom.Path2D.Float glass = new java.awt.geom.Path2D.Float();
-        glass.moveTo(s * 0.2f, bar);
-        glass.lineTo(s * 0.8f, bar);
-        glass.lineTo(s * 0.5f, s * 0.5f);
-        glass.lineTo(s * 0.8f, s - bar);
-        glass.lineTo(s * 0.2f, s - bar);
-        glass.lineTo(s * 0.5f, s * 0.5f);
-        glass.closePath();
-        g.setStroke(new BasicStroke(bar, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.draw(glass);
-        g.draw(new java.awt.geom.Line2D.Float(s * 0.1f, bar / 2f, s * 0.9f, bar / 2f));
-        g.draw(new java.awt.geom.Line2D.Float(s * 0.1f, s - bar / 2f, s * 0.9f, s - bar / 2f));
-        java.awt.geom.Path2D.Float sand = new java.awt.geom.Path2D.Float();
-        sand.moveTo(s * 0.32f, s * 0.22f);
-        sand.lineTo(s * 0.68f, s * 0.22f);
-        sand.lineTo(s * 0.5f, s * 0.45f);
-        sand.closePath();
-        g.fill(sand);
+        double fall = Math.min(1d, phase / HOURGLASS_FALL_SHARE);
+        double turn = phase <= HOURGLASS_FALL_SHARE ? 0 : (phase - HOURGLASS_FALL_SHARE) / (1 - HOURGLASS_FALL_SHARE);
+        Graphics2D h = (Graphics2D) g.create();
+        h.rotate(Math.PI * turn, s / 2d, s / 2d);
+        java.awt.geom.Path2D.Float top = new java.awt.geom.Path2D.Float();
+        top.moveTo(s * 0.2f, bar);
+        top.lineTo(s * 0.8f, bar);
+        top.lineTo(s * 0.5f, s * 0.5f);
+        top.closePath();
+        java.awt.geom.Path2D.Float bottom = new java.awt.geom.Path2D.Float();
+        bottom.moveTo(s * 0.5f, s * 0.5f);
+        bottom.lineTo(s * 0.8f, s - bar);
+        bottom.lineTo(s * 0.2f, s - bar);
+        bottom.closePath();
+        float chamber = s * 0.5f - bar;
+        // Sand oben: sinkt mit dem Rieseln; unten: wächst zu einem Haufen
+        float topLevel = bar + chamber * (float) fall;
+        Graphics2D sand = (Graphics2D) h.create();
+        sand.clip(top);
+        sand.fill(new java.awt.geom.Rectangle2D.Float(0, topLevel, s, s));
+        sand.dispose();
+        sand = (Graphics2D) h.create();
+        sand.clip(bottom);
+        float heap = chamber * (float) (fall * HOURGLASS_HEAP_SHARE);
+        sand.fill(new java.awt.geom.Rectangle2D.Float(0, s - bar - heap, s, heap + bar));
+        sand.dispose();
+        h.setStroke(new BasicStroke(Math.max(1f, bar / 2f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        if (fall > 0 && fall < 1) {
+            h.draw(new java.awt.geom.Line2D.Float(s * 0.5f, s * 0.5f, s * 0.5f, s - bar - heap));
+        }
+        h.setStroke(new BasicStroke(Math.max(1f, bar * 0.6f), BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
+        h.draw(top);
+        h.draw(bottom);
+        h.setStroke(new BasicStroke(bar, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+        h.draw(new java.awt.geom.Line2D.Float(s * 0.1f, bar / 2f, s * 0.9f, bar / 2f));
+        h.draw(new java.awt.geom.Line2D.Float(s * 0.1f, s - bar / 2f, s * 0.9f, s - bar / 2f));
+        h.dispose();
     }
 
     /** Wird nach jedem gelungenen Zeichnen gerufen (auf dem EDT); {@code null} = niemand. */
@@ -1247,8 +1334,11 @@ public class MermaidDiagramPanel extends JPanel {
 
             @Override
             protected void done() {
-                if (generation != renderGeneration || tiledMode) {
-                    return; // inzwischen ein anderes Diagramm
+                // Inzwischen ein anderes Diagramm oder eine neue Fassung: Startete das Neu-Rastern erst, während die
+                // neue Fassung schon gerendert wurde (Strg+Rad kurz vorher), trägt es dieselbe Generation, rastert aber
+                // noch das alte SVG; es überschriebe Bild und Maßstab der neuen Fassung.
+                if (generation != renderGeneration || tiledMode || !currentSvg.equals(svg)) {
+                    return;
                 }
                 try {
                     BufferedImage newImage = get();

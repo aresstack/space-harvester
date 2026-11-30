@@ -84,6 +84,20 @@ public class PageFreshness {
 
     private static final ExecutorService CHECKS = Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("page-freshness-", 0).factory());
+    /**
+     * Für Aufrufer auf einem Plattform-Thread, etwa das Öffnen einer Seite aus der Oberfläche (Angelo 30.11.2026): Die
+     * Prüfung läuft dann ebenfalls auf einem Plattform-Thread. Auf einem virtuellen wartete sie auf einen freien
+     * Träger-Thread, und unter Java 21 belegen Hintergrundaufträge und Suche, die an {@code synchronized} warten, die
+     * Träger; die Prüfung begänne erst nach ihnen und liefe in die Frist. Hintergrundarbeit (selbst virtuell) bleibt
+     * auf virtuellen Threads.
+     */
+    private static final ExecutorService FOREGROUND_CHECKS = Executors.newThreadPerTaskExecutor(
+            Thread.ofPlatform().daemon().name("page-freshness-ui-", 0).factory());
+
+    /** Der Executor für eine Prüfung aus dem aktuellen Thread: virtuell für virtuelle Aufrufer, sonst Plattform. */
+    static ExecutorService checksFor(Thread caller) {
+        return caller.isVirtual() ? CHECKS : FOREGROUND_CHECKS;
+    }
 
     private final SourceQueries queries;
     private final PageContentFetcher fetcher;
@@ -149,9 +163,9 @@ public class PageFreshness {
         if (!available()) {
             throw new SyncUnavailableException("Kein Inhaltsabruf angebunden");
         }
-        // Eigener virtueller Thread, damit der Request-Thread nach der Frist zurückkehrt, auch wenn ein Abruf
+        // Eigener Thread, damit der Request-Thread nach der Frist zurückkehrt, auch wenn ein Abruf
         // Unterbrechungen ignoriert; der abgebrochene Abruf endet dann mit den Zeitgrenzen der Quelle.
-        Future<Refreshed> check = CHECKS.submit(() -> checkNow(sourceId, pageId, cachedHeader, cachedSnapshot,
+        Future<Refreshed> check = checksFor(Thread.currentThread()).submit(() -> checkNow(sourceId, pageId, cachedHeader, cachedSnapshot,
                 permitted));
         // Eine zu große Datei braucht für ihren Textauszug das ganze Original: dafür die eigene, längere Frist.
         Duration deadline = fetcher.mayExtractLocalOriginal(sourceId)

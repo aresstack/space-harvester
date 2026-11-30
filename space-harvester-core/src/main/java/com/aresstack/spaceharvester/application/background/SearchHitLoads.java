@@ -514,7 +514,7 @@ public final class SearchHitLoads implements AutoCloseable {
             if (failures > 0) {
                 done.completeExceptionally(new JobFailedException(PAGES_MISSING, failures
                         + (failures == 1 ? " Suchtreffer ließ" : " Suchtreffer ließen")
-                        + " sich auch nach den Wiederholungen nicht laden. ↻ lädt nur "
+                        + " sich auch nach den Wiederholungen nicht laden. „Erneut laden“ lädt nur "
                         + (failures == 1 ? "ihn" : "diese") + " erneut; die Gründe stehen unter „Fehler diagnostizieren“"));
             } else {
                 done.complete(null);
