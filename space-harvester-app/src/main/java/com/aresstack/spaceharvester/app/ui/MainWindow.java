@@ -568,6 +568,7 @@ public final class MainWindow implements AppContext.Navigator {
         ComicTheme.installMenuDefaults(Comic.PALETTE);
         JFrame frame = new JFrame("Space Harvester");
         frame.setUndecorated(true);
+        ApplicationIcons.ensureOnEveryWindow();
         ApplicationIcons.apply(frame);
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         JPanel surface = content(() -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING)),
