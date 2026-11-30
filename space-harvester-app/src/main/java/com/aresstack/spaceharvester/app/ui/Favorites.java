@@ -462,6 +462,27 @@ public final class Favorites {
         return createdId;
     }
 
+    /** Position des Knotens {@code id} in seinem Ordner (bzw. der obersten Ebene); {@code -1}, wenn unbekannt. */
+    public synchronized int positionOf(String id) {
+        return positionOf(load(), id);
+    }
+
+    private static int positionOf(List<Node> nodes, String id) {
+        for (int index = 0; index < nodes.size(); index++) {
+            Node node = nodes.get(index);
+            if (node.id.equals(id)) {
+                return index;
+            }
+            if (node.isFolder()) {
+                int inner = positionOf(node.children, id);
+                if (inner >= 0) {
+                    return inner;
+                }
+            }
+        }
+        return -1;
+    }
+
     /** Entfernt einen Favoriten bzw. einen Ordner samt Inhalt (die Rückfrage stellt die Oberfläche). */
     public boolean remove(String id) {
         synchronized (this) {

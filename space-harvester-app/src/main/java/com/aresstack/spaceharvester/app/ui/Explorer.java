@@ -3285,8 +3285,12 @@ public final class Explorer {
             return;
         }
         withFavorite(items.get(0), favorite -> {
-            context.favorites().place(favorite, folderId, index);
-            dropFavorites(items.subList(1, items.size()), folderId, index < 0 ? index : index + 1);
+            String id = context.favorites().place(favorite, folderId, index);
+            // Weiter direkt hinter dem eben abgelegten: Ein schon vorhandener Favorit kann aus demselben Ordner
+            // gewandert sein, dann stimmt „index + 1“ nicht mehr.
+            int at = id == null ? -1 : context.favorites().positionOf(id);
+            int next = index < 0 ? index : at >= 0 ? at + 1 : index + 1;
+            dropFavorites(items.subList(1, items.size()), folderId, next);
         });
     }
 

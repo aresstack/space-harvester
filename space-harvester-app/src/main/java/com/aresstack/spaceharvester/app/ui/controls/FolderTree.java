@@ -702,9 +702,17 @@ public final class FolderTree<T> {
         private void renameArmed() {
             TreePath path = armed;
             armed = null;
-            if (path != null && !isEditing() && getSelectionCount() == 1 && isPathSelected(path)) {
+            if (path != null && !isEditing() && getSelectionCount() == 1 && isPathSelected(path)
+                    && !typingElsewhere()) {
                 edit(path, null);
             }
+        }
+
+        /** Ob der Nutzer inzwischen in ein Eingabefeld außerhalb des Baums gewechselt ist (dann nicht umbenennen). */
+        private boolean typingElsewhere() {
+            java.awt.Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+            return owner instanceof javax.swing.text.JTextComponent text && text.isEditable()
+                    && !SwingUtilities.isDescendingFrom(owner, this);
         }
 
         @Override
