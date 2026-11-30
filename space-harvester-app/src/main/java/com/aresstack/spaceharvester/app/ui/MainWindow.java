@@ -222,6 +222,13 @@ public final class MainWindow implements AppContext.Navigator {
     private final FindBar findBar;
     /** Platz der Zeitleiste über der Suchleiste ({@code TimelineEvent}). */
     private final JPanel timelineSlot = new JPanel(new BorderLayout());
+    /**
+     * Platz der Zeitleiste in den anderen Perspektiven, unten an ihrer Arbeitsfläche (Angelo 30.11.2026: der
+     * Diagramm-Podcast im Command Deck zeigt dieselbe Zeitleiste wie die Podcasts im Space Harvester).
+     */
+    private final java.util.Map<String, JPanel> perspectiveTimelines = new java.util.HashMap<>();
+    /** Welcher Perspektive eine Zeitleiste gehört (je Player eine, solange es ihn gibt). */
+    private final java.util.Map<javax.swing.JComponent, String> timelineOwners = new java.util.WeakHashMap<>();
     /** Platz einer Fläche über dem Inhaltsbereich ({@code ContentOverlayEvent}); sichtbar nur unter „Inhalte“. */
     private final JPanel overlaySlot = new JPanel(new BorderLayout());
     private AppContext.Section current = AppContext.Section.CONTENT;
@@ -818,7 +825,7 @@ public final class MainWindow implements AppContext.Navigator {
                 context::dataDirectory).perspective());
         perspectives.add(Perspectives.missionControl());
         for (Perspective perspective : perspectives.all()) {
-            stage.add(perspective.workspace(), perspective.id());
+            stage.add(withTimeline(perspective), perspective.id());
             if (perspective.status() != null) {
                 // Der Stand der Perspektive steht in derselben Statuszeile wie der der Harvester-Bereiche.
                 perspective.status().setOpaque(false);
@@ -2639,30 +2646,88 @@ public final class MainWindow implements AppContext.Navigator {
                 ? (JComponent) overlaySlot.getComponent(0) : null;
     }
 
-    /** Zeigt die Zeitleiste einer Ansicht über der Suchleiste, ohne den Trenner, oder nimmt sie wieder weg. */
+    /**
+     * Die Arbeitsfläche einer Perspektive für die Bühne. Der Space Harvester hat seinen Platz für die Zeitleiste über
+     * der Suchleiste; die anderen bekommen ihn unten an der Arbeitsfläche.
+     */
+    private JComponent withTimeline(Perspective perspective) {
+        if (Perspectives.HARVESTER.equals(perspective.id())) {
+            return perspective.workspace();
+        }
+        JPanel slot = new JPanel(new BorderLayout());
+        slot.setOpaque(false);
+        slot.setVisible(false);
+        perspectiveTimelines.put(perspective.id(), slot);
+        JPanel holder = new JPanel(new BorderLayout());
+        holder.setOpaque(false);
+        holder.putClientProperty(TIMELINE_HOLDER, perspective.workspace());
+        holder.add(perspective.workspace(), BorderLayout.CENTER);
+        holder.add(slot, BorderLayout.SOUTH);
+        return holder;
+    }
+
+    private static final String TIMELINE_HOLDER = "spaceharvester.timelineHolder";
+
+    /** Die Arbeitsfläche in einer Karte der Bühne (ohne den Rahmen mit dem Platz der Zeitleiste). */
+    static java.awt.Component workspaceIn(java.awt.Component card) {
+        return card instanceof JComponent holder && holder.getClientProperty(TIMELINE_HOLDER)
+                instanceof java.awt.Component workspace ? workspace : card;
+    }
+
+    /**
+     * Zeigt die Zeitleiste einer Ansicht in der Perspektive, in der sie gestartet wurde (im Space Harvester über der
+     * Suchleiste, ohne den Trenner), oder nimmt sie wieder weg.
+     */
     private void timeline(com.aresstack.spaceharvester.app.event.TimelineEvent event) {
         Runnable apply = () -> {
             javax.swing.JComponent timeline = event.getPayload().timeline();
-            boolean current = timelineSlot.getComponentCount() == 1 && timelineSlot.getComponent(0) == timeline;
+            java.util.List<JPanel> slots = new java.util.ArrayList<>(perspectiveTimelines.values());
+            slots.add(timelineSlot);
             if (event.getPayload().show()) {
-                timelineSlot.removeAll();
+                // Die Zeitleiste gehört der Perspektive, in der sie zum ersten Mal erschien (dort wurde Play
+                // gedrückt); ein späteres Zeigen (etwa nach dem Neu-Erzeugen) geht wieder dorthin.
+                String owner = timelineOwners.computeIfAbsent(timeline, any -> {
+                    Perspective shown = perspectives == null ? null : perspectives.current();
+                    return shown == null ? Perspectives.HARVESTER : shown.id();
+                });
+                JPanel target = perspectiveTimelines.getOrDefault(owner, timelineSlot);
+                for (JPanel slot : slots) {
+                    if (slot != target && timeline.getParent() == slot) {
+                        empty(slot);
+                    }
+                }
+                target.removeAll();
                 timeline.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Comic.LINE));
-                timelineSlot.add(timeline, BorderLayout.CENTER);
-                timelineSlot.setVisible(true);
-                findBar.line(false);
-            } else if (current) {
-                timelineSlot.removeAll();
-                timelineSlot.setVisible(false);
-                findBar.line(true);
+                target.add(timeline, BorderLayout.CENTER);
+                target.setVisible(true);
+                if (target == timelineSlot) {
+                    findBar.line(false);
+                }
+                target.revalidate();
+                target.repaint();
+            } else {
+                for (JPanel slot : slots) {
+                    if (slot.getComponentCount() == 1 && slot.getComponent(0) == timeline) {
+                        empty(slot);
+                    }
+                }
             }
-            timelineSlot.revalidate();
-            timelineSlot.repaint();
         };
         if (javax.swing.SwingUtilities.isEventDispatchThread()) {
             apply.run();
         } else {
             javax.swing.SwingUtilities.invokeLater(apply);
         }
+    }
+
+    private void empty(JPanel slot) {
+        slot.removeAll();
+        slot.setVisible(false);
+        if (slot == timelineSlot) {
+            findBar.line(true);
+        }
+        slot.revalidate();
+        slot.repaint();
     }
 
     /** Die Zeitleiste über der Suchleiste, falls eine steht (für Tests). */

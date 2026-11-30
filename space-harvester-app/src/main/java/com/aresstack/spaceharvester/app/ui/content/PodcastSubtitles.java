@@ -58,6 +58,66 @@ final class PodcastSubtitles {
                 (millis - start) / (double) span);
     }
 
+    /**
+     * Der Beitrag an {@code millis} im Abschnitt der Länge {@code length}, {@code null} ohne Beiträge: mit gemessenen
+     * Startzeiten genau, sonst nach der Textlänge geschätzt (Diagramm-Podcast: der Beitrag sagt, welche Zeilen er
+     * erklärt).
+     */
+    static Podcast.Line lineAt(List<Podcast.Line> lines, long millis, long length) {
+        List<Podcast.Line> spoken = lines.stream().filter(line -> !line.text().isBlank()).toList();
+        if (spoken.isEmpty()) {
+            return null;
+        }
+        boolean measured = spoken.stream().allMatch(line -> line.startMillis() >= 0);
+        for (int i = 1; measured && i < spoken.size(); i++) {
+            measured = spoken.get(i).startMillis() > spoken.get(i - 1).startMillis();
+        }
+        if (measured) {
+            int index = 0;
+            while (index + 1 < spoken.size() && millis >= spoken.get(index + 1).startMillis()) {
+                index++;
+            }
+            return spoken.get(index);
+        }
+        long total = 0;
+        for (Podcast.Line line : spoken) {
+            total += line.text().length() + TURN_PAUSE;
+        }
+        double at = length <= 0 ? 0 : Math.max(0, Math.min(1, millis / (double) length)) * total;
+        long before = 0;
+        for (Podcast.Line line : spoken) {
+            before += line.text().length() + TURN_PAUSE;
+            if (at < before) {
+                return line;
+            }
+        }
+        return spoken.get(spoken.size() - 1);
+    }
+
+    /**
+     * Wo der Beitrag {@code wanted} im Abschnitt der Länge {@code length} beginnt: gemessen genau, sonst nach der
+     * Textlänge geschätzt wie {@link #lineAt}; {@code -1}, wenn er nicht dazugehört.
+     */
+    static long startOf(List<Podcast.Line> lines, Podcast.Line wanted, long length) {
+        List<Podcast.Line> spoken = lines.stream().filter(line -> !line.text().isBlank()).toList();
+        int index = spoken.indexOf(wanted);
+        if (index < 0) {
+            return -1;
+        }
+        if (wanted.startMillis() >= 0) {
+            return wanted.startMillis();
+        }
+        long total = 0;
+        long before = 0;
+        for (int i = 0; i < spoken.size(); i++) {
+            if (i == index) {
+                before = total;
+            }
+            total += spoken.get(i).text().length() + TURN_PAUSE;
+        }
+        return total <= 0 || length <= 0 ? 0 : Math.round(before / (double) total * length);
+    }
+
     /** Der Satz an der Stelle {@code share} (0 bis 1) des Abschnitts mit den Beiträgen {@code lines}. */
     static Cue at(List<Podcast.Line> lines, double share) {
         List<String> sentences = new ArrayList<>();
