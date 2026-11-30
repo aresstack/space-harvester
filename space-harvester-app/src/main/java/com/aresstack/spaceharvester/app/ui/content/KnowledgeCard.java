@@ -23,9 +23,6 @@ final class KnowledgeCard {
     static final String KNOWLEDGE_TITLE = "Internes Wissen durchsuchen";
     /** Ohne Wissen aus dem Bestand. */
     static final String TITLE = "Antwort wird vorbereitet";
-    static final String STARTING = "Suche startet …";
-    static final String THINKING = "Überlegt …";
-    static final String PREPARING = "Antwort wird erstellt …";
     /** So viele erledigte Schritte stehen höchstens in der Blase; ältere fallen heraus, die Bilanz zählt alle. */
     static final int SHOWN_STEPS = 8;
 
@@ -48,7 +45,8 @@ final class KnowledgeCard {
      */
     KnowledgeCard(boolean withKnowledge, BiFunction<String, String, AgentActivityBubblePanel> open) {
         this.title = withKnowledge ? KNOWLEDGE_TITLE : TITLE;
-        this.current = withKnowledge ? STARTING : THINKING;
+        // Keine festen Sätze wie „Überlegt …“ (Angelo 30.11.2026): Die Blase zeigt nur, was tatsächlich läuft.
+        this.current = "";
         this.open = open;
     }
 
@@ -67,6 +65,12 @@ final class KnowledgeCard {
         if (bubble == null && !finished) {
             bubble = open.apply(title, body());
         }
+    }
+
+    /** Nichts läuft gerade (das Modell arbeitet an der nächsten Runde): keine Zeile statt eines festen Satzes. */
+    void idle() {
+        current = "";
+        update();
     }
 
     /** Was gerade läuft. */
@@ -108,12 +112,6 @@ final class KnowledgeCard {
     void progress(int done, int total) {
         this.total = Math.max(this.total, Math.max(0, total));
         this.done = Math.max(this.done, Math.min(done, this.total));
-        update();
-    }
-
-    /** Das Wissen steht, das Modell schreibt gleich. */
-    void preparing() {
-        current = PREPARING;
         update();
     }
 

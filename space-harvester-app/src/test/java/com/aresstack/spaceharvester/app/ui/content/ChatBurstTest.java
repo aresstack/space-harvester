@@ -172,11 +172,12 @@ class ChatBurstTest {
         });
 
         answer.countDown();
-        // Die Antwort schreibt: Die gelbe Blase platzt, die Quellen sind solange weg, die Antwort noch nicht da.
+        // Die Antwort schreibt: Die gelbe Blase platzt, und die Antwort steht schon darunter (Angelo 30.11.2026: sie
+        // wartet nie auf die Animation, sonst blieb sie bei stehenden Swing-Timern unsichtbar).
         await(() -> onEdt(() -> {
             List<Component> rows = panel[0].transcriptRows();
-            return indexOf(rows, row -> thought(row) != null) >= 0 && !sourcesShown(panel[0])
-                    && indexOf(rows, row -> row instanceof AssistantMarkdownMessage) < 0;
+            int thought = indexOf(rows, row -> thought(row) != null);
+            return thought >= 0 && indexOf(rows, row -> row instanceof AssistantMarkdownMessage) > thought;
         }));
         SwingUtilities.invokeAndWait(() -> {
             layoutAll(panel[0]);

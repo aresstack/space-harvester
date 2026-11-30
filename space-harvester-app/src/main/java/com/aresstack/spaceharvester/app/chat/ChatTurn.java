@@ -710,7 +710,7 @@ public final class ChatTurn {
         String system = scope == null && kind == Kind.QUESTION ? ChatKnowledge.OWN_KNOWLEDGE_PROMPT
                 : ChatKnowledge.systemMessage(area, context);
         List<AiChat.Message> messages = conversation(system, asked);
-        task = port.stream(new AiChat.Request(messages, model, effort), new AiChat.Listener() {
+        task = port.stream(new AiChat.Request(messages, model, effort), guarded(new AiChat.Listener() {
             @Override
             public void delta(String text) {
                 synchronized (received) {
@@ -721,6 +721,15 @@ public final class ChatTurn {
 
             @Override
             public void completed(String text) {
+                String answered;
+                synchronized (received) {
+                    answered = received.length() > 0 ? received.toString() : text == null ? "" : text;
+                }
+                if (answered.isBlank()) {
+                    // Wie mit Werkzeugen: ohne jeden Text nie eine leere Blase (Angelo 30.11.2026).
+                    finish(() -> listener.failed(EMPTY_ANSWER));
+                    return;
+                }
                 finish(() -> listener.completed(text));
             }
 
@@ -743,7 +752,7 @@ public final class ChatTurn {
                 }
                 finish(() -> listener.cancelled(partial));
             }
-        });
+        }));
         if (cancelRequested) {
             task.cancel();
         }
@@ -912,7 +921,7 @@ public final class ChatTurn {
         // Noch nicht gezeigter Text dieser Runde und ob die Runde schon in die Blase schreibt; beides unter received.
         StringBuilder held = new StringBuilder();
         boolean[] flowing = {false};
-        task = port.stream(new AiChat.Request(messages, model, effort, offered), new AiChat.Listener() {
+        task = port.stream(new AiChat.Request(messages, model, effort, offered), guarded(new AiChat.Listener() {
             @Override
             public void delta(String text) {
                 String release = null;
@@ -1057,6 +1066,15 @@ public final class ChatTurn {
                     runWithSearch();
                     return;
                 }
+                // Zurückgehaltener Text, der kein Werkzeugaufruf ist, bleibt über dem Fehler stehen (Strom bricht ab).
+                String unshown;
+                synchronized (received) {
+                    unshown = held.toString();
+                    held.setLength(0);
+                }
+                if (!unshown.isBlank() && !TextToolCalls.suspicious(unshown, offered)) {
+                    onUi(() -> listener.delta(unshown));
+                }
                 String message = describe(error);
                 finish(() -> listener.failed(message));
             }
@@ -1078,7 +1096,7 @@ public final class ChatTurn {
                 }
                 finish(() -> listener.cancelled(partial));
             }
-        });
+        }));
         if (cancelRequested) {
             task.cancel();
         }
@@ -1144,6 +1162,56 @@ public final class ChatTurn {
         }, name);
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * Der Hörer einer Modellanfrage, abgesichert: Wirft ein Schritt darin (er läuft auf dem Strom-Thread des Adapters,
+     * der die Ausnahme verschluckt), endet der Turn sichtbar mit der Ursache, statt ohne Endzustand zu bleiben (Angelo
+     * 30.11.2026: der Chat endet nie stumm).
+     */
+    private AiChat.Listener guarded(AiChat.Listener inner) {
+        return new AiChat.Listener() {
+            @Override
+            public void delta(String text) {
+                safely(() -> inner.delta(text));
+            }
+
+            @Override
+            public void completed(String text) {
+                safely(() -> inner.completed(text));
+            }
+
+            @Override
+            public void failed(AiChatException error) {
+                safely(() -> inner.failed(error));
+            }
+
+            @Override
+            public void cancelled() {
+                safely(inner::cancelled);
+            }
+
+            @Override
+            public void toolCalls(String text, List<AiChat.ToolCall> calls) {
+                safely(() -> inner.toolCalls(text, calls));
+            }
+
+            @Override
+            public void loading() {
+                safely(inner::loading);
+            }
+
+            private void safely(Runnable step) {
+                try {
+                    step.run();
+                } catch (RuntimeException | Error e) {
+                    failUnexpectedly(e);
+                    if (e instanceof Error error) {
+                        throw error;
+                    }
+                }
+            }
+        };
     }
 
     /** Beendet den Turn sichtbar als gescheitert, mit der technischen Ursache. */
@@ -2168,8 +2236,13 @@ public final class ChatTurn {
     }
 
     private void finish(Runnable terminal) {
-        busy.close();
-        endWebSearch();
+        try {
+            busy.close();
+            endWebSearch();
+        } catch (RuntimeException e) {
+            // Aufräumen darf das Ende nie verschlucken (Angelo 30.11.2026: der Chat endet nie stumm).
+            TOOL_LOG.log(System.Logger.Level.WARNING, "Chat-Zug: Aufräumen gescheitert", e);
+        }
         onUi(() -> {
             if (!closed) {
                 closed = true;
