@@ -161,11 +161,7 @@ public final class KeePassLink {
      * {@code password} überschreibt der Aufrufer selbst.
      */
     public void changePassword(String title, char[] password) throws SecretUnavailableException {
-        try (VaultEntryDraft current = interactive.read(title);
-             VaultEntryDraft changed = new VaultEntryDraft(current.title(), current.userName(), password,
-                     current.location(), current.fields())) {
-            interactive.save(changed);
-        }
+        interactive.changePassword(title, password);
     }
 
     /** Die Zugangsdatenquelle zu einem Eintrag, ohne Kopplungsdialog. */

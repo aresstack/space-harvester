@@ -81,4 +81,25 @@ public class KeePassRpcEntriesTest {
         assertEquals("bob", KeePassRpcEntries.exactTitleMatch(JsonParser.parseString("[" + changed + "]"),
                 "Confluence").userName());
     }
+
+    @Test
+    public void changesOnlyThePasswordAndKeepsEveryUrlAndField() {
+        com.google.gson.JsonObject entry = JsonParser.parseString("{\"title\":\"Obstladen/Kasse\",\"uniqueID\":\"u1\","
+                + "\"uRLs\":[\"https://obst.example/konto\",\"https://kasse.obst.example\"],"
+                + "\"formFieldList\":[{\"type\":\"FFTusername\",\"value\":\"kasse.login\"},"
+                + "{\"type\":\"FFTpassword\",\"value\":\"Birne.Kern\"},"
+                + "{\"type\":\"FFTtext\",\"name\":\"otp\",\"value\":\"ERFUNDEN\"}]}").getAsJsonObject();
+        com.google.gson.JsonObject changed = KeePassRpcEntries.withPassword(entry, "Qx7#Wv9+");
+        KeePassEntry read = KeePassRpcEntries.exactTitleMatch(JsonParser.parseString("[" + changed + "]"),
+                "Obstladen/Kasse");
+        assertEquals("Qx7#Wv9+", new String(read.password()));
+        assertEquals("kasse.login", read.userName());
+        assertEquals(entry.get("uRLs"), changed.get("uRLs"));
+        assertEquals("ERFUNDEN", KeePassRpcEntries.attributes(changed).get("otp"));
+        assertEquals(3, changed.getAsJsonArray("formFieldList").size());
+        assertEquals("u1", changed.get("uniqueID").getAsString());
+        assertEquals("the original stays untouched", "Birne.Kern",
+                new String(KeePassRpcEntries.exactTitleMatch(JsonParser.parseString("[" + entry + "]"),
+                        "Obstladen/Kasse").password()));
+    }
 }

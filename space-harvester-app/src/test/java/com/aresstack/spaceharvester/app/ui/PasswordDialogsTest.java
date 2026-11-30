@@ -87,7 +87,7 @@ class PasswordDialogsTest {
         CountDownLatch done = new CountDownLatch(1);
         PasswordDialogs.Keeper[] keeper = new PasswordDialogs.Keeper[1];
         SwingUtilities.invokeAndWait(() -> {
-            keeper[0] = new PasswordDialogs.Keeper(fresh, "KeePass antwortet nicht", password -> {
+            keeper[0] = new PasswordDialogs.Keeper(fresh, "KeePass antwortet nicht", true, password -> {
                 if (tries.incrementAndGet() == 1) {
                     throw new IllegalStateException("Schreiben von " + new String(password) + " abgelehnt");
                 }
@@ -113,12 +113,59 @@ class PasswordDialogsTest {
     @Test
     void afterNoThePasswordIsKeptWithSaveAnyway() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            PasswordDialogs.Keeper keeper = new PasswordDialogs.Keeper("Qx7#Wv9+", null, password -> { }, () -> { });
+            PasswordDialogs.Keeper keeper = new PasswordDialogs.Keeper("Qx7#Wv9+", null, false, password -> { },
+                    () -> { });
             assertThat(keeper.save.getText()).isEqualTo(PasswordDialogs.SAVE_ANYWAY);
             assertThat(keeper.reasonLine.getText()).isEqualTo(PasswordDialogs.NOT_SAVED_AFTER_NO);
             assertThat(keeper.reasonLine.getForeground()).as("kein Fehler, nicht rot").isEqualTo(Comic.TEXT);
             assertThat(new String(keeper.shown.getPassword())).isEqualTo("Qx7#Wv9+");
         });
+    }
+
+    /** Nach der Wahl gescheitert (Review von #1873): Grund rot, Speichern nur auf „Doch in KeePass speichern“. */
+    @Test
+    void aFailureAfterChoosingKeepsThePasswordWithSaveAnyway() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            PasswordDialogs.Keeper keeper = new PasswordDialogs.Keeper("Qx7#Wv9+", "Passwortwechsel: Zeitüberschreitung",
+                    false, password -> { }, () -> { });
+            assertThat(keeper.save.getText()).isEqualTo(PasswordDialogs.SAVE_ANYWAY);
+            assertThat(keeper.reasonLine.getText())
+                    .isEqualTo(PasswordDialogs.NOT_SAVED + "Passwortwechsel: Zeitüberschreitung");
+            assertThat(keeper.reasonLine.getForeground()).isEqualTo(Comic.RED);
+        });
+    }
+
+    /**
+     * Review von #1873: das gehaltene Passwort gibt {@code Dialogs.show} seine Rückfrage als Abbrechen mit; Escape und
+     * ✕ des Rahmens laufen über genau diese, nicht über ein stilles Schließen.
+     */
+    @Test
+    void escapeAndTheCrossRunTheGivenCloseAction() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            int[] asked = {0};
+            javax.swing.JPanel content = Dialogs.surface(PasswordDialogs.KEEP_TITLE, new javax.swing.JPanel(),
+                    () -> asked[0]++);
+            content.getActionForKeyStroke(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0))
+                    .actionPerformed(null);
+            assertThat(asked[0]).isOne();
+            cross(content).doClick();
+            assertThat(asked[0]).isEqualTo(2);
+        });
+    }
+
+    private static javax.swing.AbstractButton cross(java.awt.Container root) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (child instanceof javax.swing.AbstractButton button) {
+                return button;
+            }
+            if (child instanceof java.awt.Container container) {
+                javax.swing.AbstractButton found = cross(container);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static void waitUntil(java.util.function.BooleanSupplier condition) throws Exception {

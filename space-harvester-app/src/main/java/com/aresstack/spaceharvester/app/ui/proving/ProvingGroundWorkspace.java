@@ -945,6 +945,8 @@ public final class ProvingGroundWorkspace extends JPanel {
         }
         com.aresstack.spaceharvester.provingground.site.PasswordChange change = website.passwordChange();
         String[] submitted = {null};
+        // das gewählte Passwort, auch wenn danach etwas scheitert: das Absenden kann schon angekommen sein
+        String[] chosen = {null};
         boolean[] accepted = {false};
         run.setEnabled(false);
         record.setEnabled(false);
@@ -958,7 +960,7 @@ public final class ProvingGroundWorkspace extends JPanel {
                 () -> book.login(website, true), new ProvingGroundRuns.PasswordAnswers() {
                     @Override
                     public String newPassword(String userName, String oldPassword) {
-                        return onSwing(() -> com.aresstack.spaceharvester.app.ui.PasswordDialogs.askNew(
+                        chosen[0] = onSwing(() -> com.aresstack.spaceharvester.app.ui.PasswordDialogs.askNew(
                                 ProvingGroundWorkspace.this, change.rules(), userName, oldPassword, () -> {
                                     try {
                                         return change.rules().suggest(userName, oldPassword,
@@ -969,6 +971,7 @@ public final class ProvingGroundWorkspace extends JPanel {
                                         return "";
                                     }
                                 }));
+                        return chosen[0];
                     }
 
                     @Override
@@ -986,13 +989,22 @@ public final class ProvingGroundWorkspace extends JPanel {
                     } else if (accepted[0]) {
                         savePassword(role, submitted[0]);
                     } else {
-                        keepPassword(role, submitted[0], null);
+                        keepPassword(role, submitted[0], null, false);
                     }
                     submitted[0] = null;
+                    chosen[0] = null;
                 }),
                 problem -> SwingUtilities.invokeLater(() -> {
                     finishedRun();
-                    status.show(new StatusNote("Passwortwechsel: " + problem, StatusNote.Tone.ERROR, null, null));
+                    String held = chosen[0];
+                    chosen[0] = null;
+                    if (held != null) {
+                        // nach der Wahl gescheitert (etwa beim Absenden): ob die Webseite es schon hat, weiß niemand;
+                        // das Passwort bleibt im Dialog, gespeichert wird nur auf „Doch in KeePass speichern“
+                        keepPassword(role, held, "Passwortwechsel: " + problem, false);
+                    } else {
+                        status.show(new StatusNote("Passwortwechsel: " + problem, StatusNote.Tone.ERROR, null, null));
+                    }
                 }));
     }
 
@@ -1022,15 +1034,18 @@ public final class ProvingGroundWorkspace extends JPanel {
                 if (reason == null) {
                     status.show(StatusNote.plain(passwordSaved(role)));
                 } else {
-                    keepPassword(role, password, reason);
+                    keepPassword(role, password, reason, true);
                 }
             });
         });
     }
 
-    /** Hält das neue Passwort, bis man schließt (nach Nein oder einem Schreibfehler); Statuszeile erst danach. */
-    private void keepPassword(TestUser role, String password, String reason) {
-        boolean saved = com.aresstack.spaceharvester.app.ui.PasswordDialogs.keep(this, password, reason,
+    /**
+     * Hält das neue Passwort, bis man schließt (nach Nein, einem Schreibfehler oder einem Fehler nach der Wahl);
+     * Statuszeile erst danach. {@code retry}: KeePass hat das Schreiben schon versucht („Erneut speichern“).
+     */
+    private void keepPassword(TestUser role, String password, String reason, boolean retry) {
+        boolean saved = com.aresstack.spaceharvester.app.ui.PasswordDialogs.keep(this, password, reason, retry,
                 value -> pairedKeePass().changePassword(role.vaultEntry(), value));
         status.show(StatusNote.plain(saved ? passwordSaved(role) : PASSWORD_NOTHING_SAVED));
     }

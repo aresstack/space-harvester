@@ -243,6 +243,17 @@ final class WebSocketKeePassRpcTransport implements KeePassRpcTransport {
          */
         @Override
         public boolean setFormField(String title, String name, String value) throws KeePassRpcException {
+            return updateLogin(title, existing -> KeePassRpcEntries.withFormField(existing, name, value));
+        }
+
+        /** Wie {@link #setFormField}, nur mit dem Passwort: der vollständige Eintrag geht mit allen URLs zurück. */
+        @Override
+        public boolean setPassword(String title, String password) throws KeePassRpcException {
+            return updateLogin(title, existing -> KeePassRpcEntries.withPassword(existing, password));
+        }
+
+        private boolean updateLogin(String title, java.util.function.UnaryOperator<JsonObject> change)
+                throws KeePassRpcException {
             JsonObject existing = KeePassRpcEntries.exactTitleObject(findLogins(title), title);
             if (existing == null) {
                 existing = KeePassRpcEntries.exactTitleObject(call("GetAllEntries", new JsonArray()), title);
@@ -254,7 +265,7 @@ final class WebSocketKeePassRpcTransport implements KeePassRpcTransport {
             if (uniqueId == null || uniqueId.trim().isEmpty()) {
                 throw protocol("KeePass-Eintrag ohne uniqueID");
             }
-            JsonObject login = KeePassRpcEntries.withFormField(existing, name, value);
+            JsonObject login = change.apply(existing);
             String dbFile = string(existing, "dbFileName");
             if (dbFile == null || dbFile.isEmpty()) {
                 dbFile = databaseFileName();

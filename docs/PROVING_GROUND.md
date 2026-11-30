@@ -453,11 +453,13 @@ Der Knopf mit Schlüssel und Kreispfeil im Kopf „Rollen“ des Reiters „Webs
 5. Neues Passwort und Wiederholung eintragen, absenden.
 6. Rückfrage „Hat die Webseite das neue Passwort angenommen?“; „Ja“ zählt herunter („Ja (3)“ …) und wird erst nach der eingestellten Zeit bedienbar
    (WD4J: drei Sekunden).
-7. Nur bei Ja ändert `KeePassLink.changePassword` im KeePass-Eintrag das Passwort; Benutzer, URL und weitere Felder
-   bleiben. Laufende Tests lesen KeePass bei jeder Anmeldung neu (`KeePassTestCredentials`) und nehmen ab dann das neue.
+7. Nur bei Ja ändert `KeePassLink.changePassword` im KeePass-Eintrag das Passwort; Benutzer, alle URLs und weitere
+   Felder bleiben (KeePassRPC: der vollständige Eintrag wird geholt und nur das Feld `FFTpassword` geändert
+   zurückgeschrieben, wie MainframeMate Zusatzfelder setzt). Laufende Tests lesen KeePass bei jeder Anmeldung neu (`KeePassTestCredentials`) und nehmen ab dann das neue.
 
 Scheitert das Speichern, bleibt das neue Passwort in einem Dialog (verdeckt, Anzeigen, Kopieren, „Erneut speichern“);
-nach Nein ebenso, mit „Doch in KeePass speichern“. „Schließen“ fragt nach. Gesperrt ist der Knopf ohne gewählte Rolle,
+nach Nein ebenso, mit „Doch in KeePass speichern“; ebenso, wenn nach der Wahl des Passworts etwas scheitert (etwa
+beim Absenden), weil die Webseite es dann schon haben kann. „Schließen“, Escape und ✕ fragen nach. Gesperrt ist der Knopf ohne gewählte Rolle,
 ohne KeePass-Eintrag, ohne Wechselseite oder Felder und während Aufnahme, Testsitzung oder Lauf; der Tooltip sagt
 jeweils warum. Kein Passwort steht in Protokoll, Statuszeile, Fehlermeldung oder geht an ein Modell; Fehlermeldungen
 werden vor der Anzeige um bekannte Geheimnisse bereinigt.

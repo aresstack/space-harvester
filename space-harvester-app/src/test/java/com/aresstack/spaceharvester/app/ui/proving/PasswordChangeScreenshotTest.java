@@ -109,13 +109,13 @@ class PasswordChangeScreenshotTest {
         SwingUtilities.invokeAndWait(accepted::dispose);
 
         SwingUtilities.invokeLater(() -> PasswordDialogs.keep(frame[0], "Qx7#Wv9+", "KeePass antwortet nicht",
-                password -> { }));
+                true, password -> { }));
         JDialog kept = waitForDialog();
         settle();
         SwingUtilities.invokeAndWait(() -> write(kept.getRootPane(), out.resolve("3b-nicht-gespeichert.png")));
         SwingUtilities.invokeAndWait(kept::dispose);
 
-        SwingUtilities.invokeLater(() -> PasswordDialogs.keep(frame[0], "Qx7#Wv9+", null, password -> { }));
+        SwingUtilities.invokeLater(() -> PasswordDialogs.keep(frame[0], "Qx7#Wv9+", null, false, password -> { }));
         JDialog afterNo = waitForDialog();
         settle();
         SwingUtilities.invokeAndWait(() -> write(afterNo.getRootPane(), out.resolve("3b-nach-nein.png")));

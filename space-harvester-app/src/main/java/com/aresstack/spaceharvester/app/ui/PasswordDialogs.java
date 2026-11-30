@@ -247,22 +247,32 @@ public final class PasswordDialogs {
      * „Erneut speichern“, nach Nein mit „Doch in KeePass speichern“. Verdeckt, mit Anzeigen und Kopieren; „Schließen“
      * fragt nach. Gespeichert wird im Hintergrund, nie auf dem EDT.
      *
-     * @param reason der Grund des Schreibfehlers, oder null nach Nein
+     * @param reason der Grund (Schreibfehler oder Fehler nach der Wahl), oder null nach Nein
+     * @param retry  ob KeePass das Schreiben schon versucht hat („Erneut speichern“, sonst „Doch in KeePass speichern“)
      * @return true, wenn das Passwort am Ende in KeePass steht
      */
-    public static boolean keep(Component parent, String password, String reason, Saver saver) {
+    public static boolean keep(Component parent, String password, String reason, boolean retry, Saver saver) {
         boolean[] saved = {false};
         JDialog dialog = Dialogs.dialog(parent, KEEP_TITLE);
-        Keeper keeper = new Keeper(password, reason, saver, () -> {
+        Keeper keeper = new Keeper(password, reason, retry, saver, () -> {
             saved[0] = true;
             dialog.dispose();
         });
-        keeper.close.addActionListener(e -> {
+        // jeder Weg hinaus fragt nach: Schließen, Escape, ✕ und das Schließen des Fensters (Review von #1873)
+        Runnable closing = () -> {
             if (Dialogs.confirm(dialog, KEEP_TITLE, CLOSE_QUESTION)) {
                 dialog.dispose();
             }
+        };
+        keeper.close.addActionListener(e -> closing.run());
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent event) {
+                closing.run();
+            }
         });
-        Dialogs.show(dialog, KEEP_TITLE, keeper.body, keeper.close, keeper.save);
+        Dialogs.show(dialog, KEEP_TITLE, keeper.body, closing, keeper.close, keeper.save);
         return saved[0];
     }
 
@@ -275,8 +285,8 @@ public final class PasswordDialogs {
         final ComposerButton close = Comic.button(CLOSE, null);
         final JPanel body = new JPanel(new BorderLayout(0, 8));
 
-        Keeper(String password, String reason, Saver saver, Runnable done) {
-            save = Comic.primary(reason == null ? SAVE_ANYWAY : RETRY, null);
+        Keeper(String password, String reason, boolean retry, Saver saver, Runnable done) {
+            save = Comic.primary(retry ? RETRY : SAVE_ANYWAY, null);
             shown.setText(password);
             shown.setEditable(false);
             Comic.style(shown);
