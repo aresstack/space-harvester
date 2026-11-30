@@ -106,6 +106,46 @@ class EmbeddingPoolTest {
         assertThat(most.get()).isEqualTo(parallel);
     }
 
+    @Test
+    void aCallThatWaitedWhileTheReleaseWasRevokedSendsNothing() throws Exception {
+        // ADR 0015: Wer vor dem Entzug der Freigabe eingereiht war, schickt danach nichts mehr an den Dienst. Der
+        // zweite Aufruf wartet hinter der Prüfung der Form, die am Tor hängt; währenddessen wird entzogen.
+        java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean(true);
+        CountDownLatch probing = new CountDownLatch(1);
+        CountDownLatch gate = new CountDownLatch(1);
+        EmbeddingPool pool = new EmbeddingPool(2, (form, slot) -> texts -> {
+            probing.countDown();
+            try {
+                gate.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return answer(form, texts, true);
+        }, () -> {
+            if (!released.get()) {
+                throw new IllegalStateException("entzogen");
+            }
+        });
+        Thread first = Thread.ofVirtual().start(() -> pool.embed(List.of("a", "b")));
+        assertThat(probing.await(5, TimeUnit.SECONDS)).isTrue();
+        AtomicInteger refused = new AtomicInteger();
+        Thread second = Thread.ofVirtual().start(() -> {
+            try {
+                pool.embed(List.of("c", "d"));
+            } catch (IllegalStateException e) {
+                refused.incrementAndGet();
+            }
+        });
+        Thread.sleep(100);
+        released.set(false);
+        gate.countDown();
+        first.join(TimeUnit.SECONDS.toMillis(10));
+        second.join(TimeUnit.SECONDS.toMillis(10));
+
+        assertThat(refused).hasValue(1);
+        assertThat(requests).containsExactly("ARRAY_UNVERIFIED:2");
+    }
+
     private EmbeddingBatch answer(EmbeddingInputMode form, List<String> texts, boolean listsAccepted) {
         requests.add(form + ":" + texts.size());
         if (form == EmbeddingInputMode.ARRAY_UNVERIFIED && !listsAccepted) {
