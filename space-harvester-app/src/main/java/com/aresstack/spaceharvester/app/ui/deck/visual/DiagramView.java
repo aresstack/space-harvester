@@ -72,7 +72,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     /** Zählt die Erzeugungen; eine Antwort der KI für eine überholte Erzeugung wird verworfen (aus jedem Faden). */
     private volatile long ticket;
     /** Vorlesen der Erklärung eines angeklickten Blocks (Angelo 28.11.2026), wie Play im Chat. */
-    private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech);
+    private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech,
+            () -> textComponents(this.explanationView), this);
     /** Der Podcast zum Programm in der Podcast-Ansicht (Angelo 28.11.2026). */
     private final DiagramPodcast podcast = new DiagramPodcast(this, VisualAction::podcasts);
     /**
@@ -87,6 +88,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private boolean presenting;
     /** Wartet darauf, dass die vom Podcast gewählte Ansicht gezeichnet ist; {@code null} = niemand. */
     private Runnable whenShown;
+    /** Eine für die Werkzeuge gewählte Ansicht wird gerade gezeichnet. */
+    private boolean drawing;
 
     static final String PODCAST_VIEW = "Podcast-Ansicht: das Programm Schritt für Schritt am Diagramm erklären lassen";
     static final String DIAGRAM_VIEW = "Zurück zur Diagramm-Ansicht";
@@ -113,6 +116,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         diagram.setNodeDoubleClickListener(this::openTarget);
         diagram.setNodeDetailHandler(this::explain);
         diagram.setRenderedListener(() -> {
+            drawing = false;
             Runnable waiting = whenShown;
             whenShown = null;
             if (waiting != null) {
@@ -303,6 +307,9 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         JPanel holder = new com.aresstack.spaceharvester.app.ui.controls.ScrollColumn(new BorderLayout());
         holder.setBorder(new EmptyBorder(6, 8, 8, 8));
         holder.add(explanationView, BorderLayout.NORTH);
+        // Markierter Text und Code der Erklärung lassen sich wie im Chat zitieren (Angelo 30.11.2026)
+        explanationView.putClientProperty(com.aresstack.spaceharvester.app.ui.controls.CodeQuoteOverlay.ENABLED,
+                Boolean.TRUE);
         javax.swing.JScrollPane detail = Comic.scroll(holder);
         detail.setBorder(BorderFactory.createEmptyBorder());
         detail.setHorizontalScrollBarPolicy(javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -345,6 +352,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         if (explanationScroll != null) {
             SwingUtilities.invokeLater(() -> explanationScroll.getVerticalScrollBar().setValue(0));
         }
+        // Erst nach dem Umbruch des neuen Textes: die erklärten Zeilen wieder gelb und im Bild
+        SwingUtilities.invokeLater(this::applyCodeMark);
     }
 
     /** Knoten ohne eigene Erklärung (Start, Lesebefehl …): die Angaben des Panels, als Quelltext gesetzt. */
@@ -481,12 +490,12 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         presenting = on;
         podcastTools.setVisible(on);
         podcastExtras.setVisible(on);
-        readAloud.orb().setVisible(!on);
+        readAloud.show(!on);
         if (on) {
-            readAloud.close();
             podcast.show(new DiagramPodcast.Subject(programId(), this::program));
         } else {
             podcast.close();
+            clearCodeMark();
         }
         presented.accept(on);
         revalidate();
@@ -527,7 +536,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         var relations = editor.shownRelations();
         String map = OutlineToMermaidConverter.withCallers(mindmap.mermaid().orElse(""),
                 relations.callers().root().orElse(null), mindmapDepth);
-        return ProgramMaterial.program(programId(), name, language.map(Enum::name).orElse(null), flow.details(),
+        return ProgramMaterial.program(programId(), name, language.map(Enum::name).orElse(null), text, flow.details(),
                 map, relations, views());
     }
 
@@ -560,6 +569,10 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         if (wanted == null || mermaid) {
             return false;
         }
+        if (wanted == type && drawing) {
+            whenShown = shown; // wird gerade gezeichnet: danach zeigen, die neueste Bitte gilt
+            return true;
+        }
         if (wanted == type && diagram.hasDiagram()) {
             whenShown = null;
             shown.run();
@@ -570,12 +583,14 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         DiagramType chosen = wanted;
         typeButtons.forEach((key, button) -> button.marked(key == chosen));
         whenShown = shown;
+        drawing = true;
         generate();
         return true;
     }
 
     @Override
     public int markSteps(java.util.List<Integer> steps) {
+        markedStep = steps.isEmpty() ? 0 : steps.get(0);
         java.util.List<String> ids = new java.util.ArrayList<>();
         for (int step : steps) {
             details.forEach((id, detail) -> {
@@ -584,7 +599,19 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
             });
         }
-        return diagram.markNodes(ids);
+        return marked(ids);
+    }
+
+    /** Ob die Werkzeuge gerade selbst markieren (dann ist die Auswahl kein Klick des Benutzers). */
+    private boolean marking;
+
+    private int marked(java.util.List<String> ids) {
+        marking = true;
+        try {
+            return diagram.markNodes(ids);
+        } finally {
+            marking = false;
+        }
     }
 
     @Override
@@ -607,13 +634,140 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
             }
         }
-        return diagram.markNodes(ids);
+        return marked(ids);
     }
 
     @Override
     public void fit() {
-        diagram.markNodes(java.util.List.of());
+        clearCodeMark();
+        marked(java.util.List.of());
         diagram.fit();
+    }
+
+    /** Die markierten Programmzeilen {@code [von, bis]}, {@code null} ohne. */
+    private int[] codeMark;
+    /** Der zuletzt markierte Schritt, 0 ohne. */
+    private int markedStep;
+    /** Die gelben Hervorhebungen im Quelltext des Schritts, je Textfeld. */
+    private final java.util.List<java.util.Map.Entry<javax.swing.text.JTextComponent, Object>> codeTags =
+            new java.util.ArrayList<>();
+
+    @Override
+    public int markCode(int from, int to) {
+        java.util.Map<Integer, int[]> ranges = stepLines();
+        int step = ProgramMaterial.stepFor(ranges, from, to);
+        if (step <= 0) {
+            return 0;
+        }
+        codeMark = new int[] {from, to};
+        if (step != markedStep || selected == null || selected.number() != step) {
+            markSteps(java.util.List.of(step)); // zeigt den Schritt; seine Darstellung markiert dann die Zeilen
+        }
+        applyCodeMark();
+        return step;
+    }
+
+    /** Die Zeilen der Schritte, gemerkt für denselben Ablauf und denselben Text. */
+    private java.util.Map<Integer, int[]> stepLines = java.util.Map.of();
+    private Object stepLinesFor;
+    private String stepLinesText;
+
+    private java.util.Map<Integer, int[]> stepLines() {
+        String text = editor.text();
+        if (stepLinesFor != details || !java.util.Objects.equals(stepLinesText, text)) {
+            stepLines = ProgramMaterial.stepLines(text, details);
+            stepLinesFor = details;
+            stepLinesText = text;
+        }
+        return stepLines;
+    }
+
+    @Override
+    public int stepOf(int from, int to) {
+        return ProgramMaterial.stepFor(stepLines(), from, to);
+    }
+
+    private void clearCodeMark() {
+        codeMark = null;
+        markedStep = 0;
+        applyCodeMark();
+    }
+
+    /**
+     * Hebt die markierten Zeilen im Quelltext des gezeigten Schritts gelb hervor (dieselbe Farbe wie die Marke des
+     * Podcasts) und rollt sie ins Bild; nach jedem neuen Text im Seitenbereich erneut.
+     */
+    private void applyCodeMark() {
+        for (var tag : codeTags) {
+            tag.getKey().getHighlighter().removeHighlight(tag.getValue());
+        }
+        codeTags.clear();
+        var shown = selected;
+        if (codeMark == null || shown == null || shown.number() <= 0) {
+            return;
+        }
+        int[] range = stepLines().get(shown.number());
+        if (range == null) {
+            return;
+        }
+        String[] program = editor.text().replace("\r", "").split("\n", -1);
+        java.util.List<String> wanted = new java.util.ArrayList<>();
+        for (int line = Math.max(codeMark[0], range[0]); line <= Math.min(codeMark[1], Math.min(range[1],
+                program.length)); line++) {
+            if (!program[line - 1].isBlank()) {
+                wanted.add(program[line - 1].strip());
+            }
+        }
+        if (wanted.isEmpty()) {
+            return;
+        }
+        var painter = new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(
+                com.aresstack.spaceharvester.app.ui.theme.AppColors.of("app.PagePodcastPictures.mark"));
+        java.awt.Rectangle first = null;
+        javax.swing.text.JTextComponent firstIn = null;
+        for (javax.swing.text.JTextComponent text : textComponents(explanationView)) {
+            String content = text.getText();
+            if (content == null || !content.contains(wanted.get(0))) {
+                continue;
+            }
+            int at = 0;
+            for (String line : wanted) {
+                int found = content.indexOf(line, at);
+                if (found < 0) {
+                    continue;
+                }
+                int start = content.lastIndexOf('\n', found) + 1;
+                int end = found + line.length();
+                try {
+                    codeTags.add(java.util.Map.entry(text, text.getHighlighter().addHighlight(start, end, painter)));
+                    if (first == null) {
+                        var shape = text.modelToView2D(start);
+                        first = shape == null ? null : shape.getBounds();
+                        firstIn = text;
+                    }
+                } catch (javax.swing.text.BadLocationException e) {
+                    // der Text hat sich inzwischen geändert; die nächste Darstellung markiert neu
+                }
+                at = end;
+            }
+            break;
+        }
+        if (first != null) {
+            firstIn.scrollRectToVisible(new java.awt.Rectangle(first.x, Math.max(0, first.y - 24), first.width,
+                    first.height + 48));
+        }
+    }
+
+    private static java.util.List<javax.swing.text.JTextComponent> textComponents(java.awt.Container root) {
+        java.util.List<javax.swing.text.JTextComponent> found = new java.util.ArrayList<>();
+        for (Component child : root.getComponents()) {
+            if (child instanceof javax.swing.text.JTextComponent text) {
+                found.add(text);
+            } else if (child instanceof java.awt.Container container) {
+                found.addAll(textComponents(container));
+            }
+        }
+        return found;
     }
 
     // ---- Erzeugen --------------------------------------------------------------------------------------------------
@@ -672,11 +826,13 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 } catch (Exception e) {
                     Throwable cause = e.getCause() == null ? e : e.getCause();
                     diagram.setMermaidSource(null);
+                    drawing = false;
                     plate.show("Diagramm nicht erzeugbar: " + cause.getMessage(), "Zurück zum Text", DiagramView.this::goBack);
                     return;
                 }
                 if (result.mermaid().isEmpty()) {
                     diagram.setMermaidSource(null);
+                    drawing = false;
                     plate.show("Kein Diagramm erzeugbar – die Datei enthält keine erkennbare Struktur.",
                             "Zurück zum Text", DiagramView.this::goBack);
                     return;
@@ -805,6 +961,10 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         selectedId = detail == null ? null : nodeId;
         ownDetail = detail != null;
         readAloud.explained(null); // ein neuer Klick löst das laufende Vorlesen ab
+        if (!marking && presenting && detail != null && detail.number() > 0) {
+            // Angelo 30.11.2026: ein angeklickter Schritt springt im laufenden Podcast dorthin, wo er erklärt wird
+            podcast.jumpToStep(detail.number());
+        }
         if (detail == null) {
             cancelPending();
             return false;

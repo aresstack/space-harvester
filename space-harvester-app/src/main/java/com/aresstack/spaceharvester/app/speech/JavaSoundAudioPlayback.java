@@ -174,7 +174,7 @@ public final class JavaSoundAudioPlayback implements ReadAloud.Playback {
         }
     }
 
-    private static void toSamples(byte[] bytes, int count, boolean bigEndian, short[] samples) {
+    static void toSamples(byte[] bytes, int count, boolean bigEndian, short[] samples) {
         for (int i = 0; i < count; i++) {
             int high = bigEndian ? bytes[2 * i] : bytes[2 * i + 1];
             int low = (bigEndian ? bytes[2 * i + 1] : bytes[2 * i]) & 0xff;
@@ -186,13 +186,19 @@ public final class JavaSoundAudioPlayback implements ReadAloud.Playback {
         if (samples.length == 0 || isStopped()) {
             return;
         }
+        byte[] bytes = toBytes(samples, bigEndian);
+        writeFully(target, bytes, bytes.length);
+    }
+
+    /** 16-Bit-Samples als Bytes in der Reihenfolge des Formats (auch für den Podcast-Spieler). */
+    static byte[] toBytes(short[] samples, boolean bigEndian) {
         byte[] bytes = new byte[samples.length * 2];
         for (int i = 0; i < samples.length; i++) {
             int value = samples[i];
             bytes[2 * i] = (byte) (bigEndian ? value >> 8 : value);
             bytes[2 * i + 1] = (byte) (bigEndian ? value : value >> 8);
         }
-        writeFully(target, bytes, bytes.length);
+        return bytes;
     }
 
     /**
