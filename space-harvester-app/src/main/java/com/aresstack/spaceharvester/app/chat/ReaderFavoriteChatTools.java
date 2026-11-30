@@ -34,8 +34,9 @@ public final class ReaderFavoriteChatTools {
     public static final String FAVORITE = "favorit_ablegen";
 
     static final String OPEN_DESCRIPTION = "Öffnet ein Ticket oder eine Seite für den Benutzer in der Leseansicht der "
-            + "App (eine Seite je Aufruf). Nutze es, wenn der Benutzer ein Ticket oder eine Seite sehen oder geöffnet "
-            + "haben möchte. Gib die Kennung im Format Quelle/Seite an, wie sie die anderen Werkzeuge liefern.";
+            + "App (eine Seite je Aufruf), jede in einem eigenen Reiter; ist sie schon offen, kommt ihr Reiter nach "
+            + "vorn. Nutze es, wenn der Benutzer ein Ticket oder eine Seite sehen oder geöffnet haben möchte. Gib die "
+            + "Kennung im Format Quelle/Seite an, wie sie die anderen Werkzeuge liefern.";
     static final String FAVORITE_DESCRIPTION = "Legt ein Ticket oder eine Seite in den Favoriten des Benutzers ab. "
             + "Alles, was du ablegst, landet von selbst im Favoritenordner dieses Chats; um den Ordner musst du dich "
             + "nicht kümmern. Löschen oder Verschieben kannst du nichts. Gib die Kennung im Format Quelle/Seite an, "
@@ -65,7 +66,10 @@ public final class ReaderFavoriteChatTools {
          */
         PageNavigation.Position position(String sourceId, String pageId);
 
-        /** Öffnet die Seite in der Leseansicht; die App wechselt dafür selbst auf den Oberflächen-Thread. */
+        /**
+         * Öffnet die Seite in einem eigenen Reiter der Leseansicht (schon offen: dessen Reiter nach vorn); die App
+         * wechselt dafür selbst auf den Oberflächen-Thread.
+         */
         void open(String sourceId, String pageId);
 
         /** Die Favoriten des Benutzers. */

@@ -38,7 +38,7 @@ class ExplorerNodeTypesTest {
     private static final Explorer.PageItem GROUP = Explorer.PageItem.of("mw", "mw", "wiki-nav-all", "Alle Seiten",
             true, Kind.GROUP);
 
-    private static final List<String> PAGE_MENU = List.of("Öffnen", Explorer.INDEX, Explorer.PAGE_ONLY,
+    private static final List<String> PAGE_MENU = List.of("Öffnen", Explorer.OPEN_IN_NEW_TAB, Explorer.INDEX, Explorer.PAGE_ONLY,
             Explorer.EXCLUDE, Explorer.FAVORITE, GroupMenu.ASSIGN, Explorer.REFRESH, Explorer.ANALYZE, Explorer.ANALYZE_PAGE,
             Explorer.CHECK, Explorer.CHECK_PAGE);
 

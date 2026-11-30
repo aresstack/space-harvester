@@ -1235,6 +1235,11 @@ public final class ChatPanel extends JPanel {
         apply(scope());
     }
 
+    /** Für Tests: die Seite, auf die sich der Chat als gelesene Seite bezieht. */
+    Selection readingPage() {
+        return reading;
+    }
+
     /** Ob die Suche vorne ist: Dort arbeitet der Chat als Suchagent (Angelo 24.11.2026). */
     private boolean searchFront;
 
@@ -4707,7 +4712,12 @@ public final class ChatPanel extends JPanel {
 
             @Override
             public void open(String sourceId, String pageId) {
-                SwingUtilities.invokeLater(() -> openPage(sourceId, pageId));
+                // Jedes Ticket in seinem eigenen Reiter der Leseansicht, schon offene kommen nach vorn (Angelo
+                // 30.11.2026): Der Benutzer schaltet zwischen ihnen um, ohne dass etwas neu lädt.
+                SwingUtilities.invokeLater(() -> {
+                    context.navigator().openPageInNewTab(sourceId, pageId);
+                    sourceObserver.run();
+                });
             }
 
             @Override

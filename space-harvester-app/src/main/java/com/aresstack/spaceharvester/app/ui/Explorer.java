@@ -858,6 +858,20 @@ public final class Explorer {
             }
         };
         tree.addMouseListener(hover);
+        // Mittelklick auf eine Seite öffnet sie in einem eigenen Reiter der Leseansicht, wie im Browser (Angelo
+        // 30.11.2026); der vordere Reiter bleibt, wie er ist.
+        tree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (javax.swing.SwingUtilities.isMiddleMouseButton(event)) {
+                    TreePath path = tree.getPathForLocation(event.getX(), event.getY());
+                    if (path != null && path.getLastPathComponent() instanceof Node node
+                            && node.item() instanceof PageItem page) {
+                        openInNewTab(page);
+                    }
+                }
+            }
+        });
         tree.addMouseMotionListener(hover);
         matches.setOpaque(false);
         matches.setFont(Comic.regular(13f));
@@ -1881,6 +1895,18 @@ public final class Explorer {
             context.navigator().openFromTree(page.sourceId(), page.pageId());
         } else {
             context.navigator().openContainerFromTree(page.sourceId(), page.spaceKey(), page.pageId(), page.title());
+        }
+    }
+
+    /** „In neuem Reiter öffnen“ im Kontextmenü einer Seite. */
+    static final String OPEN_IN_NEW_TAB = "In neuem Reiter öffnen";
+
+    /** Öffnet eine Seite oder einen Ordner in einem eigenen Reiter der Leseansicht. */
+    private void openInNewTab(PageItem page) {
+        if (page.kind().hasOwnContent()) {
+            context.navigator().openPageInNewTab(page.sourceId(), page.pageId());
+        } else {
+            context.navigator().openContainerInNewTab(page.sourceId(), page.spaceKey(), page.pageId(), page.title());
         }
     }
 
@@ -3361,6 +3387,13 @@ public final class Explorer {
                 }
             });
             menu.add(open);
+            // Für Seiten und Ordner gleich (dasselbe Kontextmenü in jeder Tiefe); eine Gruppierung hat nur „Öffnen“.
+            if (node.indexable()) {
+                javax.swing.JMenuItem newTab = new javax.swing.JMenuItem(OPEN_IN_NEW_TAB);
+                newTab.setToolTipText("In einem eigenen Reiter der Leseansicht öffnen (auch Mittelklick)");
+                newTab.addActionListener(e -> openInNewTab(page));
+                menu.add(newTab);
+            }
         }
         if (node.indexable()) {
             boolean marked = indexed(item);

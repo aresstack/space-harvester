@@ -94,6 +94,8 @@ final class ReadingPane extends JPanel {
     private static final int PADDING_TOP = 10;
     /** Die Ansicht mit den Inhaltswolken der Dokumentnavigation darüber, wie unter „Text“. */
     private final javax.swing.JScrollPane scroll = Comic.scroll(pane);
+    /** Die gezeigte Ansicht, damit ein Reiter im Hintergrund sie behalten kann. */
+    private Prepared shownPrepared;
     private final NavigableDocumentPage page = new NavigableDocumentPage(scroll, pane, PADDING_TOP);
     /** Vorlesen der Seite mit dem runden Knopf oben rechts und Doppelklick-Weiterlesen wie im EAC. */
     private final PageReadAloud readAloud = new PageReadAloud(pane);
@@ -216,6 +218,31 @@ final class ReadingPane extends JPanel {
      * Zeigt einen neueren Stand derselben Seite an derselben Rollposition (nach „Seite neu laden“): Die Ansicht springt
      * nicht an den Anfang.
      */
+    /** Die gerade gezeigte Ansicht (samt der schon geladenen Bilder ihrer Platzhalter); ohne Ansicht {@code null}. */
+    Prepared shown() {
+        return shownPrepared;
+    }
+
+    /** Die Rollposition der gezeigten Ansicht. */
+    java.awt.Point viewPosition() {
+        return scroll.getViewport().getViewPosition();
+    }
+
+    /**
+     * Zeigt eine schon einmal gezeigte Ansicht wieder, etwa beim Zurückholen eines Reiters: geladene Bilder kommen
+     * sofort, die Ansicht steht an {@code position} ({@code null}: oben).
+     */
+    void showAt(Prepared prepared, java.awt.Point position) {
+        show(prepared);
+        if (position != null) {
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (shownPrepared == prepared) {
+                    scroll.getViewport().setViewPosition(position);
+                }
+            });
+        }
+    }
+
     void showKeepingPosition(Prepared prepared) {
         java.awt.Point position = scroll.getViewport().getViewPosition();
         show(prepared);
@@ -266,6 +293,7 @@ final class ReadingPane extends JPanel {
 
     /** Leert die Ansicht und zeigt {@code text} als Hinweis. */
     void clear(String text) {
+        shownPrepared = null;
         readAloud.speechText(null);
         hideUpdate();
         overlay.setBusy(false);
@@ -309,6 +337,7 @@ final class ReadingPane extends JPanel {
      * Hintergrund nacheinander geladen und eingesetzt, ohne dass die Rollposition springt.
      */
     void show(Prepared prepared) {
+        shownPrepared = prepared;
         hideUpdate();
         overlay.setBusy(false);
         generation++;
