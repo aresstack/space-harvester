@@ -86,6 +86,29 @@ class VisualActionTest {
     }
 
     @Test
+    void theFirstClickOnEditShowsTheEditFieldsAndTheSecondHidesThem() throws Exception {
+        // Codex-Hinweis zu #1855: ein zweiter Zuhörer las den alten Zustand, die Felder erschienen verkehrt herum
+        Fixture fixture = open(write("ablauf.mmd", "graph TD\n A-->B\n"));
+        onEdt(() -> {
+            fixture.action.toggle();
+            return null;
+        });
+        DiagramView view = onEdt(fixture.action::view);
+        onEdt(() -> {
+            assertThat(view.editToggle().isVisible()).isTrue();
+            assertThat(view.diagram().getEditPanel().isVisible()).isFalse();
+            view.editToggle().doClick();
+            assertThat(view.editToggle().marked()).isTrue();
+            assertThat(view.diagram().getEditPanel().isVisible()).isTrue();
+            view.editToggle().doClick();
+            assertThat(view.editToggle().marked()).isFalse();
+            assertThat(view.diagram().getEditPanel().isVisible()).isFalse();
+            fixture.action.toggle();
+            return null;
+        });
+    }
+
+    @Test
     void withTheWorkspaceSideBarNothingStandsRightOfTheDiagramAndTheToolsAreIconsInTheToolRow() throws Exception {
         Fixture fixture = open(write("MAINPROG.NSP", NATURAL_MAIN));
         java.util.List<javax.swing.JComponent> sides = new java.util.ArrayList<>();

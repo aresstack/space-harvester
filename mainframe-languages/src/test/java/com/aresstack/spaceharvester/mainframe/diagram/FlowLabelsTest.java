@@ -243,6 +243,8 @@ class FlowLabelsTest {
         String flow = flow(true, true);
 
         assertThat(flow).contains("\"Wert von #SATZART?\"").contains("ruft: SCHREIB");
+        // Die Nummer, die ein Block beim ersten Bild bekam, bleibt auch ohne Titel stehen (Codex-Hinweis zu #1855)
+        assertThat(flow).contains(FlowLabels.mark(1) + " ");
     }
 
     @Test

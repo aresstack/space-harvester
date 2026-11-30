@@ -2413,7 +2413,7 @@ public final class OutlineToMermaidConverter {
             // Der Code kommt in den Detailbereich des Knotens; im Knoten steht nur die kurze Überschrift.
             String heading = from >= 1 && to >= from ? "Zeilen " + from + "–" + to : "Block";
             String title = labels.title(id, heading, code, FlowLabels.BLOCK_TITLE_PURPOSE, FlowLabels.BLOCK_PURPOSE);
-            if (title == null || title.trim().isEmpty()) return heuristicLabel;
+            if (title == null || title.trim().isEmpty()) return labels.numbered(id, heuristicLabel);
             return esc(labels.wrap(title.trim().replace("\"", "'").replace("\r", " ")));
         } catch (Throwable t) {
             // Niemals die Diagramm-Generierung wegen eines AI-Glitches abbrechen.

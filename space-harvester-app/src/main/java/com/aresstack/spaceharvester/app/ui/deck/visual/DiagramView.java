@@ -260,10 +260,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         // Bearbeiten nur für Mermaid-Quelltext, der gespeichert werden darf; Diagramme aus der Gliederung nur lesen
         editToggle.getAccessibleContext().setAccessibleName("Bearbeiten im Diagramm");
         editToggle.setVisible(mermaid && editor.editable());
-        editToggle.addActionListener(e -> {
-            editToggle.marked(!editToggle.marked());
-            diagram.setEditable(editToggle.marked());
-        });
+        editToggle.addActionListener(e -> editing(!editToggle.marked()));
         row.add(editToggle);
 
         if (!mermaid) {
@@ -316,7 +313,6 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         JPanel edit = diagram.getEditPanel();
         edit.setOpaque(false);
         edit.setVisible(false);
-        editToggle.addActionListener(e -> edit.setVisible(editToggle.marked()));
 
         JPanel tools = new JPanel(new BorderLayout());
         tools.setOpaque(false);
@@ -1092,8 +1088,22 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     @Override
     public void clearSearch() {
         diagram.clearSearch();
-        editToggle.marked(false);
-        diagram.setEditable(false);
+        editing(false);
+    }
+
+    /**
+     * Bearbeiten an oder aus, an einer Stelle: Knopf, Diagramm und die Felder zum Bearbeiten unter der Erklärung
+     * (vorher las ein zweiter Zuhörer den alten Zustand, weil Swing Zuhörer rückwärts aufruft).
+     */
+    /** Der Knopf „Bearbeiten“ (Tests). */
+    com.aresstack.spaceharvester.app.ui.IconButton editToggle() {
+        return editToggle;
+    }
+
+    void editing(boolean on) {
+        editToggle.marked(on);
+        diagram.setEditable(on);
+        diagram.getEditPanel().setVisible(on);
     }
 
     // ---- für Tests -------------------------------------------------------------------------------------------------

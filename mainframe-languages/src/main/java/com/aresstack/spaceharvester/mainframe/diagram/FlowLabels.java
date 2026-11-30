@@ -241,6 +241,16 @@ public final class FlowLabels {
     }
 
     /**
+     * Das Ersatz-Label eines Blocks, dessen Titel ausblieb (KI-Fehler oder leere Antwort), mit der Nummer, die er
+     * schon trägt: die Nummer bleibt stehen, auch wenn die KI nichts liefert.
+     */
+    String numbered(String id, String fallback) {
+        Detail known = id == null ? null : details.get(id);
+        return known == null || known.number() <= 0 || fallback == null ? fallback
+                : mark(known.number()) + " " + fallback;
+    }
+
+    /**
      * Merkt sich für einen Knoten ohne Titel (Raute, Schleife, Unterprogramm, Fehlerbehandlung, Aufruf), welcher
      * Quelltext beim Klick erscheint (Angelo 30.11.2026: nie die Interna des Diagramms). Ein Block ab {@code line} reicht
      * bis zu seinem END-…, ein Unterprogramm bis END-SUBROUTINE, sonst nur die Zeile selbst. Knoten mit eigenem

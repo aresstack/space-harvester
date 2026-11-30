@@ -310,6 +310,7 @@ public class MermaidDiagramPanel extends JPanel {
      * Render (or re-render) the given Mermaid source code.
      */
     public void setMermaidSource(String source) {
+        dropPending();
         render(source, false, null);
     }
 
@@ -328,20 +329,51 @@ public class MermaidDiagramPanel extends JPanel {
             }
             return;
         }
-        // Steht noch kein Bild (das erste wird noch gezeichnet oder scheiterte), wird ganz normal gezeichnet
+        if (loading && diagram == null && !renderError) {
+            // Das erste Bild wird noch gezeichnet: erst muss es stehen (sonst überholte die neue Fassung es und das
+            // Diagramm erschiene nicht sofort), dann kommt die neue Fassung dazu
+            Runnable earlier = pendingWhenDrawn;
+            pendingSource = source;
+            pendingWhenDrawn = earlier == null ? whenDrawn : whenDrawn == null ? earlier : () -> {
+                earlier.run();
+                whenDrawn.run();
+            };
+            return;
+        }
+        // Scheiterte das erste Bild, wird ganz normal gezeichnet
         render(source, diagram != null && !loading && !renderError, whenDrawn);
+    }
+
+    /** Neue Fassung, die auf das erste Bild wartet ({@link #updateMermaidSource}); {@code null} = keine. */
+    private String pendingSource;
+    private Runnable pendingWhenDrawn;
+
+    private void dropPending() {
+        Runnable waiting = pendingWhenDrawn;
+        pendingSource = null;
+        pendingWhenDrawn = null;
+        if (waiting != null) {
+            waiting.run();
+        }
+    }
+
+    /** Zeichnet die neue Fassung, die auf das erste Bild gewartet hat. */
+    private void drawPending() {
+        String next = pendingSource;
+        Runnable then = pendingWhenDrawn;
+        pendingSource = null;
+        pendingWhenDrawn = null;
+        if (next != null) {
+            updateMermaidSource(next, then);
+        } else if (then != null) {
+            then.run();
+        }
     }
 
     private void render(String source, boolean keep, Runnable whenDrawn) {
         final long generation = ++renderGeneration;
         this.mermaidSource = source;
-        final String keepSelected = keep && selectedNode != null ? selectedNode.getId() : null;
-        final List<String> keepHits = new ArrayList<String>();
-        if (keep) {
-            for (DiagramNode hit : lastSearchResults) {
-                keepHits.add(hit.getId());
-            }
-        } else {
+        if (!keep) {
             this.selectedNode = null;
         }
         this.selectedEdge = null;
@@ -473,6 +505,14 @@ public class MermaidDiagramPanel extends JPanel {
                 final DiagramNode anchor = keep ? anchorNode() : null;
                 final String anchorId = anchor == null ? null : anchor.getId();
                 final java.awt.geom.Point2D anchorAt = anchor == null ? null : screenCenter(anchor);
+                // Auswahl und Treffer von jetzt, nicht vom Start: währenddessen konnte der Nutzer weiter klicken
+                final String keepSelected = keep && selectedNode != null ? selectedNode.getId() : null;
+                final List<String> keepHits = new ArrayList<String>();
+                if (keep) {
+                    for (DiagramNode hit : lastSearchResults) {
+                        keepHits.add(hit.getId());
+                    }
+                }
                 loading = false;
                 loadingMessage = "";
                 renderError = error;
@@ -559,6 +599,7 @@ public class MermaidDiagramPanel extends JPanel {
                 if (whenDrawn != null) {
                     whenDrawn.run();
                 }
+                drawPending();
             }
         };
         worker.execute();
