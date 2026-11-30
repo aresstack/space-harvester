@@ -47,6 +47,23 @@ public final class InMemoryCompiler {
     }
 
     /**
+     * The outcome of compiling several units together: the bytes of every class by binary name, or the errors, or why
+     * there was nothing to compile with.
+     *
+     * @param errors compiler errors with the unit they are in (empty when compiled)
+     */
+    public record Batch(Map<String, byte[]> classes, List<UnitError> errors, String failure) {
+
+        public boolean compiled() {
+            return failure == null && errors.isEmpty();
+        }
+    }
+
+    /** A compiler error in the unit {@code unit} (the fully qualified name of its top-level class). */
+    public record UnitError(String unit, long line, String message) {
+    }
+
+    /**
      * Compiles {@code source} (one compilation unit whose top-level class is {@code className}, fully qualified) and
      * loads that class on top of {@code runtime}.
      *
@@ -55,12 +72,43 @@ public final class InMemoryCompiler {
      */
     public static Compiled compile(String className, CharSequence source, ClassLoader runtime, String fileClasspath,
                             List<Class<?>> anchors) {
+        Batch batch = compileAll(Map.of(className, source), runtime, fileClasspath, anchors);
+        if (!batch.compiled()) {
+            List<Error> errors = batch.errors().stream().map(error -> new Error(error.line(), error.message()))
+                    .toList();
+            return new Compiled(null, errors, batch.failure());
+        }
+        try {
+            ClassLoader loader = new ClassLoader(runtime) {
+                @Override
+                protected Class<?> findClass(String name) throws ClassNotFoundException {
+                    byte[] data = batch.classes().get(name);
+                    if (data == null) {
+                        throw new ClassNotFoundException(name);
+                    }
+                    return defineClass(name, data, 0, data.length);
+                }
+            };
+            return new Compiled(loader.loadClass(className), List.of(), null);
+        } catch (ReflectiveOperationException | LinkageError broken) {
+            return new Compiled(null, List.of(), "nicht ladbar: " + broken);
+        }
+    }
+
+    /**
+     * Compiles the units of {@code sources} (fully qualified name of each unit's top-level class → its source)
+     * together, so they may use each other; loads nothing. Gherkin steps of a project are compiled this way (ADR 0050,
+     * step 5).
+     */
+    public static Batch compileAll(Map<String, ? extends CharSequence> sources, ClassLoader runtime,
+                                   String fileClasspath, List<Class<?>> anchors) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
-            return new Compiled(null, List.of(), NO_COMPILER);
+            return new Batch(Map.of(), List.of(), NO_COMPILER);
         }
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         Map<String, ByteArrayOutputStream> classes = new HashMap<>();
+        Map<URI, String> unitNames = new HashMap<>();
         try (StandardJavaFileManager standard = compiler.getStandardFileManager(diagnostics, Locale.GERMAN,
                 StandardCharsets.UTF_8)) {
             // Packaged app: Playwright lies in nested JARs the compiler cannot open; the loader that loaded it reads them.
@@ -78,44 +126,37 @@ public final class InMemoryCompiler {
                     };
                 }
             };
-            JavaFileObject unit = new SimpleJavaFileObject(URI.create("string:///" + className.replace('.', '/') + ".java"),
-                    JavaFileObject.Kind.SOURCE) {
-                @Override
-                public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                    return source;
-                }
-            };
+            List<JavaFileObject> units = new ArrayList<>();
+            sources.forEach((className, source) -> {
+                URI uri = URI.create("string:///" + className.replace('.', '/') + ".java");
+                unitNames.put(uri, className);
+                units.add(new SimpleJavaFileObject(uri, JavaFileObject.Kind.SOURCE) {
+                    @Override
+                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+                        return source;
+                    }
+                });
+            });
             boolean compiled = compiler.getTask(null, memory, diagnostics,
-                    List.of("-classpath", fileClasspath, "-proc:none", "-nowarn", "-g"), null, List.of(unit)).call();
+                    List.of("-classpath", fileClasspath, "-proc:none", "-nowarn", "-g"), null, units).call();
             if (!compiled) {
-                List<Error> errors = new ArrayList<>();
+                List<UnitError> errors = new ArrayList<>();
                 for (Diagnostic<? extends JavaFileObject> diagnostic : diagnostics.getDiagnostics()) {
                     if (diagnostic.getKind() == Diagnostic.Kind.ERROR) {
-                        errors.add(new Error(diagnostic.getLineNumber(),
+                        String unit = diagnostic.getSource() == null ? null
+                                : unitNames.get(diagnostic.getSource().toUri());
+                        errors.add(new UnitError(unit, diagnostic.getLineNumber(),
                                 diagnostic.getMessage(Locale.GERMAN).lines().findFirst().orElse("")));
                     }
                 }
-                return new Compiled(null, errors, errors.isEmpty() ? "nicht übersetzbar" : null);
+                return new Batch(Map.of(), errors, errors.isEmpty() ? "nicht übersetzbar" : null);
             }
         } catch (java.io.IOException broken) {
-            return new Compiled(null, List.of(), "Java-Compiler: " + broken.getMessage());
+            return new Batch(Map.of(), List.of(), "Java-Compiler: " + broken.getMessage());
         }
-        try {
-            ClassLoader loader = new ClassLoader(runtime) {
-                @Override
-                protected Class<?> findClass(String name) throws ClassNotFoundException {
-                    ByteArrayOutputStream bytes = classes.get(name);
-                    if (bytes == null) {
-                        throw new ClassNotFoundException(name);
-                    }
-                    byte[] data = bytes.toByteArray();
-                    return defineClass(name, data, 0, data.length);
-                }
-            };
-            return new Compiled(loader.loadClass(className), List.of(), null);
-        } catch (ReflectiveOperationException | LinkageError broken) {
-            return new Compiled(null, List.of(), "nicht ladbar: " + broken);
-        }
+        Map<String, byte[]> bytes = new HashMap<>();
+        classes.forEach((name, out) -> bytes.put(name, out.toByteArray()));
+        return new Batch(Map.copyOf(bytes), List.of(), null);
     }
 
     /** Where the anchors' JARs are (and the openable rest of the JVM's class path), for the compiler. */

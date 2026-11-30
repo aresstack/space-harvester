@@ -2,6 +2,8 @@
 # aller Spring-Starter; hier stehen nur Plugins und Bibliotheken außerhalb der BOM.
 
 [versions]
+# Gherkin-Testfälle in Proving Ground (ADR 0050, Abschnitt 9)
+cucumber = "8.1.0"
 # Bibliotheken der Ask-AI-Aufteilung: Gradle ersetzt diese Koordinaten durch die Kopien unter libs/ (Composite Build,
 # settings.gradle, libs/README.md); die Versionen hier haben deshalb keine Wirkung.
 knowledge4j = "0.3.0"
@@ -89,6 +91,7 @@ snakeyaml = "2.4"
 zxing = "3.5.3"
 
 [libraries]
+cucumber-java = { module = "io.cucumber:cucumber-java", version.ref = "cucumber" }
 knowledge4j-api = { module = "com.aresstack:knowledge4j-knowledge-api", version.ref = "knowledge4j" }
 knowledge4j-model = { module = "com.aresstack:knowledge4j-knowledge-model", version.ref = "knowledge4j" }
 research4j-core = { module = "com.aresstack:research4j-research-core", version.ref = "research4j" }

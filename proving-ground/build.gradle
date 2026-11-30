@@ -25,6 +25,10 @@ dependencies {
     implementation 'org.junit.jupiter:junit-jupiter-params'
     implementation 'org.junit.jupiter:junit-jupiter-engine'
     implementation 'org.junit.platform:junit-platform-launcher'
+    // Gherkin-Testfälle (ADR 0050, Schritt 5): Cucumber-JVM aus Maven Central, gestartet über seine eigene Laufzeit
+    // (die JUnit-Engine lädt Schritte nur mit ihrem eigenen Class-Loader); die Schritte sind gewöhnliche
+    // Step-Definitionen von cucumber-java.
+    api libs.cucumber.java
 
     testImplementation platform(libs.spring.boot.dependencies)
     testImplementation 'org.junit.jupiter:junit-jupiter'
