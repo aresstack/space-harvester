@@ -4,6 +4,7 @@ import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.enterpriseai.ui.comic.theme.ResearchUiPalette;
 
 import javax.swing.BorderFactory;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -13,7 +14,8 @@ import java.awt.Graphics;
 
 /**
  * Ein Zitat-Anhang über der Chat-Eingabe im Design des Knopfs „Zitieren“ (Angelo 30.11.2026): dunkle, abgerundete
- * Pille, Anführungszeichen, weiße Schrift und ein weißes ✕, das den Anhang wieder entfernt.
+ * Pille, Anführungszeichen, weiße Schrift und ein weißes ✕, das den Anhang wieder entfernt. Dateianhänge nutzen
+ * dieselbe Pille mit Büroklammer statt Anführungszeichen (Angelo 30.11.2026: Vorlage ist der Zitieren-Knopf).
  */
 public final class QuoteChip extends JPanel {
 
@@ -25,16 +27,29 @@ public final class QuoteChip extends JPanel {
      * @param removeTip Tooltip des ✕
      */
     public QuoteChip(String label, String tooltip, String removeTip) {
+        this("chat.quoteChip", new QuoteIcon(), label, tooltip, removeTip);
+    }
+
+    /**
+     * Dieselbe Pille mit anderem Symbol, etwa für Dateianhänge.
+     *
+     * @param name      Komponentenname; das ✕ heißt {@code name + ".remove"}
+     * @param icon      Symbol vor der Beschriftung (zeichnet in der Schriftfarbe)
+     * @param label     die Beschriftung
+     * @param tooltip   Tooltip der Beschriftung
+     * @param removeTip Tooltip des ✕
+     */
+    public QuoteChip(String name, Icon icon, String label, String tooltip, String removeTip) {
         super(new BorderLayout(2, 0));
-        setName("chat.quoteChip");
+        setName(name);
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(3, 10, 3, 4));
-        JLabel name = new JLabel(label, new QuoteIcon(), JLabel.LEADING);
-        name.putClientProperty("html.disable", Boolean.TRUE); // Ausschnitt ist Inhalt, nie Swing-HTML
-        name.setForeground(ResearchUiPalette.TEXT_PRIMARY);
-        name.setIconTextGap(5);
-        name.setFont(QuoteOverlayButton.pillFont(name.getFont()));
-        name.setToolTipText(tooltip);
+        JLabel text = new JLabel(label, icon, JLabel.LEADING);
+        text.putClientProperty("html.disable", Boolean.TRUE); // Ausschnitt/Dateiname ist Inhalt, nie Swing-HTML
+        text.setForeground(ResearchUiPalette.TEXT_PRIMARY);
+        text.setIconTextGap(5);
+        text.setFont(QuoteOverlayButton.pillFont(text.getFont()));
+        text.setToolTipText(tooltip);
         remove = new JButton(ComposerIcons.close()) {
             @Override
             protected void paintComponent(Graphics graphics) {
@@ -45,7 +60,7 @@ public final class QuoteChip extends JPanel {
                 super.paintComponent(graphics);
             }
         };
-        remove.setName("chat.quoteChip.remove");
+        remove.setName(name + ".remove");
         remove.setToolTipText(removeTip);
         remove.getAccessibleContext().setAccessibleName(removeTip);
         remove.setForeground(ResearchUiPalette.TEXT_PRIMARY);
@@ -56,7 +71,7 @@ public final class QuoteChip extends JPanel {
         remove.setOpaque(false);
         remove.setBorder(BorderFactory.createEmptyBorder(2, 3, 2, 3));
         Cursors.set(remove, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        add(name, BorderLayout.CENTER);
+        add(text, BorderLayout.CENTER);
         add(remove, BorderLayout.EAST);
     }
 
