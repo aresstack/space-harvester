@@ -21,6 +21,7 @@ public interface DiagramTools {
     String MARK_NODES = "diagram_mark_nodes";
     /** Werkzeug: das ganze Diagramm einpassen, ohne Parameter. */
     String FIT = "diagram_fit";
+    String MARK_CODE = "diagram_mark_code";
 
     /** Die Ansichten, die dieses Diagramm zeigen kann, mit einem Satz, was man darin sieht. */
     List<PodcastWriter.View> views();
@@ -57,4 +58,17 @@ public interface DiagramTools {
 
     /** Hebt jede Markierung auf und passt das ganze Diagramm ein. */
     void fit();
+
+    /**
+     * Markiert Programmzeilen (Angelo 30.11.2026): wählt im Ablauf den Schritt, der diese Zeilen enthält, zoomt auf ihn
+     * und hebt die Zeilen in seinem Quelltext gelb hervor. Erwartet die Ansicht der Schritte.
+     *
+     * @param from erste Zeile (ab 1)
+     * @param to   letzte Zeile
+     * @return die Nummer des gewählten Schritts, 0 wenn keiner passt
+     */
+    int markCode(int from, int to);
+
+    /** Die Nummer des Schritts, der die Programmzeilen {@code [from, to]} enthält; 0, wenn keiner passt. */
+    int stepOf(int from, int to);
 }

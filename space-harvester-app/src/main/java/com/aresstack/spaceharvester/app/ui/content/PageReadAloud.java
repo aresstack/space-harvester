@@ -31,7 +31,7 @@ import java.util.Objects;
  *
  * Ohne Sprachausgabe bleibt der Knopf unsichtbar. Alles auf dem EDT.
  */
-final class PageReadAloud {
+public final class PageReadAloud {
 
     static final String PLAY_TIP = "Seite vorlesen · beim Vorlesen liest ein Doppelklick auf ein Wort ab dort weiter";
     static final String PAUSE_TIP = "Vorlesen anhalten";
@@ -62,12 +62,40 @@ final class PageReadAloud {
     private Object run;
 
     PageReadAloud(JTextComponent text) {
-        this.text = Objects.requireNonNull(text, "text");
-        this.marker = new ReadAloudMarker(() -> List.of(text), ReadAloudMarker.fill());
+        this(Objects.requireNonNull(text, "text"), () -> List.of(text), text);
+    }
+
+    /**
+     * Derselbe erweiterte Knopf für Text, der auf mehrere Blöcke verteilt steht (Angelo 30.11.2026: „nur diesen einen
+     * erweiterten Play-Button überall“), etwa die Erklärung eines Diagrammblocks: Geschwindigkeit, Springen und
+     * Satzmarke wie im Chat und in der Leseansicht. Ohne Doppelklick-Einstieg.
+     *
+     * @param blocks die angezeigten Textblöcke in Lesereihenfolge (für die Satzmarke)
+     * @param owner  verschwindet er vom Bildschirm, endet das Vorlesen
+     */
+    public static PageReadAloud of(java.util.function.Supplier<List<JTextComponent>> blocks,
+                                   java.awt.Component owner) {
+        return new PageReadAloud(null, blocks, owner);
+    }
+
+    private PageReadAloud(JTextComponent text, java.util.function.Supplier<List<JTextComponent>> blocks,
+                          java.awt.Component owner) {
+        this.text = text;
+        this.marker = new ReadAloudMarker(blocks, ReadAloudMarker.fill());
         orb.setName("reading.readAloudOrb");
         orb.setVisible(false);
         orb.addActionListener(event -> toggle());
         dial = ReadAloudSpeed.dial(orb, () -> this.binding, this::jump, marker);
+        // Anderer Reiter oder Fenster zu: es wird nicht weitergelesen.
+        owner.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !owner.isShowing()) {
+                stop();
+            }
+        });
+        style();
+        if (text == null) {
+            return;
+        }
         text.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent event) {
@@ -76,22 +104,25 @@ final class PageReadAloud {
                 }
             }
         });
-        // Anderer Reiter oder Fenster zu: die Seite liest nicht weiter.
-        text.addHierarchyListener(event -> {
-            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !text.isShowing()) {
-                stop();
-            }
-        });
+    }
+
+    private String playTip = PLAY_TIP;
+    private String noTextTip = NO_TEXT_TIP;
+
+    /** Andere Hinweise am Knopf, wo nicht eine Seite vorgelesen wird. */
+    public void tips(String play, String noText) {
+        playTip = Objects.requireNonNull(play, "play");
+        noTextTip = Objects.requireNonNull(noText, "noText");
         style();
     }
 
     /** Der Knopf für oben rechts über dem Text. */
-    PodcastOrb orb() {
+    public PodcastOrb orb() {
         return orb;
     }
 
     /** Schließt die Sprachausgabe an; {@code null} = keine, dann ist der Knopf weg. */
-    void bind(ReadAloudBinding binding) {
+    public void bind(ReadAloudBinding binding) {
         if (this.binding != null && this.binding != binding) {
             stop();
         }
@@ -102,7 +133,7 @@ final class PageReadAloud {
     }
 
     /** Der vorlesbare Text der gezeigten Seite; ein anderer Text (andere Seite) beendet das Vorlesen. */
-    void speechText(String spoken) {
+    public void speechText(String spoken) {
         speechText(spoken, () -> true);
     }
 
@@ -121,7 +152,7 @@ final class PageReadAloud {
     }
 
     /** Wie der Knopf im Enterprise AI Client: vorlesen, anhalten, fortsetzen. */
-    void toggle() {
+    public void toggle() {
         if (binding == null) {
             return;
         }
@@ -150,7 +181,7 @@ final class PageReadAloud {
      * @return ob neu begonnen wurde
      */
     boolean readFrom(Point point) {
-        if (binding == null || !speaking) {
+        if (binding == null || !speaking || text == null) {
             return false;
         }
         int position = text.viewToModel2D(point);
@@ -206,7 +237,11 @@ final class PageReadAloud {
         run = mine;
         speaking = true;
         paused = false;
-        marker.start(speechText, start, spoken.length(), text, shownFrom);
+        if (text == null) {
+            marker.start(speechText, start, spoken.length());
+        } else {
+            marker.start(speechText, start, spoken.length(), text, shownFrom);
+        }
         style();
         binding.speak(spoken, allowed, () -> {
             if (run == mine) {
@@ -231,7 +266,7 @@ final class PageReadAloud {
     }
 
     /** Beendet das Vorlesen; idempotent. */
-    void stop() {
+    public void stop() {
         if (!speaking) {
             marker.reset();
             return;
@@ -247,12 +282,12 @@ final class PageReadAloud {
     }
 
     /** Ob gerade vorgelesen wird (für Tests). */
-    boolean speaking() {
+    public boolean speaking() {
         return speaking;
     }
 
     /** Ob angehalten ist (für Tests). */
-    boolean paused() {
+    public boolean paused() {
         return paused;
     }
 
@@ -267,6 +302,6 @@ final class PageReadAloud {
         dial.setActive(playing);
         orb.setState(playing ? PodcastOrb.State.PAUSE : PodcastOrb.State.PLAY);
         orb.setEnabled(speaking || hasText);
-        orb.setToolTipText(paused && speaking ? RESUME_TIP : playing ? PAUSE_TIP : hasText ? PLAY_TIP : NO_TEXT_TIP);
+        orb.setToolTipText(paused && speaking ? RESUME_TIP : playing ? PAUSE_TIP : hasText ? playTip : noTextTip);
     }
 }
