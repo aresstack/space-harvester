@@ -145,6 +145,31 @@ class DiagramLabelsTest {
     }
 
     @Test
+    void switchingTheDiagramAiOffStopsTheRetriesForAnUnreachableService() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        AiChat chat = (request, listener) -> {
+            calls.incrementAndGet();
+            listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
+                    com.aresstack.spaceharvester.ai.AiChatException.Kind.TRANSPORT, 0, "weg", null));
+            return () -> { };
+        };
+        AppState.shared().put(DiagramLabels.ENABLED_KEY, true);
+        DiagramLabels labels = new DiagramLabels(() -> new DiagramLabels.Target(chat, "m", null, null));
+        labels.firstBackoffMillis = 1;
+        List<DiagramLabels.Retry> notes = java.util.Collections.synchronizedList(new ArrayList<>());
+        labels.onRetry(retry -> {
+            notes.add(retry);
+            if (retry != null && calls.get() == 2) {
+                AppState.shared().put(DiagramLabels.ENABLED_KEY, false);
+            }
+        });
+
+        assertThat(labels.summarize("ADD 1 TO #N", 60, "x")).isNull();
+        assertThat(calls.get()).as("nach dem Ausschalten keine Anfrage mehr").isEqualTo(2);
+        assertThat(notes.get(notes.size() - 1)).as("Hinweis verschwindet").isNull();
+    }
+
+    @Test
     void aLaterAnswerDoesNotHideTheFailureOfAnEarlierQuestionAndTheParallelSettingIsUsed() {
         AiChat chat = (request, listener) -> {
             if (request.messages().get(1).text().contains("MOVE 1")) {

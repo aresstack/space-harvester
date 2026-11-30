@@ -189,7 +189,8 @@ public final class DiagramLabels implements BlockLabelSummarizer {
      * Fragt, bis eine Antwort da ist (Angelo 30.11.2026: „darf nicht sofort abbrechen … exponentielles Back-off bis zu
      * einem Maximalwert … nie aufhören“): Ist der Dienst gerade nicht erreichbar (Verbindung, Überlastung, Fehler des
      * Dienstes), wartet die Frage wie alle Modellanfragen ({@link com.aresstack.spaceharvester.ai.ModelRetry}) und
-     * fragt erneut, ohne Obergrenze der Versuche, bis die Beschriftung abgebrochen wird (Diagramm zu oder neu). Nach
+     * fragt erneut, ohne Obergrenze der Versuche, bis die Beschriftung abgebrochen wird (Diagramm zu oder neu) oder
+     * die KI-Beschriftung in den Einstellungen ausgeschaltet wird. Nach
      * einem solchen Fehler fragen alle Fäden nacheinander statt gleichzeitig, bis wieder eine Antwort kam: ein Dienst
      * oder Proxy, der gleichzeitige Verbindungen ablehnt, bekommt so nur noch eine. Fehler, die Warten nicht behebt
      * (abgelehnter Schlüssel, ungültige Anfrage), enden wie bisher mit der einfachen Beschriftung.
@@ -234,6 +235,12 @@ public final class DiagramLabels implements BlockLabelSummarizer {
                 Thread.sleep(wait);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                return null;
+            }
+            if (!enabled()) {
+                // In den Einstellungen abgeschaltet, während die Frage wartete: keine weiteren Anfragen.
+                oneAtATime = false;
+                tellRetry(null);
                 return null;
             }
         }
