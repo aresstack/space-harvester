@@ -61,6 +61,8 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
     private final boolean remote;
     /** Absätze wie askai arch statt fester Stücke; {@code null}: Zerlegung nach Token-Budget. */
     private final PassageChunking passages;
+    /** Satzvektoren, die {@code embedding} und {@code passages} teilen; alle abgeleiteten Prozessoren dieselben. */
+    private final SentenceVectors sentenceVectors;
 
     /** Für alle Quellen, im aufrufenden Thread (Tests, eingebettete Modelle). */
     public EmbeddingProcessor(EmbeddingProvider provider, int maxChunkChars, TextSegmentation segmentation) {
@@ -104,6 +106,7 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         }
         this.maxChunkChars = maxChunkChars;
         this.passages = null;
+        this.sentenceVectors = new SentenceVectors();
     }
 
     private EmbeddingProcessor(EmbeddingProcessor base, PassageChunking passages, Predicate<PageKey> pages) {
@@ -114,6 +117,7 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         this.provider = base.provider;
         this.maxChunkChars = base.maxChunkChars;
         this.passages = passages;
+        this.sentenceVectors = base.sentenceVectors;
     }
 
     /**
@@ -380,11 +384,29 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
          *                                       endlichen Vektor der Dimension liefert
          */
         public List<float[]> embed(List<String> texts) {
-            List<float[]> vectors = provider.embed(List.copyOf(texts));
-            if (vectors == null || vectors.size() != texts.size()) {
+            // Angelo 30.11.2026: Jeder Satz geht nur einmal an den Dienst. embedding und passages zerlegen dieselbe
+            // Seite gleich; was einer schon eingebettet hat, nimmt der andere aus SentenceVectors.
+            String model = provider.modelId() + "#" + provider.dimensions();
+            List<float[]> result = new ArrayList<>(texts.size());
+            java.util.Set<String> missing = new java.util.LinkedHashSet<>();
+            for (String text : texts) {
+                float[] known = sentenceVectors.get(model, text);
+                result.add(known);
+                if (known == null) {
+                    missing.add(text);
+                }
+            }
+            if (missing.isEmpty()) {
+                return result;
+            }
+            List<String> asked = List.copyOf(missing);
+            List<float[]> vectors = provider.embed(asked);
+            if (vectors == null || vectors.size() != asked.size()) {
                 throw new EmbeddingUnavailableException("Modell lieferte nicht je Text einen Vektor");
             }
-            for (float[] vector : vectors) {
+            java.util.Map<String, float[]> fetched = new java.util.HashMap<>();
+            for (int i = 0; i < asked.size(); i++) {
+                float[] vector = vectors.get(i);
                 if (vector == null || vector.length != provider.dimensions()) {
                     throw new EmbeddingUnavailableException("Modell lieferte keinen Vektor der Dimension "
                             + provider.dimensions());
@@ -394,8 +416,15 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
                         throw new EmbeddingUnavailableException("Modell lieferte keinen endlichen Vektor");
                     }
                 }
+                fetched.put(asked.get(i), vector);
             }
-            return vectors;
+            fetched.forEach((text, vector) -> sentenceVectors.put(model, text, vector));
+            for (int i = 0; i < texts.size(); i++) {
+                if (result.get(i) == null) {
+                    result.set(i, fetched.get(texts.get(i)).clone());
+                }
+            }
+            return result;
         }
 
         /**

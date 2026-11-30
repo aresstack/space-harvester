@@ -41,7 +41,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Die Suche der App ist die Schlagwortsuche des Core über den Cache (ADR 0013): Treffer zeigen Titel, Quelle, Space
- * und Auszug, „Weitere laden“ folgt dem Cursor, und eine Quelle ohne eigene Suche oder ohne Verbindung steht unter
+ * und Auszug, das Nachladen am Listenende folgt dem Cursor, und eine Quelle ohne eigene Suche oder ohne Verbindung steht unter
  * der Liste, statt still zu fehlen. Ein Bestand ist nicht nötig.
  */
 class SearchViewTest {
@@ -109,9 +109,8 @@ class SearchViewTest {
             view[0].search("betrieb");
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        AbstractButton more = button(whole(view[0]), "Weitere laden");
-        // ADR 0013: Die Quellen finden, die Seiten werden in den Cache geladen, Treffer kommen aus dem Cache. Was beim
-        // Antworten noch lädt, kommt über „Weitere laden“. Die Funde einer Quelle stehen schon da, während die Suche
+                // ADR 0013: Die Quellen finden, die Seiten werden in den Cache geladen, Treffer kommen aus dem Cache. Was beim
+        // Antworten noch lädt, kommt über das Nachladen am Listenende. Die Funde einer Quelle stehen schon da, während die Suche
         // läuft (Ring über der Liste); die Zeile unter der Liste gilt erst mit dem fertigen Stapel.
         await(() -> table.getRowCount() > 0 && !view[0].overlay.isBusy());
         assertThat(view[0].statusText()).contains("Dateien: " + SearchView.NOT_ONLINE_SEARCHABLE).doesNotContain("Bestand");
@@ -122,7 +121,7 @@ class SearchViewTest {
         // nichts, und weitere Stapel fragen nicht erneut.
         await(() -> !offered.isEmpty());
         assertThat(offered).containsExactly("Dateien");
-        loadAll(view[0], table, more, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
         // Vorläufige Treffer kennen ihren Space erst, wenn ihre Seite geladen ist: bis zum Ende des Ladens warten.
         await(() -> view[0].progressText.getText().startsWith(SearchView.DONE));
 
@@ -204,16 +203,16 @@ class SearchViewTest {
         assertThat(view[0].previewToggle().getToolTipText()).isEqualTo(SearchView.PREVIEW_HIDE);
         assertThat(view[0].previewToggle().getIcon()).isNotSameAs(up)
                 .isInstanceOf(com.aresstack.spaceharvester.app.ui.controls.Flipped.class);
-        assertThat(view[0].previewPane().titleText())
-                .isEqualTo(hits.rows.get(table.convertRowIndexToModel(1)).title());
+        assertThat(view[0].previewPane().shownKey())
+                .isEqualTo(previewKey(hits.rows.get(table.convertRowIndexToModel(1))));
         SwingUtilities.invokeAndWait(() -> table.setRowSelectionInterval(0, 0));
-        assertThat(view[0].previewPane().titleText())
-                .isEqualTo(hits.rows.get(table.convertRowIndexToModel(0)).title());
+        assertThat(view[0].previewPane().shownKey())
+                .isEqualTo(previewKey(hits.rows.get(table.convertRowIndexToModel(0))));
         assertThat(opened).isEmpty();
         assertThat(AppState.shared().getBoolean(SearchView.STATE_PREVIEW, false)).isTrue();
         // Eine geleerte Trefferliste (neue Suche) leert auch die Vorschau.
         SwingUtilities.invokeAndWait(() -> hits.set(List.of()));
-        assertThat(view[0].previewPane().titleText()).isBlank();
+        assertThat(view[0].previewPane().shownKey()).isNull();
         SwingUtilities.invokeAndWait(() -> view[0].previewToggle().doClick());
         assertThat(view[0].previewOpen()).isFalse();
         assertThat(view[0].previewArea().isVisible()).isFalse();
@@ -284,14 +283,13 @@ class SearchViewTest {
             view[0].search("betrieb");
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        AbstractButton more = button(whole(view[0]), "Weitere laden");
-        await(() -> table.getRowCount() > 0 && more.isEnabled());
-        // Das Nachfragen wiederholt nur den angezeigten Stapel; weitere Treffer holt erst „Weitere laden“.
+                await(() -> table.getRowCount() > 0 && view[0].moreAvailable());
+        // Das Nachfragen wiederholt nur den angezeigten Stapel; weitere Treffer holt erst das Nachladen am Listenende.
         Thread.sleep(3 * 1000);
         int[] rows = new int[1];
         SwingUtilities.invokeAndWait(() -> rows[0] = table.getRowCount());
         assertThat(rows[0]).isLessThanOrEqualTo(2 * SearchView.LIMIT);
-        assertThat(more.isEnabled()).isTrue();
+        assertThat(view[0].moreAvailable()).isTrue();
     }
 
     private final java.util.Map<SearchView, javax.swing.JPanel> wholes = new java.util.IdentityHashMap<>();
@@ -319,17 +317,17 @@ class SearchViewTest {
     }
 
     /**
-     * Klickt „Weitere laden“, bis alle erwarteten Treffer da sind und nichts mehr folgt. Solange der Ring über der
+     * Scrollt ans Ende der Liste, bis alle erwarteten Treffer da sind und nichts mehr folgt. Solange der Ring über der
      * Liste liegt, läuft ein Stapel noch: Seine vorläufigen Funde zählen nicht als Ende.
      */
-    private static void loadAll(SearchView view, JTable table, AbstractButton more, int expected) throws Exception {
+    private static void loadAll(SearchView view, JTable table, int expected) throws Exception {
         for (int i = 0; i < 1200; i++) {
             boolean[] state = new boolean[2];
             SwingUtilities.invokeAndWait(() -> {
-                state[0] = table.getRowCount() == expected && !more.isEnabled() && !view.overlay.isBusy();
-                state[1] = more.isEnabled();
+                state[0] = table.getRowCount() == expected && !view.moreAvailable() && !view.overlay.isBusy();
+                state[1] = view.moreAvailable();
                 if (state[1]) {
-                    more.doClick();
+                    view.scrolledToEnd();
                 }
             });
             if (state[0]) {
@@ -337,8 +335,8 @@ class SearchViewTest {
             }
             Thread.sleep(100);
         }
-        throw new AssertionError("Nach „Weitere laden“ nicht alle Treffer da: " + table.getRowCount() + " Zeilen, "
-                + (more.isEnabled() ? "weitere" : "keine weiteren"));
+        throw new AssertionError("Nach dem Nachladen nicht alle Treffer da: " + table.getRowCount() + " Zeilen, "
+                + (view.moreAvailable() ? "weitere" : "keine weiteren"));
     }
 
     @Test
@@ -357,7 +355,7 @@ class SearchViewTest {
             view[0].search("betrieb");
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        loadAll(view[0], table, button(whole(view[0]), "Weitere laden"), 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
         assertThat(view[0].statusText()).contains("Offline: nicht erreichbar", "unvollständig");
     }
 
@@ -436,14 +434,14 @@ class SearchViewTest {
             assertThat(view[0].modeLabel.getText()).isEqualTo("Modus: Semantische Suche");
             view[0].search("Betrieb Plattform Wartung");
         });
-        // Sofort sichtbar, dass gesucht wird; am Ende der Grund aus dem Core, ohne „Weitere laden“.
+        // Sofort sichtbar, dass gesucht wird; am Ende der Grund aus dem Core, ohne das Nachladen am Listenende.
         assertThat(view[0].progressText.getText()).startsWith("Suche läuft");
         await(() -> !view[0].progressText.getText().startsWith("Suche läuft"));
         assertThat(view[0].progressText.getText()).startsWith(SearchView.DONE);
         JTable table = find(whole(view[0]), JTable.class).get(0);
         assertThat(table.getRowCount()).isPositive();
         assertThat(view[0].statusText()).contains("semantisch").doesNotContain("Fachbegriffen");
-        assertThat(button(whole(view[0]), "Weitere laden").isVisible()).isFalse();
+        assertThat(view[0].moreAvailable()).isFalse();
         // Am Ende „Fertig“ statt „Abbrechen“; die Ansicht hat keine eigene Aktionszeile mehr.
         assertThat(view[0].actions()).isNull();
         assertThat(view[0].endState.isVisible()).isTrue();
@@ -497,8 +495,7 @@ class SearchViewTest {
         assertThat(view[0].chosenSources()).containsExactly("beta");
         assertThat(view[0].chosenSpaces()).isEmpty();
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        AbstractButton more = button(whole(view[0]), "Weitere laden");
-        loadAll(view[0], table, more, PAGES_PER_SOURCE);
+                loadAll(view[0], table, PAGES_PER_SOURCE);
         Set<String> sourcesSeen = new HashSet<>();
         SwingUtilities.invokeAndWait(() -> {
             for (int row = 0; row < table.getRowCount(); row++) {
@@ -515,13 +512,13 @@ class SearchViewTest {
         });
         assertThat(view[0].chosenSources()).isEmpty();
         assertThat(view[0].scopeLabel.getText()).isEqualTo("In: Alle Wissensquellen");
-        loadAll(view[0], table, more, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
     }
 
     /**
      * Lädt die erste Quelle beim Bereichswechsel noch Seiten in den Cache, folgt die Ansicht ihrem Stapel nicht
      * weiter: Sonst sortiert ihre nächste Meldung mit der alten Anfrage neu und nimmt der nachgesuchten Quelle
-     * „Weitere laden“ (roter Lauf auf main, 28.11.2026).
+     * das Nachladen am Listenende (roter Lauf auf main, 28.11.2026).
      */
     @Test
     void choosingAnotherAreaStopsFollowingThePreviousBatch() throws Exception {
@@ -534,8 +531,7 @@ class SearchViewTest {
             view[0].search("betrieb");
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        AbstractButton more = button(whole(view[0]), "Weitere laden");
-        loadAll(view[0], table, more, PAGES_PER_SOURCE);
+                loadAll(view[0], table, PAGES_PER_SOURCE);
         String[] followed = new String[1];
         SwingUtilities.invokeAndWait(() -> {
             // Der Zustand des Wettlaufs, fest hergestellt: der Stapel der ersten Quelle lädt noch.
@@ -544,7 +540,7 @@ class SearchViewTest {
             followed[0] = view[0].progressId;
         });
         assertThat(followed[0]).as("dem alten Stapel wird nicht mehr gefolgt").isNull();
-        loadAll(view[0], table, more, PAGES_PER_SOURCE);
+        loadAll(view[0], table, PAGES_PER_SOURCE);
     }
 
     /** Ein anderer Bereich links (Angelo 21./23.11.2026): die fehlende Quelle wird nachgesucht, die Liste gefiltert. */
@@ -559,13 +555,12 @@ class SearchViewTest {
             view[0].search("betrieb");
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        AbstractButton more = button(whole(view[0]), "Weitere laden");
-        loadAll(view[0], table, more, PAGES_PER_SOURCE);
+                loadAll(view[0], table, PAGES_PER_SOURCE);
         // Nur der Bereich wechselt, keine neue Eingabe: der Begriff bleibt, die Treffer kommen aus Alpha.
         SwingUtilities.invokeAndWait(() -> view[0].scope(List.of(new Explorer.Scope("alpha", null))));
         assertThat(view[0].queryText()).isEqualTo("betrieb");
         assertThat(view[0].chosenSources()).containsExactly("alpha");
-        loadAll(view[0], table, more, PAGES_PER_SOURCE);
+        loadAll(view[0], table, PAGES_PER_SOURCE);
         Set<String> sourcesSeen = new HashSet<>();
         SwingUtilities.invokeAndWait(() -> {
             for (int row = 0; row < table.getRowCount(); row++) {
@@ -1054,7 +1049,7 @@ class SearchViewTest {
         SwingUtilities.invokeAndWait(() -> {
             view[0] = new SearchView(context);
             view[0].model.set(List.of(row("a"), row("b")));
-            // „Weitere laden“ läuft: angekommene Nachbarn warten, sonst schnitte der Stapel sie ab.
+            // das Nachladen am Listenende läuft: angekommene Nachbarn warten, sonst schnitte der Stapel sie ab.
             view[0].searching = new java.util.concurrent.CompletableFuture<Void>();
             view[0].appendNeighbors(List.of(neighbor("n1")));
         });
@@ -1191,6 +1186,11 @@ class SearchViewTest {
             view[0].scope(List.of());
             assertThat(view[0].sourceBoxes.values()).allMatch(javax.swing.AbstractButton::isSelected);
         });
+    }
+
+    /** Woran die Vorschau ihre Seite erkennt: Quelle und Seite. */
+    private static String previewKey(SearchView.Hit hit) {
+        return hit.sourceId() + "\u0000" + hit.pageId();
     }
 
     private static SearchView.Hit row(String pageId) {

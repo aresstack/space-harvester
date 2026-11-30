@@ -1087,7 +1087,12 @@ public final class AppSettingsLoader {
                 !Boolean.FALSE.equals(optionalFlag(get(source, "show-in-explorer"), id + ".show-in-explorer", problems)),
                 !Boolean.FALSE.equals(optionalFlag(get(source, "include-in-global-search"),
                         id + ".include-in-global-search", problems)));
-        return new AppSettings.SourceEntry(config, secret.missing(), secret.variable(), placeholderOptions);
+        String color = text(get(source, "color"), problems);
+        if (color != null && !color.isBlank() && !SourceDraft.validColor(color)) {
+            problems.add(label + ": color ist keine Farbe der Form #RRGGBB; die Quelle bekommt die Farbe ihrer Art");
+            color = null;
+        }
+        return new AppSettings.SourceEntry(config, secret.missing(), secret.variable(), placeholderOptions, color);
     }
 
     /**

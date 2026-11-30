@@ -106,7 +106,7 @@ public class Enrichments {
     /** Info an Teilen von vor dem Neustart: ihre Warteschlange lag nur im Speicher (Abnahme #1077). */
     static final String EMPTY_AFTER_RESTART = "Warteschlange nach Neustart leer";
     /** Code des gelben Ereignisses, wenn eine Berechnung des Teils scheitert und er mit der nächsten weitermacht. */
-    static final String WORK_FAILED = "ENRICHMENT_WORK_FAILED";
+    public static final String WORK_FAILED = "ENRICHMENT_WORK_FAILED";
     /** Info am gescheiterten Teil von vor dem Neustart, dessen Arbeit ein neuer Teil übernommen hat. */
     static final String HANDED_OVER = "Arbeit nach dem Neustart an einen neuen Teil übergeben";
     /** Code des gelben Ereignisses, wenn ein von einem Benutzer gestarteter Teil nach dem Neustart anhält. */
@@ -1743,6 +1743,9 @@ public class Enrichments {
             persist(groupId);
         }
         writeQueue();
+        // Angelo 30.11.2026: „Space“ stand leer. Der Teil rechnet einzelne Seiten seiner Quelle; ihre Spaces sind sein
+        // Bereich.
+        context.area(spaces(mine));
         // Jeder Lauf beginnt bei null (Jobs#rerun): Was vorher scheiterte und noch nicht wiederholt ist, zählt weiter als
         // Fehler, damit ↻ auch nach Fortsetzen oder Neustart angeboten wird (Codex #1109).
         context.discovered(waitingAtStart + carried);
@@ -1775,6 +1778,7 @@ public class Enrichments {
                 finished.drainPermits();
                 Work next = null;
                 boolean blocked;
+                String step;
                 synchronized (pendingLock) {
                     if (closed || groups.get(groupId) != mine || mine.work.isEmpty()) {
                         slots.release();
@@ -1792,6 +1796,12 @@ public class Enrichments {
                         }
                     }
                     blocked = next == null;
+                    step = earliestStep(mine);
+                }
+                if (step != null) {
+                    // Angelo 30.11.2026: „Phase“ stand leer. Der früheste Schritt, der noch wartet oder rechnet; je Seite
+                    // laufen die Schritte in Reihenfolge, die Phase wechselt also höchstens einmal je Schritt.
+                    context.phase(COMPONENT, step);
                 }
                 if (blocked) {
                     // Alles Wartende gehört zu Seiten, die gerade rechnen: auf deren Ende warten, dann neu wählen.
@@ -1831,6 +1841,64 @@ public class Enrichments {
         }
     }
 
+    /** Höchstens so viele Spaces nennt der Bereich eines Teils, danach „und n weitere“. */
+    static final int AREA_SPACES = 5;
+
+    /**
+     * Die Spaces der Seiten, die der Teil rechnet, in Worten, etwa „DEV, OPS“; {@code null}, wenn keine Seite einen
+     * Space nennt. Liest jeden gespeicherten Snapshot einmal, wenn der Teil anfängt.
+     */
+    private String spaces(Pending mine) {
+        Set<PageKey> keys = new java.util.LinkedHashSet<>();
+        synchronized (pendingLock) {
+            mine.work.forEach(work -> keys.add(work.key()));
+            mine.running.forEach(work -> keys.add(work.key()));
+        }
+        java.util.SortedSet<String> spaces = new java.util.TreeSet<>();
+        for (PageKey key : keys) {
+            try {
+                lookup.apply(key).map(PageSnapshot::spaceKey).filter(space -> !space.isBlank()).ifPresent(spaces::add);
+            } catch (RuntimeException e) {
+                // Nur die Anzeige des Bereichs: Eine nicht lesbare Seite rechnet der Teil trotzdem und meldet sie dort.
+                LOG.log(System.Logger.Level.DEBUG, "Space einer Seite nicht lesbar ({0})", e.getClass().getName());
+            }
+        }
+        if (spaces.isEmpty()) {
+            return null;
+        }
+        List<String> named = spaces.stream().limit(AREA_SPACES).toList();
+        int more = spaces.size() - named.size();
+        return String.join(", ", named) + (more > 0 ? " und " + more + " weitere" : "");
+    }
+
+    /** Der früheste Schritt (in Ausführungsreihenfolge), der im Teil noch wartet oder rechnet, in Worten. */
+    private String earliestStep(Pending mine) {
+        int earliest = Integer.MAX_VALUE;
+        String processorId = null;
+        List<String> order = processorIds();
+        for (Collection<Work> works : List.<Collection<Work>>of(mine.work, mine.running)) {
+            for (Work work : works) {
+                int index = order.indexOf(work.processorId());
+                if (index >= 0 && index < earliest) {
+                    earliest = index;
+                    processorId = work.processorId();
+                }
+            }
+        }
+        return processorId == null ? null : stepLabel(processorId);
+    }
+
+    /** Ein Schritt der KI-Aufbereitung in Worten (Angelo 30.11.2026: „Was heißt das überhaupt?“). */
+    static String stepLabel(String processorId) {
+        return switch (processorId) {
+            case "embedding" -> "Abschnitte für die semantische Suche einbetten";
+            case "passages" -> "Absätze nach Themen teilen";
+            case "navigation" -> "Themen-Navigation erzeugen";
+            case "statements" -> "Aussagen analysieren";
+            default -> "Schritt " + processorId;
+        };
+    }
+
     /**
      * Woher ein Teil der Warteschlange seine Breite nimmt (ai.parallel, Angelo 22.11.2026: jeder Auftrag hält sich an
      * die Job-Parallel-Einstellungen, auch innerhalb seines Schritts). Ohne Angabe rechnet er nacheinander.
@@ -1850,11 +1918,51 @@ public class Enrichments {
     /** Höchstens so viele Berechnungen eines Teils zugleich, gleich was ai.parallel sagt. */
     static final int MAX_PARALLEL = 16;
     /**
-     * So oft rechnet ein Teil eine Berechnung, die am Dienst scheiterte (nicht erreichbar, Frist), bevor sie als
-     * gescheitert zählt (Angelo 22.11.2026: selbstheilend, nie stumm scheitern). Jeder Fehlversuch steht mit Grund in
-     * der Diagnose.
+     * Pause vor dem zweiten Versuch einer Berechnung, die am Dienst scheiterte (nicht erreichbar, Frist); jede weitere
+     * doppelt so lang bis {@link #RETRY_MAX_DELAY}. Angelo 30.11.2026: KI-Fehler nie aufgeben, sondern exponentiell bis
+     * zu einem Höchstwert unbegrenzt wiederholen. Jeder Fehlversuch steht mit Grund in der Diagnose.
      */
-    static final int ATTEMPTS = 3;
+    static final Duration RETRY_FIRST_DELAY = Duration.ofSeconds(2);
+    /** Längste Pause zwischen zwei Versuchen derselben Berechnung. */
+    static final Duration RETRY_MAX_DELAY = Duration.ofMinutes(5);
+    /** So lange schläft das Warten zwischen zwei Versuchen höchstens am Stück, damit Anhalten und Abbrechen greifen. */
+    private static final Duration RETRY_WAIT_STEP = Duration.ofSeconds(1);
+    /** Erste und längste Pause zwischen Versuchen; Tests verkürzen sie ({@link #retryDelays}). */
+    private volatile Duration retryFirst = RETRY_FIRST_DELAY;
+    private volatile Duration retryMax = RETRY_MAX_DELAY;
+
+    /** Nur für Tests: kürzere Pausen zwischen den Versuchen. */
+    void retryDelays(Duration first, Duration max) {
+        this.retryFirst = Objects.requireNonNull(first, "first");
+        this.retryMax = Objects.requireNonNull(max, "max");
+    }
+
+    /** Die Pause nach dem {@code failedTries}-ten Fehlversuch (ab 1): verdoppelt, höchstens {@code max}. */
+    static Duration retryDelay(int failedTries, Duration first, Duration max) {
+        Duration delay = first;
+        for (int i = 1; i < failedTries && delay.compareTo(max) < 0; i++) {
+            delay = delay.multipliedBy(2);
+        }
+        return delay.compareTo(max) > 0 ? max : delay;
+    }
+
+    /** Wartet die Pause vor dem nächsten Versuch; Anhalten, Abbrechen und Beenden greifen auch währenddessen. */
+    private void awaitRetry(Duration delay, JobContext context) {
+        long until = System.nanoTime() + delay.toNanos();
+        while (!closed) {
+            context.checkpoint();
+            long left = until - System.nanoTime();
+            if (left <= 0) {
+                return;
+            }
+            try {
+                Thread.sleep(Duration.ofNanos(Math.min(left, RETRY_WAIT_STEP.toNanos())));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new JobCancelledException(context.jobId());
+            }
+        }
+    }
 
     /** Wartet auf einen Platz; Anhalten und Abbrechen greifen auch währenddessen. */
     private static void acquire(java.util.concurrent.Semaphore slots, int permits, JobContext context) {
@@ -1872,9 +1980,10 @@ public class Enrichments {
     }
 
     /**
-     * Eine Berechnung des Teils, auf ihrem eigenen Thread: am Dienst gescheiterte rechnet sie bis {@link #ATTEMPTS}-mal
-     * (erzwungen, ein gescheitertes Ergebnis gälte sonst als aktuell), jeder Fehlversuch mit Grund in der Diagnose;
-     * erst der letzte zählt als gescheitert und wartet auf ↻.
+     * Eine Berechnung des Teils, auf ihrem eigenen Thread: am Dienst gescheiterte rechnet sie nach wachsender Pause
+     * ({@link #retryDelay}) so lange neu, bis der Dienst antwortet (erzwungen, ein gescheitertes Ergebnis gälte sonst
+     * als aktuell), jeder Fehlversuch mit Grund in der Diagnose. Nur was ein neuer Versuch nicht heilt (unbrauchbare
+     * Antwort, fehlende Freigabe, eigener Fehler), zählt sofort als gescheitert und wartet auf ↻.
      */
     private void computeOne(BackgroundPart part, JobContext context, String groupId, Pending mine, Work next,
                             java.util.concurrent.atomic.AtomicInteger sinceSaved) {
@@ -1920,12 +2029,18 @@ public class Enrichments {
                     wait.answered();
                 }
             }
-            if (queued.outcome() != Outcome.FAILED || closed || tries >= ATTEMPTS || !retryable(queued.cause())) {
+            if (queued.outcome() != Outcome.FAILED || closed || !retryable(queued.cause())
+                    || !serviceFailure(queued.cause()) && tries >= LOCAL_ATTEMPTS) {
                 break;
             }
-            context.record(failure(next, mine.sourceId, queued.cause(), tries));
+            Duration delay = retryDelay(tries, retryFirst, retryMax);
+            context.record(failure(next, mine.sourceId, queued.cause(), tries, delay));
             try {
-                context.checkpoint();
+                awaitRetry(delay, context);
+                if (closed) {
+                    // Beim Beenden während der Pause: keine neue Anfrage mehr, die Berechnung wartet wieder vorn.
+                    throw new JobCancelledException(context.jobId());
+                }
             } catch (RuntimeException e) {
                 // Zwischen zwei Versuchen angehalten oder abgebrochen: Die Berechnung kommt wieder vorn an.
                 backToFront(groupId, mine, next);
@@ -1973,6 +2088,29 @@ public class Enrichments {
      * Code wiederholt sich nicht.
      */
     static boolean retryable(Throwable cause) {
+        return serviceFailure(cause) || localIo(cause);
+    }
+
+    /**
+     * Wie oft eine Berechnung wiederholt wird, die an einer Ein-/Ausgabe ohne KI-Dienst in der Kette scheiterte, etwa
+     * an der eigenen Ablage: Unbegrenzt wiederholt werden nur Ausfälle des KI-Dienstes (Codex #1895).
+     */
+    static final int LOCAL_ATTEMPTS = 3;
+
+    /** Ob der KI-Dienst nicht erreichbar war oder seine Frist überschritt (unbegrenzt wiederholt, Angelo 30.11.2026). */
+    static boolean serviceFailure(Throwable cause) {
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
+            if (each instanceof com.aresstack.spaceharvester.ai.AiServiceException service) {
+                return service.reason() == com.aresstack.spaceharvester.ai.AiServiceException.Reason.UNREACHABLE
+                        || service.reason() == com.aresstack.spaceharvester.ai.AiServiceException.Reason.TIMEOUT;
+            }
+        }
+        return false;
+    }
+
+    /** Eine Ein-/Ausgabe-Ausnahme in der Kette ohne Urteil des KI-Dienstes davor. */
+    private static boolean localIo(Throwable cause) {
         java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
             if (each instanceof com.aresstack.spaceharvester.ai.AiServiceException service) {
@@ -2004,19 +2142,19 @@ public class Enrichments {
      * enthalten.
      */
     static JobEvent.Draft failure(Work work, String sourceId, Throwable cause) {
-        return failure(work, sourceId, cause, 0);
+        return failure(work, sourceId, cause, 0, Duration.ZERO);
     }
 
     /**
-     * Wie {@link #failure(Work, String, Throwable)}; mit {@code attempt > 0} ein Fehlversuch, der wiederholt wird
-     * (Angelo 22.11.2026: Versuchszähler und Grund in der Diagnose), als Warnung statt als Fehler.
+     * Wie {@link #failure(Work, String, Throwable)}; mit {@code attempt > 0} ein Fehlversuch, der nach {@code delay}
+     * wiederholt wird (Angelo 22.11.2026: Versuchszähler und Grund in der Diagnose), als Warnung statt als Fehler.
      */
-    static JobEvent.Draft failure(Work work, String sourceId, Throwable cause, int attempt) {
-        String where = "Berechnung " + work.processorId() + " der Seite " + work.key().pageId() + " in Quelle "
-                + sourceId + " gescheitert";
+    static JobEvent.Draft failure(Work work, String sourceId, Throwable cause, int attempt, Duration delay) {
+        String where = "„" + stepLabel(work.processorId()) + "“ (" + work.processorId() + ") für Seite "
+                + work.key().pageId() + " in Quelle " + sourceId + " gescheitert";
         boolean retried = attempt > 0;
         JobEvent.Severity severity = retried ? JobEvent.Severity.WARNING : JobEvent.Severity.ERROR;
-        String then = retried ? "; Versuch " + attempt + " von " + ATTEMPTS + ", wird wiederholt"
+        String then = retried ? "; Versuch " + attempt + ", nächster in " + seconds(delay)
                 : "; weiter mit der nächsten";
         if (cause == null) {
             return new JobEvent.Draft(severity, JobEvent.Category.JOB, COMPONENT, WORK_FAILED,
@@ -2040,6 +2178,12 @@ public class Enrichments {
         }
         return new JobEvent.Draft(severity, findings.category(), COMPONENT, WORK_FAILED,
                 where + ": " + reason + then, findings.httpStatus(), tls, null);
+    }
+
+    /** Eine Pause in Worten, etwa „4 s“ oder „5 min“. */
+    private static String seconds(Duration delay) {
+        long total = Math.max(0, delay.toSeconds());
+        return total >= 60 && total % 60 == 0 ? total / 60 + " min" : total + " s";
     }
 
     /** Rechnet eine Berechnung der Warteschlange mit dem Snapshot von jetzt. */

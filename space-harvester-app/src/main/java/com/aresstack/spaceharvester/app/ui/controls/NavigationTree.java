@@ -175,10 +175,40 @@ public class NavigationTree extends JTree implements FindBar.Own {
         addHierarchyBoundsListener(new java.awt.event.HierarchyBoundsAdapter() {
             @Override
             public void ancestorResized(java.awt.event.HierarchyEvent event) {
-                remeasure();
+                widthChanged();
             }
         });
         return this;
+    }
+
+    /** Die Breite, für die die Zeilen zuletzt vermessen wurden; -1 vor dem ersten Vermessen. */
+    private int measuredWidth = -1;
+    /** Ein Vermessen für die neue Breite steht schon in der Warteschlange der Oberfläche. */
+    private boolean remeasurePending;
+
+    /**
+     * Ein Vorfahr hat seine Größe geändert. Beim Ziehen eines Trenners meldet das jeder Vorfahr einzeln und bei jedem
+     * Mausschritt (AWT verteilt {@code ANCESTOR_RESIZED} sofort an alle Nachfahren), während das Vermessen jede
+     * aufgeklappte Zeile durch den Renderer schickt: Vermessen wird nur, wenn sich die sichtbare Breite wirklich
+     * geändert hat, und für alle Meldungen eines Schritts zusammen einmal, sobald die anstehenden Ereignisse
+     * (etwa die weiteren Mausschritte) verarbeitet sind.
+     */
+    private void widthChanged() {
+        if (remeasurePending || visibleWidth() == measuredWidth) {
+            return;
+        }
+        remeasurePending = true;
+        SwingUtilities.invokeLater(() -> {
+            remeasurePending = false;
+            if (visibleWidth() != measuredWidth) {
+                remeasure();
+            }
+        });
+    }
+
+    /** Die Breite, über die eine Zeile reicht: die des sichtbaren Bereichs im Bildlauf, sonst die eigene. */
+    private int visibleWidth() {
+        return getParent() instanceof javax.swing.JViewport viewport ? viewport.getWidth() : getWidth();
     }
 
     /** Die Sterne des Baums, {@code null} ohne. */
@@ -200,9 +230,10 @@ public class NavigationTree extends JTree implements FindBar.Own {
 
     /** Vermisst alle Zeilen neu, etwa nach einer neuen Breite des sichtbaren Bereichs. */
     public void remeasure() {
-        javax.swing.tree.TreeCellRenderer renderer = getCellRenderer();
-        setCellRenderer(new javax.swing.tree.DefaultTreeCellRenderer());
-        setCellRenderer(renderer);
+        measuredWidth = visibleWidth();
+        // Die Oberfläche des Baums vermisst bei einem neuen Renderer alle Zeilen; dieselbe Meldung mit demselben
+        // Renderer vermisst einmal, statt über einen Zwischen-Renderer zweimal.
+        firePropertyChange(CELL_RENDERER_PROPERTY, null, getCellRenderer());
     }
 
     /** Linker Rand einer Zeile dieser Tiefe, wie {@code BasicTreeUI} ihn ohne sichtbare Wurzel legt. */
