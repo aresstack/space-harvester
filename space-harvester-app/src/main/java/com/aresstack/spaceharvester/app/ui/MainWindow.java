@@ -118,6 +118,8 @@ public final class MainWindow implements AppContext.Navigator {
     /** Ob die rechte Seitenleiste zuletzt die Aufträge zeigte (1) oder den Chat (0). */
     static final String SIDE_JOBS_KEY = "sidebar.right.jobs";
     private static final String SIDE_CHAT = "chat";
+    /** Die Bitte, mit der eine Code-Box ihren Code in den Chat stellt. */
+    static final String EXPLAIN_CODE = "Erkläre mir diesen Code: wozu ist er da und was bewirkt er fachlich?";
     private static final String SIDE_JOBS = "jobs";
     private static final String SIDE_ANALYSES = "analyses";
     /** Die Leisten in der Reihenfolge ihrer gemerkten Nummer ({@link #SIDE_JOBS_KEY}): 0 Chat, 1 Aufträge, 2 Analysen. */
@@ -783,6 +785,27 @@ public final class MainWindow implements AppContext.Navigator {
             sideOpen(true, SIDE_CHAT);
             return chatSidebar.chat().askAbout(question, excerpt, reference);
         });
+        // Jede Code-Box bekommt neben Kopieren die Sprechblase: der Code kommt in den offenen Chat (Angelo 30.11.2026)
+        com.aresstack.spaceharvester.app.ui.markdown.CodeBlockPanel.chatExplainer(
+                new com.aresstack.spaceharvester.app.ui.markdown.CodeBlockPanel.ChatExplainer() {
+                    @Override
+                    public javax.swing.Icon icon() {
+                        return com.aresstack.spaceharvester.app.ui.content.ChatSidebar.icon();
+                    }
+
+                    @Override
+                    public void explain(String language, String code) {
+                        sideOpen(true, SIDE_CHAT);
+                        // Über den normalen Sendeweg des Chats, mit denselben Sperren wie eine getippte Frage
+                        chatSidebar.chat().askAbout(EXPLAIN_CODE, code,
+                                language.isEmpty() ? "Code" : "Code (" + language + ")");
+                    }
+
+                    @Override
+                    public String unavailable() {
+                        return chatSidebar.chat().unavailable();
+                    }
+                });
         activities.sidebar(() -> chatLarge(!chatLarge), () -> sideOpen(false, SIDE_JOBS));
         analysesSidebar = content.analysesSidebar();
         analysesSidebar.onCollapse(() -> sideOpen(false, SIDE_ANALYSES));

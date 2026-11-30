@@ -84,4 +84,9 @@ public final class SyntaxStyles {
         return BY_EXTENSION.getOrDefault(extension.toLowerCase(java.util.Locale.ROOT),
                 SyntaxConstants.SYNTAX_STYLE_NONE);
     }
+
+    /** Der Stil zur Kennung eines Markdown-Codeblocks ({@link EditorLanguage#forFence}); Unbekanntes bleibt Text. */
+    public static String forFence(String tag) {
+        return EditorLanguage.forFence(tag).map(EditorLanguage::style).orElse(SyntaxConstants.SYNTAX_STYLE_NONE);
+    }
 }

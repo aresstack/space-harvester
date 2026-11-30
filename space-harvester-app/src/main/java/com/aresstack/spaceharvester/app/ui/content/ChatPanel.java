@@ -624,6 +624,8 @@ public final class ChatPanel extends JPanel {
 
         context.onChange(ignored -> {
             showModel();
+            // Die Sprechblasen der Code-Boxen folgen, ob ein Chat-Modell eingerichtet ist
+            com.aresstack.spaceharvester.app.ui.markdown.CodeBlockPanel.chatAvailabilityChanged();
             bindReadAloud();
             refresh();
             // Erst nach dem Laden der Einstellungen ist das gewählte Projekt bekannt (ADR 0043, F6).
@@ -2380,6 +2382,18 @@ public final class ChatPanel extends JPanel {
      *
      * @return {@code true}, wenn die Frage hinausging
      */
+    /**
+     * Warum der Chat gerade keine Frage stellen kann (kein Chat-Modell eingerichtet), sonst {@code null}; dieselbe
+     * Prüfung wie beim Senden.
+     */
+    public String unavailable() {
+        AppRuntime runtime = context.runtime();
+        String model = context.settings() == null || context.settings().ai() == null ? null
+                : context.settings().ai().chatModel();
+        return runtime == null || runtime.workspace().aiChat() == null || model == null || model.isBlank()
+                ? NO_CHAT_MODEL : null;
+    }
+
     public boolean askAbout(String question, String excerpt, String reference) {
         quote(excerpt, reference);
         if (turn != null || readingAttachments || !editor.getText().isBlank()) {
