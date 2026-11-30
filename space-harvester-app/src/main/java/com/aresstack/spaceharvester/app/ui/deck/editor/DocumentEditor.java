@@ -608,6 +608,79 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         goToLine(line, true);
     }
 
+    /**
+     * Setzt die Schreibmarke auf eine Zeile (ab 1) und zeigt sie oben im sichtbaren Bereich, eine Zeile darüber als
+     * Rand; ohne den Fokus zu nehmen. Vor dem ersten Layout wartet es darauf.
+     */
+    public void showLineAtTop(int line) {
+        int offset;
+        try {
+            offset = area.getLineStartOffset(Math.max(0, Math.min(line - 1, area.getLineCount() - 1)));
+        } catch (BadLocationException missing) {
+            return; // Zeile gibt es nicht.
+        }
+        area.getFoldManager().ensureOffsetNotInClosedFold(offset);
+        area.setCaretPosition(offset);
+        if (area.getVisibleRect().height > 0) {
+            scrollToTop(offset);
+            return;
+        }
+        // noch nicht ausgelegt: oben zeigen, sobald der Text seine Größe hat
+        area.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent event) {
+                if (area.getVisibleRect().height > 0) {
+                    area.removeComponentListener(this);
+                    if (area.getCaretPosition() == offset) {
+                        scrollToTop(offset);
+                    }
+                }
+            }
+        });
+    }
+
+    private void scrollToTop(int offset) {
+        try {
+            java.awt.geom.Rectangle2D box = area.modelToView2D(offset);
+            if (box != null) {
+                int y = Math.max(0, (int) box.getY() - area.getLineHeight());
+                area.scrollRectToVisible(new java.awt.Rectangle(0, y, 1, area.getVisibleRect().height));
+            }
+        } catch (BadLocationException ignored) {
+            // nichts zu zeigen
+        }
+        // RSyntaxTextArea legt die Hervorhebung nur beim Bewegen der Schreibmarke fest (currentCaretY), vor dem
+        // Auslegen also auf die erste Zeile. Einmal ans Zeilenende und zurück legt sie auf die Zeile der Schreibmarke.
+        area.setHighlightCurrentLine(true);
+        try {
+            int end = area.getLineEndOffset(area.getLineOfOffset(offset)) - 1;
+            if (end > offset) {
+                area.setCaretPosition(end);
+                area.setCaretPosition(offset);
+            }
+        } catch (BadLocationException ignored) {
+            // Zeile gibt es nicht mehr
+        }
+    }
+
+    /** Ob die Zeile der Schreibmarke hinterlegt wird (aus, solange die Zeile nichts mit der Auswahl zu tun hat). */
+    public void highlightCaretLine(boolean on) {
+        area.setHighlightCurrentLine(on);
+    }
+
+    /** Die oberste sichtbare Zeile (ab 1, für Tests). */
+    public int firstVisibleLine() {
+        java.awt.Rectangle visible = area.getVisibleRect();
+        return area.viewToModel2D(new java.awt.Point(0, visible.y)) < 0 ? 1
+                : area.getDocument().getDefaultRootElement()
+                .getElementIndex(area.viewToModel2D(new java.awt.Point(0, visible.y))) + 1;
+    }
+
+    /** Ob die Zeile der Schreibmarke hinterlegt wird (für Tests). */
+    public boolean caretLineHighlighted() {
+        return area.getHighlightCurrentLine();
+    }
+
     /** Springt zu einer Zeile (ab 1) und klappt sie auf; {@code focus} = der Text bekommt den Fokus. */
     public void goToLine(int line, boolean focus) {
         try {
@@ -1651,6 +1724,25 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
             int lines = document.getDefaultRootElement().getElementCount();
             for (LineProblem problem : problems) {
                 int line = Math.max(0, Math.min(problem.line() - 1, lines - 1));
+                javax.swing.text.Element element = document.getDefaultRootElement().getElement(line);
+                // unterstrichen ab dem ersten Zeichen der Zeile, nicht unter der Einrückung (UX 30.11.2026)
+                int start = element.getStartOffset();
+                int end = Math.min(element.getEndOffset(), document.getLength());
+                try {
+                    String text = document.getText(start, end - start);
+                    int indent = 0;
+                    while (indent < text.length() && Character.isWhitespace(text.charAt(indent))) {
+                        indent++;
+                    }
+                    int length = text.stripTrailing().length() - indent;
+                    if (length > 0) {
+                        result.addNotice(new org.fife.ui.rsyntaxtextarea.parser.DefaultParserNotice(this,
+                                problem.message(), line, start + indent, length));
+                        continue;
+                    }
+                } catch (BadLocationException ignored) {
+                    // dann die ganze Zeile
+                }
                 result.addNotice(new org.fife.ui.rsyntaxtextarea.parser.DefaultParserNotice(this, problem.message(),
                         line));
             }

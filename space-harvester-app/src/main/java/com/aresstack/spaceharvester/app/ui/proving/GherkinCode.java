@@ -218,15 +218,19 @@ final class GherkinCode extends JPanel {
         StepIndex.FeatureLine line = chosenLine();
         if (line == null) {
             plate.show(NO_STEP_LINE, null, null);
+            step.highlightCaretLine(false);
             return;
         }
         Optional<StepIndex.Definition> definition = index.match(line.text());
         if (definition.isEmpty()) {
+            // nichts unten hervorheben, was nach Zusammenhang aussieht: die Meldung reicht (UX 30.11.2026)
             plate.show(NOT_DONE, WRITE_STEP, () -> writeStep(line, null));
+            step.highlightCaretLine(false);
             return;
         }
         if (definition.get().builtIn()) {
             plate.show(BUILT_IN, null, null);
+            step.highlightCaretLine(false);
             return;
         }
         plate.dismiss();

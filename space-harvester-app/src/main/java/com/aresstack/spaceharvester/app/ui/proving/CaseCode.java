@@ -78,7 +78,7 @@ final class CaseCode extends JPanel {
                 // the text came in after the jump was asked for (the editor loads in the background)
                 int line = pendingLine;
                 pendingLine = 0;
-                loaded.goToLine(line, false);
+                loaded.showLineAtTop(line);
             }
         });
         add(editor, BorderLayout.CENTER);
@@ -143,13 +143,23 @@ final class CaseCode extends JPanel {
         }
     }
 
-    /** Shows {@code line} (from 1) with the caret on it, without taking the focus; waits for the text if needed. */
+    /**
+     * Shows {@code line} (from 1) at the top with the caret on it and highlighted, without taking the focus; waits for
+     * the text if needed.
+     */
+    /** Whether the caret's line is highlighted (off while the shown code has nothing to do with the choice). */
+    void highlightCaretLine(boolean on) {
+        if (editor != null) {
+            editor.highlightCaretLine(on);
+        }
+    }
+
     void showLine(int line) {
         if (editor != null && line > 0) {
             if (!editor.filled()) {
                 pendingLine = line; // still loading: jump as soon as the text is there
             } else {
-                editor.goToLine(line, false);
+                editor.showLineAtTop(line);
             }
         }
     }
