@@ -1840,7 +1840,9 @@ public final class ChatPanel extends JPanel {
         writing(state.getBoolean(SWITCH_WRITE, false));
         appSearch(state.getBoolean(SWITCH_APP_SEARCH, false));
         webSearch(state.getBoolean(SWITCH_WEB, false));
-        int stored = EFFORT_VALUES.indexOf(state.get(EFFORT_KEY));
+        String saved = state.get(EFFORT_KEY);
+        // List.of(...).indexOf(null) wirft, darum zuerst prüfen, ob überhaupt etwas gemerkt ist.
+        int stored = saved == null ? -1 : EFFORT_VALUES.indexOf(saved);
         effort(EFFORTS.get(stored < 0 ? 1 : stored));
     }
 
