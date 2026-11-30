@@ -48,7 +48,7 @@ class FolderTreeTest {
     };
 
     /** Merkt sich die Wünsche an die Ablage. */
-    static final class Recorder implements FolderTree.Actions {
+    static class Recorder implements FolderTree.Actions {
         final List<String> calls = new ArrayList<>();
 
         @Override
