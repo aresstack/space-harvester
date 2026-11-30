@@ -196,6 +196,8 @@ class CommandDeckTest {
             // Ein Bereich, der beim Zeigen nicht verbindet, bleibt über den Perspektivwechsel stehen (Angelo, 30.11.).
             deck.show(DeckArea.FILES);
             deck.perspective().onHidden().run();
+            assertThat(deck.area()).as("verdeckt auf Home, damit beim Wiederkommen nichts verbindet")
+                    .isEqualTo(DeckArea.HOME);
             deck.perspective().onShown().run();
             assertThat(deck.area()).isEqualTo(DeckArea.FILES);
             assertThat(deck.keepOnLeave(DeckArea.FTP)).as("FTP ohne Sitzung").isFalse();

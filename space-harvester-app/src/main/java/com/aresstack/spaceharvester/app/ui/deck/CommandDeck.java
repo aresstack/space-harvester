@@ -259,20 +259,30 @@ public final class CommandDeck {
         show(DeckArea.HOME);
         // Angelo, 30.11.2026: Nach einem Perspektivwechsel steht das Deck wieder im zuvor offenen Bereich (etwa NDV),
         // nicht auf Home. Die Bereiche verbinden aber beim Zeigen, solange sie keine Sitzung haben (Angelo, 23.11.:
-        // erst auf Klick verbinden). Deshalb entscheidet schon das Verlassen (keepOnLeave): Beim Wiederkommen wird die
-        // Arbeitsfläche sichtbar, bevor onShown läuft.
+        // erst auf Klick verbinden), und beim Wiederkommen wird die Arbeitsfläche sichtbar, bevor onShown läuft.
+        // Deshalb steht das verdeckte Deck auf Home (Chat-Werkzeuge und Freigaben des Bereichs verfallen dabei), und
+        // erst onShown holt den gemerkten Bereich zurück, wenn er dann noch eine Sitzung hat.
         perspective = new Perspective(Perspectives.COMMAND_DECK, "Command Deck",
                 "Interaktiv mit Host-Systemen arbeiten: Terminal, FTP, NDV, BetaView, Dateien, E-Akte", true, navigation,
-                stage, null, tools, null, this::leaving, status);
+                stage, null, tools, this::returning, this::leaving, status);
+    }
+
+    /** Der Bereich, der beim Verlassen zu sehen war; beim Wiederkommen wird er wieder gezeigt. */
+    private DeckArea beforeLeaving = DeckArea.HOME;
+
+    /** Das Deck wird verlassen: Bereich merken, verdeckt auf Home stehen. */
+    private void leaving() {
+        beforeLeaving = area;
+        show(DeckArea.HOME);
     }
 
     /**
-     * Das Deck wird verlassen: Der gezeigte Bereich bleibt mit seinen offenen Reitern stehen, solange er beim
-     * Wiederkommen nicht von selbst verbinden würde; sonst geht es auf Home zurück.
+     * Das Deck ist wieder zu sehen: der Bereich von vorhin mit seinen offenen Reitern, solange er nicht von selbst
+     * verbinden würde (etwa weil seine letzte Sitzung verdeckt fehlgeschlagen ist); sonst bleibt Home.
      */
-    private void leaving() {
-        if (!keepOnLeave(area)) {
-            show(DeckArea.HOME);
+    private void returning() {
+        if (keepOnLeave(beforeLeaving)) {
+            show(beforeLeaving);
         }
     }
 
