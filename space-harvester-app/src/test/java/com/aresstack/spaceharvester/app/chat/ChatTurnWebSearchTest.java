@@ -163,4 +163,122 @@ class ChatTurnWebSearchTest {
         assertThat(port.requests.get(1).messages().get(1).text()).contains("Frage: Wie ist das Wetter?")
                 .contains("(ohne Titel)");
     }
+
+    // ------------------------------------------------------------------ nie stumm enden (Angelo 30.11.2026)
+
+    private static ChatToolset noOwnTools() {
+        return new ChatToolset() {
+            @Override
+            public List<AiChat.Tool> definitions() {
+                return List.of();
+            }
+
+            @Override
+            public String run(AiChat.ToolCall call) {
+                return "";
+            }
+
+            @Override
+            public String describe(AiChat.ToolCall call) {
+                return "";
+            }
+        };
+    }
+
+    private static BrowserChatTools searchThat(com.aresstack.enterpriseai.proasteion.katagogion.McpToolHandler handler) {
+        return new BrowserChatTools(List.of(McpToolContribution.of("browser_search", "Sucht", handler,
+                McpToolParameter.string("query", true, "Suchwörter"))));
+    }
+
+    @Test
+    void aToolThatThrowsIsReportedToTheModelAndTheTurnStillAnswers() throws Exception {
+        // Browser-Werkzeuge fangen ihre Fehler schon selbst; ein anderes Werkzeug, das wirft, ließ den Turn stumm enden.
+        ChatToolset throwing = new ChatToolset() {
+            @Override
+            public List<AiChat.Tool> definitions() {
+                return List.of(new AiChat.Tool("maske_lesen", "liest", "{\"type\":\"object\",\"properties\":{}}"));
+            }
+
+            @Override
+            public String run(AiChat.ToolCall call) {
+                throw new IllegalStateException("Maske nicht erreichbar");
+            }
+
+            @Override
+            public String describe(AiChat.ToolCall call) {
+                return "Liest die Maske";
+            }
+        };
+        BrowserChatTools browser = searchThat(call -> McpToolResult.ok("1: Reisekosten — https://example.org"));
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("c1", "maske_lesen", "{}"))),
+                (request, listener) -> listener.completed("Die Maske war nicht erreichbar.")));
+        TerminalMaskFixture.Events events = new TerminalMaskFixture.Events();
+
+        new ChatTurn(workspace(), port, "modell", null, List.of(), "Was steht in der Maske?", null, "Test",
+                events, Runnable::run).withToolset(throwing, "System")
+                .webSearch(new ChatTurn.WebSearch(browser, null, null, null)).start();
+
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).as("früher starb der Werkzeug-Thread still").isTrue();
+        assertThat(events.completed).contains("nicht erreichbar");
+        List<AiChat.Message> second = port.requests.get(1).messages();
+        assertThat(second.get(second.size() - 1).text()).isEqualTo(ChatTurn.TOOL_FAILED
+                + ": IllegalStateException: Maske nicht erreichbar");
+    }
+
+    @Test
+    void anAnswerWithoutAnyTextEndsVisiblyAsFailed() throws Exception {
+        BrowserChatTools browser = searchThat(call -> McpToolResult.ok("1: Reisekosten — https://example.org"));
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("c1", "browser_search",
+                        "{\"query\":\"reisekosten\"}"))),
+                (request, listener) -> listener.completed("")));
+        TerminalMaskFixture.Events events = new TerminalMaskFixture.Events();
+
+        new ChatTurn(workspace(), port, "modell", null, List.of(), "such im internet nach reisekosten", null, "Test",
+                events, Runnable::run).withToolset(noOwnTools(), "System")
+                .webSearch(new ChatTurn.WebSearch(browser, null, null, null)).start();
+
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(events.completed).as("keine leere Blase").isNull();
+        assertThat(events.failed).isEqualTo(ChatTurn.EMPTY_ANSWER);
+    }
+
+    @Test
+    void aStepThatFailsOutsideTheToolsEndsTheTurnWithItsCause() throws Exception {
+        BrowserChatTools browser = searchThat(call -> McpToolResult.ok("1: Reisekosten — https://example.org"));
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        ChatToolset breaking = new ChatToolset() {
+            @Override
+            public List<AiChat.Tool> definitions() {
+                // Die zweite Runde (auf dem Werkzeug-Thread) scheitert, bevor sie das Modell fragt.
+                if (asked.incrementAndGet() > 2) {
+                    throw new IllegalStateException("kaputt");
+                }
+                return List.of();
+            }
+
+            @Override
+            public String run(AiChat.ToolCall call) {
+                return "";
+            }
+
+            @Override
+            public String describe(AiChat.ToolCall call) {
+                return "";
+            }
+        };
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("c1", "browser_search",
+                        "{\"query\":\"reisekosten\"}"))),
+                (request, listener) -> listener.completed("nie erreicht")));
+        TerminalMaskFixture.Events events = new TerminalMaskFixture.Events();
+
+        new ChatTurn(workspace(), port, "modell", null, List.of(), "such im internet nach reisekosten", null, "Test",
+                events, Runnable::run).withToolset(breaking, "System")
+                .webSearch(new ChatTurn.WebSearch(browser, null, null, null)).start();
+
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).as("früher starb der Thread still").isTrue();
+        assertThat(events.failed).startsWith(ChatTurn.UNEXPECTED).contains("IllegalStateException: kaputt");
+    }
 }
