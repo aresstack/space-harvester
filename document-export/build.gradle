@@ -18,6 +18,8 @@ dependencies {
     api libs.poi.ooxml
     // PDF-Ausgabe (PdfExportWriter)
     api libs.pdfbox
+    // DejaVu Sans/Mono zum Einbetten (PdfFonts): Standardschriften kennen nur WinAnsi, alles andere wurde zu „?“
+    implementation libs.jasperreports.fonts
     implementation libs.flexmark
     // Mermaid-Diagramme und SVG-Bilder offline als PNG (GraalJS + Batik, ohne Browser und Netz)
     implementation libs.mermaid.java
