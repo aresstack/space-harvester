@@ -67,6 +67,12 @@ public final class Comic {
      * und die Fußleisten des Command Deck. Samt Linie darüber.
      */
     public static final int FOOT_HEIGHT = 43;
+    /**
+     * Kleinste Breite der Arbeitsfläche in der Mitte. Die Seitenleisten links und rechts haben keine Höchstbreite
+     * (Angelo 30.11.2026: wie breit sie sind, entscheidet der Benutzer); sie lassen sich nur so weit aufziehen, dass
+     * die Mitte diese Breite behält.
+     */
+    public static final int WORKSPACE_MIN_WIDTH = 320;
     /** Fläche einer Meldungsplatte mit Hinweis (helles Gelb, Rand {@link #YELLOW}). */
     public static final Color NOTICE = AppColors.of("app.Comic.notice");
     /** Markierung eines neuen Absatzes in der Leseansicht (wie bei Git grün). */
