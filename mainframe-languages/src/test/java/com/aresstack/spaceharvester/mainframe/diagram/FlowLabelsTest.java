@@ -200,6 +200,23 @@ class FlowLabelsTest {
     }
 
     @Test
+    void aSubroutineIsFoundByItsWholeName() {
+        // Codex-Hinweis zu #1857: CALC traf vorher DEFINE SUBROUTINE CALC-TOTAL
+        FlowLabels labels = FlowLabels.of(String.join("\n",
+                "PERFORM CALC",
+                "DEFINE SUBROUTINE CALC-TOTAL",
+                "  ADD 1 TO #SUMME",
+                "END-SUBROUTINE",
+                "DEFINE SUBROUTINE CALC",
+                "  ADD 2 TO #WERT",
+                "END-SUBROUTINE",
+                "END"), null, null, new FlowLabels.Layout(90, 300, 10));
+        labels.subroutine("SUB_CALC", "CALC");
+        assertThat(labels.details().get("SUB_CALC").code())
+                .isEqualTo("DEFINE SUBROUTINE CALC\n  ADD 2 TO #WERT\nEND-SUBROUTINE");
+    }
+
+    @Test
     void theBlocksTheUserSeesAreLabelledFirst() {
         FakeAi ai = new FakeAi(true);
         OutlineToMermaidConverter.blockLabelSummarizer(ai);

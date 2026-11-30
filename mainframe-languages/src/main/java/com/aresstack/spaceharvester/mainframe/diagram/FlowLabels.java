@@ -274,7 +274,9 @@ public final class FlowLabels {
         if (name == null) {
             return;
         }
-        Pattern definition = Pattern.compile("^\\s*DEFINE\\s+(?:SUBROUTINE\\s+)?" + Pattern.quote(name) + "\\b",
+        // Bis zum Ende des ganzen Namens: CALC trifft nicht CALC-TOTAL (Bindestrich gehört zum Namen)
+        Pattern definition = Pattern.compile("^\\s*DEFINE\\s+(?:SUBROUTINE\\s+)?" + Pattern.quote(name)
+                + "(?![A-Za-z0-9_.#@$-])",
                 Pattern.CASE_INSENSITIVE);
         for (int line = 1; line <= lines.length; line++) {
             if (definition.matcher(lines[line - 1]).find()) {

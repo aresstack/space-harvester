@@ -624,6 +624,8 @@ public final class ChatPanel extends JPanel {
 
         context.onChange(ignored -> {
             showModel();
+            // Die Sprechblasen der Code-Boxen folgen, ob ein Chat-Modell eingerichtet ist
+            com.aresstack.spaceharvester.app.ui.markdown.CodeBlockPanel.chatAvailabilityChanged();
             bindReadAloud();
             refresh();
             // Erst nach dem Laden der Einstellungen ist das gewählte Projekt bekannt (ADR 0043, F6).

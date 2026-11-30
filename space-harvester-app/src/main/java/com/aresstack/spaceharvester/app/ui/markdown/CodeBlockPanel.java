@@ -77,12 +77,11 @@ public final class CodeBlockPanel extends JPanel {
         ChatExplainer chat = explainer;
         if (chat != null) {
             String kind = language == null || language.isBlank() ? "" : languageName(language);
-            String reason = chat.unavailable();
-            MarkdownActionButton explain = new MarkdownActionButton(chat.icon(),
-                    reason == null ? EXPLAIN_TIP : EXPLAIN_TIP + " \u2013 " + reason, theme.getMutedForeground(),
-                    () -> chat.explain(kind, code == null ? "" : code));
-            explain.setEnabled(reason == null);
+            MarkdownActionButton explain = new MarkdownActionButton(chat.icon(), EXPLAIN_TIP,
+                    theme.getMutedForeground(), () -> chat.explain(kind, code == null ? "" : code));
             explain.setDisabledIcon(greyed(chat.icon(), explain));
+            available(explain, chat);
+            BUBBLES.put(explain, chat);
             actions.add(explain);
         }
         actions.add(copyButton);
@@ -145,6 +144,30 @@ public final class CodeBlockPanel extends JPanel {
             return "code";
         }
         return EditorLanguage.forFence(tag).map(EditorLanguage::label).orElse(tag.trim());
+    }
+
+    /** Die Sprechblasen der gezeigten Code-Boxen; geschlossene fallen von selbst weg. */
+    private static final java.util.Map<javax.swing.AbstractButton, ChatExplainer> BUBBLES =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /**
+     * Ob der Chat fragen kann, hat sich vielleicht geändert (Einstellungen gespeichert): alle Sprechblasen fragen
+     * neu, auch die schon gezeigten (etwa im offenen Diagramm); auf dem EDT.
+     */
+    public static void chatAvailabilityChanged() {
+        java.util.List<java.util.Map.Entry<javax.swing.AbstractButton, ChatExplainer>> shown;
+        synchronized (BUBBLES) {
+            shown = new java.util.ArrayList<>(BUBBLES.entrySet());
+        }
+        for (var bubble : shown) {
+            available(bubble.getKey(), bubble.getValue());
+        }
+    }
+
+    private static void available(javax.swing.AbstractButton bubble, ChatExplainer chat) {
+        String reason = chat.unavailable();
+        bubble.setEnabled(reason == null);
+        bubble.setToolTipText(reason == null ? EXPLAIN_TIP : EXPLAIN_TIP + " \u2013 " + reason);
     }
 
     /** Die Sprechblase ausgegraut (Swing graut nur Bilder selbst aus, gezeichnete Symbole nicht). */

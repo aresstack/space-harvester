@@ -98,6 +98,41 @@ class CodeBlockPanelTest {
         assertThat(asked).isEmpty();
     }
 
+    /** Codex-Hinweis zu #1857: wird ein Chat-Modell eingerichtet, wird auch eine schon gezeigte Sprechblase frei. */
+    @Test
+    void aShownBubbleFollowsTheChatSettings() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> reason = new AtomicReference<>("Kein Chat-Modell");
+        CodeBlockPanel.chatExplainer(new CodeBlockPanel.ChatExplainer() {
+            @Override
+            public Icon icon() {
+                return new javax.swing.ImageIcon(new java.awt.image.BufferedImage(16, 16,
+                        java.awt.image.BufferedImage.TYPE_INT_ARGB));
+            }
+
+            @Override
+            public void explain(String language, String code) {
+            }
+
+            @Override
+            public String unavailable() {
+                return reason.get();
+            }
+        });
+        AtomicReference<CodeBlockPanel> panel = new AtomicReference<>();
+        AtomicReference<AbstractButton> bubble = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            panel.set(new CodeBlockPanel("natural", "WRITE #A", MarkdownTheme.forSurface(java.awt.Color.WHITE)));
+            List<AbstractButton> found = new ArrayList<>();
+            collect(panel.get(), found);
+            bubble.set(found.get(0));
+        });
+        assertThat(bubble.get().isEnabled()).isFalse();
+        reason.set(null);
+        SwingUtilities.invokeAndWait(CodeBlockPanel::chatAvailabilityChanged);
+        assertThat(bubble.get().isEnabled()).isTrue();
+        assertThat(bubble.get().getToolTipText()).isEqualTo(CodeBlockPanel.EXPLAIN_TIP);
+    }
+
     /** UX 30.11.2026: oben steht der Name der Sprache wie in der Sprachwahl des Editors, nicht das Kürzel. */
     @Test
     void theHeadingNamesTheLanguageLikeTheEditor() {
