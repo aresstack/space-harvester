@@ -378,6 +378,10 @@ public final class PodcastControl<S> {
     private Runnable stored = () -> { };
     /** Das Thema, dem die Ansicht gerade folgt; -1 = keinem. */
     private int followedTopic = -1;
+    /** Bekommt den laufenden Beitrag (Diagramm-Podcast), {@code null} ohne. */
+    private Consumer<Podcast.Line> lines = line -> { };
+    /** Der Beitrag, dem die Ansicht gerade folgt; {@code null} = keinem. */
+    private Podcast.Line followedLine;
     /** Öffnet und schließt das Bild des laufenden Kapitels in der Ansicht; ohne bleibt es bei der Bühne. */
     private Cue cue;
     /** Das Kapitel, dessen Bild gerade offen ist; -1 = keines. */
@@ -657,7 +661,72 @@ public final class PodcastControl<S> {
     }
 
     private void followAt(long millis) {
-        followTrack(player.trackAt(millis));
+        int track = player.trackAt(millis);
+        followTrack(track);
+        Podcast podcast = last;
+        Podcast.Line line = null;
+        if (podcast != null && timelineShown && track >= 0 && track < podcast.parts().size()) {
+            long[] within = player.inTrack(millis);
+            line = PodcastSubtitles.lineAt(podcast.parts().get(track).lines(), within[0], within[1]);
+        }
+        lineChanged(line);
+    }
+
+    /** Meldet den laufenden Beitrag, sobald er wechselt; {@code null} ohne. */
+    private void lineChanged(Podcast.Line line) {
+        if (line == followedLine) {
+            return;
+        }
+        followedLine = line;
+        lines.accept(line);
+    }
+
+    /**
+     * Springt in der laufenden Wiedergabe an den ersten Beitrag, auf den {@code line} zutrifft, sonst an den Anfang des
+     * ersten Abschnitts, dessen Thema {@code topic} erfüllt (Angelo 30.11.2026: Schritt anklicken, der Podcast erklärt
+     * ihn, vor und zurück). Ohne laufende Wiedergabe geschieht nichts.
+     *
+     * @return ob gesprungen wurde
+     */
+    public boolean jump(java.util.function.Predicate<Podcast.Line> line, java.util.function.IntPredicate topic) {
+        Podcast podcast = last;
+        if (podcast == null || !timelineShown) {
+            return false;
+        }
+        long target = -1;
+        for (int track = 0; track < podcast.parts().size() && target < 0; track++) {
+            long start = player.trackStart(track);
+            if (start < 0) {
+                break;
+            }
+            List<Podcast.Line> lines = podcast.parts().get(track).lines();
+            for (Podcast.Line each : lines) {
+                if (!each.text().isBlank() && line.test(each)) {
+                    long length = player.inTrack(start)[1];
+                    target = start + Math.max(0, PodcastSubtitles.startOf(lines, each, length));
+                    break;
+                }
+            }
+        }
+        for (int track = 0; track < podcast.parts().size() && target < 0; track++) {
+            if (topic.test(podcast.parts().get(track).topic())) {
+                target = player.trackStart(track);
+            }
+        }
+        if (target < 0) {
+            return false;
+        }
+        player.seek(target);
+        followAt(target);
+        return true;
+    }
+
+    /**
+     * Wer dem laufenden Beitrag folgt (Angelo 30.11.2026, Diagramm-Podcast: der Beitrag sagt, welche Programmzeilen er
+     * erklärt); {@code null} ohne Beitrag; auf dem EDT.
+     */
+    public void followLine(Consumer<Podcast.Line> lines) {
+        this.lines = Objects.requireNonNull(lines, "lines");
     }
 
     /** Meldet die Stellen des Themas von Abschnitt {@code track}, sobald das Thema wechselt. */
@@ -1080,6 +1149,7 @@ public final class PodcastControl<S> {
             runningPicture = null;
             showStage(false);
             followTrack(-1);
+            lineChanged(null);
             if (openedTopic >= 0 && cue != null) {
                 cue.close();
             }

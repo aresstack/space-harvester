@@ -182,4 +182,27 @@ class ProgramPodcastTest {
         assertThat(read.topics().get(0).marks()).containsExactly("SUB");
         assertThat(read.topics().get(1).view()).isNull();
     }
+
+    @Test
+    void everyTurnKeepsTheLinesItExplains(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) {
+        List<PodcastPlan.Turn> turns = PodcastWriter.readTurns("{\"turns\":["
+                + "{\"speaker\":\"host\",\"text\":\"Zuerst wird geprüft.\",\"lines\":\"175-180\"},"
+                + "{\"speaker\":\"cohost\",\"text\":\"Und dann?\",\"lines\":[182,190]},"
+                + "{\"speaker\":\"host\",\"text\":\"Dann ist Schluss.\"}]}",
+                new PodcastPlan.Segment("S", List.of()));
+
+        assertThat(turns).extracting(PodcastPlan.Turn::code).containsExactly("175-180", "182-190", null);
+
+        PodcastStore store = new PodcastStore(folder);
+        store.saveScript("0123abcd", 0, 0, turns);
+        assertThat(store.script("0123abcd", 0, 0).orElseThrow()).extracting(PodcastPlan.Turn::code)
+                .containsExactly("175-180", "182-190", null);
+    }
+
+    @Test
+    void aLineNamesItsCodeAsFromTo() {
+        assertThat(new Podcast.Line(true, "x", -1, "175-180").codeLines().orElseThrow()).containsExactly(175, 180);
+        assertThat(new Podcast.Line(true, "x", -1, "190").codeLines().orElseThrow()).containsExactly(190, 190);
+        assertThat(new Podcast.Line(true, "x").codeLines()).isEmpty();
+    }
 }

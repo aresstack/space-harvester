@@ -200,6 +200,13 @@ public final class PodcastPlayer {
         }
     }
 
+    /** Wo der Abschnitt {@code index} auf der Zeitleiste beginnt, in Millisekunden; {@code -1} außerhalb. */
+    public long trackStart(int index) {
+        synchronized (lock) {
+            return index < 0 || index >= tracks.size() ? -1 : startOf(index);
+        }
+    }
+
     /** Wo {@code millis} im eigenen Abschnitt liegt: {@code [Stelle, Länge]} in Millisekunden; {0, 0} außerhalb. */
     public long[] inTrack(long millis) {
         synchronized (lock) {

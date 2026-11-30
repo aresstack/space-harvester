@@ -214,7 +214,8 @@ public final class PodcastStore {
         return read(segmentFile(key, topic, segment, "json")).map(node -> {
             List<Turn> turns = new ArrayList<>();
             for (JsonNode turn : node.path("turns")) {
-                turns.add(new Turn(Speaker.parse(text(turn, "speaker"), Speaker.HOST), text(turn, "text")));
+                turns.add(new Turn(Speaker.parse(text(turn, "speaker"), Speaker.HOST), text(turn, "text"),
+                        text(turn, "code")));
             }
             return List.copyOf(turns);
         }).filter(turns -> !turns.isEmpty());
@@ -224,7 +225,11 @@ public final class PodcastStore {
         ObjectNode node = JSON.createObjectNode();
         ArrayNode list = node.putArray("turns");
         for (Turn turn : turns) {
-            list.addObject().put("speaker", turn.speaker().name().toLowerCase(Locale.ROOT)).put("text", turn.text());
+            ObjectNode entry = list.addObject().put("speaker", turn.speaker().name().toLowerCase(Locale.ROOT))
+                    .put("text", turn.text());
+            if (turn.code() != null) {
+                entry.put("code", turn.code());
+            }
         }
         write(segmentFile(key, topic, segment, "json"), node);
     }
