@@ -45,7 +45,7 @@ public final class SourceTints {
     private static final double RED_WEIGHT = 0.299;
     private static final double GREEN_WEIGHT = 0.587;
     private static final double BLUE_WEIGHT = 0.114;
-    private static final double CHANNEL_MAX = 255.0;
+    private static final double FULL_CHANNEL = 255.0;
 
     /**
      * Die Farbfamilien bekannter Arten, als Farbton in Grad. Kein reines Rot: Rot steht in der App nur für Fehler
@@ -178,7 +178,7 @@ public final class SourceTints {
 
     private static double luminance(Color color) {
         return (RED_WEIGHT * color.getRed() + GREEN_WEIGHT * color.getGreen() + BLUE_WEIGHT * color.getBlue())
-                / CHANNEL_MAX;
+                / FULL_CHANNEL;
     }
 
     private static Color mix(Color base, Color over, double share) {

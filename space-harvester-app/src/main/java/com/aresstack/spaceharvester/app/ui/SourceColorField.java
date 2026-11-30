@@ -102,7 +102,7 @@ final class SourceColorField extends JPanel {
         private static final int STRIPE = 4;
 
         Preview() {
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            com.aresstack.spaceharvester.app.ui.controls.Cursors.set(this, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setToolTipText("So erscheinen Treffer dieser Quelle in der Suche; Klick wählt die Farbe");
         }
 
