@@ -119,6 +119,11 @@ public final class RemoteAi {
         String modelId = settings.embeddingModel() + "@"
                 + ChatNavigationLabeler.fingerprint(String.valueOf(settings.baseUrl()));
         int dimensions = settings.embeddingDimensions();
+        EmbeddingPool pool = new EmbeddingPool(settings.parallel(), (form, slot) -> {
+            OpenAiCompatibleEmbeddingAdapter port = adapter(settings.embeddingModel(),
+                    settings.embeddingDimensions(), form);
+            return port::embed;
+        });
         return new EmbeddingProvider() {
             @Override
             public String modelId() {
@@ -132,7 +137,9 @@ public final class RemoteAi {
 
             @Override
             public List<float[]> embed(List<String> texts) {
-                return vectors(() -> adapter.embed(texts));
+                // Angelo 30.11.2026: Aufbereitung gebündelt und so breit wie ai.parallel (EmbeddingPool); Suchanfragen
+                // bleiben auf ihrem eigenen Adapter und warten nie dahinter.
+                return vectors(() -> pool.embed(texts));
             }
 
             @Override
@@ -1154,8 +1161,16 @@ public final class RemoteAi {
     }
 
     private OpenAiCompatibleEmbeddingAdapter adapter(String model, int dimension) {
+        return adapter(model, dimension, com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode.SINGLE_STRING);
+    }
+
+    /** Wie {@link #adapter(String, int)}, mit {@code form}; gebündelt bis {@link EmbeddingPool#BATCH} Texte. */
+    private OpenAiCompatibleEmbeddingAdapter adapter(String model, int dimension,
+                                                     com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode form) {
         OpenAiCompatibleEmbeddingConfiguration.Builder config = OpenAiCompatibleEmbeddingConfiguration
                 .builder(settings.apiBaseUrl().toString(), model, dimension)
+                .inputMode(form)
+                .maxBatchSize(EmbeddingPool.BATCH)
                 .routes(routes)
                 .userAgent(userAgent)
                 .connectTimeoutMillis(timeoutMillis())
