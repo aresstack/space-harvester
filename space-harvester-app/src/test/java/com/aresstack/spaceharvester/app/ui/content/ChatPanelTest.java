@@ -692,6 +692,27 @@ class ChatPanelTest {
         assertThat(on).as("nur Klicks werden gemerkt").containsExactly(false, false, true, true);
     }
 
+    @Test
+    void theChosenEffortIsRememberedGloballyAcrossRestarts() throws Exception {
+        // Angelo 30.11.2026: Die Denkstufe gilt einmal global (Bedienzustand), nicht je Chat, und überlebt den Neustart.
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        String[] level = new String[3];
+        try {
+            com.aresstack.spaceharvester.app.ui.AppState.shared().put(ChatPanel.EFFORT_KEY, (String) null);
+            SwingUtilities.invokeAndWait(() -> {
+                level[0] = new ChatPanel(context).effortLevel();
+                new ChatPanel(context).chooseEffort("Hoch");
+                level[1] = new ChatPanel(context).effortLevel();
+                level[2] = com.aresstack.spaceharvester.app.ui.AppState.shared().get(ChatPanel.EFFORT_KEY);
+            });
+        } finally {
+            com.aresstack.spaceharvester.app.ui.AppState.shared().put(ChatPanel.EFFORT_KEY, (String) null);
+        }
+        assertThat(level).containsExactly("Mittel", "Hoch", "high");
+    }
+
     /** Klickt den Knopf mit diesem zugänglichen Namen. */
     private static void clickAccessible(java.awt.Container root, String name) {
         javax.swing.AbstractButton button = accessible(root, name);
