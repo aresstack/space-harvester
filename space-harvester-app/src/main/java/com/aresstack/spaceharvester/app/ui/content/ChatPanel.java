@@ -2413,13 +2413,16 @@ public final class ChatPanel extends JPanel {
         if (!quotes.contains(passage)) {
             quotes.add(passage);
             String line = excerpt.replaceAll("\\s+", " ");
-            quoteChips.put(passage, addChip(new com.aresstack.spaceharvester.app.ui.controls.QuoteIcon(),
-                    ellipsize(line, QUOTE_CHIP_CHARS),
-                    (reference == null || reference.isBlank() ? "" : reference.strip() + " · ")
-                            + QUOTE + ": \u201E" + ellipsize(line, QUOTE_TOOLTIP_CHARS) + "\u201C", "Zitat entfernen", () -> {
-                        quotes.remove(passage);
-                        quoteChips.remove(passage);
-                    }));
+            // Im Design des Knopfs „Zitieren“: dunkle Pille, weiße Schrift, weißes ✕ (Angelo 30.11.2026)
+            com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
+                    new com.aresstack.spaceharvester.app.ui.controls.QuoteChip(ellipsize(line, QUOTE_CHIP_CHARS),
+                            (reference == null || reference.isBlank() ? "" : reference.strip() + " · ")
+                                    + QUOTE + ": \u201E" + ellipsize(line, QUOTE_TOOLTIP_CHARS) + "\u201C",
+                            "Zitat entfernen");
+            quoteChips.put(passage, mountChip(chip, chip.removeButton(), () -> {
+                quotes.remove(passage);
+                quoteChips.remove(passage);
+            }));
         }
         editor.requestFocusInWindow();
     }
@@ -2450,6 +2453,13 @@ public final class ChatPanel extends JPanel {
         name.setForeground(Comic.INK);
         name.setToolTipText(tooltip);
         ComposerButton remove = ComposerButton.iconButton(ComposerIcons.close(), removeTip);
+        chip.add(name, BorderLayout.CENTER);
+        chip.add(remove, BorderLayout.EAST);
+        return mountChip(chip, remove, removed);
+    }
+
+    /** Stellt einen Chip über den Editor; {@code remove} nimmt ihn mit {@code removed} wieder weg. */
+    private JPanel mountChip(JPanel chip, javax.swing.AbstractButton remove, Runnable removed) {
         remove.addActionListener(e -> {
             removed.run();
             chips.remove(chip);
@@ -2457,8 +2467,6 @@ public final class ChatPanel extends JPanel {
             chips.revalidate();
             composer.repaint();
         });
-        chip.add(name, BorderLayout.CENTER);
-        chip.add(remove, BorderLayout.EAST);
         chips.add(chip);
         chips.setVisible(true);
         chips.revalidate();

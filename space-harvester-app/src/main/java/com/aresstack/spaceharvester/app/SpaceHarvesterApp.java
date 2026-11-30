@@ -49,6 +49,8 @@ public final class SpaceHarvesterApp {
         }
         // Rechtsklick-Menü (Ausschneiden, Kopieren, Einfügen, Alles markieren) für jedes Textfeld der App.
         com.aresstack.spaceharvester.app.ui.controls.TextContextMenu.install();
+        // „Zitieren“ über markiertem Code in jedem Editor (NDV, Dateien, FTP …), wie im Chat.
+        com.aresstack.spaceharvester.app.ui.controls.CodeQuoteOverlay.install();
         Path home = AppSettingsLoader.defaultHome();
         if (config == null) {
             String fromEnv = System.getenv("SPACE_HARVESTER_APP_CONFIG");
