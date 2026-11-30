@@ -124,6 +124,13 @@ public final class ChatTools {
         /** Eine Suche nannte die Seite als Treffer (nur Kennung und Titel, keine Freigabe); für den Fortschritt. */
         default void found(PageKey key) {
         }
+
+        /**
+         * Stand der laufenden Suche in den Wissensquellen: {@code finished} von {@code total} Suchanfragen sind fertig
+         * (Angelo 30.11.2026: der Balken stand während der Suche still); {@code total == 0}: keine Suche läuft mehr.
+         */
+        default void searching(int finished, int total) {
+        }
     }
 
     /** Der Eintrag in die Liste freigegebener Seiten ist gescheitert; die Seite geht nicht an das Modell. */
@@ -1503,6 +1510,11 @@ public final class ChatTools {
             public void ranked(List<ProgressiveResult.RankedHit> ranked) {
                 latest.set(ranked);
             }
+
+            @Override
+            public void variants(List<ProgressiveResult.Variant> variants) {
+                sources.searching(finishedVariants(variants), variants.size());
+            }
         }, neighbors, technicalTerms);
         this.search = running;
         if (cancelled) {
@@ -1522,8 +1534,21 @@ public final class ChatTools {
             ranked = latest.get();
         } finally {
             this.search = null;
+            sources.searching(0, 0);
         }
         return ranked.stream().map(ProgressiveResult.RankedHit::hit).toList();
+    }
+
+    /** Wie die Fortschrittszeile der Suche: fertig ist eine Suchanfrage, die weder wartet noch läuft. */
+    static int finishedVariants(List<ProgressiveResult.Variant> variants) {
+        int finished = 0;
+        for (ProgressiveResult.Variant variant : variants) {
+            if (variant.status() != ProgressiveResult.Status.PENDING
+                    && variant.status() != ProgressiveResult.Status.RUNNING) {
+                finished++;
+            }
+        }
+        return finished;
     }
 
     private static String oneLine(String text) {

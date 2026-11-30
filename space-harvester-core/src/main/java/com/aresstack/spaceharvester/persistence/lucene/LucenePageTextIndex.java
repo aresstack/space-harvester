@@ -64,6 +64,14 @@ import org.apache.lucene.util.BytesRef;
 public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
 
     /**
+     * Schreibsperre statt {@code synchronized}: Unter Java 21 belegt ein virtueller Thread, der auf einen Monitor
+     * wartet, seinen Träger-Thread. Schreiben Auftrag und Chat-Suche zugleich, blockierten die Wartenden alle Träger,
+     * und keine andere Arbeit auf virtuellen Threads käme mehr dran, auch nicht das Öffnen einer Seite (Angelo
+     * 30.11.2026). Wer auf diese Sperre wartet, gibt seinen Träger frei.
+     */
+    private final java.util.concurrent.locks.ReentrantLock writeLock = new java.util.concurrent.locks.ReentrantLock();
+
+    /**
      * Schemaversion in den Commit-Daten; {@code v2}: Anhänge als eigene Dokumente der Seite (#183); {@code v3}: je
      * Anhang ein Eintrag je Dokument (auch enthaltene Dateien) und Abschnitt (ADR 0026, AP4b).
      */
@@ -181,47 +189,57 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
     }
 
     @Override
-    public synchronized void put(Entry entry) {
-        Objects.requireNonNull(entry, "entry");
-        requireOpen();
-        replacePageSections(entry.key(), List.of(entry));
+    public void put(Entry entry) {
+        writeLock.lock();
+        try {
+            Objects.requireNonNull(entry, "entry");
+            requireOpen();
+            replacePageSections(entry.key(), List.of(entry));
+        } finally {
+            writeLock.unlock();
+        }
     }
 
     @Override
-    public synchronized void replacePageSections(PageKey page, Iterable<Entry> sections) {
-        Objects.requireNonNull(page, "page");
-        Objects.requireNonNull(sections, "sections");
-        requireOpen();
-        String[] space = {null};
-        Iterable<Document> documents = () -> new java.util.Iterator<>() {
-            private final java.util.Iterator<Entry> source = sections.iterator();
-
-            @Override
-            public boolean hasNext() {
-                return source.hasNext();
-            }
-
-            @Override
-            public Document next() {
-                Entry entry = source.next();
-                if (!page.equals(entry.key()) || space[0] != null && !space[0].equals(entry.spaceKey())) {
-                    throw new IllegalArgumentException("Section belongs to a different page or space");
-                }
-                space[0] = entry.spaceKey();
-                return pageDocument(entry);
-            }
-        };
+    public void replacePageSections(PageKey page, Iterable<Entry> sections) {
+        writeLock.lock();
         try {
-            writer.updateDocuments(new Term(ID, id(page)), documents);
-            changed();
-        } catch (IOException e) {
-            throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
-        }
-        if (space[0] != null) {
-            holdings.pagesChanged(page.sourceId(), space[0], List.of(page.pageId()));
-            respace(page, space[0]);
-        } else {
-            holdings.sourceChanged(page.sourceId());
+            Objects.requireNonNull(page, "page");
+            Objects.requireNonNull(sections, "sections");
+            requireOpen();
+            String[] space = {null};
+            Iterable<Document> documents = () -> new java.util.Iterator<>() {
+                private final java.util.Iterator<Entry> source = sections.iterator();
+
+                @Override
+                public boolean hasNext() {
+                    return source.hasNext();
+                }
+
+                @Override
+                public Document next() {
+                    Entry entry = source.next();
+                    if (!page.equals(entry.key()) || space[0] != null && !space[0].equals(entry.spaceKey())) {
+                        throw new IllegalArgumentException("Section belongs to a different page or space");
+                    }
+                    space[0] = entry.spaceKey();
+                    return pageDocument(entry);
+                }
+            };
+            try {
+                writer.updateDocuments(new Term(ID, id(page)), documents);
+                changed();
+            } catch (IOException e) {
+                throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            }
+            if (space[0] != null) {
+                holdings.pagesChanged(page.sourceId(), space[0], List.of(page.pageId()));
+                respace(page, space[0]);
+            } else {
+                holdings.sourceChanged(page.sourceId());
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
@@ -296,42 +314,62 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
     }
 
     @Override
-    public synchronized void removeAttachment(PageKey page, String attachmentId) {
-        Objects.requireNonNull(page, "page");
-        Objects.requireNonNull(attachmentId, "attachmentId");
-        requireOpen();
+    public void removeAttachment(PageKey page, String attachmentId) {
+        writeLock.lock();
         try {
-            writer.deleteDocuments(new Term(ATTACHMENT_KEY, attachmentId(page, attachmentId)));
-            changed();
-        } catch (IOException e) {
-            throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            Objects.requireNonNull(page, "page");
+            Objects.requireNonNull(attachmentId, "attachmentId");
+            requireOpen();
+            try {
+                writer.deleteDocuments(new Term(ATTACHMENT_KEY, attachmentId(page, attachmentId)));
+                changed();
+            } catch (IOException e) {
+                throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
     @Override
-    public synchronized void putAttachment(AttachmentEntry entry) {
-        Objects.requireNonNull(entry, "entry");
-        replaceAttachment(entry.page(), entry.attachmentId(), List.of(entry));
+    public void putAttachment(AttachmentEntry entry) {
+        writeLock.lock();
+        try {
+            Objects.requireNonNull(entry, "entry");
+            replaceAttachment(entry.page(), entry.attachmentId(), List.of(entry));
+        } finally {
+            writeLock.unlock();
+        }
     }
 
     @Override
-    public synchronized void replaceAttachment(PageKey page, String attachmentId, Iterable<AttachmentEntry> entries) {
-        Objects.requireNonNull(page, "page");
-        Objects.requireNonNull(attachmentId, "attachmentId");
-        Objects.requireNonNull(entries, "entries");
-        requireOpen();
-        replace(new Term(ATTACHMENT_KEY, attachmentId(page, attachmentId)), page, attachmentId, null, entries);
+    public void replaceAttachment(PageKey page, String attachmentId, Iterable<AttachmentEntry> entries) {
+        writeLock.lock();
+        try {
+            Objects.requireNonNull(page, "page");
+            Objects.requireNonNull(attachmentId, "attachmentId");
+            Objects.requireNonNull(entries, "entries");
+            requireOpen();
+            replace(new Term(ATTACHMENT_KEY, attachmentId(page, attachmentId)), page, attachmentId, null, entries);
+        } finally {
+            writeLock.unlock();
+        }
     }
 
     @Override
-    public synchronized void replaceDocument(PageKey page, String attachmentId, String partId,
+    public void replaceDocument(PageKey page, String attachmentId, String partId,
                                              Iterable<AttachmentEntry> entries) {
-        Objects.requireNonNull(page, "page");
-        Objects.requireNonNull(attachmentId, "attachmentId");
-        Objects.requireNonNull(partId, "partId");
-        Objects.requireNonNull(entries, "entries");
-        requireOpen();
-        replace(new Term(DOCUMENT_KEY, documentKey(page, attachmentId, partId)), page, attachmentId, partId, entries);
+        writeLock.lock();
+        try {
+            Objects.requireNonNull(page, "page");
+            Objects.requireNonNull(attachmentId, "attachmentId");
+            Objects.requireNonNull(partId, "partId");
+            Objects.requireNonNull(entries, "entries");
+            requireOpen();
+            replace(new Term(DOCUMENT_KEY, documentKey(page, attachmentId, partId)), page, attachmentId, partId, entries);
+        } finally {
+            writeLock.unlock();
+        }
     }
 
     /**
@@ -405,22 +443,27 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
     }
 
     @Override
-    public synchronized void retainAttachments(PageKey page, Set<String> attachmentIds) {
-        Objects.requireNonNull(page, "page");
-        Objects.requireNonNull(attachmentIds, "attachmentIds");
-        requireOpen();
-        BooleanQuery.Builder stale = new BooleanQuery.Builder()
-                .add(new TermQuery(new Term(PAGE, id(page))), BooleanClause.Occur.FILTER)
-                .add(new TermQuery(new Term(KIND, ATTACHMENT_KIND)), BooleanClause.Occur.FILTER);
-        if (!attachmentIds.isEmpty()) {
-            stale.add(new TermInSetQuery(ATTACHMENT_ID, attachmentIds.stream().map(BytesRef::new).toList()),
-                    BooleanClause.Occur.MUST_NOT);
-        }
+    public void retainAttachments(PageKey page, Set<String> attachmentIds) {
+        writeLock.lock();
         try {
-            writer.deleteDocuments(stale.build());
-            changed();
-        } catch (IOException e) {
-            throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            Objects.requireNonNull(page, "page");
+            Objects.requireNonNull(attachmentIds, "attachmentIds");
+            requireOpen();
+            BooleanQuery.Builder stale = new BooleanQuery.Builder()
+                    .add(new TermQuery(new Term(PAGE, id(page))), BooleanClause.Occur.FILTER)
+                    .add(new TermQuery(new Term(KIND, ATTACHMENT_KIND)), BooleanClause.Occur.FILTER);
+            if (!attachmentIds.isEmpty()) {
+                stale.add(new TermInSetQuery(ATTACHMENT_ID, attachmentIds.stream().map(BytesRef::new).toList()),
+                        BooleanClause.Occur.MUST_NOT);
+            }
+            try {
+                writer.deleteDocuments(stale.build());
+                changed();
+            } catch (IOException e) {
+                throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
@@ -523,32 +566,42 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
     }
 
     @Override
-    public synchronized void remove(PageKey key) {
-        Objects.requireNonNull(key, "key");
-        requireOpen();
+    public void remove(PageKey key) {
+        writeLock.lock();
         try {
-            Optional<String> space = stored(id(key), SPACE_KEY);
-            // Die Seite und ihre Anhänge; Einträge von vor v2 hat das Öffnen schon verworfen.
-            writer.deleteDocuments(new Term(PAGE, id(key)));
-            changed();
-            space.ifPresent(value -> holdings.pagesChanged(key.sourceId(), value, List.of(key.pageId())));
-        } catch (IOException e) {
-            throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            Objects.requireNonNull(key, "key");
+            requireOpen();
+            try {
+                Optional<String> space = stored(id(key), SPACE_KEY);
+                // Die Seite und ihre Anhänge; Einträge von vor v2 hat das Öffnen schon verworfen.
+                writer.deleteDocuments(new Term(PAGE, id(key)));
+                changed();
+                space.ifPresent(value -> holdings.pagesChanged(key.sourceId(), value, List.of(key.pageId())));
+            } catch (IOException e) {
+                throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
     @Override
-    public synchronized void removeSource(String sourceId) {
-        Objects.requireNonNull(sourceId, "sourceId");
-        requireOpen();
+    public void removeSource(String sourceId) {
+        writeLock.lock();
         try {
-            writer.deleteDocuments(new Term(SOURCE_ID, sourceId));
-            writer.commit();
-            uncommitted = 0;
-            searchers.maybeRefreshBlocking();
-            holdings.sourceChanged(sourceId);
-        } catch (IOException e) {
-            throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            Objects.requireNonNull(sourceId, "sourceId");
+            requireOpen();
+            try {
+                writer.deleteDocuments(new Term(SOURCE_ID, sourceId));
+                writer.commit();
+                uncommitted = 0;
+                searchers.maybeRefreshBlocking();
+                holdings.sourceChanged(sourceId);
+            } catch (IOException e) {
+                throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
@@ -722,36 +775,46 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
     }
 
     @Override
-    public synchronized void flush() {
-        requireOpen();
+    public void flush() {
+        writeLock.lock();
         try {
-            writer.commit();
-            uncommitted = 0;
-        } catch (IOException e) {
-            throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            requireOpen();
+            try {
+                writer.commit();
+                uncommitted = 0;
+            } catch (IOException e) {
+                throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
     @Override
-    public synchronized void close() {
-        if (closed) {
-            return;
-        }
+    public void close() {
+        writeLock.lock();
         try {
-            if (uncommitted > 0) {
-                TragicWriters.commitOnClose(writer, "Volltextindex");
+            if (closed) {
+                return;
             }
-        } catch (IOException e) {
-            throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
-        } finally {
-            closed = true;
             try {
-                searchers.close();
-            } catch (IOException | org.apache.lucene.store.AlreadyClosedException ignored) {
-                // Der Writer wird trotzdem geschlossen.
+                if (uncommitted > 0) {
+                    TragicWriters.commitOnClose(writer, "Volltextindex");
+                }
+            } catch (IOException e) {
+                throw new PageCacheException("Volltextindex " + path + " kann nicht geschrieben werden", e);
+            } finally {
+                closed = true;
+                try {
+                    searchers.close();
+                } catch (IOException | org.apache.lucene.store.AlreadyClosedException ignored) {
+                    // Der Writer wird trotzdem geschlossen.
+                }
+                closeQuietly(writer, directory);
+                analyzer.close();
             }
-            closeQuietly(writer, directory);
-            analyzer.close();
+        } finally {
+            writeLock.unlock();
         }
     }
 

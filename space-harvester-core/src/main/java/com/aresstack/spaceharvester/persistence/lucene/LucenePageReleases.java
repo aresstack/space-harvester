@@ -44,6 +44,14 @@ import org.apache.lucene.store.LockObtainFailedException;
  */
 public final class LucenePageReleases implements PageReleases, AutoCloseable {
 
+    /**
+     * Schreibsperre statt {@code synchronized}: Unter Java 21 belegt ein virtueller Thread, der auf einen Monitor
+     * wartet, seinen Träger-Thread. Schreiben Auftrag und Chat-Suche zugleich, blockierten die Wartenden alle Träger,
+     * und keine andere Arbeit auf virtuellen Threads käme mehr dran, auch nicht das Öffnen einer Seite (Angelo
+     * 30.11.2026). Wer auf diese Sperre wartet, gibt seinen Träger frei.
+     */
+    private final java.util.concurrent.locks.ReentrantLock writeLock = new java.util.concurrent.locks.ReentrantLock();
+
     /** Schemaversion in den Commit-Daten. */
     public static final String VERSION = "page-releases/v1";
 
@@ -175,45 +183,55 @@ public final class LucenePageReleases implements PageReleases, AutoCloseable {
     }
 
     /** Schreibt eine Änderung in einem Commit; läuft unter der Sperre der Liste im Speicher. */
-    private synchronized void write(List<Entry> added, List<PageKey> removed) {
-        requireOpen();
+    private void write(List<Entry> added, List<PageKey> removed) {
+        writeLock.lock();
         try {
-            long next = sequence;
-            for (Entry entry : added) {
-                writer.updateDocument(term(entry.key()), document(entry, ++next));
-            }
-            for (PageKey key : removed) {
-                writer.deleteDocuments(term(key));
-            }
-            writer.commit();
-            sequence = next;
-        } catch (IOException e) {
+            requireOpen();
             try {
-                writer.rollback();
-            } catch (IOException | RuntimeException ignored) {
-                // der Writer ist danach geschlossen; requireOpen meldet es beim nächsten Schreiben
+                long next = sequence;
+                for (Entry entry : added) {
+                    writer.updateDocument(term(entry.key()), document(entry, ++next));
+                }
+                for (PageKey key : removed) {
+                    writer.deleteDocuments(term(key));
+                }
+                writer.commit();
+                sequence = next;
+            } catch (IOException e) {
+                try {
+                    writer.rollback();
+                } catch (IOException | RuntimeException ignored) {
+                    // der Writer ist danach geschlossen; requireOpen meldet es beim nächsten Schreiben
+                }
+                closed = true;
+                throw new PageCacheException("Liste der freigegebenen Seiten " + path + " kann nicht geschrieben werden",
+                        e);
             }
-            closed = true;
-            throw new PageCacheException("Liste der freigegebenen Seiten " + path + " kann nicht geschrieben werden",
-                    e);
+        } finally {
+            writeLock.unlock();
         }
     }
 
     /** Schließt die Liste und gibt die Sperre frei; die Einträge bleiben für den nächsten Start. */
     @Override
-    public synchronized void close() {
-        if (closed) {
-            closeQuietly(null, directory);
-            return;
-        }
-        closed = true;
+    public void close() {
+        writeLock.lock();
         try {
-            TragicWriters.rollbackOnClose(writer, "Liste freigegebener Seiten");
-        } catch (IOException e) {
-            throw new PageCacheException("Liste der freigegebenen Seiten " + path + " kann nicht geschlossen werden",
-                    e);
+            if (closed) {
+                closeQuietly(null, directory);
+                return;
+            }
+            closed = true;
+            try {
+                TragicWriters.rollbackOnClose(writer, "Liste freigegebener Seiten");
+            } catch (IOException e) {
+                throw new PageCacheException("Liste der freigegebenen Seiten " + path + " kann nicht geschlossen werden",
+                        e);
+            } finally {
+                closeQuietly(null, directory);
+            }
         } finally {
-            closeQuietly(null, directory);
+            writeLock.unlock();
         }
     }
 
