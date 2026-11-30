@@ -2029,13 +2029,18 @@ public class Enrichments {
                     wait.answered();
                 }
             }
-            if (queued.outcome() != Outcome.FAILED || closed || !retryable(queued.cause())) {
+            if (queued.outcome() != Outcome.FAILED || closed || !retryable(queued.cause())
+                    || !serviceFailure(queued.cause()) && tries >= LOCAL_ATTEMPTS) {
                 break;
             }
             Duration delay = retryDelay(tries, retryFirst, retryMax);
             context.record(failure(next, mine.sourceId, queued.cause(), tries, delay));
             try {
                 awaitRetry(delay, context);
+                if (closed) {
+                    // Beim Beenden während der Pause: keine neue Anfrage mehr, die Berechnung wartet wieder vorn.
+                    throw new JobCancelledException(context.jobId());
+                }
             } catch (RuntimeException e) {
                 // Zwischen zwei Versuchen angehalten oder abgebrochen: Die Berechnung kommt wieder vorn an.
                 backToFront(groupId, mine, next);
@@ -2083,6 +2088,29 @@ public class Enrichments {
      * Code wiederholt sich nicht.
      */
     static boolean retryable(Throwable cause) {
+        return serviceFailure(cause) || localIo(cause);
+    }
+
+    /**
+     * Wie oft eine Berechnung wiederholt wird, die an einer Ein-/Ausgabe ohne KI-Dienst in der Kette scheiterte, etwa
+     * an der eigenen Ablage: Unbegrenzt wiederholt werden nur Ausfälle des KI-Dienstes (Codex #1895).
+     */
+    static final int LOCAL_ATTEMPTS = 3;
+
+    /** Ob der KI-Dienst nicht erreichbar war oder seine Frist überschritt (unbegrenzt wiederholt, Angelo 30.11.2026). */
+    static boolean serviceFailure(Throwable cause) {
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
+            if (each instanceof com.aresstack.spaceharvester.ai.AiServiceException service) {
+                return service.reason() == com.aresstack.spaceharvester.ai.AiServiceException.Reason.UNREACHABLE
+                        || service.reason() == com.aresstack.spaceharvester.ai.AiServiceException.Reason.TIMEOUT;
+            }
+        }
+        return false;
+    }
+
+    /** Eine Ein-/Ausgabe-Ausnahme in der Kette ohne Urteil des KI-Dienstes davor. */
+    private static boolean localIo(Throwable cause) {
         java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
             if (each instanceof com.aresstack.spaceharvester.ai.AiServiceException service) {

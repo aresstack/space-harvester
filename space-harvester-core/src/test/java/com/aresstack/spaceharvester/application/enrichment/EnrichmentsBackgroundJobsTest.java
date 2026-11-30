@@ -669,6 +669,11 @@ class EnrichmentsBackgroundJobsTest {
         assertThat(Enrichments.retryable(new com.aresstack.spaceharvester.ai.AiServiceException(
                 com.aresstack.spaceharvester.ai.AiServiceException.Reason.NOT_CONFIGURED, "x"))).isFalse();
         assertThat(Enrichments.retryable(null)).isFalse();
+        // Codex #1895: unbegrenzt nur Ausfälle des KI-Dienstes, eine eigene Ein-/Ausgabe höchstens LOCAL_ATTEMPTS-mal.
+        assertThat(Enrichments.serviceFailure(new IllegalStateException("x",
+                new java.io.UncheckedIOException(new java.io.IOException("x"))))).isFalse();
+        assertThat(Enrichments.serviceFailure(new com.aresstack.spaceharvester.ai.AiServiceException(
+                com.aresstack.spaceharvester.ai.AiServiceException.Reason.UNREACHABLE, "x"))).isTrue();
     }
 
     @Test
