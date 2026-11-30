@@ -27,6 +27,12 @@ public final class DelegatingBrowserAccessGuard implements BrowserAccessGuard {
     }
 
     @Override
+    public java.util.Map<String, BrowserException> admitAll(ChatConversationId chat, java.util.List<String> urls) {
+        BrowserAccessGuard current = delegate;
+        return current == null ? BrowserAccessGuard.super.admitAll(chat, urls) : current.admitAll(chat, urls);
+    }
+
+    @Override
     public boolean refuses(ChatConversationId chat, String url) {
         BrowserAccessGuard current = delegate;
         return current == null || current.refuses(chat, url);
