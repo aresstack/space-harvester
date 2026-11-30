@@ -173,11 +173,13 @@ class ChatBurstTest {
 
         answer.countDown();
         // Die Antwort schreibt: Die gelbe Blase platzt, und die Antwort steht schon darunter (Angelo 30.11.2026: sie
-        // wartet nie auf die Animation, sonst blieb sie bei stehenden Swing-Timern unsichtbar).
+        // wartet nie auf die Animation, sonst blieb sie bei stehenden Swing-Timern unsichtbar). Endet der Zug, ist die
+        // Zeile der Blase sofort weg, ob die Animation zu Ende lief oder nicht (Angelo 30.11.2026: sonst blieb eine
+        // große weiße Fläche); bei dieser kurzen Antwort kann sie also schon fehlen.
         await(() -> onEdt(() -> {
             List<Component> rows = panel[0].transcriptRows();
             int thought = indexOf(rows, row -> thought(row) != null);
-            return thought >= 0 && indexOf(rows, row -> row instanceof AssistantMarkdownMessage) > thought;
+            return indexOf(rows, row -> row instanceof AssistantMarkdownMessage) > thought;
         }));
         SwingUtilities.invokeAndWait(() -> {
             layoutAll(panel[0]);

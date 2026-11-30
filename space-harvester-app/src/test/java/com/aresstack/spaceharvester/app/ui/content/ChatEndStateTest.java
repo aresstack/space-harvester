@@ -66,7 +66,9 @@ class ChatEndStateTest {
     /**
      * Die Antwort hängt nicht am Platzen der gelben Blase: Das Platzen läuft über Swing-Timer, und stehen die (Angelo
      * 30.11.2026: auch der Beenden-Knopf reagierte nicht mehr), blieb die fertige Antwort unsichtbar hinter einer leeren
-     * Fläche. Sobald der Zug endet, steht die Antwort da, auch während die Blase noch platzt.
+     * Fläche. Sobald der Zug endet, steht die Antwort da. Auch die Zeile der Blase wartet nicht auf das Platzen (Angelo
+     * 30.11.2026, Bild: große weiße Fläche zwischen Gedankenzeile und Antwort): Mit dem Ende des Zugs ist sie weg, ob die
+     * Animation zu Ende lief oder nicht.
      */
     @Test
     void theAnswerIsShownAtTheEndWithoutWaitingForTheBurstAnimation() throws Exception {
@@ -84,9 +86,8 @@ class ChatEndStateTest {
                 return false;
             }
             List<Component> rows = panel.transcriptRows();
-            assertThat(rows.stream().anyMatch(row -> thought(row) != null && thought(row).getVisualState()
-                    != com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.FINISHED))
-                    .as("die Blase platzt noch").isTrue();
+            assertThat(rows.stream().noneMatch(row -> thought(row) != null))
+                    .as("keine leere Blase zwischen Frage und Antwort").isTrue();
             Component last = rows.get(rows.size() - 1);
             assertThat(last).isInstanceOf(AssistantMarkdownMessage.class);
             shown[0] = ((AssistantMarkdownMessage) last).view().getMarkdown();
