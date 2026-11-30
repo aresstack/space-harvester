@@ -37,7 +37,7 @@ public record PasswordChange(String path, String currentField, String newField, 
             DEFAULT_CONFIRM_DELAY_SECONDS);
 
     /** Why the change is not possible as entered (for the button's tooltip), or null. */
-    static final String NO_PAGE = "Keine Wechselseite eingetragen (Erweitert > Passwortwechsel).";
+    static final String NO_PAGE = "Keine Wechselseite eingetragen (Erweitert › Passwortwechsel).";
 
     /** Die Beschriftungen in „Erweitert › Passwortwechsel“; der Tooltip nennt fehlende Felder mit denselben Namen. */
     public static final String PATH_LABEL = "Pfad der Wechselseite";
@@ -46,7 +46,7 @@ public record PasswordChange(String path, String currentField, String newField, 
     public static final String REPEAT_FIELD_LABEL = "Feld Wiederholung";
     public static final String SUBMIT_LABEL = "Knopf Absenden";
     private static final String MISSING = "Es fehlt: ";
-    private static final String WHERE = " (Erweitert > Passwortwechsel).";
+    private static final String WHERE = " (Erweitert › Passwortwechsel).";
 
     /** Asks for the new password once the page of the change is open (WD4J: the dialog with the suggestion). */
     public interface Asker {
