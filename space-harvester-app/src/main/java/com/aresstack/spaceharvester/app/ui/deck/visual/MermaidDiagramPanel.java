@@ -1985,7 +1985,7 @@ public class MermaidDiagramPanel extends JPanel {
 
         JPanel delRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         delRow.setOpaque(false);
-        JButton deleteBtn = new JButton("\uD83D\uDDD1 Kante l\u00F6schen");
+        JButton deleteBtn = new JButton("Kante l\u00F6schen");
         deleteBtn.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
