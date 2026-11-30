@@ -71,8 +71,8 @@ class FlowLabelsTest {
         String flow = flow(true, true);
 
         // Im Knoten nur der kurze Titel mit Nummer; keine Notizen im Diagramm, die Erklärung kommt erst beim Klick
-        assertThat(flow).contains("BLOCK[\"① Fake-KI Frage\"]");
-        assertThat(flow).contains("EXT_SATZSW>\"SATZSW\\n(CALLNAT)\\n② Fake-KI Frage\\nruft: SCHREIB");
+        assertThat(flow).contains("BLOCK[\"(1) Fake-KI Frage\"]");
+        assertThat(flow).contains("EXT_SATZSW>\"SATZSW\\n(CALLNAT)\\n(2) Fake-KI Frage\\nruft: SCHREIB");
         assertThat(flow).doesNotContain("erklaerung").doesNotContain("Fake-KI Ablauf");
         // Der Block nach READ bekam alle Zeilen, auch MOVE und ADD, die die Gliederung nicht kennt
         assertThat(ai.codes).anySatisfy(code -> assertThat(code).contains("MOVE SUBSTR").contains("ADD 1 TO"));
@@ -128,7 +128,7 @@ class FlowLabelsTest {
 
         assertThat(most.get()).isBetween(2, 3);
         assertThat(asked).doesNotHaveDuplicates();
-        assertThat(flow).contains("① Titel").doesNotContain("Erklärung");
+        assertThat(flow).contains("(1) Titel").doesNotContain("Erklärung");
     }
 
     @Test
@@ -141,8 +141,8 @@ class FlowLabelsTest {
         SourceDiagrams.Result first = labelling.first();
 
         assertThat(ai.codes).as("das erste Bild wartet auf keine Antwort").isEmpty();
-        assertThat(first.mermaid().orElseThrow()).contains("BLOCK[\"① " + FlowLabels.WAITING + "\"]")
-                .contains("EXT_SATZSW>\"SATZSW\\n(CALLNAT)\\n② " + FlowLabels.WAITING);
+        assertThat(first.mermaid().orElseThrow()).contains("BLOCK[\"(1) " + FlowLabels.WAITING + "\"]")
+                .contains("EXT_SATZSW>\"SATZSW\\n(CALLNAT)\\n(2) " + FlowLabels.WAITING);
         assertThat(first.waiting()).contains("BLOCK", "EXT_SATZSW");
         assertThat(first.details().get("BLOCK").waiting()).isTrue();
         assertThat(first.details().get("BLOCK").number()).isEqualTo(1);
@@ -152,8 +152,8 @@ class FlowLabelsTest {
         SourceDiagrams.Result last = labelling.draw();
 
         assertThat(between).as("nach jeder Antwort lässt sich neu zeichnen").isNotEmpty();
-        assertThat(last.mermaid().orElseThrow()).contains("BLOCK[\"① Fake-KI Frage\"]")
-                .contains("② Fake-KI Frage").doesNotContain(FlowLabels.WAITING);
+        assertThat(last.mermaid().orElseThrow()).contains("BLOCK[\"(1) Fake-KI Frage\"]")
+                .contains("(2) Fake-KI Frage").doesNotContain(FlowLabels.WAITING);
         assertThat(last.waiting()).isEmpty();
         assertThat(last.details().get("BLOCK").number()).as("die Nummern bleiben stehen").isEqualTo(1);
     }

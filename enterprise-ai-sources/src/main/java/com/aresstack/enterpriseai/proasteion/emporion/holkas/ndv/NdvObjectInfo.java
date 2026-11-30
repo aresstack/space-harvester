@@ -168,28 +168,6 @@ class NdvObjectInfo {
     }
 
     /**
-     * Get icon for this object typSchluessel.
-     */
-    public String getIcon() {
-        switch (type) {
-            case ObjectType.PROGRAM:    return "▶";
-            case ObjectType.SUBPROGRAM: return "⚙";
-            case ObjectType.SUBROUTINE: return "🔧";
-            case ObjectType.COPYCODE:   return "📋";
-            case ObjectType.MAP:        return "🗺";
-            case ObjectType.GDA:        return "🌐";
-            case ObjectType.LDA:        return "📊";
-            case ObjectType.PDA:        return "📑";
-            case ObjectType.DDM:        return "🗄";
-            case ObjectType.HELPROUTINE:return "❓";
-            case ObjectType.TEXT:       return "📝";
-            case ObjectType.CLASS:      return "🏛";
-            case ObjectType.FUNCTION:   return "ƒ";
-            default:                    return "📄";
-        }
-    }
-
-    /**
      * Check if this object has downloadable source code.
      */
     public boolean hasSource() {
@@ -198,7 +176,7 @@ class NdvObjectInfo {
 
     @Override
     public String toString() {
-        return getIcon() + " " + getEffectiveName() + " [" + typeName + "]";
+        return getEffectiveName() + " [" + typeName + "]";
     }
 
     /**
