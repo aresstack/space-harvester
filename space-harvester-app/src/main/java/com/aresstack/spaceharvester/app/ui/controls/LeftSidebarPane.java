@@ -15,15 +15,34 @@ public final class LeftSidebarPane extends ComicSplitPane {
     /** Ob die Leiste über ihren Knopf zugeklappt wurde (nicht von einer Perspektive ohne Leiste weggenommen). */
     private boolean hiddenByUser;
 
-    /** Schmaler lässt sich eine Leiste nicht ziehen. Eine Höchstbreite gibt es nicht (Angelo 30.11.2026). */
+    /** Schmaler lässt sich eine Leiste nicht ziehen. */
     public static final int MIN_WIDTH = 200;
+    /**
+     * Eine Höchstbreite gibt es nicht (Angelo 30.11.2026: wie breit die Leiste ist, entscheidet der Benutzer). Die
+     * Teilung aus comic-controls verlangt eine obere Schranke; diese ist keine.
+     */
+    private static final int NO_MAX_WIDTH = Integer.MAX_VALUE;
+
+    /** Die Breite, die der Benutzer der Leiste gegeben hat; im zu schmalen Fenster wird sie nur schmaler gezeigt. */
+    private int wantedWidth;
+    /** Ob die Leiste gerade nur ins Fenster eingepasst wird (das ist kein Ziehen des Benutzers). */
+    private boolean fitting;
+    private LeftWidthListener widthListener;
 
     /**
      * Die Leiste lässt sich beliebig breit ziehen; nur die Arbeitsfläche daneben behält ihre kleinste Breite
      * {@link Comic#WORKSPACE_MIN_WIDTH}, damit sie nie verschwindet.
      */
     public LeftSidebarPane(Component sidebar, Component content, int width) {
-        super(stacked(sidebar), keepWorkspace(content), MIN_WIDTH, Comic.PALETTE);
+        super(stacked(sidebar), keepWorkspace(content), MIN_WIDTH, NO_MAX_WIDTH, Comic.PALETTE);
+        super.setLeftWidthListener(moved -> {
+            if (!fitting) {
+                wantedWidth = moved;
+                if (widthListener != null) {
+                    widthListener.leftWidthChanged(moved);
+                }
+            }
+        });
         stack = (AreaStack) getLeftComponent();
         primary = sidebar instanceof AreaStack ? null : sidebar;
         setBackground(Comic.SURFACE);
@@ -34,6 +53,44 @@ public final class LeftSidebarPane extends ComicSplitPane {
                 notifyHost();
             }
         });
+    }
+
+    @Override
+    public void setLeftWidthListener(LeftWidthListener listener) {
+        this.widthListener = listener;
+    }
+
+    @Override
+    public void setPreferredLeftWidth(int width) {
+        wantedWidth = Math.max(MIN_WIDTH, width);
+        super.setPreferredLeftWidth(width);
+    }
+
+    /** Die Breite des Benutzers, auch wenn das Fenster sie gerade nur schmaler zeigen kann. */
+    @Override
+    public int getPreferredLeftWidth() {
+        return wantedWidth;
+    }
+
+    /**
+     * Zeigt die Breite des Benutzers, soweit die Arbeitsfläche daneben ihre kleinste Breite behält. Swing hält nur den
+     * GEZOGENEN Trenner innerhalb der kleinsten Breiten; eine gemerkte Breite über das Fenster hinaus schöbe die
+     * Arbeitsfläche aus dem Bild. Die Breite des Benutzers bleibt dabei erhalten und kommt im größeren Fenster zurück.
+     */
+    @Override
+    public void doLayout() {
+        if (!super.isLeftCollapsed() && getDividerSize() > 0 && getWidth() > 0) {
+            int fit = Math.max(MIN_WIDTH, Math.min(wantedWidth, getMaximumDividerLocation()));
+            if (fit != getDividerLocation()) {
+                fitting = true;
+                try {
+                    setDividerLocation(fit);
+                } finally {
+                    fitting = false;
+                }
+            }
+        }
+        super.doLayout();
     }
 
     /** Die Arbeitsfläche neben der Leiste behält ihre kleinste Breite, so breit die Leiste auch wird. */
