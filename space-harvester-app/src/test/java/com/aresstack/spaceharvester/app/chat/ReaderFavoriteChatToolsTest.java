@@ -195,6 +195,20 @@ class ReaderFavoriteChatToolsTest {
     }
 
     @Test
+    void afterStopNothingIsOpenedOrFiled() {
+        Favorites favorites = favorites();
+        ChatToolset tools = tools(favorites, CHAT);
+        tools.cancel();
+
+        assertThat(tools.run(call(ReaderFavoriteChatTools.OPEN, "jira/PROJ-1")))
+                .isEqualTo(ReaderFavoriteChatTools.CANCELLED);
+        assertThat(tools.run(call(ReaderFavoriteChatTools.FAVORITE, "jira/PROJ-1")))
+                .isEqualTo(ReaderFavoriteChatTools.CANCELLED);
+        assertThat(opened).isEmpty();
+        assertThat(favorites.tree()).isEmpty();
+    }
+
+    @Test
     void theYellowBubbleNamesTheTicket() {
         ChatToolset tools = tools(favorites(), CHAT);
 

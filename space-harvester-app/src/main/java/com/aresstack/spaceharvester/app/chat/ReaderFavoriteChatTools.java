@@ -7,6 +7,7 @@ import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -51,9 +52,9 @@ public final class ReaderFavoriteChatTools {
     static final String ALREADY = "Die Seite ist schon ein Favorit des Benutzers; sie bleibt, wo sie ist.";
     static final String NO_CHAT = "Ablegen geht erst, wenn der Chat gespeichert ist.";
 
+    static final String CANCELLED = "Abgebrochen.";
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    /** Zwei Aufrufe gleichzeitig legen den Ordner des Chats nur einmal an. */
-    private static final Object FOLDER_LOCK = new Object();
 
     /** Was die Werkzeuge von der App brauchen. */
     public interface Host {
@@ -87,6 +88,8 @@ public final class ReaderFavoriteChatTools {
             return base;
         }
         Objects.requireNonNull(chatId, "chatId");
+        // Stopp gilt auch, wenn die Seite gerade nachgeschlagen wird: danach wird nichts mehr geöffnet oder abgelegt.
+        AtomicBoolean cancelled = new AtomicBoolean();
         return new ChatToolset() {
             @Override
             public List<AiChat.Tool> definitions() {
@@ -99,8 +102,8 @@ public final class ReaderFavoriteChatTools {
             @Override
             public String run(AiChat.ToolCall call) {
                 return switch (call.name()) {
-                    case OPEN -> open(call, host);
-                    case FAVORITE -> favorite(call, host, chatId.get());
+                    case OPEN -> cancelled.get() ? CANCELLED : open(call, host, cancelled);
+                    case FAVORITE -> cancelled.get() ? CANCELLED : favorite(call, host, chatId.get(), cancelled);
                     default -> base.run(call);
                 };
             }
@@ -131,12 +134,13 @@ public final class ReaderFavoriteChatTools {
 
             @Override
             public void cancel() {
+                cancelled.set(true);
                 base.cancel();
             }
         };
     }
 
-    static String open(AiChat.ToolCall call, Host host) {
+    static String open(AiChat.ToolCall call, Host host, AtomicBoolean cancelled) {
         PageKey key = key(call);
         if (key == null) {
             return NO_REF;
@@ -144,11 +148,14 @@ public final class ReaderFavoriteChatTools {
         if (located(host, key) == null) {
             return UNKNOWN;
         }
+        if (cancelled.get()) {
+            return CANCELLED;
+        }
         host.open(key.sourceId(), key.pageId());
         return OPENED;
     }
 
-    static String favorite(AiChat.ToolCall call, Host host, String chatId) {
+    static String favorite(AiChat.ToolCall call, Host host, String chatId, AtomicBoolean cancelled) {
         PageKey key = key(call);
         if (key == null) {
             return NO_REF;
@@ -164,30 +171,20 @@ public final class ReaderFavoriteChatTools {
         String title = position.page() == null ? null : position.page().title();
         Favorites.Favorite favorite = Favorites.Favorite.page(key.sourceId(), position.spaceKey(), key.pageId(), title,
                 position, host.sourceTitle(key.sourceId()));
-        synchronized (FOLDER_LOCK) {
-            if (favorites.contains(favorite.sourceId(), favorite.spaceKey(), favorite.pageId())) {
-                return ALREADY;
-            }
-            favorites.toggle(favorite, chatFolder(favorites, chatId.strip()));
+        if (cancelled.get()) {
+            return CANCELLED;
         }
-        return KEPT;
-    }
-
-    /** Der Ordner des Chats auf oberster Ebene; gibt es ihn nicht, wird er angelegt. */
-    static String chatFolder(Favorites favorites, String chatId) {
-        for (Favorites.Entry entry : favorites.tree()) {
-            if (entry instanceof Favorites.Folder folder && folder.name().equals(chatId)) {
-                return folder.id();
-            }
-        }
-        return favorites.createFolder(chatId, null);
+        // Prüfen und Ablegen in einem Schritt unter der Sperre der Favoriten: Ein gleichzeitiger Stern des Benutzers
+        // kann nichts entfernen.
+        return favorites.addToNamedFolder(favorite, chatId.strip()) ? KEPT : ALREADY;
     }
 
     private static PageNavigation.Position located(Host host, PageKey key) {
         try {
             return host.position(key.sourceId(), key.pageId());
         } catch (RuntimeException unknown) {
-            ChatTools.diagnosis.accept("Seite für Leseansicht/Favorit nicht gefunden: " + unknown.getClass().getSimpleName());
+            ChatTools.diagnosis.accept("Seite für Leseansicht/Favorit nicht gefunden: "
+                    + unknown.getClass().getSimpleName());
             return null;
         }
     }
