@@ -132,6 +132,46 @@ class FlowLabelsTest {
     }
 
     @Test
+    void theDiagramStandsAtOnceWithNumbersAndTheTitlesComeAfterwards() {
+        // Angelo 30.11.2026: nicht auf die KI warten; Blöcke und Nummern sofort, die Titel später, mit Sanduhr
+        FakeAi ai = new FakeAi(true);
+        OutlineToMermaidConverter.blockLabelSummarizer(ai);
+
+        SourceDiagrams.Labelling labelling = labelling();
+        SourceDiagrams.Result first = labelling.first();
+
+        assertThat(ai.codes).as("das erste Bild wartet auf keine Antwort").isEmpty();
+        assertThat(first.mermaid().orElseThrow()).contains("BLOCK[\"① " + FlowLabels.WAITING + "\"]")
+                .contains("EXT_SATZSW>\"SATZSW\\n(CALLNAT)\\n② " + FlowLabels.WAITING);
+        assertThat(first.waiting()).contains("BLOCK", "EXT_SATZSW");
+        assertThat(first.details().get("BLOCK").waiting()).isTrue();
+        assertThat(first.details().get("BLOCK").number()).isEqualTo(1);
+
+        List<String> between = java.util.Collections.synchronizedList(new ArrayList<>());
+        labelling.run(null, () -> between.add(labelling.draw().mermaid().orElseThrow()));
+        SourceDiagrams.Result last = labelling.draw();
+
+        assertThat(between).as("nach jeder Antwort lässt sich neu zeichnen").isNotEmpty();
+        assertThat(last.mermaid().orElseThrow()).contains("BLOCK[\"① Fake-KI Frage\"]")
+                .contains("② Fake-KI Frage").doesNotContain(FlowLabels.WAITING);
+        assertThat(last.waiting()).isEmpty();
+        assertThat(last.details().get("BLOCK").number()).as("die Nummern bleiben stehen").isEqualTo(1);
+    }
+
+    @Test
+    void theBlocksTheUserSeesAreLabelledFirst() {
+        FakeAi ai = new FakeAi(true);
+        OutlineToMermaidConverter.blockLabelSummarizer(ai);
+
+        SourceDiagrams.Labelling labelling = labelling();
+        labelling.run(() -> java.util.Set.of("EXT_SATZDT"), null);
+
+        // Eine Frage zur Zeit (Vorgabe): die erste gilt dem Unterprogramm SATZDT, das gerade zu sehen ist
+        assertThat(ai.codes.get(0)).contains("WRITE #SATZ");
+        assertThat(labelling.draw().waiting()).isEmpty();
+    }
+
+    @Test
     void theFirstPictureAsksNoAiAndASwitchedOffAiIsNeverAsked() {
         FakeAi on = new FakeAi(true);
         OutlineToMermaidConverter.blockLabelSummarizer(on);
@@ -231,6 +271,11 @@ class FlowLabelsTest {
 
         assertThat(askedBeforeOff[0]).isPositive();
         assertThat(ai.codes).hasSize(askedBeforeOff[0]);
+    }
+
+    private static SourceDiagrams.Labelling labelling() {
+        return SourceDiagrams.labelling(PROGRAM, "VERTEIL.NSP", Optional.of(SourceLanguage.NATURAL),
+                DiagramType.FLOWCHART, 0, true, false, SOURCES::get, null, true, null);
     }
 
     private static String flow(boolean ai, boolean collapsed) {
