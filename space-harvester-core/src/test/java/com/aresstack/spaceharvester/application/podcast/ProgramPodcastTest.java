@@ -34,7 +34,7 @@ class ProgramPodcastTest {
                 + "{\"title\":\"Ende\",\"stories\":[],\"view\":\"Kaleidoskop\"}]}", 2, PodcastWriter.Format.PROGRAM,
                 VIEWS, repairs);
 
-        assertThat(plan.topics()).extracting(Topic::view).containsExactly("Mindmap", "Ablauf", null);
+        assertThat(plan.topics()).extracting(Topic::view).containsExactly("Mindmap", "Ablauf", "Ablauf", null);
         assertThat(plan.topics().get(0).marks()).containsExactly("SUBPROG");
         assertThat(repairs).anyMatch(repair -> repair.contains("Kaleidoskop"));
     }
@@ -50,8 +50,9 @@ class ProgramPodcastTest {
                 + "{\"title\":\"Abschluss\",\"stories\":[]}]}", 4, PodcastWriter.Format.PROGRAM, VIEWS, repairs);
 
         assertThat(plan.topics()).extracting(Topic::title)
-                .containsExactly("Einführung", "Zuerst", "Später", "Abschluss");
-        assertThat(plan.topics().get(2).stories()).containsExactly(3, 4);
+                .containsExactly("Einführung", "Zuerst", "Schritt 2", "Später", "Schritt 4", "Abschluss");
+        assertThat(plan.topics()).extracting(Topic::stories).containsExactly(List.of(), List.of(1), List.of(2),
+                List.of(3), List.of(4), List.of());
         assertThat(repairs).contains("Grobübersicht: Schritte in ihre Reihenfolge gebracht");
     }
 
@@ -92,6 +93,22 @@ class ProgramPodcastTest {
 
         assertThat(plan.topics().stream().flatMap(topic -> topic.stories().stream()).toList())
                 .containsExactly(1, 2, 3);
+    }
+
+    @Test
+    void everyStepGetsItsOwnTopicSoTheDiagramMovesOn() {
+        PodcastPlan plan = PodcastWriter.readOutline("{\"topics\":["
+                + "{\"title\":\"Einführung\",\"stories\":[]},"
+                + "{\"title\":\"Start\",\"stories\":[1,2,3],\"view\":\"Ablauf\",\"marks\":[\"X\"]},"
+                + "{\"title\":\"Abschluss\",\"stories\":[]}]}", 3, PodcastWriter.Format.PROGRAM, VIEWS,
+                new ArrayList<>());
+
+        assertThat(plan.topics()).extracting(Topic::stories)
+                .containsExactly(List.of(), List.of(1), List.of(2), List.of(3), List.of());
+        assertThat(plan.topics()).extracting(Topic::view)
+                .containsExactly(null, "Ablauf", "Ablauf", "Ablauf", null);
+        assertThat(plan.topics()).extracting(Topic::title)
+                .containsExactly("Einführung", "Start", "Schritt 2", "Schritt 3", "Abschluss");
     }
 
     @Test

@@ -352,6 +352,9 @@ public final class PodcastWriter {
             repairs.add("Grobübersicht: Meldungen " + missing + " ergänzt");
             topics = format.program() ? withMissingSteps(topics, missing, views) : withMissing(topics, missing);
         }
+        if (format.program()) {
+            topics = oneStepEach(topics, repairs);
+        }
         return new PodcastPlan(text(root, "title"), topics, repairs);
     }
 
@@ -411,6 +414,33 @@ public final class PodcastWriter {
         }
         if (changed) {
             repairs.add("Grobübersicht: Schritte in ihre Reihenfolge gebracht");
+        }
+        return result;
+    }
+
+    /**
+     * Je Schritt ein Thema (Angelo 30.11.2026: „er bleibt bei Schritt 1 stehen“): Das Diagramm folgt dem Thema, ein
+     * Thema mit mehreren Schritten hätte die ganze Zeit nur seinen ersten markiert. Der erste Schritt behält den Titel
+     * des Themas, die weiteren heißen „Schritt n“; Ansicht und Blickwinkel gehen mit.
+     */
+    static List<Topic> oneStepEach(List<Topic> topics, List<String> repairs) {
+        List<Topic> result = new ArrayList<>();
+        boolean split = false;
+        for (Topic topic : topics) {
+            if (topic.stories().size() <= 1) {
+                result.add(topic);
+                continue;
+            }
+            split = true;
+            for (int i = 0; i < topic.stories().size(); i++) {
+                int step = topic.stories().get(i);
+                result.add(new Topic(i == 0 ? topic.title() : "Schritt " + step, topic.angle(), topic.energy(),
+                        i == 0 ? topic.points() : List.of(), List.of(step), topic.view(),
+                        i == 0 ? topic.marks() : List.of()));
+            }
+        }
+        if (split) {
+            repairs.add("Grobübersicht: je Schritt ein Thema");
         }
         return result;
     }
