@@ -332,6 +332,42 @@ public final class Favorites {
         return true;
     }
 
+    /**
+     * Legt den Favoriten in den Ordner {@code folderName} der obersten Ebene, in einem Schritt: Gibt es den Ordner noch
+     * nicht, entsteht er am Ende; ist der Knoten schon irgendwo Favorit, ändert sich nichts (er wird weder entfernt
+     * noch verschoben). Für Ablagen ohne Stern-Umschalten, etwa durch den Chat.
+     *
+     * @return ob der Favorit neu hinzukam
+     */
+    public boolean addToNamedFolder(Favorite favorite, String folderName) {
+        Objects.requireNonNull(favorite, "favorite");
+        if (folderName == null || folderName.isBlank()) {
+            throw new IllegalArgumentException("Ordnername fehlt");
+        }
+        String name = folderName.trim();
+        synchronized (this) {
+            List<Node> nodes = load();
+            if (findFavorite(nodes, favorite.sourceId(), favorite.spaceKey(), favorite.pageId()) != null) {
+                return false;
+            }
+            Node folder = null;
+            for (Node node : nodes) {
+                if (node.isFolder() && name.equals(node.name)) {
+                    folder = node;
+                    break;
+                }
+            }
+            if (folder == null) {
+                folder = Node.folder(newId(), name);
+                nodes.add(folder);
+            }
+            folder.children.add(Node.favorite(newId(), favorite));
+            save();
+        }
+        notifyListeners();
+        return true;
+    }
+
     /** Legt einen Ordner am Ende von {@code parentId} an ({@code null}/unbekannt = oberste Ebene); {@code null} bei leerem Namen. */
     public String createFolder(String name, String parentId) {
         return createFolder(name, parentId, null);
