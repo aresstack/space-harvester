@@ -55,8 +55,9 @@ public final class CobolControlFlowDiagram {
             String label = node.id() + ": " + node.label() + " (L" + node.span().start().line() + ")";
             out.append("  ").append(node.id());
             if (node.kind() == CobolControlFlow.NodeKind.DECISION) {
-                String text = labels == null ? label : node.id() + ": " + labels.question(node.label() + " (L"
-                        + node.span().start().line() + ")", node.span().start().line(), node.span().end().line());
+                String text = labels == null ? label : node.id() + ": " + labels.question(node.id(),
+                        node.label() + " (L" + node.span().start().line() + ")", node.span().start().line(),
+                        node.span().end().line());
                 out.append("{\"").append(lines(labels, text)).append("\"}");
             } else {
                 String about = node.kind() == CobolControlFlow.NodeKind.CALL ? callee(node, labels) : null;
@@ -162,7 +163,8 @@ public final class CobolControlFlowDiagram {
                     : labels.titleLines(id, heading, from, to, FlowLabels.BLOCK_TITLE_PURPOSE,
                             FlowLabels.BLOCK_PURPOSE);
         }
-        out.append("  ").append(id).append("[\"").append(title != null ? lines(labels, title) : escape(fact))
+        out.append("  ").append(id).append("[\"").append(title != null ? lines(labels, title)
+                : labels == null ? escape(fact) : labels.numbered(id, escape(fact)))
                 .append("\"]\n");
         out.append("  style ").append(id).append(" fill:#f5f5f5,stroke:#9e9e9e,stroke-dasharray: 5 5\n");
     }

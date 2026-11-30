@@ -1,10 +1,10 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
-import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer;
 import com.aresstack.spaceharvester.deck.files.FileEntry;
 import com.aresstack.spaceharvester.deck.files.FileSource;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,77 +12,54 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
-import javax.swing.JTree;
-import javax.swing.event.TreeExpansionEvent;
-import javax.swing.event.TreeWillExpandListener;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 
-/** Present the existing browser results as a navigable tree without performing filesystem I/O. */
-final class FileNavigationTree extends JTree {
-    private final DefaultMutableTreeNode root = new DefaultMutableTreeNode();
-    private final DefaultTreeModel model = new DefaultTreeModel(root);
+/**
+ * Der Dateibaum: derselbe Baum wie die Wissensquellen ({@link NavigationTree}), Ordner als Ordner, Dateien mit dem
+ * Symbol ihrer Art. Er zeigt, was der Browser schon gelesen hat, und liest selbst nichts vom Dateisystem; Aufklappen
+ * eines noch nicht gelesenen Ordners und ein Klick öffnen über den Browser.
+ */
+final class FileNavigationTree extends NavigationTree {
+    private final DefaultMutableTreeNode root;
+    private final DefaultTreeModel model;
     private final Map<String, DefaultMutableTreeNode> nodes = new HashMap<>();
     private final Set<String> loaded = new HashSet<>();
     private final Consumer<FileEntry> open;
     private boolean updating;
 
     FileNavigationTree(Consumer<FileEntry> open) {
+        super(new DefaultTreeModel(new DefaultMutableTreeNode()), "Dateiexplorer");
+        this.model = (DefaultTreeModel) getModel();
+        this.root = (DefaultMutableTreeNode) model.getRoot();
         this.open = open;
-        setModel(model);
-        setRootVisible(false);
-        setShowsRootHandles(true);
-        setToggleClickCount(0);
-        setFont(Comic.regular(13f));
-        getAccessibleContext().setAccessibleName("Dateiexplorer");
-        setCellRenderer(new DefaultTreeCellRenderer() {
+        setCellRenderer(new NavigationTreeRenderer() {
             @Override
-            public java.awt.Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
-                    boolean expanded, boolean leaf, int row, boolean focus) {
-                super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
-                Object item = ((DefaultMutableTreeNode) value).getUserObject();
-                if (item instanceof FileEntry entry) {
-                    setText(entry.name());
-                    setIcon(entry.directory() ? FilesIcons.folder() : FilesIcons.forName(entry.name()));
-                    setToolTipText(entry.location());
-                } else {
-                    setIcon(null);
-                    setToolTipText(null);
-                }
-                putClientProperty("html.disable", Boolean.TRUE);
-                return this;
-            }
-        });
-        javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
-        addTreeWillExpandListener(new TreeWillExpandListener() {
-            @Override
-            public void treeWillExpand(TreeExpansionEvent event) {
-                FileEntry entry = entry(event.getPath());
-                if (!updating && entry != null && entry.directory() && !loaded.contains(entry.location())) {
-                    open.accept(entry);
-                }
+            protected String text(Object item) {
+                return item instanceof FileEntry entry ? entry.name() : null;
             }
 
             @Override
-            public void treeWillCollapse(TreeExpansionEvent event) { }
-        });
-        addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2 && javax.swing.SwingUtilities.isLeftMouseButton(event)) {
-                    open(entry(getPathForLocation(event.getX(), event.getY())));
+            protected javax.swing.Icon icon(Object item, boolean leaf, boolean expanded) {
+                if (item instanceof FileEntry entry) {
+                    return entry.directory() ? NavigationTreeIcons.FOLDER : FilesIcons.forName(entry.name());
                 }
+                return null;
             }
-        });
-        getInputMap().put(javax.swing.KeyStroke.getKeyStroke("ENTER"), "open-file");
-        getActionMap().put("open-file", new javax.swing.AbstractAction() {
+
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent event) {
-                open(entry(getSelectionPath()));
+            protected String tip(Object item) {
+                return item instanceof FileEntry entry ? entry.location() : null;
             }
         });
+        onExpand(path -> {
+            FileEntry entry = entry(path);
+            if (!updating && entry != null && entry.directory() && !loaded.contains(entry.location())) {
+                open.accept(entry);
+            }
+        });
+        onActivate(path -> open(entry(path)));
     }
 
     private void open(FileEntry entry) {

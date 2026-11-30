@@ -8,7 +8,6 @@ import com.aresstack.enterpriseai.proasteion.emporion.holkas.confluence.FakeConf
 import com.aresstack.spaceharvester.application.access.AccessDecision;
 import com.aresstack.spaceharvester.application.access.AccessKind;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingProvider;
-import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.query.KeywordSearch;
 import com.aresstack.spaceharvester.application.query.PageSearchQuery;
 import com.aresstack.spaceharvester.application.query.SearchSort;
@@ -21,7 +20,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -114,7 +112,7 @@ class HarvesterFullTextTest {
         Files.writeString(files.resolve("folder/note.txt"), "Searchable content");
         try (Harvester harvester = files(Harvester.builder())) {
             harvester.await(harvester.sync("docs", "docs").id(), Duration.ofSeconds(30));
-            awaitEnrichments(harvester);
+            EnrichmentJobs.await(harvester);
             var overview = harvester.holdings().overview(harvester.caller(), "docs", "docs");
             assertThat(overview.pages().get(id("betrieb.md")).indexState())
                     .isEqualTo(com.aresstack.spaceharvester.application.holdings.IndexState.INDEXED);
@@ -149,7 +147,7 @@ class HarvesterFullTextTest {
     void aSyncFillsTheIndexAndIndexHitsNeedContentRights() throws Exception {
         try (Harvester harvester = files(Harvester.builder())) {
             harvester.await(harvester.sync("docs", "docs").id(), Duration.ofSeconds(30));
-            awaitEnrichments(harvester);
+            EnrichmentJobs.await(harvester);
 
             assertThat(harvester.keywordSearch().search(harvester.caller(), KeywordSearch.Query.of("Urlaubsplanung"),
                     null, 10).hits()).extracting(KeywordSearch.Hit::pageId).containsExactly(id("urlaub.txt"));
@@ -230,17 +228,6 @@ class HarvesterFullTextTest {
         }
     }
 
-    private static void awaitEnrichments(Harvester harvester) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(30);
-        while (Instant.now().isBefore(deadline)) {
-            var enrichments = harvester.jobs().list(Harvester.OWNER, JobType.ENRICHMENT);
-            if (!enrichments.isEmpty() && enrichments.stream().allMatch(job -> job.finishedAt() != null)) {
-                return;
-            }
-            Thread.sleep(50);
-        }
-        throw new AssertionError("Anreicherung läuft nach 30 s noch");
-    }
 
     private static String id(String path) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(path.getBytes(StandardCharsets.UTF_8));

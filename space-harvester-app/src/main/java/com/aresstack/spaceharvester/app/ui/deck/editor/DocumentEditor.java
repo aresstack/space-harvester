@@ -94,6 +94,16 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     private final JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
     /** Werkzeuge der eigenen Ansicht in der Mitte (etwa Zoom und Export des Diagramms), vorn in der Werkzeugzeile. */
     private final JPanel centerTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+    /** Werkzeuge der Ansicht in der Mitte, die oben rechts bleiben (der eine Play-Knopf, auf Höhe des Chats). */
+    private final JPanel headTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+    /**
+     * Umschalter der Ansicht (Text | Podcast, Visuell): rechts an der Adresszeile des Bereichs ({@link #detachViewTools});
+     * ohne Adresszeile oben rechts über dem Text.
+     */
+    private final JPanel viewTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+    private boolean viewDetached;
+    /** Werkzeuge der Ansicht in der Mitte rechts in der Leiste der Lupe, links neben dem Sprachwähler (Zoom). */
+    private final JPanel cornerTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
     private final List<Consumer<JComponent>> centerSideListeners = new ArrayList<>();
     private final IconButton relationsToggle = new IconButton(EditorIcons.relations(),
             "Beziehungen ein/aus (Ressourcen, Callees, Caller)");
@@ -256,10 +266,17 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
-        JPanel toolRow = new JPanel(new BorderLayout());
+        toolRow = new JPanel(new BorderLayout());
         toolRow.setOpaque(false);
         toolRow.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
-        toolRow.add(tools, BorderLayout.EAST);
+        toolRow.add(tools, BorderLayout.CENTER);
+        headTools.setOpaque(false);
+        viewTools.setOpaque(false);
+        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+        east.setOpaque(false);
+        east.add(viewTools);
+        east.add(headTools);
+        toolRow.add(east, BorderLayout.EAST);
         top.add(plate, BorderLayout.NORTH);
         top.add(toolRow, BorderLayout.CENTER);
         add(top, BorderLayout.NORTH);
@@ -314,6 +331,58 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
     public EditorSession session() {
         return session;
+    }
+
+    /** Die Zeile mit den Werkzeugen über dem Text; nach {@link #detachTools} nur noch mit dem Play-Knopf. */
+    private final JPanel toolRow;
+    private boolean detached;
+
+    /**
+     * Gibt die Werkzeugknöpfe (Spalten, Umbruch, Rückgängig, Wiederholen, Kopieren, „Visuell“ …) an eine Leiste des
+     * Bereichs ab, etwa unten neben die Lupe (Angelo 30.11.2026 für NDV); die Zeile über dem Text entfällt dann. Knöpfe,
+     * die später hinzukommen ({@link #addAction}), landen ebenfalls dort.
+     */
+    public JComponent detachTools() {
+        if (!detached) {
+            detached = true;
+            toolRow.remove(tools);
+            ((FlowLayout) tools.getLayout()).setAlignment(FlowLayout.LEFT);
+            ((FlowLayout) centerTools.getLayout()).setAlignment(FlowLayout.LEFT);
+            updateToolRow();
+        }
+        return tools;
+    }
+
+    /**
+     * Gibt die Umschalter der Ansicht an die Adresszeile des Bereichs ab (Angelo 30.11.2026: „oben rechts neben die
+     * Adresszeile … ein Umschalter für die Ansicht … und den Toggle-Button für die visuelle Ansicht“).
+     */
+    public JComponent detachViewTools() {
+        if (!viewDetached) {
+            viewDetached = true;
+            viewTools.getParent().remove(viewTools);
+            updateToolRow();
+        }
+        return viewTools;
+    }
+
+    /** Hängt einen Umschalter der Ansicht an ({@code VisualAction}: Text | Podcast und Visuell). */
+    public void addViewTool(JComponent tool) {
+        viewTools.add(tool);
+        viewTools.revalidate();
+        updateToolRow();
+    }
+
+    /** Über dem Text bleibt nur, was oben stehen muss (der Play-Knopf, ggf. die Umschalter), und nur, solange es da ist. */
+    private void updateToolRow() {
+        if (toolRow == null) {
+            return; // noch im Aufbau
+        }
+        boolean needed = !detached || headTools.getComponentCount() > 0
+                || !viewDetached && viewTools.getComponentCount() > 0;
+        toolRow.setVisible(needed);
+        revalidate();
+        repaint();
     }
 
     /** Hängt einen Symbolknopf an die Werkzeugleiste (z. B. „JCL ausführen“ im FTP-Bereich, „Visuell“). */
@@ -429,6 +498,16 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
         JComponent[] barTools();
 
+        /** Werkzeuge, die oben rechts über der Ansicht bleiben, etwa der eine Play-Knopf; Vorgabe: keine. */
+        default JComponent[] headTools() {
+            return new JComponent[0];
+        }
+
+        /** Werkzeuge rechts in der Leiste der Lupe, links neben dem Sprachwähler (Zoom, Einpassen); Vorgabe: keine. */
+        default JComponent[] cornerTools() {
+            return new JComponent[0];
+        }
+
         JComponent sideTools();
 
         /**
@@ -468,12 +547,23 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     private void centerTools(CenterTools view) {
         currentCenterTools = view;
         centerTools.removeAll();
+        headTools.removeAll();
+        cornerTools.removeAll();
         if (view != null) {
             for (JComponent part : view.barTools()) {
                 centerTools.add(part);
             }
+            for (JComponent part : view.headTools()) {
+                headTools.add(part);
+            }
+            for (JComponent part : view.cornerTools()) {
+                cornerTools.add(part);
+            }
         }
+        updateToolRow();
         centerTools.revalidate();
+        headTools.revalidate();
+        cornerTools.revalidate();
         revalidate();
         repaint();
         JComponent side = view == null ? null : view.sideTools();
@@ -599,6 +689,9 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.setOpaque(false);
+        // Zoom und Einpassen einer Ansicht abgesetzt links neben dem Sprachwähler (Angelo 30.11.2026).
+        cornerTools.setOpaque(false);
+        right.add(cornerTools);
         right.add(Comic.caption("Sprache"));
         right.add(languageChoice);
         return right;
@@ -1358,8 +1451,16 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         }
     }
 
+    /** Schrift des Quelltexts im Editor; die Code-Boxen in Chat, Seiten und Diagramm nehmen dieselbe. */
+    private static final Font CODE_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 13);
+
+    /** Die Schrift des Quelltexts, eine Einstellung für Editor und Code-Boxen. */
+    public static Font codeFont() {
+        return CODE_FONT;
+    }
+
     private static void configure(RSyntaxTextArea text) {
-        text.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        text.setFont(CODE_FONT);
         text.setCodeFoldingEnabled(true);
         text.setAntiAliasingEnabled(true);
         text.setTabSize(4);

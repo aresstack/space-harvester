@@ -264,6 +264,17 @@ class ChatPanelTest {
             panel[0].send();
             assertThat(panel[0].status()).isEqualTo(ChatPanel.NO_CHAT_MODEL);
             assertThat(panel[0].bubbles()).isZero();
+            // Die Sprechblase der Code-Boxen (UX 30.11.2026) fragt dieselbe Prüfung ab und geht über denselben Weg:
+            // ausgegraut ohne Modell, und eine angefangene Eingabe wird nie überschrieben oder abgeschickt.
+            assertThat(panel[0].unavailable()).isEqualTo(ChatPanel.NO_CHAT_MODEL);
+            assertThat(panel[0].askAbout("Erkläre", "WRITE #A", "Code (Natural)")).isFalse();
+            assertThat(((javax.swing.JTextArea) panel[0].editor()).getText()).isEqualTo("Worum geht es hier?");
+            assertThat(panel[0].bubbles()).isZero();
+            ((javax.swing.JTextArea) panel[0].editor()).setText("");
+            assertThat(panel[0].askAbout("Erkläre", "WRITE #B", "Code (Natural)")).isTrue();
+            assertThat(panel[0].status()).isEqualTo(ChatPanel.NO_CHAT_MODEL);
+            assertThat(panel[0].bubbles()).isZero();
+            ((javax.swing.JTextArea) panel[0].editor()).setText("");
         });
         assertThat(store.load(spaceNode, earlier.id()).title()).isEqualTo("Zugriffsrechte");
         // Die Fußzeile der Eingabe in der schmalen Leiste: erst die Modellwahl, dann der Denkaufwand nur als Symbol,

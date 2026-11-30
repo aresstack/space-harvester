@@ -95,15 +95,50 @@ public record Podcast(String key, String title, List<Part> parts, boolean runnin
      * @param text        der gesprochene Text
      * @param startMillis wo der Beitrag im Audio des Abschnitts beginnt, gemessen beim Vertonen; {@code -1}, wenn
      *                    unbekannt (Audio aus der Zeit davor oder noch nicht gesprochen)
+     * @param code        die Programmzeilen, die der Beitrag erklärt (Programm-Podcast), {@code null} ohne
      */
-    public record Line(boolean host, String text, long startMillis) {
+    public record Line(boolean host, String text, long startMillis, String code) {
         public Line {
             text = text == null ? "" : text.strip();
             startMillis = startMillis < 0 ? -1 : startMillis;
+            code = code == null || code.isBlank() ? null : code.strip();
+        }
+
+        public Line(boolean host, String text, long startMillis) {
+            this(host, text, startMillis, null);
         }
 
         public Line(boolean host, String text) {
             this(host, text, -1);
+        }
+
+        /**
+         * Die erklärten Programmzeilen als {@code [von, bis]} (Programm-Podcast), leer ohne. Angaben wie „173-180“,
+         * „173“ oder „173–180“.
+         */
+        public java.util.Optional<int[]> codeLines() {
+            if (code == null) {
+                return java.util.Optional.empty();
+            }
+            java.util.regex.Matcher numbers = java.util.regex.Pattern.compile("\\d+").matcher(code);
+            int from = -1;
+            int to = -1;
+            while (numbers.find()) {
+                int value;
+                try {
+                    value = Integer.parseInt(numbers.group());
+                } catch (NumberFormatException e) {
+                    return java.util.Optional.empty();
+                }
+                if (from < 0) {
+                    from = value;
+                }
+                to = value;
+            }
+            if (from < 1) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(new int[] {Math.min(from, to), Math.max(from, to)});
         }
     }
 }

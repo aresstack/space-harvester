@@ -61,23 +61,35 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private final IconButton collapseToggle = new IconButton(Glyph.OVERVIEW, "Übersicht (kompaktes Diagramm)");
     private final java.util.Map<DiagramType, IconButton> typeButtons = new java.util.EnumMap<>(DiagramType.class);
     private final JComponent[] barTools;
+    /** Zoom und Einpassen, rechts neben dem Sprachwähler. */
+    private final JComponent[] cornerTools;
+    /** Der eine Play-Knopf, oben auf Höhe des Chats. */
+    private final JComponent[] headTools;
     private final JComponent sideTools;
     private DiagramType type;
     private int mindmapDepth;
     private boolean collapsed;
-    private long ticket;
+    /** Zählt die Erzeugungen; eine Antwort der KI für eine überholte Erzeugung wird verworfen (aus jedem Faden). */
+    private volatile long ticket;
     /** Vorlesen der Erklärung eines angeklickten Blocks (Angelo 28.11.2026), wie Play im Chat. */
-    private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech);
+    private final DiagramReadAloud readAloud = new DiagramReadAloud(VisualAction::speech,
+            () -> textComponents(this.explanationView), this);
     /** Der Podcast zum Programm in der Podcast-Ansicht (Angelo 28.11.2026). */
     private final DiagramPodcast podcast = new DiagramPodcast(this, VisualAction::podcasts);
-    /** Umschalter in die Podcast-Ansicht, eine Präsentationsumgebung: dort steht der Podcast. */
-    private final IconButton podcastToggle = new IconButton(
-            com.aresstack.spaceharvester.app.ui.content.PageTabIcons.text(), PODCAST_VIEW);
-    /** Die Knöpfe des Podcasts; nur in der Podcast-Ansicht sichtbar. */
+    /**
+     * Meldet den Wechsel zwischen Diagramm- und Podcast-Ansicht an den Umschalter „Text | Podcast“ an der Adresszeile
+     * ({@link VisualAction}).
+     */
+    private java.util.function.Consumer<Boolean> presented = on -> { };
+    /** Der Play-Knopf des Podcasts; steht in der Podcast-Ansicht an Stelle des Vorlesens (nur ein Play-Knopf). */
     private final JPanel podcastTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+    /** Transkript kopieren, Untertitel, Minimieren: nur in der Podcast-Ansicht, unten neben der Lupe. */
+    private final JPanel podcastExtras = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
     private boolean presenting;
     /** Wartet darauf, dass die vom Podcast gewählte Ansicht gezeichnet ist; {@code null} = niemand. */
     private Runnable whenShown;
+    /** Eine für die Werkzeuge gewählte Ansicht wird gerade gezeichnet. */
+    private boolean drawing;
 
     static final String PODCAST_VIEW = "Podcast-Ansicht: das Programm Schritt für Schritt am Diagramm erklären lassen";
     static final String DIAGRAM_VIEW = "Zurück zur Diagramm-Ansicht";
@@ -104,6 +116,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         diagram.setNodeDoubleClickListener(this::openTarget);
         diagram.setNodeDetailHandler(this::explain);
         diagram.setRenderedListener(() -> {
+            drawing = false;
             Runnable waiting = whenShown;
             whenShown = null;
             if (waiting != null) {
@@ -111,27 +124,24 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             }
         });
 
-        // Zoom, Einpassen, Neu zeichnen und Export als Symbolknöpfe vorn in der Werkzeugzeile des Editors, keine eigene
-        // Zeile und nichts über dem Diagramm.
+        // Aufgeräumt wie die Textansicht (Angelo 30.11.2026): Neu zeichnen, Export, KI und Podcast unten neben der Lupe,
+        // Zoom und Einpassen abgesetzt rechts neben dem Sprachwähler, Vorlesen oben auf Höhe des Chats.
         JLabel zoom = diagram.getZoomLabel();
         zoom.setFont(Comic.regular(12f));
         zoom.setForeground(Comic.MUTED);
         zoom.setPreferredSize(new Dimension(44, 24));
         zoom.setToolTipText("Vergrößerung");
         barTools = new JComponent[] {
-                action(VisualIcons.minus(), "Verkleinern", diagram::zoomOut),
-                zoom,
-                action(Glyph.PLUS, "Vergrößern", diagram::zoomIn),
-                action(Glyph.FIT, "Einpassen", diagram::fit),
                 action(Glyph.REFRESH, "Neu zeichnen in dieser Vergrößerung", diagram::reRender),
                 action(Glyph.EXPORT, "Diagramm exportieren (SVG oder PNG)", this::export),
                 action(Glyph.SPARKLE, ASK_IN_CHAT, this::askInChat),
-                readAloud.orb(),
-                podcastToggle,
-                podcastTools};
-        podcastToggle.getAccessibleContext().setAccessibleName("Podcast-Ansicht");
-        podcastToggle.setVisible(!mermaid);
-        podcastToggle.addActionListener(e -> present(!presenting));
+                podcastExtras};
+        cornerTools = new JComponent[] {
+                action(VisualIcons.minus(), "Verkleinern", diagram::zoomOut),
+                zoom,
+                action(Glyph.PLUS, "Vergrößern", diagram::zoomIn),
+                action(Glyph.FIT, "Einpassen", diagram::fit)};
+        headTools = new JComponent[] {readAloud.orb(), podcastTools};
         // Wird der Editor geschlossen, endet auch das Vorlesen und der Podcast (nicht nur beim Umschalten der Ansicht)
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED) != 0 && !isDisplayable()) {
@@ -141,11 +151,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
             }
         });
+        // Ein Play-Knopf wie in der Leseansicht der Wissensquellen (Angelo 30.11.2026): in der Diagrammansicht liest er
+        // die Erklärung vor, in der Podcast-Ansicht (Kopfhörer) spielt er den Podcast.
         podcastTools.setOpaque(false);
         podcastTools.add(podcast.orb());
-        podcastTools.add(podcast.transcriptCopy());
-        podcastTools.add(podcast.footTools());
         podcastTools.setVisible(false);
+        podcastExtras.setOpaque(false);
+        podcastExtras.add(podcast.transcriptCopy());
+        podcastExtras.add(podcast.footTools());
+        podcastExtras.setVisible(false);
         sideTools = buildSideTools();
 
         add(plate, BorderLayout.NORTH);
@@ -174,6 +188,16 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     @Override
     public JComponent[] barTools() {
         return barTools;
+    }
+
+    @Override
+    public JComponent[] cornerTools() {
+        return cornerTools;
+    }
+
+    @Override
+    public JComponent[] headTools() {
+        return headTools;
     }
 
     @Override
@@ -240,10 +264,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         // Bearbeiten nur für Mermaid-Quelltext, der gespeichert werden darf; Diagramme aus der Gliederung nur lesen
         editToggle.getAccessibleContext().setAccessibleName("Bearbeiten im Diagramm");
         editToggle.setVisible(mermaid && editor.editable());
-        editToggle.addActionListener(e -> {
-            editToggle.marked(!editToggle.marked());
-            diagram.setEditable(editToggle.marked());
-        });
+        editToggle.addActionListener(e -> editing(!editToggle.marked()));
         row.add(editToggle);
 
         if (!mermaid) {
@@ -283,6 +304,9 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         JPanel holder = new com.aresstack.spaceharvester.app.ui.controls.ScrollColumn(new BorderLayout());
         holder.setBorder(new EmptyBorder(6, 8, 8, 8));
         holder.add(explanationView, BorderLayout.NORTH);
+        // Markierter Text und Code der Erklärung lassen sich wie im Chat zitieren (Angelo 30.11.2026)
+        explanationView.putClientProperty(com.aresstack.spaceharvester.app.ui.controls.CodeQuoteOverlay.ENABLED,
+                Boolean.TRUE);
         javax.swing.JScrollPane detail = Comic.scroll(holder);
         detail.setBorder(BorderFactory.createEmptyBorder());
         detail.setHorizontalScrollBarPolicy(javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -290,28 +314,20 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         showMarkdown(START_TEXT);
         diagram.setDetailChangeListener(this::detailChanged);
 
-        JPanel foot = new JPanel();
-        foot.setLayout(new BoxLayout(foot, BoxLayout.Y_AXIS));
-        foot.setBorder(new EmptyBorder(4, 4, 6, 4));
-        foot.setOpaque(false);
+        // Unter der Erklärung nur die Felder zum Bearbeiten, und nur solange bearbeitet wird. Keine Statuszeile mehr
+        // („N Knoten, M Kanten“, „Kacheln geladen“): Angelo 30.11.2026, das nimmt nur Platz weg. Was der Nutzer
+        // wissen muss, steht in der Hinweisplatte über dem Diagramm.
         JPanel edit = diagram.getEditPanel();
         edit.setOpaque(false);
-        edit.setAlignmentX(Component.LEFT_ALIGNMENT);
-        foot.add(edit);
-        JLabel status = diagram.getStatusLabel();
-        status.setFont(Comic.regular(12f));
-        status.setForeground(Comic.MUTED);
-        status.setAlignmentX(Component.LEFT_ALIGNMENT);
-        // Abgeschnittener Text der Statuszeile ganz im Tooltip
-        status.addPropertyChangeListener("text", e -> status.setToolTipText(status.getText() == null
-                || status.getText().isBlank() ? null : status.getText()));
-        foot.add(status);
+        edit.setVisible(false);
 
         JPanel tools = new JPanel(new BorderLayout());
         tools.setOpaque(false);
-        tools.add(header, BorderLayout.NORTH);
+        if (header.getComponentCount() > 0) {
+            tools.add(header, BorderLayout.NORTH);
+        }
         tools.add(detail, BorderLayout.CENTER);
-        tools.add(foot, BorderLayout.SOUTH);
+        tools.add(edit, BorderLayout.SOUTH);
         return tools;
     }
 
@@ -332,14 +348,23 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         if (explanationScroll != null) {
             SwingUtilities.invokeLater(() -> explanationScroll.getVerticalScrollBar().setValue(0));
         }
+        // Erst nach dem Umbruch des neuen Textes: die erklärten Zeilen wieder gelb und im Bild
+        SwingUtilities.invokeLater(this::applyCodeMark);
     }
 
-    /** Knoten ohne eigene Erklärung (Start, Lesebefehl …): die Angaben des Panels, als Quelltext gesetzt. */
+    /**
+     * Knoten ohne eigenen Quelltext (Start, Ende, Knoten eines Mermaid-Diagramms): nur der Hinweis, nie die Interna
+     * des Panels wie Knoten-ID, Typ, Lage und Größe (Angelo 30.11.2026).
+     */
     private void detailChanged() {
         if (!ownDetail) {
-            showMarkdown("```\n" + diagram.getDetailArea().getText().replace("```", "` ` `") + "\n```");
+            showMarkdown(clickedNode == null ? START_TEXT : NO_SOURCE_TEXT);
         }
     }
+
+    static final String NO_SOURCE_TEXT = "Zu diesem Element gibt es keinen eigenen Quelltext.";
+    /** Der zuletzt angeklickte Knoten, {@code null} ohne. */
+    private String clickedNode;
 
     /**
      * Die selten gebrauchten Einstellungen (Mindmap-Tiefe, Neu zeichnen ab Zoom-Änderung) im Ausklappmenü neben dem
@@ -453,6 +478,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         podcast.close();
         whenShown = null;
         ticket++;
+        stopLabelling();
         cancelPending();
     }
 
@@ -465,17 +491,23 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
      */
     void present(boolean on) {
         presenting = on;
-        podcastToggle.marked(on);
-        podcastToggle.setToolTipText(on ? DIAGRAM_VIEW : PODCAST_VIEW);
         podcastTools.setVisible(on);
+        podcastExtras.setVisible(on);
+        readAloud.show(!on);
         if (on) {
-            readAloud.close();
             podcast.show(new DiagramPodcast.Subject(programId(), this::program));
         } else {
             podcast.close();
+            clearCodeMark();
         }
+        presented.accept(on);
         revalidate();
         repaint();
+    }
+
+    /** Wer den Wechsel der Ansicht erfährt (der Umschalter an der Adresszeile). */
+    void onPresent(java.util.function.Consumer<Boolean> listener) {
+        presented = listener == null ? on -> { } : listener;
     }
 
     boolean presenting() {
@@ -507,7 +539,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         var relations = editor.shownRelations();
         String map = OutlineToMermaidConverter.withCallers(mindmap.mermaid().orElse(""),
                 relations.callers().root().orElse(null), mindmapDepth);
-        return ProgramMaterial.program(programId(), name, language.map(Enum::name).orElse(null), flow.details(),
+        return ProgramMaterial.program(programId(), name, language.map(Enum::name).orElse(null), text, flow.details(),
                 map, relations, views());
     }
 
@@ -540,6 +572,10 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         if (wanted == null || mermaid) {
             return false;
         }
+        if (wanted == type && drawing) {
+            whenShown = shown; // wird gerade gezeichnet: danach zeigen, die neueste Bitte gilt
+            return true;
+        }
         if (wanted == type && diagram.hasDiagram()) {
             whenShown = null;
             shown.run();
@@ -550,12 +586,14 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         DiagramType chosen = wanted;
         typeButtons.forEach((key, button) -> button.marked(key == chosen));
         whenShown = shown;
+        drawing = true;
         generate();
         return true;
     }
 
     @Override
     public int markSteps(java.util.List<Integer> steps) {
+        markedStep = steps.isEmpty() ? 0 : steps.get(0);
         java.util.List<String> ids = new java.util.ArrayList<>();
         for (int step : steps) {
             details.forEach((id, detail) -> {
@@ -564,7 +602,19 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
             });
         }
-        return diagram.markNodes(ids);
+        return marked(ids);
+    }
+
+    /** Ob die Werkzeuge gerade selbst markieren (dann ist die Auswahl kein Klick des Benutzers). */
+    private boolean marking;
+
+    private int marked(java.util.List<String> ids) {
+        marking = true;
+        try {
+            return diagram.markNodes(ids);
+        } finally {
+            marking = false;
+        }
     }
 
     @Override
@@ -587,13 +637,140 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
             }
         }
-        return diagram.markNodes(ids);
+        return marked(ids);
     }
 
     @Override
     public void fit() {
-        diagram.markNodes(java.util.List.of());
+        clearCodeMark();
+        marked(java.util.List.of());
         diagram.fit();
+    }
+
+    /** Die markierten Programmzeilen {@code [von, bis]}, {@code null} ohne. */
+    private int[] codeMark;
+    /** Der zuletzt markierte Schritt, 0 ohne. */
+    private int markedStep;
+    /** Die gelben Hervorhebungen im Quelltext des Schritts, je Textfeld. */
+    private final java.util.List<java.util.Map.Entry<javax.swing.text.JTextComponent, Object>> codeTags =
+            new java.util.ArrayList<>();
+
+    @Override
+    public int markCode(int from, int to) {
+        java.util.Map<Integer, int[]> ranges = stepLines();
+        int step = ProgramMaterial.stepFor(ranges, from, to);
+        if (step <= 0) {
+            return 0;
+        }
+        codeMark = new int[] {from, to};
+        if (step != markedStep || selected == null || selected.number() != step) {
+            markSteps(java.util.List.of(step)); // zeigt den Schritt; seine Darstellung markiert dann die Zeilen
+        }
+        applyCodeMark();
+        return step;
+    }
+
+    /** Die Zeilen der Schritte, gemerkt für denselben Ablauf und denselben Text. */
+    private java.util.Map<Integer, int[]> stepLines = java.util.Map.of();
+    private Object stepLinesFor;
+    private String stepLinesText;
+
+    private java.util.Map<Integer, int[]> stepLines() {
+        String text = editor.text();
+        if (stepLinesFor != details || !java.util.Objects.equals(stepLinesText, text)) {
+            stepLines = ProgramMaterial.stepLines(text, details);
+            stepLinesFor = details;
+            stepLinesText = text;
+        }
+        return stepLines;
+    }
+
+    @Override
+    public int stepOf(int from, int to) {
+        return ProgramMaterial.stepFor(stepLines(), from, to);
+    }
+
+    private void clearCodeMark() {
+        codeMark = null;
+        markedStep = 0;
+        applyCodeMark();
+    }
+
+    /**
+     * Hebt die markierten Zeilen im Quelltext des gezeigten Schritts gelb hervor (dieselbe Farbe wie die Marke des
+     * Podcasts) und rollt sie ins Bild; nach jedem neuen Text im Seitenbereich erneut.
+     */
+    private void applyCodeMark() {
+        for (var tag : codeTags) {
+            tag.getKey().getHighlighter().removeHighlight(tag.getValue());
+        }
+        codeTags.clear();
+        var shown = selected;
+        if (codeMark == null || shown == null || shown.number() <= 0) {
+            return;
+        }
+        int[] range = stepLines().get(shown.number());
+        if (range == null) {
+            return;
+        }
+        String[] program = editor.text().replace("\r", "").split("\n", -1);
+        java.util.List<String> wanted = new java.util.ArrayList<>();
+        for (int line = Math.max(codeMark[0], range[0]); line <= Math.min(codeMark[1], Math.min(range[1],
+                program.length)); line++) {
+            if (!program[line - 1].isBlank()) {
+                wanted.add(program[line - 1].strip());
+            }
+        }
+        if (wanted.isEmpty()) {
+            return;
+        }
+        var painter = new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(
+                com.aresstack.spaceharvester.app.ui.theme.AppColors.of("app.PagePodcastPictures.mark"));
+        java.awt.Rectangle first = null;
+        javax.swing.text.JTextComponent firstIn = null;
+        for (javax.swing.text.JTextComponent text : textComponents(explanationView)) {
+            String content = text.getText();
+            if (content == null || !content.contains(wanted.get(0))) {
+                continue;
+            }
+            int at = 0;
+            for (String line : wanted) {
+                int found = content.indexOf(line, at);
+                if (found < 0) {
+                    continue;
+                }
+                int start = content.lastIndexOf('\n', found) + 1;
+                int end = found + line.length();
+                try {
+                    codeTags.add(java.util.Map.entry(text, text.getHighlighter().addHighlight(start, end, painter)));
+                    if (first == null) {
+                        var shape = text.modelToView2D(start);
+                        first = shape == null ? null : shape.getBounds();
+                        firstIn = text;
+                    }
+                } catch (javax.swing.text.BadLocationException e) {
+                    // der Text hat sich inzwischen geändert; die nächste Darstellung markiert neu
+                }
+                at = end;
+            }
+            break;
+        }
+        if (first != null) {
+            firstIn.scrollRectToVisible(new java.awt.Rectangle(first.x, Math.max(0, first.y - 24), first.width,
+                    first.height + 48));
+        }
+    }
+
+    private static java.util.List<javax.swing.text.JTextComponent> textComponents(java.awt.Container root) {
+        java.util.List<javax.swing.text.JTextComponent> found = new java.util.ArrayList<>();
+        for (Component child : root.getComponents()) {
+            if (child instanceof javax.swing.text.JTextComponent text) {
+                found.add(text);
+            } else if (child instanceof java.awt.Container container) {
+                found.addAll(textComponents(container));
+            }
+        }
+        return found;
     }
 
     // ---- Erzeugen --------------------------------------------------------------------------------------------------
@@ -603,6 +780,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         plate.dismiss();
         diagram.setLoading();
         long mine = ++ticket;
+        stopLabelling();
         String text = editor.text();
         String name = editor.session().name();
         Optional<SourceLanguage> language = editor.language();
@@ -614,35 +792,28 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         boolean auto = autoCollapse;
         // Große Quelltexte nur beim Öffnen automatisch kompakt (wie MainframeMate), danach entscheidet der Schalter
         autoCollapse = false;
-        // Einmal zeichnen (Angelo 28.11.2026: nicht erst ohne KI und dann alles noch einmal): mit KI wird erst
-        // gezeichnet, wenn die Beschriftungen da sind.
+        // Sofort zeichnen, nicht auf die KI warten (Angelo 30.11.2026): Blöcke und Nummern stehen gleich da, die
+        // Titel der KI werden nachträglich eingesetzt, zuerst die der Blöcke, die man gerade sieht.
         boolean ai = !mermaid && VisualAction.aiAvailable();
-        if (ai) {
-            diagram.getStatusLabel().setText("KI beschriftet das Diagramm …");
-        }
-        new SwingWorker<SourceDiagrams.Result, Void>() {
+        // Zweig „Aufgerufen von“ aus den Querverweisen, die schon vorliegen (UX-Manager 28.11.2026), in jeder Fassung
+        java.util.function.UnaryOperator<SourceDiagrams.Result> finish = made -> {
+            if (made.type() != DiagramType.MINDMAP || made.mermaid().isEmpty()) {
+                return made;
+            }
+            return new SourceDiagrams.Result(Optional.of(OutlineToMermaidConverter.withCallers(
+                    made.mermaid().get(), callers, depth)), made.type(), made.collapsed(), made.details(),
+                    made.waiting());
+        };
+        new SwingWorker<SourceDiagrams.Labelling, Void>() {
             @Override
-            protected SourceDiagrams.Result doInBackground() {
+            protected SourceDiagrams.Labelling doInBackground() {
                 if (mermaid) {
                     String trimmed = text == null ? "" : text.trim();
-                    return new SourceDiagrams.Result(trimmed.isEmpty() ? Optional.empty() : Optional.of(trimmed),
-                            wanted, false);
+                    return SourceDiagrams.Labelling.of(new SourceDiagrams.Result(
+                            trimmed.isEmpty() ? Optional.empty() : Optional.of(trimmed), wanted, false));
                 }
-                VisualAction.takeLabelProblem();
-                // Statt „Initialisierung“ steht da, wie weit die KI ist
-                SourceDiagrams.Result made = SourceDiagrams.generate(text, name, language, wanted, depth, compact,
-                        auto, targets, preparedOutline.get(), ai, (done, total) -> SwingUtilities.invokeLater(() -> {
-                            if (mine == ticket) {
-                                diagram.setLoadingMessage("KI beschriftet das Diagramm: " + done + " von " + total
-                                        + " Antworten");
-                            }
-                        }));
-                if (made.type() != DiagramType.MINDMAP || made.mermaid().isEmpty()) {
-                    return made;
-                }
-                // Zweig „Aufgerufen von“ aus den Querverweisen, die schon vorliegen (UX-Manager 28.11.2026)
-                return new SourceDiagrams.Result(Optional.of(OutlineToMermaidConverter.withCallers(
-                        made.mermaid().get(), callers, depth)), made.type(), made.collapsed(), made.details());
+                return SourceDiagrams.labelling(text, name, language, wanted, depth, compact, auto, targets,
+                        preparedOutline.get(), ai, null);
             }
 
             @Override
@@ -650,17 +821,21 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 if (mine != ticket) {
                     return;
                 }
+                SourceDiagrams.Labelling labelling;
                 SourceDiagrams.Result result;
                 try {
-                    result = get();
+                    labelling = get();
+                    result = finish.apply(labelling.first());
                 } catch (Exception e) {
                     Throwable cause = e.getCause() == null ? e : e.getCause();
                     diagram.setMermaidSource(null);
+                    drawing = false;
                     plate.show("Diagramm nicht erzeugbar: " + cause.getMessage(), "Zurück zum Text", DiagramView.this::goBack);
                     return;
                 }
                 if (result.mermaid().isEmpty()) {
                     diagram.setMermaidSource(null);
+                    drawing = false;
                     plate.show("Kein Diagramm erzeugbar – die Datei enthält keine erkennbare Struktur.",
                             "Zurück zum Text", DiagramView.this::goBack);
                     return;
@@ -672,19 +847,97 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 }
                 details = result.details();
                 diagram.setMermaidSource(result.mermaid().get());
-                String labelProblem = VisualAction.takeLabelProblem();
-                diagram.getStatusLabel().setText(ai && labelProblem == null
-                        ? "Von der KI beschriftet. Ein Klick auf einen Block erklärt ihn links." : " ");
+                diagram.setWaitingNodes(result.waiting());
                 if (result.type() != wanted && language.orElse(null) == SourceLanguage.COBOL
                         && (wanted == DiagramType.FLOWCHART || wanted == DiagramType.SEQUENCE)) {
                     plate.show("COBOL: Statische Struktur und Aufrufbeziehungen – der tatsächliche Ablauf "
                             + "ist noch nicht vollständig analysiert.", null, null);
-                } else if (labelProblem != null) {
-                    plate.show("KI-Beschriftung nicht vollständig (" + labelProblem
-                            + ") – Blöcke ohne KI-Antwort tragen die einfache Beschriftung.", null, null);
+                }
+                if (labelling.asks()) {
+                    label(mine, labelling, finish);
                 }
             }
         }.execute();
+    }
+
+    /** Die laufende Beschriftung durch die KI, {@code null} ohne. */
+    private SourceDiagrams.Labelling labelling;
+
+    /** Fragen der KI und das Neuzeichnen mit ihren Antworten laufen hier, nie im EDT. */
+    private static final java.util.concurrent.ExecutorService LABELLING =
+            java.util.concurrent.Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "diagramm-beschriftung");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    private void stopLabelling() {
+        if (labelling != null) {
+            labelling.cancel();
+        }
+        labelling = null;
+    }
+
+    /**
+     * Setzt die Titel der KI nachträglich ein: Die Fragen laufen, die der Blöcke im Ausschnitt zuerst; nach jeder
+     * Antwort wird neu gezeichnet, ohne Ausschnitt und Auswahl zu verlieren. Kommen Antworten, während noch gezeichnet
+     * wird, nimmt das nächste Zeichnen sie alle auf einmal mit.
+     */
+    private void label(long mine, SourceDiagrams.Labelling running,
+            java.util.function.UnaryOperator<SourceDiagrams.Result> finish) {
+        labelling = running;
+        java.util.concurrent.atomic.AtomicBoolean drawing = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean dirty = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable[] redraw = new Runnable[1];
+        redraw[0] = () -> {
+            if (mine != ticket || !drawing.compareAndSet(false, true)) {
+                return;
+            }
+            dirty.set(false);
+            LABELLING.execute(() -> {
+                SourceDiagrams.Result made;
+                try {
+                    made = finish.apply(running.draw());
+                } catch (RuntimeException e) {
+                    made = null;
+                }
+                SourceDiagrams.Result now = made;
+                SwingUtilities.invokeLater(() -> {
+                    Runnable drawn = () -> {
+                        if (mine == ticket && now != null) {
+                            diagram.setWaitingNodes(now.waiting());
+                        }
+                        drawing.set(false);
+                        if (dirty.get()) {
+                            redraw[0].run();
+                        }
+                    };
+                    if (mine != ticket || now == null || now.mermaid().isEmpty()) {
+                        drawn.run();
+                        return;
+                    }
+                    details = now.details();
+                    titleArrived();
+                    diagram.updateMermaidSource(now.mermaid().get(), drawn);
+                });
+            });
+        };
+        Runnable answered = () -> {
+            dirty.set(true);
+            redraw[0].run();
+        };
+        LABELLING.execute(() -> {
+            VisualAction.takeLabelProblem();
+            running.run(diagram::visibleNodeIds, answered);
+            String problem = VisualAction.takeLabelProblem();
+            answered.run(); // die letzte Fassung, auch wenn die KI ausgeschaltet wurde
+            SwingUtilities.invokeLater(() -> {
+                if (mine == ticket && problem != null) {
+                    plate.show("KI-Beschriftung nicht vollständig (" + problem
+                            + ") – Blöcke ohne KI-Antwort tragen die einfache Beschriftung.", null, null);
+                }
+            });
+        });
     }
 
     /** Was beim Klick auf einen Knoten im Detailbereich steht, je Mermaid-ID (aus der letzten Erzeugung). */
@@ -692,6 +945,10 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             java.util.Map.of();
     /** Der zuletzt angeklickte Block mit Quelltext, {@code null} ohne. */
     private com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail selected;
+    /** Mermaid-ID des zuletzt angeklickten Blocks, {@code null} ohne. */
+    private String selectedId;
+    /** Die Erklärung, die gerade unter dem gewählten Block steht ({@code null} = keine). */
+    private String shownExplanation;
 
     static final String ASK_IN_CHAT = "Gewählten Block im Chat erklären lassen (mit Zugriff auf Programme und Suche)";
 
@@ -703,9 +960,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
      */
     private boolean explain(String nodeId) {
         var detail = nodeId == null ? null : details.get(nodeId);
+        clickedNode = nodeId;
         selected = detail;
+        selectedId = detail == null ? null : nodeId;
         ownDetail = detail != null;
         readAloud.explained(null); // ein neuer Klick löst das laufende Vorlesen ab
+        if (!marking && presenting && detail != null && detail.number() > 0) {
+            // Angelo 30.11.2026: ein angeklickter Schritt springt im laufenden Podcast dorthin, wo er erklärt wird
+            podcast.jumpToStep(detail.number());
+        }
         if (detail == null) {
             cancelPending();
             return false;
@@ -719,28 +982,28 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         }
         int length = com.aresstack.spaceharvester.mainframe.diagram.OutlineToMermaidConverter.labelLayout()
                 .detailLength();
-        if (pending != null && pendingFor == detail && !pending.isDone()) {
+        if (pending != null && nodeId.equals(pendingFor) && !pending.isDone()) {
             return true; // dieselbe Frage läuft schon, ihre Antwort kommt hierher
         }
         cancelPending();
-        pendingFor = detail;
+        pendingFor = nodeId;
         // Eigener Faden statt SwingWorker: eine langsame Antwort hält das Zeichnen von Diagrammen nicht auf, und eine
         // überholte Frage wird abgebrochen statt nur ihre Antwort verworfen.
         pending = EXPLAINING.submit(() -> {
             VisualAction.takeLabelProblem();
             String text = summarizer.describe(detail.code(), length, detail.purpose());
             String problem = VisualAction.takeLabelProblem();
-            SwingUtilities.invokeLater(() -> explained(detail, text, problem));
+            SwingUtilities.invokeLater(() -> explained(nodeId, text, problem));
         });
         return true;
     }
 
-    /** Die Erklärung von {@code detail} ist da (auf dem EDT); gilt nur, solange der Block gewählt ist. */
-    private void explained(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail, String text,
-            String problem) {
-        if (selected != detail) {
+    /** Die Erklärung des Blocks {@code nodeId} ist da (auf dem EDT); gilt nur, solange der Block gewählt ist. */
+    private void explained(String nodeId, String text, String problem) {
+        if (selected == null || !nodeId.equals(selectedId)) {
             return; // inzwischen ein anderer Block gewählt
         }
+        var detail = selected;
         boolean explained = text != null && !text.isBlank();
         showDetail(detail, explained ? text.strip()
                 : "Keine Erklärung" + (problem == null ? "" : " (" + problem + ")") + ".");
@@ -768,7 +1031,8 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 return thread;
             });
     private java.util.concurrent.Future<?> pending;
-    private com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail pendingFor;
+    /** Der Block, nach dessen Erklärung gerade gefragt wird. */
+    private String pendingFor;
 
     private java.util.function.Consumer<String> explainedListener;
 
@@ -780,10 +1044,32 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         explainedListener = listener;
     }
 
+    /** Sprache des Quelltexts als Kennung des Codeblocks („natural“, „cobol“, „jcl“), leer ohne erkannte Sprache. */
+    private String fence() {
+        return editor.language().map(l -> l.label().toLowerCase(java.util.Locale.ROOT)).orElse("");
+    }
+
     /** Schreibt einen Block in den Detailbereich: Schritt, Zeilen, Erklärung ({@code null} = keine), Quelltext. */
     private void showDetail(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
             String explanation) {
-        showMarkdown(detailText(detail, explanation));
+        shownExplanation = explanation;
+        showMarkdown(detailText(detail, explanation, fence()));
+    }
+
+    /**
+     * Neue Antworten der KI sind da: Hat der gewählte Block jetzt seinen Titel, steht er auch oben in der Erklärung,
+     * ohne dass der Text nach oben springt.
+     */
+    private void titleArrived() {
+        if (selected == null || selectedId == null) {
+            return;
+        }
+        var now = details.get(selectedId);
+        if (now == null || java.util.Objects.equals(now.title(), selected.title())) {
+            return;
+        }
+        selected = now;
+        explanationView.setMarkdown(detailText(now, shownExplanation, fence()));
     }
 
     /**
@@ -793,6 +1079,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
      */
     static String detailText(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
             String explanation) {
+        return detailText(detail, explanation, "");
+    }
+
+    /**
+     * Wie oben; {@code language} steht am Codeblock (etwa „natural“), damit die Code-Box den Quelltext so hervorhebt
+     * wie der Editor (Angelo 30.11.2026).
+     */
+    static String detailText(com.aresstack.spaceharvester.mainframe.diagram.FlowLabels.Detail detail,
+            String explanation, String language) {
         StringBuilder text = new StringBuilder("### ");
         if (detail.number() > 0) {
             text.append("Schritt ").append(detail.number());
@@ -806,7 +1101,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         if (explanation != null) {
             text.append(explanation).append("\n\n");
         }
-        text.append("**Quelltext**\n\n```\n").append(detail.code().replace("```", "` ` `")).append("\n```\n");
+        text.append("**Quelltext**\n\n```").append(language == null ? "" : language).append('\n').append(detail.code().replace("```", "` ` `")).append("\n```\n");
         return text.toString();
     }
 
@@ -817,7 +1112,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     private void askInChat() {
         var detail = selected;
         if (detail == null) {
-            diagram.getStatusLabel().setText("Erst einen Block im Diagramm anklicken.");
+            plate.show("Erst einen Block im Diagramm anklicken.", null, null);
             return;
         }
         String question = "Erkläre mir diesen Abschnitt aus " + editor.session().name() + " (" + detail.heading()
@@ -825,7 +1120,7 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 + "die es aufrufen? Hole dir dazu selbst, was du brauchst. "
                 + (detail.purpose() == null ? "" : detail.purpose());
         if (!VisualAction.askInChat(question, detail.code(), editor.session().name() + " – " + detail.heading())) {
-            diagram.getStatusLabel().setText("Der Abschnitt steht als Zitat im Chat; bitte dort fragen.");
+            plate.show("Der Abschnitt steht als Zitat im Chat; bitte dort fragen.", null, null);
         }
     }
 
@@ -846,7 +1141,6 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
             openWikipedia(function);
             return;
         }
-        diagram.getStatusLabel().setText("Suche „" + name + "“ …");
         new SwingWorker<Boolean, Void>() {
             @Override
             protected Boolean doInBackground() {
@@ -861,15 +1155,15 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 } catch (Exception e) {
                     opened = false;
                 }
-                diagram.getStatusLabel().setText(opened ? "„" + name + "“ geöffnet."
-                        : "„" + name + "“ nicht gefunden (weder offen noch neben dieser Datei).");
+                if (!opened) {
+                    plate.show("„" + name + "“ nicht gefunden (weder offen noch neben dieser Datei).", null, null);
+                }
             }
         }.execute();
     }
 
     private void openWikipedia(com.aresstack.spaceharvester.mainframe.diagram.SystemFunction function) {
         String url = function.wikipediaUrl();
-        diagram.getStatusLabel().setText("Öffne Wikipedia: " + function.name() + " …");
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() {
@@ -893,16 +1187,16 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
                 } catch (Exception e) {
                     problem = e.getMessage();
                 }
-                diagram.getStatusLabel().setText(problem == null
-                        ? function.name() + ": Wikipedia geöffnet."
-                        : "Wikipedia nicht geöffnet: " + problem);
+                if (problem != null) {
+                    plate.show("Wikipedia nicht geöffnet: " + problem, null, null);
+                }
             }
         }.execute();
     }
 
     private void export() {
         if (!diagram.hasDiagram()) {
-            diagram.getStatusLabel().setText("Noch kein Diagramm zum Exportieren.");
+            plate.show("Noch kein Diagramm zum Exportieren.", null, null);
             return;
         }
         String base = editor.session().name();
@@ -924,9 +1218,6 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
         MermaidExportDialog dialog = new MermaidExportDialog(owner, diagram, base, collapsed, fullRegenerator);
         dialog.setLocationRelativeTo(this);
         dialog.setVisible(true);
-        if (dialog.getResult() == MermaidExportDialog.ExportResult.EXPORTED) {
-            diagram.getStatusLabel().setText("✓ Exportiert");
-        }
     }
 
     private static DiagramType restoreType(AppState state) {
@@ -957,8 +1248,22 @@ final class DiagramView extends JPanel implements DocumentEditor.CenterSearch, D
     @Override
     public void clearSearch() {
         diagram.clearSearch();
-        editToggle.marked(false);
-        diagram.setEditable(false);
+        editing(false);
+    }
+
+    /**
+     * Bearbeiten an oder aus, an einer Stelle: Knopf, Diagramm und die Felder zum Bearbeiten unter der Erklärung
+     * (vorher las ein zweiter Zuhörer den alten Zustand, weil Swing Zuhörer rückwärts aufruft).
+     */
+    /** Der Knopf „Bearbeiten“ (Tests). */
+    com.aresstack.spaceharvester.app.ui.IconButton editToggle() {
+        return editToggle;
+    }
+
+    void editing(boolean on) {
+        editToggle.marked(on);
+        diagram.setEditable(on);
+        diagram.getEditPanel().setVisible(on);
     }
 
     // ---- für Tests -------------------------------------------------------------------------------------------------

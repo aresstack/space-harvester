@@ -39,6 +39,81 @@ class MermaidDiagramPanelTest {
         assertThat(onEdt(panel::getZoom)).isGreaterThan(zoom);
     }
 
+    /**
+     * UX-Manager 30.11.2026: Kommen die Titel der KI nachträglich, wird das Diagramm neu ausgelegt (Blöcke werden
+     * breiter). Zoom und Ausschnitt bleiben, der gewählte Block steht danach an derselben Stelle, nichts springt an den
+     * Anfang.
+     */
+    @Test
+    void aNewVersionKeepsZoomAndTheChosenBlockInPlace() throws Exception {
+        MermaidDiagramPanel panel = renderedPanel("graph TD\n  A[\"① …\"] --> B[\"② …\"]\n  B --> C[\"③ …\"]\n");
+        SwingUtilities.invokeAndWait(() -> {
+            panel.markNodes(java.util.List.of("C"));
+            imagePanel0(panel).dispatchEvent(wheel(imagePanel0(panel), InputEvent.CTRL_DOWN_MASK, -1));
+        });
+        java.awt.geom.Point2D before = onEdt(() -> panel.screenCenterOf("C"));
+        double scale = onEdt(panel::scale);
+
+        java.util.concurrent.CountDownLatch drawn = new java.util.concurrent.CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> panel.updateMermaidSource("graph TD\n  A[\"① Eingabedaten prüfen und "
+                + "zählen\"] --> B[\"② Satzart erkennen und weiterleiten\"]\n  B --> C[\"③ Ergebnis "
+                + "schreiben\"]\n", drawn::countDown));
+        assertThat(drawn.await(120, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+        java.awt.geom.Point2D after = onEdt(() -> panel.screenCenterOf("C"));
+        assertThat(onEdt(() -> panel.getDiagram().getNodes().stream()
+                .filter(n -> n.getId().equals("A")).findFirst().orElseThrow().getLabel())).contains("Eingabedaten");
+        assertThat(after.distance(before)).as("der gewählte Block bleibt an seiner Stelle").isLessThanOrEqualTo(1.0);
+        assertThat(onEdt(panel::scale)).as("derselbe Maßstab, kein Einpassen")
+                .isCloseTo(scale, org.assertj.core.data.Offset.offset(1e-9));
+    }
+
+    @Test
+    void aBlockChosenWhileTheNewVersionIsDrawnStaysChosen() throws Exception {
+        // Codex-Hinweis zu #1855: die Auswahl vom Start des Zeichnens überschrieb einen späteren Klick
+        MermaidDiagramPanel panel = renderedPanel("graph TD\n  A[\"① …\"] --> B[\"② …\"]\n  B --> C[\"③ …\"]\n");
+        java.util.concurrent.CountDownLatch drawn = new java.util.concurrent.CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            panel.markNodes(java.util.List.of("C"));
+            panel.updateMermaidSource("graph TD\n  A[\"① Prüfen\"] --> B[\"② Weiterleiten\"]\n  B --> C[\"③ Schreiben\"]\n",
+                    drawn::countDown);
+            panel.markNodes(java.util.List.of("A"));
+        });
+        assertThat(drawn.await(120, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(onEdt(() -> panel.getSelectedNode().getId())).isEqualTo("A");
+        assertThat(onEdt(() -> panel.getSelectedNode().getLabel())).contains("Prüfen");
+    }
+
+    @Test
+    void aNewVersionArrivingBeforeTheFirstPictureWaitsForIt() throws Exception {
+        // Codex-Hinweis zu #1855: eine früh kommende Fassung überholte das erste Bild, das dann nie erschien
+        java.util.concurrent.atomic.AtomicInteger firstPictures = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch drawn = new java.util.concurrent.CountDownLatch(1);
+        AtomicReference<MermaidDiagramPanel> ref = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            MermaidDiagramPanel panel = new MermaidDiagramPanel(false);
+            panel.setSize(800, 600);
+            panel.doLayout();
+            panel.setRenderedListener(firstPictures::incrementAndGet);
+            panel.setMermaidSource("graph TD\n  A[\"① …\"] --> B[\"② …\"]\n");
+            panel.updateMermaidSource("graph TD\n  A[\"① Prüfen\"] --> B[\"② Schreiben\"]\n", drawn::countDown);
+            ref.set(panel);
+        });
+        assertThat(drawn.await(120, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        MermaidDiagramPanel panel = ref.get();
+        assertThat(firstPictures.get()).as("das erste Bild stand").isEqualTo(1);
+        assertThat(onEdt(() -> panel.getDiagram().getNodes().stream()
+                .filter(n -> "A".equals(n.getId())).findFirst().orElseThrow().getLabel())).contains("Prüfen");
+    }
+
+    private static Component imagePanel0(MermaidDiagramPanel panel) {
+        try {
+            return imagePanel(panel);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static MermaidDiagramPanel renderedPanel(String source) throws Exception {
         AtomicReference<MermaidDiagramPanel> ref = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {

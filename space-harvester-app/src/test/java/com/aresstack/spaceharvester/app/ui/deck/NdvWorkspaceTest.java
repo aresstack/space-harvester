@@ -51,7 +51,6 @@ class NdvWorkspaceTest {
         state.groupByType(false);
         state.showDetails(false);
         state.linkWithEditor(false);
-        state.sort("");
         state.hiddenTypes(java.util.Set.of());
         state.expandedTypes(null);
         state.bookmarks("10.0.0.7", List.of());
@@ -154,10 +153,11 @@ class NdvWorkspaceTest {
         assertThat(browser.visibleLibraries()).containsExactly("LAGER", "KASSE", "SYSTEM");
         assertThat(browser.statusText()).contains("10.0.0.7:8011").contains("PILOT").contains("3 Bibliotheken");
 
-        SwingUtilities.invokeAndWait(() -> browser.libraryFilter().setText("ka"));
+        // Angelo 30.11.2026: ein Filter über dem Baum; ein Bibliotheksname lässt nur diese Bibliothek stehen.
+        SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("ka"));
         assertThat(browser.visibleLibraries()).containsExactly("KASSE");
         SwingUtilities.invokeAndWait(() -> {
-            browser.libraryFilter().setText("");
+            browser.objectFilter().setText("");
             browser.openLibrary("LAGER");
         });
         flush();
@@ -166,54 +166,46 @@ class NdvWorkspaceTest {
         assertThat(browser.objectsLoading()).isFalse();
         assertThat(AppState.shared().get(NdvBrowser.LIBRARY_KEY)).isEqualTo("LAGER");
 
-        // Angelo 28.11.2026: Das Feld „Objekt filtern“ steht mit Trichter und Namens-Ausdruck rechts neben der
-        // Adresszeile in deren Zeile, nicht mehr oben in der Reiterleiste.
-        SwingUtilities.invokeAndWait(() -> {
-            java.awt.Container bar = browser.pathField().getParent().getParent();
-            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), bar)).isTrue();
-            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), browser.tools())).isFalse();
-            java.util.List<String> beside = new java.util.ArrayList<>();
-            collectTips(bar, beside);
-            assertThat(beside).anyMatch(tip -> tip.contains("Arten")).anyMatch(tip -> tip.contains("Ausdruck"));
-            java.util.List<String> above = new java.util.ArrayList<>();
-            collectTips(browser.tools(), above);
-            assertThat(above).noneMatch(beside::contains);
-        });
-        // Angelo 29.11.2026: Die Navigation steht links, die Mitte gehört dem Lesen. Die Objekte liegen in der
-        // Seitenleiste unter der aufklappbaren Zeile der Bibliothek, die Werkzeuge im Fuß der Leiste.
+        // Angelo 30.11.2026: Die Navigation ist ein Baum wie die Wissensquellen. Die Objekte hängen direkt unter
+        // ihrer Bibliothek, es gibt keine zweite Liste. Filter, Arten und Namens-Ausdruck stehen über dem Baum, die
+        // Werkzeuge im Fuß der Leiste; die Mitte zeigt Adresszeile und Quelltext.
         SwingUtilities.invokeAndWait(() -> {
             java.awt.Container side = SwingUtilities.getAncestorOfClass(
                     EditorSideBar.class, browser.navigation());
             assertThat(side).isNotNull();
-            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.tree(), browser.navigation())).isTrue();
+            assertThat(browser.tree()).isInstanceOf(com.aresstack.spaceharvester.app.ui.controls.NavigationTree.class);
+            assertThat(browser.tree().libraries()).containsExactly("LAGER", "KASSE", "SYSTEM");
+            assertThat(browser.tree().libraryExpanded("LAGER")).isTrue();
+            assertThat(browser.tree().children()).hasSize(7).contains("LAGER001", "ARTIKEL");
             assertThat(SwingUtilities.isDescendingFrom(browser.tools(), side)).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), side)).isTrue();
             assertThat(SwingUtilities.isDescendingFrom(browser.pathField(), side)).isFalse();
-            // Das Tippen im Filter oben hat die Liste aufgeklappt; zugeklappt bleiben die Objekte allein.
-            assertThat(browser.librariesOpen()).isTrue();
-            browser.librariesOpen(false);
-            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isFalse();
-            browser.librariesOpen(true);
-            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
-            assertThat(SwingUtilities.isDescendingFrom(browser.objectTable(), browser.navigation())).isTrue();
-            browser.librariesOpen(false);
-        });
-        // Review zu #1829: Mit den Pfeiltasten gewählt, bleibt die Liste der Bibliotheken stehen (sonst verlöre sie
-        // den Fokus), und der Fuß ist in beiden Ansichten gleich breit, weil Gruppen auf/zu in der Kopfzeile stehen.
-        SwingUtilities.invokeAndWait(() -> {
-            java.awt.event.KeyEvent down = new java.awt.event.KeyEvent(browser.libraryFilter(),
-                    java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
-                    java.awt.event.KeyEvent.VK_DOWN, java.awt.event.KeyEvent.CHAR_UNDEFINED);
-            for (java.awt.event.KeyListener listener : browser.libraryFilter().getKeyListeners()) {
-                listener.keyPressed(down);
-            }
-            assertThat(browser.librariesOpen()).isTrue();
-            assertThat(SwingUtilities.isDescendingFrom(browser.libraryList(), browser.navigation())).isTrue();
-            browser.librariesOpen(false);
+            java.awt.Container bar = browser.pathField().getParent().getParent();
+            assertThat(SwingUtilities.isDescendingFrom(browser.objectFilter(), bar)).isFalse();
+            java.util.List<String> head = new java.util.ArrayList<>();
+            collectTips(SwingUtilities.getAncestorOfClass(
+                    com.aresstack.spaceharvester.app.ui.controls.SideHead.class, browser.objectFilter()), head);
+            assertThat(head).anyMatch(tip -> tip.contains("Arten")).anyMatch(tip -> tip.contains("Ausdruck"));
             int width = browser.tools().getPreferredSize().width;
-            browser.viewToggle().select("Nach Art");
+            browser.groupToggle().doClick();
             assertThat(browser.tools().getPreferredSize().width).isEqualTo(width);
-            browser.viewToggle().select("Liste");
+            browser.groupToggle().doClick();
         });
+        // Eine andere Bibliothek aufklappen öffnet sie; die vorige klappt zu.
+        SwingUtilities.invokeAndWait(() -> browser.tree().expandPath(browser.tree().libraryPath("KASSE")));
+        flush();
+        assertThat(browser.library()).isEqualTo("KASSE");
+        assertThat(browser.tree().libraryExpanded("LAGER")).isFalse();
+        SwingUtilities.invokeAndWait(() -> browser.openLibrary("LAGER"));
+        flush();
+        // Ein Objektname im Filter: die Bibliothek bleibt mit dem passenden Objekt, die übrigen verschwinden.
+        SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("artikel"));
+        assertThat(browser.visibleLibraries()).containsExactly("LAGER");
+        assertThat(browser.tree().children()).containsExactly("ARTIKEL");
+        SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("lager"));
+        assertThat(browser.tree().children()).as("Bibliotheksname: ganzer Inhalt").hasSize(7);
+        SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText(""));
         SwingUtilities.invokeAndWait(() -> browser.objectFilter().setText("*N0"));
         assertThat(browser.visibleObjects()).containsExactly("LAGERN01");
         SwingUtilities.invokeAndWait(() -> {
@@ -601,7 +593,7 @@ class NdvWorkspaceTest {
         assertThat(browser.tooltip()).isEqualTo("NDV: PILOT@10.0.0.7:8011 – LAGER");
 
         // Nach Art gruppiert, in der Reihenfolge von MainframeMate; leere Gruppen fehlen.
-        SwingUtilities.invokeAndWait(() -> browser.viewToggle().select("Nach Art"));
+        SwingUtilities.invokeAndWait(() -> browser.groupToggle().doClick());
         assertThat(browser.tree().groups()).containsExactly("Programs (2)", "Subprograms (1)", "Copycodes (1)",
                 "Local Data Areas (1)", "Maps (1)", "DDMs (1)");
         assertThat(new NdvNavigatorState().groupByType()).isTrue();
@@ -616,16 +608,41 @@ class NdvWorkspaceTest {
         assertThat(browser.sourceDetailsText()).contains("Library: LAGER").contains("Subprogram (Structured)")
                 .contains("User: PILOT").contains("CP: IBM01141").contains("GP-User: PILOT")
                 .contains("Zugriff: 2026-11-21 08:00");
-        SwingUtilities.invokeAndWait(() -> browser.viewToggle().select("Liste"));
+        // Die Adresse ist der Titel und nennt das Objekt; darunter nur eine leise Zeile (Angelo 30.11.2026).
+        assertThat(browser.pathField().getText()).isEqualTo("10.0.0.7:8011/LAGER/LAGERN01.NSN");
+        assertThat(browser.sourceInfoText()).contains("Zeile").contains("PILOT").doesNotContain("Library")
+                .doesNotContain("CP:");
+        // Die Knöpfe des Editors stehen unten neben der Lupe, nicht über dem Quelltext.
+        assertThat(SwingUtilities.isDescendingFrom(browser.editor().detachTools(), browser.foot())).isTrue();
+        SwingUtilities.invokeAndWait(() -> browser.groupToggle().doClick());
 
-        // Details zeigen Modus, DBID und FNR; Sortierung wird gemerkt.
-        assertThat(browser.visibleColumns()).isEqualTo(5);
+        // Details zeigen Modus, Benutzer, DBID und FNR hinter dem Namen im Baum.
         SwingUtilities.invokeAndWait(() -> browser.detailsToggle().doClick());
-        assertThat(browser.visibleColumns()).isEqualTo(8);
         assertThat(browser.detailsToggle().marked()).isTrue();
-        SwingUtilities.invokeAndWait(() -> browser.sortBy(0, javax.swing.SortOrder.DESCENDING));
-        assertThat(browser.visibleObjects().getFirst()).isEqualTo("LAGERN01");
-        assertThat(new NdvNavigatorState().sort()).isEqualTo("0:DESCENDING");
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("LAGERN01");
+            java.awt.Component row = browser.tree().getCellRenderer().getTreeCellRendererComponent(browser.tree(),
+                    browser.tree().getSelectionPath().getLastPathComponent(), false, false, true, 0, false);
+            assertThat(((javax.swing.JLabel) row).getText()).startsWith("LAGERN01").contains("(PILOT)");
+        });
+        SwingUtilities.invokeAndWait(() -> browser.detailsToggle().doClick());
+
+        // Jede Art hat ihr Symbol, auch ohne Gruppierung; die Art steht als Legende nur über dem Symbol.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("LAGERN01");
+            javax.swing.tree.TreePath path = browser.tree().getSelectionPath();
+            java.awt.Component row = browser.tree().getCellRenderer().getTreeCellRendererComponent(browser.tree(),
+                    path.getLastPathComponent(), false, false, true, 0, false);
+            javax.swing.Icon icon = ((javax.swing.JLabel) row).getIcon();
+            assertThat(icon).isSameAs(NdvTypeIcons.of(com.aresstack.spaceharvester.deck.ndv.NdvTypeGroups.SUBPROGRAM))
+                    .isNotSameAs(NdvTypeIcons.of(com.aresstack.spaceharvester.deck.ndv.NdvTypeGroups.PROGRAM));
+            java.awt.Rectangle bounds = browser.tree().getPathBounds(path);
+            int middle = bounds.y + bounds.height / 2;
+            assertThat(browser.tree().standardTip(path, new java.awt.Point(bounds.x + icon.getIconWidth() / 2, middle)))
+                    .contains("Subprogram");
+            assertThat(browser.tree().iconTip(path, new java.awt.Point(bounds.x + icon.getIconWidth() * 3, middle)))
+                    .as("über dem Namen keine Legende").isNull();
+        });
 
         // Namens-Ausdruck je Bibliothek, mit Präfixen; bleibt beim Wechsel der Bibliothek gemerkt.
         SwingUtilities.invokeAndWait(() -> browser.nameFilter("^lagern"));
@@ -660,14 +677,30 @@ class NdvWorkspaceTest {
         flush();
         assertThat(browser.visibleObjects()).containsExactly("MENU");
 
-        // Lesezeichen: Stern merkt die Bibliothek, ein Objekt-Lesezeichen öffnet nach dem Laden.
+        // Lesezeichen gelten dem Objekt (Angelo 30.11.2026), nicht der Bibliothek: ohne geöffnetes Objekt kein Stern.
+        assertThat(browser.bookmarkStar().isEnabled()).isFalse();
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("MENU");
+            browser.openSelected();
+        });
+        flush();
+        assertThat(browser.pathField().getText()).isEqualTo("10.0.0.7:8011/SYSTEM/MENU.NSP");
         SwingUtilities.invokeAndWait(() -> browser.bookmarkStar().doClick());
         assertThat(new NdvNavigatorState().bookmarks("10.0.0.7"))
-                .containsExactly(new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("SYSTEM", ""));
-        // Angelo 28.11.2026: Die Lesezeichen stehen auch als Reiter „Favoriten“ in der Seitenleiste (als Kugel
-        // herausziehbar); ein Klick öffnet die Bibliothek.
+                .containsExactly(new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("SYSTEM", "MENU.NSP"));
+        // Derselbe Stern steht im Baum am Objekt, wie in den Wissensquellen.
         SwingUtilities.invokeAndWait(() -> {
-            assertThat(browser.favorites().labels()).containsExactly("SYSTEM");
+            browser.selectObject("MENU");
+            javax.swing.tree.TreePath path = browser.tree().getSelectionPath();
+            assertThat(browser.tree().stars().starrable(path.getLastPathComponent())).isTrue();
+            assertThat(browser.tree().stars().favorite(path.getLastPathComponent())).isTrue();
+            assertThat(browser.tree().stars().starrable(browser.tree().libraryPath("SYSTEM")
+                    .getLastPathComponent())).as("Bibliotheken tragen keinen Stern").isFalse();
+        });
+        // Angelo 28.11.2026: Die Lesezeichen stehen auch als Reiter „Favoriten“ in der Seitenleiste (als Kugel
+        // herausziehbar); ein Klick öffnet Bibliothek und Objekt.
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(browser.favorites().labels()).containsExactly("SYSTEM/MENU.NSP");
             browser.selectSide(NdvBrowser.SIDE_FAVORITES);
             assertThat(browser.sideTab()).isEqualTo(NdvBrowser.SIDE_FAVORITES);
             browser.openLibrary("LAGER");
@@ -675,7 +708,19 @@ class NdvWorkspaceTest {
         flush();
         SwingUtilities.invokeAndWait(() -> browser.favorites().open(0));
         flush();
+        flush();
         assertThat(browser.visibleObjects()).containsExactly("MENU");
+        assertThat(browser.shown().path()).isEqualTo("SYSTEM/MENU.NSP");
+        // Händisch eingegebene Adresse BIBLIOTHEK/OBJEKT springt zum Objekt, die Endung darf fehlen.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.pathField().setText("10.0.0.7:8011/LAGER/LAGERN01");
+            browser.navigateToPath();
+        });
+        flush();
+        flush();
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGERN01.NSN");
+        SwingUtilities.invokeAndWait(() -> browser.openLibrary("SYSTEM"));
+        flush();
         SwingUtilities.invokeAndWait(() -> browser.selectSide(NdvBrowser.SIDE_LIBRARIES));
         SwingUtilities.invokeAndWait(() -> browser.openBookmark(
                 new com.aresstack.spaceharvester.deck.ndv.NdvBookmark("KASSE", "KASSE001.NSP")));

@@ -24,6 +24,21 @@ public final class VisualIcons {
         };
     }
 
+    /**
+     * „Zurück zur Text-Ansicht“: Textzeilen, die letzte kürzer. Steht im Knopf, solange das Diagramm gezeigt wird, damit
+     * klar ist, wohin er zurückschaltet (Angelo 30.11.2026).
+     */
+    public static StrokeIcon text() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g) {
+                g.drawLine(2, 4, 13, 4);
+                g.drawLine(2, 8, 13, 8);
+                g.drawLine(2, 12, 9, 12);
+            }
+        };
+    }
+
     /** „Verkleinern“: ein Minus, Gegenstück zum Plus. */
     static StrokeIcon minus() {
         return new StrokeIcon() {

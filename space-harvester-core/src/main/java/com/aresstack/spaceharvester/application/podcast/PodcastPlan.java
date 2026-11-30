@@ -108,11 +108,21 @@ public record PodcastPlan(String title, List<Topic> topics, List<String> repairs
         }
     }
 
-    /** Ein gesprochener Beitrag des fertigen Textes. */
-    public record Turn(Speaker speaker, String text) {
+    /**
+     * Ein gesprochener Beitrag des fertigen Textes.
+     *
+     * @param code die Programmzeilen, die der Beitrag erklärt („173-180“), nur beim Programm-Podcast; {@code null} ohne
+     *             (Angelo 30.11.2026: daran folgt das Diagramm dem Gesagten)
+     */
+    public record Turn(Speaker speaker, String text, String code) {
         public Turn {
             Objects.requireNonNull(speaker, "speaker");
             text = text == null ? "" : text.strip();
+            code = code == null || code.isBlank() ? null : code.strip();
+        }
+
+        public Turn(Speaker speaker, String text) {
+            this(speaker, text, null);
         }
     }
 }
