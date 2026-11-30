@@ -11,8 +11,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.lucene.document.Document;
+import org.apache.lucene.index.IndexReader;
+import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.index.MultiTerms;
+import org.apache.lucene.index.ReaderUtil;
 import org.apache.lucene.index.StoredFields;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.index.Terms;
@@ -30,6 +34,15 @@ import org.apache.lucene.util.BytesRef;
  * Seiten des Katalogs mit Elternseite, Version der Kopfdaten und des Inhalts, dazu die veralteten und gesperrten Seiten
  * der bestätigten Generation. Ohne Payload; gesperrte Seiten bekommen ihre Elternseite aus dem zurückgehaltenen Stand.
  * Die Generation heißt wie beim Seitenbaum ({@link LucenePageCacheReader}).
+ *
+ * <p>Die Kopfdaten einer Seite liest der Katalog je Lucene-Segment nur einmal ({@link #segments}). Lucene entpackt beim
+ * Lesen gespeicherter Felder immer das ganze Dokument, auch wenn nur wenige Felder verlangt sind, also auch die Payload
+ * ({@value PageCacheSchema#RAW_JSON}) mit dem vollen Inhalt der Seite. Jede Bestandsabfrage (Zähler der Suche, Bestand
+ * des Chat-Bereichs, Zustände im Baum) las so den Inhalt aller Seiten eines Space neu, und das bei jeder Meldung,
+ * während die Suche Seiten in den Cache lud, in mehreren Threads zugleich. Gemessen 30.11.2026: 5.000 Seiten mit je
+ * 20 KB Inhalt kosteten 146 MB je Abfrage statt 39 MB. Bei Angelo (18.812 Seiten im Suchbereich) kam die App dabei
+ * auf 4 GB, hakte, und ein {@link OutOfMemoryError} traf genau eine solche Abfrage. Ein Segment ändert sich nie; eine
+ * geänderte Seite steht danach in einem neuen Segment, und nur dessen Dokumente werden neu gelesen.</p>
  */
 public final class LuceneHoldingsCatalog implements HoldingsCatalog {
 
@@ -41,6 +54,11 @@ public final class LuceneHoldingsCatalog implements HoldingsCatalog {
     private static final String WITHHELD_PARENT = PageCacheSchema.WITHHELD + "." + PageCacheSchema.PARENT_ID;
 
     private final LucenePageCache cache;
+    /**
+     * Je Segment (Schlüssel seines Kerns) die schon gelesenen Kopfdaten nach Dokumentnummer im Segment; fällt weg,
+     * sobald Lucene das Segment schließt (nach dem Verschmelzen oder Löschen).
+     */
+    private final java.util.Map<IndexReader.CacheKey, CatalogPage[]> segments = new ConcurrentHashMap<>();
 
     public LuceneHoldingsCatalog(LucenePageCache cache) {
         this.cache = Objects.requireNonNull(cache, "cache");
@@ -59,9 +77,9 @@ public final class LuceneHoldingsCatalog implements HoldingsCatalog {
             }
             List<CatalogPage> catalog = new ArrayList<>(count);
             if (count > 0) {
+                List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
                 for (ScoreDoc hit : searcher.search(pages, count).scoreDocs) {
-                    Document doc = stored.document(hit.doc, PAGE_FIELDS);
-                    catalog.add(page(doc, stored, hit.doc));
+                    catalog.add(page(leaves, stored, hit.doc));
                 }
             }
             if (space == null) {
@@ -89,6 +107,27 @@ public final class LuceneHoldingsCatalog implements HoldingsCatalog {
             return Optional.of(new Stock(LucenePageCacheReader.of(PageCacheSchema.confirmedGeneration(space)),
                     catalog, stale, locked));
         });
+    }
+
+    /** Die Kopfdaten eines Seitendokuments, aus {@link #segments}, wenn sein Segment sie schon geliefert hat. */
+    private CatalogPage page(List<LeafReaderContext> leaves, StoredFields stored, int id) throws java.io.IOException {
+        LeafReaderContext leaf = leaves.get(ReaderUtil.subIndex(id, leaves));
+        IndexReader.CacheHelper core = leaf.reader().getCoreCacheHelper();
+        if (core == null) {
+            return page(stored.document(id, PAGE_FIELDS), stored, id);
+        }
+        CatalogPage[] known = segments.computeIfAbsent(core.getKey(), key -> {
+            core.addClosedListener(segments::remove);
+            return new CatalogPage[leaf.reader().maxDoc()];
+        });
+        int local = id - leaf.docBase;
+        CatalogPage page = known[local];
+        if (page == null) {
+            // Zwei Leser zugleich lesen schlimmstenfalls dasselbe unveränderliche Dokument zweimal.
+            page = page(stored.document(id, PAGE_FIELDS), stored, id);
+            known[local] = page;
+        }
+        return page;
     }
 
     private static CatalogPage page(Document doc, StoredFields stored, int id) throws java.io.IOException {
