@@ -41,6 +41,22 @@ class SessionBarTest {
         }
 
         @Override
+        public boolean failed(long at, String expected) {
+            if (accepting) {
+                entries.add("nicht bestanden " + expected);
+            }
+            return accepting;
+        }
+
+        @Override
+        public boolean remark(long at, String text) {
+            if (accepting) {
+                entries.add("Bemerkung " + text);
+            }
+            return accepting;
+        }
+
+        @Override
         public long now() {
             return clock.get();
         }
@@ -264,6 +280,88 @@ class SessionBarTest {
             bar.passed.doClick();
             assertThat(notes.get(notes.size() - 1).text())
                     .isEqualTo("Die Sitzung ist schon beendet. Deine Eingabe steht nicht im Protokoll.");
+        });
+    }
+
+    @Test
+    void stopWhileTheRestIsRecognizedDiscardsItOnlyAfterAskingAndWithoutTimeLimit() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Microphone microphone = new Microphone();
+            List<StatusNote> notes = new ArrayList<>();
+            SessionBar bar = new SessionBar(null, notes::add, () -> microphone);
+            List<String> asked = new ArrayList<>();
+            boolean[] yes = {false};
+            bar.confirmer = (owner, title, question) -> {
+                asked.add(title + ": " + question);
+                return yes[0];
+            };
+            Written session = new Written();
+            bar.recording(session);
+            assertThat(bar.speechPending()).isFalse();
+            bar.mic.doClick();
+            bar.stopping();
+            assertThat(bar.speechPending()).isTrue();
+
+            assertThat(bar.discardPendingSpeech()).as("Nein: die Sitzung wartet weiter").isFalse();
+            assertThat(asked).containsExactly(SessionBar.DISCARD_TITLE + ": " + SessionBar.DISCARD_QUESTION);
+            assertThat(session.hearing).isEqualTo(1);
+            assertThat(microphone.cancelled).isFalse();
+
+            yes[0] = true;
+            assertThat(bar.discardPendingSpeech()).isTrue();
+            assertThat(session.hearing).as("die Sitzung darf enden").isZero();
+            assertThat(microphone.cancelled).as("die Aufnahme wird nicht aufbewahrt").isTrue();
+            assertThat(notes.get(notes.size() - 1).text()).isEqualTo(SessionBar.DISCARDED);
+            assertThat(bar.speechPending()).isFalse();
+
+            microphone.result.segment(0, 1_000, "zu spät");
+            microphone.result.recognized("zu spät");
+            assertThat(session.entries).as("Verworfenes kommt nicht mehr ins Protokoll").isEmpty();
+            assertThat(session.hearing).isZero();
+        });
+    }
+
+    @Test
+    void aRecordingSwitchedOffBeforeTheEndAlsoSaysItIsStillRecognized() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Microphone microphone = new Microphone();
+            List<StatusNote> notes = new ArrayList<>();
+            SessionBar bar = new SessionBar(null, notes::add, () -> microphone);
+            bar.recording(new Written());
+            bar.mic.doClick();
+            bar.mic.doClick();
+            bar.stopping();
+            assertThat(notes.get(notes.size() - 1).text()).isEqualTo(SessionBar.SPEECH_PENDING);
+            assertThat(bar.speechPending()).isTrue();
+        });
+    }
+
+    @Test
+    void aTypedEntryTheEndingSessionNoLongerTakesStaysOpenInItsFieldWithTheText() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SessionBar bar = new SessionBar(null, note -> { }, Microphone::new);
+            Written session = new Written();
+            session.accepting = false;
+            bar.recording(session);
+            List<String> shown = new ArrayList<>();
+            java.util.Iterator<String> failures = java.util.Arrays.asList("Ein Korb mit Äpfeln", null).iterator();
+            bar.asker = (owner, title, placeholder, required, current) -> {
+                shown.add(title + "|" + current);
+                return failures.next();
+            };
+            bar.failed.doClick();
+            assertThat(shown).as("nach dem Fehlschlag gleich wieder offen, mit dem Text darin")
+                    .containsExactly(SessionBar.FAILED_TITLE + "|null", SessionBar.FAILED_TITLE + "|Ein Korb mit Äpfeln");
+
+            shown.clear();
+            java.util.Iterator<String> remarks = java.util.Arrays.asList("Birnen fehlen", null).iterator();
+            bar.asker = (owner, title, placeholder, required, current) -> {
+                shown.add(title + "|" + current);
+                return remarks.next();
+            };
+            bar.remark.doClick();
+            assertThat(shown).containsExactly(SessionBar.REMARK_TITLE + "|null", SessionBar.REMARK_TITLE + "|Birnen fehlen");
+            assertThat(session.entries).isEmpty();
         });
     }
 }
