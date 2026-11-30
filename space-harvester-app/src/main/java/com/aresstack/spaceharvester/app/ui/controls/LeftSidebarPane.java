@@ -36,10 +36,7 @@ public final class LeftSidebarPane extends ComicSplitPane {
         });
     }
 
-    /**
-     * Jede Leiste kann neben ihrem eigentlichen Inhalt weitere Bereiche tragen (Angelo 28.11.2026: Kugeln stehen in
-     * jeder Perspektive an beiden Rändern): Ihr Inhalt steht deshalb in einem {@link AreaStack}, zunächst allein.
-     */
+    /** Die Arbeitsfläche neben der Leiste behält ihre kleinste Breite, so breit die Leiste auch wird. */
     private static Component keepWorkspace(Component content) {
         Dimension minimum = content.getMinimumSize();
         if (minimum.width < Comic.WORKSPACE_MIN_WIDTH) {
@@ -48,6 +45,10 @@ public final class LeftSidebarPane extends ComicSplitPane {
         return content;
     }
 
+    /**
+     * Jede Leiste kann neben ihrem eigentlichen Inhalt weitere Bereiche tragen (Angelo 28.11.2026: Kugeln stehen in
+     * jeder Perspektive an beiden Rändern): Ihr Inhalt steht deshalb in einem {@link AreaStack}, zunächst allein.
+     */
     private static AreaStack stacked(Component sidebar) {
         if (sidebar instanceof AreaStack given) {
             return given;
