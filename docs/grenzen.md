@@ -138,6 +138,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_DEADLINE_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
+| `EmbeddingPool.BATCH` | `32` | fest; Texte je gebündelter Embedding-Anfrage, nur wenn der Dienst Listen annimmt | Stapel-/Seitengröße | einstellbar |
 | `FlowLabels.Layout.DEFAULT` | `140` / `600` / `44` Zeichen | Vorgabe | Lesbarkeit der Diagrammknoten | Einstellungen › Diagramme |
 | `AiServiceSettings.DEFAULT_IMAGE_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_IMAGE_PLAN_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
@@ -207,8 +208,10 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `EnrichmentFacts.ID_BYTES` | `16` | fest | Invariante/Darstellung | im Code belassen |
 | `EnrichmentFacts.MAX_PER_RESULT` | `2_000` | fest | Bestandsgrenze | beseitigen |
 | `EnrichmentSettings.DEFAULT_EMBEDDING_MAX_CHARS` | `2_000_000` | Vorgabe | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
-| `Enrichments.ATTEMPTS` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
+| `Enrichments.LOCAL_ATTEMPTS` | `3` | fest; nur Ein-/Ausgabe ohne KI-Dienst, Ausfälle des KI-Dienstes werden unbegrenzt wiederholt (Angelo 30.11.2026) | Speicher-/Ressourcenbudget | einstellbar |
 | `Enrichments.MAX_PARALLEL` | `16` | fest | Parallelität | einstellbar |
+| `Enrichments.RETRY_MAX_DELAY` | `Duration.ofMinutes(5)` | fest; längste Pause zwischen zwei Versuchen der KI-Aufbereitung | Timeout | einstellbar |
+| `Enrichments.RETRY_WAIT_STEP` | `Duration.ofSeconds(1)` | fest; Takt, in dem die Pause Anhalten und Abbrechen prüft | Technische Invariante | im Code belassen |
 | `Enrichments.TEXT_CHANGE_ATTEMPTS` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `EntityProcessor.MAX_ENTITIES` | `500` | fest | Bestandsgrenze | beseitigen |
 | `ExportConversions.MAX_NOTICES` | `1000` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
@@ -431,6 +434,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `SemanticVariantSearch.TIME_BUDGET` | `Duration.ofSeconds(60)` | fest | Timeout | einstellbar |
 | `SemanticVariantSearch.VARIANT_TIMEOUT` | `SemanticPreparation.DEFAULT_WAIT.plusSeconds(10)` | fest | Timeout | einstellbar |
 | `SentenceSimplifier.MAX_SENTENCE_CHARS` | `1_000` | fest | Modellkontext | aus Modellfähigkeit ableiten |
+| `SentenceVectors.MAX_FLOATS` | `4_000_000L` | fest; Speicher der gemerkten Satzvektoren (16 MB), älteste fallen heraus | Speicher-/Ressourcenbudget | einstellbar |
 | `SignInFailures.MAX_DETAIL` | `120` | fest | Invariante/Darstellung | im Code belassen |
 | `SignInRequests.DEFAULT_WAIT` | `Duration.ofMinutes(15)` | Vorgabe | Timeout | einstellbar |
 | `SimplificationSettings.DEFAULT_PARALLEL` | `2` | Vorgabe | Parallelität | einstellbar |
