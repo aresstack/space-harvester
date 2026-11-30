@@ -227,6 +227,11 @@ public final class ChatPanel extends JPanel {
     static final String SWITCH_WRITE = "chat.switch.write";
     static final String SWITCH_APP_SEARCH = "chat.switch.appSearch";
     static final String SWITCH_WEB = "chat.switch.web";
+    /**
+     * Die zuletzt gewählte Denkstufe im Eingabefeld (Angelo 30.11.2026): einmal global im Bedienzustand, gilt für alle
+     * Chats und bleibt nach einem Neustart erhalten. Gespeichert als {@code low}/{@code medium}/{@code high}.
+     */
+    static final String EFFORT_KEY = "chat.effort";
     /** Wie eine Rückfrage endet, die ohne Klick schließt (Stopp, Chat verlassen). */
     static final String CONSENT_ENDED = "abgebrochen, nicht ausgeführt";
     static final String APPROVE_TEXT = "Bestätigen";
@@ -257,6 +262,8 @@ public final class ChatPanel extends JPanel {
     static final String SUMMARIZE_AREA_TIP = "Alle Seiten des links gewählten Bereichs";
     static final String WHATS_NEW_TIP = "Seit dem letzten Abgleich geänderte Seiten der Auswahl";
     static final List<String> EFFORTS = List.of("Niedrig", "Mittel", "Hoch");
+    /** Die Werte zu {@link #EFFORTS} in derselben Reihenfolge, so wie sie an das Modell und in den Bedienzustand gehen. */
+    private static final List<String> EFFORT_VALUES = List.of("low", "medium", "high");
     private static final int ARC = 18;
 
     private final AppContext context;
@@ -1824,12 +1831,17 @@ public final class ChatPanel extends JPanel {
         return writeOn;
     }
 
-    /** Stellt die Schalter so her, wie sie zuletzt per Klick standen; ohne gemerkten Wert bleiben sie aus. */
+    /**
+     * Stellt die Schalter und die Denkstufe so her, wie sie zuletzt per Klick standen; ohne gemerkten Wert bleiben die
+     * Schalter aus und die Denkstufe auf „Mittel“.
+     */
     private void restoreSwitches() {
         com.aresstack.spaceharvester.app.ui.AppState state = com.aresstack.spaceharvester.app.ui.AppState.shared();
         writing(state.getBoolean(SWITCH_WRITE, false));
         appSearch(state.getBoolean(SWITCH_APP_SEARCH, false));
         webSearch(state.getBoolean(SWITCH_WEB, false));
+        int stored = EFFORT_VALUES.indexOf(state.get(EFFORT_KEY));
+        effort(EFFORTS.get(stored < 0 ? 1 : stored));
     }
 
     /** Merkt einen per Klick gesetzten Schalter (nur Klicks, nicht das Setzen aus Code oder Tests). */
@@ -2422,10 +2434,7 @@ public final class ChatPanel extends JPanel {
         for (String level : EFFORTS) {
             JMenuItem item = new JMenuItem(level,
                     com.aresstack.spaceharvester.app.ui.controls.CheckMark.of(level.equals(effortLevel)));
-            item.addActionListener(e -> {
-                effortLevel = level;
-                fitFooter();
-            });
+            item.addActionListener(e -> chooseEffort(level));
             menu.add(item);
         }
         PopupHover.clearOnClose(menu, effort).show(effort, 0, effort.getHeight());
@@ -3066,11 +3075,24 @@ public final class ChatPanel extends JPanel {
 
     /** {@code low}, {@code medium}, {@code high} aus der Wahl im Composer. */
     private String effortValue() {
-        return switch (EFFORTS.indexOf(effortLevel)) {
-            case 0 -> "low";
-            case 2 -> "high";
-            default -> "medium";
-        };
+        int index = EFFORTS.indexOf(effortLevel);
+        return EFFORT_VALUES.get(index < 0 ? 1 : index);
+    }
+
+    /** Wählt eine Denkstufe per Klick und merkt sie global im Bedienzustand. */
+    void chooseEffort(String level) {
+        effort(level);
+        com.aresstack.spaceharvester.app.ui.AppState.shared().put(EFFORT_KEY, effortValue());
+    }
+
+    /** Zeigt eine Denkstufe an, ohne sie zu merken; Unbekanntes bleibt bei „Mittel“. */
+    private void effort(String level) {
+        effortLevel = EFFORTS.contains(level) ? level : EFFORTS.get(1);
+        fitFooter();
+    }
+
+    String effortLevel() {
+        return effortLevel;
     }
 
     /**
