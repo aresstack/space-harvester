@@ -169,7 +169,7 @@ class CommandDeckTest {
     }
 
     @Test
-    void homeIsChosenOnEveryArrivalAndItsTilesOpenTheAreaWithoutConnecting() throws Exception {
+    void areaSurvivesPerspectiveSwitchUnlessItWouldConnectAndTilesOpenTheAreaWithoutConnecting() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             deck = new CommandDeck();
             DeckHome home = deck.home();
@@ -185,14 +185,24 @@ class CommandDeckTest {
             }
             assertThat(deck.area()).isEqualTo(DeckArea.FTP);
 
-            // Schon beim Verlassen zurück auf Home: Beim Wiederkommen wird nichts anderes sichtbar.
+            // Ein Bereich ohne Sitzung würde beim Wiederkommen verbinden: Beim Verlassen geht es auf Home zurück.
             deck.show(DeckArea.TERMINAL);
             deck.perspective().onHidden().run();
             assertThat(deck.area()).isEqualTo(DeckArea.HOME);
-            deck.show(DeckArea.TERMINAL);
             deck.perspective().onShown().run();
             assertThat(deck.area()).isEqualTo(DeckArea.HOME);
             assertThat(deck.sessions().all()).isEmpty();
+
+            // Ein Bereich, der beim Zeigen nicht verbindet, bleibt über den Perspektivwechsel stehen (Angelo, 30.11.).
+            deck.show(DeckArea.FILES);
+            deck.perspective().onHidden().run();
+            assertThat(deck.area()).as("verdeckt auf Home, damit beim Wiederkommen nichts verbindet")
+                    .isEqualTo(DeckArea.HOME);
+            deck.perspective().onShown().run();
+            assertThat(deck.area()).isEqualTo(DeckArea.FILES);
+            assertThat(deck.keepOnLeave(DeckArea.FTP)).as("FTP ohne Sitzung").isFalse();
+            assertThat(deck.keepOnLeave(DeckArea.NDV)).as("NDV ohne Sitzung").isFalse();
+            assertThat(deck.keepOnLeave(DeckArea.BETAVIEW)).isTrue();
             assertThat(CommandDeck.chatHints(DeckArea.HOME).hint()).contains("verbunden wird erst");
 
             // Schmal (Chat breit, Fenster klein): eine Spalte, alle Kacheln erreichbar.
