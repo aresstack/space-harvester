@@ -550,8 +550,9 @@ public final class ChatPanel extends JPanel {
         transcriptScroll.setBorder(BorderFactory.createEmptyBorder());
         transcriptScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         // Angelo 26.11.2026: Während der Antwort nur mitrollen, solange er unten steht; hochrollen hält es an.
-        bottom = com.aresstack.spaceharvester.app.ui.controls.BottomFollow.install(
-                transcriptScroll.getVerticalScrollBar());
+        // Angelo 30.11.2026: auch Werkzeug- und Gedankenblasen ziehen ihn nicht mehr nach unten – das Sichtfenster
+        // rollt nur noch durch ihn selbst oder das Mitrollen, nie zur Schreibmarke einer Blase.
+        bottom = com.aresstack.spaceharvester.app.ui.controls.BottomFollow.install(transcriptScroll);
         // Reserve a separate right-hand lane for playback while keeping its alignment with the reader.
         transcriptLayers = new JLayeredPane() {
             @Override
