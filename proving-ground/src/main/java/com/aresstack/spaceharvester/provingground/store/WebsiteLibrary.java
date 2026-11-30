@@ -5,6 +5,8 @@ import com.aresstack.spaceharvester.provingground.model.TestUser;
 import com.aresstack.spaceharvester.provingground.site.LoginAdapter;
 import com.aresstack.spaceharvester.provingground.site.LoginDetection;
 import com.aresstack.spaceharvester.provingground.site.LoginFields;
+import com.aresstack.spaceharvester.provingground.site.PasswordChange;
+import com.aresstack.spaceharvester.provingground.site.PasswordRules;
 import com.aresstack.spaceharvester.provingground.site.Website;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -40,8 +42,13 @@ import static com.aresstack.spaceharvester.provingground.store.ProjectFile.strin
  *   "detection":{"pathPrefixes":["/login","/signin"],"statusCodes":[301,302,303,307,308],
  *     "otherServer":true},
  *   "adapter":{"kind":"FIELDS","fields":{"username":"input[name='username']", …}},
- *   "chatMayLogin":false,"recordingsToAi":false}]}
+ *   "chatMayLogin":false,"recordingsToAi":false,
+ *   "passwordChange":{"path":"/konto/passwort","currentField":"#alt","newField":"#neu","repeatField":"#wdh",
+ *     "submit":"button[type='submit']","confirmDelaySeconds":3,"rules":{"length":8,"allowed":"…",
+ *     "noMonthYear":true,"limitUserChars":true,"maxUserChars":3,"limitDigitRun":true,"maxDigitRun":3,
+ *     "differFromOld":true,"differFrom":3,"attempts":1000}}}]}
  * </pre>
+ * Without {@code passwordChange} (written before Auftrag 3b) nothing is entered and WD4J's rules apply.
  */
 public final class WebsiteLibrary {
 
@@ -255,7 +262,59 @@ public final class WebsiteLibrary {
         json.add("adapter", login);
         json.addProperty("chatMayLogin", website.chatMayLogin());
         json.addProperty("recordingsToAi", website.recordingsToAi());
+        json.add("passwordChange", json(website.passwordChange()));
         return json;
+    }
+
+    private static JsonObject json(PasswordChange change) {
+        JsonObject json = new JsonObject();
+        json.addProperty("path", change.path());
+        json.addProperty("currentField", change.currentField());
+        json.addProperty("newField", change.newField());
+        json.addProperty("repeatField", change.repeatField());
+        json.addProperty("submit", change.submit());
+        json.addProperty("confirmDelaySeconds", change.confirmDelaySeconds());
+        PasswordRules rules = change.rules();
+        JsonObject r = new JsonObject();
+        r.addProperty("length", rules.length());
+        r.addProperty("allowed", rules.allowed());
+        r.addProperty("noMonthYear", rules.noMonthYear());
+        r.addProperty("limitUserChars", rules.limitUserChars());
+        r.addProperty("maxUserChars", rules.maxUserChars());
+        r.addProperty("limitDigitRun", rules.limitDigitRun());
+        r.addProperty("maxDigitRun", rules.maxDigitRun());
+        r.addProperty("differFromOld", rules.differFromOld());
+        r.addProperty("differFrom", rules.differFrom());
+        r.addProperty("attempts", rules.attempts());
+        json.add("rules", r);
+        return json;
+    }
+
+    /** A password change as written; every missing value is WD4J's default. */
+    private static PasswordChange passwordChange(JsonObject json) {
+        if (!json.has("passwordChange") || !json.get("passwordChange").isJsonObject()) {
+            return PasswordChange.NONE;
+        }
+        JsonObject c = json.getAsJsonObject("passwordChange");
+        PasswordRules d = PasswordRules.DEFAULTS;
+        JsonObject r = c.has("rules") && c.get("rules").isJsonObject() ? c.getAsJsonObject("rules") : new JsonObject();
+        PasswordRules rules = new PasswordRules(integer(r, "length", d.length()),
+                r.has("allowed") ? string(r, "allowed") : d.allowed(), flag(r, "noMonthYear", d.noMonthYear()),
+                flag(r, "limitUserChars", d.limitUserChars()), integer(r, "maxUserChars", d.maxUserChars()),
+                flag(r, "limitDigitRun", d.limitDigitRun()), integer(r, "maxDigitRun", d.maxDigitRun()),
+                flag(r, "differFromOld", d.differFromOld()), integer(r, "differFrom", d.differFrom()),
+                integer(r, "attempts", d.attempts()));
+        return new PasswordChange(string(c, "path"), string(c, "currentField"), string(c, "newField"),
+                string(c, "repeatField"), string(c, "submit"), rules,
+                integer(c, "confirmDelaySeconds", PasswordChange.DEFAULT_CONFIRM_DELAY_SECONDS));
+    }
+
+    private static int integer(JsonObject json, String key, int fallback) {
+        return json.has(key) && !json.get(key).isJsonNull() ? json.get(key).getAsInt() : fallback;
+    }
+
+    private static boolean flag(JsonObject json, String key, boolean fallback) {
+        return json.has(key) && !json.get(key).isJsonNull() ? json.get(key).getAsBoolean() : fallback;
     }
 
     private static Website website(JsonObject json) {
@@ -290,7 +349,7 @@ public final class WebsiteLibrary {
                     string(a, "recordedIn"), string(a, "recordedCase"), string(a, "javaFile"));
         }
         return new Website(string(json, "id"), string(json, "name"), roles, string(json, "defaultRole"), detection,
-                adapter, bool(json, "chatMayLogin"), bool(json, "recordingsToAi"));
+                adapter, bool(json, "chatMayLogin"), bool(json, "recordingsToAi"), passwordChange(json));
     }
 
     private static boolean bool(JsonObject json, String key) {

@@ -51,6 +51,23 @@ public class KeePassRpcSecretProviderTest {
         assertTrue("Sitzung muss geschlossen werden", transport.closedSessions == 1);
     }
 
+    /** Passwortwechsel (3b): nur das Passwort, der Eintrag wird nicht über den verkürzten Entwurf ersetzt. */
+    @Test
+    public void changingThePasswordSetsOnlyThePassword() throws Exception {
+        store.save(KEY.toCharArray());
+        transport.entries.put("Obstladen/Kasse", new String[] {"kasse.login", "Birne.Kern"});
+        provider.changePassword("Obstladen/Kasse", "Qx7#Wv9+".toCharArray());
+        assertEquals("Qx7#Wv9+", transport.entries.get("Obstladen/Kasse")[1]);
+        assertEquals("kasse.login", transport.entries.get("Obstladen/Kasse")[0]);
+        assertEquals(0, transport.replacedEntries);
+        try {
+            provider.changePassword("Fehlt", "x".toCharArray());
+            fail("kein Eintrag");
+        } catch (SecretUnavailableException e) {
+            assertEquals(Reason.NOT_FOUND, e.reason());
+        }
+    }
+
     @Test
     public void entryTitleWithoutSchemeAndCaseInsensitiveScheme() {
         assertEquals("Wiki Prod", KeePassRpcSecretProvider.entryTitleOf(SecretRef.of("Wiki Prod")));
@@ -211,6 +228,7 @@ public class KeePassRpcSecretProviderTest {
         KeePassRpcException openFailure;
         KeePassRpcException lookupFailure;
         int closedSessions;
+        int replacedEntries;
         char[] lastPairedKey;
 
         @Override
@@ -242,6 +260,21 @@ public class KeePassRpcSecretProviderTest {
                     }
                     String[] entry = entries.get(title);
                     return entry == null ? null : new KeePassEntry(title, entry[0], entry[1].toCharArray());
+                }
+
+                @Override
+                public boolean setPassword(String title, String password) {
+                    String[] entry = entries.get(title);
+                    if (entry == null) {
+                        return false;
+                    }
+                    entry[1] = password;
+                    return true;
+                }
+
+                @Override
+                public void updateEntry(KeePassEntry entry, KeePassEntry existing) {
+                    replacedEntries++;
                 }
 
                 @Override

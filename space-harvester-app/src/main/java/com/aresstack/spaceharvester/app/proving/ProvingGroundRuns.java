@@ -21,6 +21,7 @@ import com.aresstack.spaceharvester.provingground.session.Placeholders;
 import com.aresstack.spaceharvester.provingground.session.SessionEntry;
 import com.aresstack.spaceharvester.provingground.session.SessionLog;
 import com.aresstack.spaceharvester.provingground.session.TestSession;
+import com.aresstack.spaceharvester.provingground.site.PasswordChange;
 import com.aresstack.spaceharvester.provingground.site.SiteLogin;
 
 import java.nio.file.Path;
@@ -408,6 +409,82 @@ public final class ProvingGroundRuns implements AutoCloseable {
             }
         });
         return handle;
+    }
+
+    /** Was der Passwortwechsel einer Rolle (Auftrag 3b) im Lauf-Thread fragt; beides blockiert bis zur Antwort. */
+    public interface PasswordAnswers {
+
+        /** Das neue Passwort, wenn die Wechselseite offen ist (Vorschlag nach den Regeln), oder null = abgebrochen. */
+        String newPassword(String userName, String oldPassword);
+
+        /** Abgeschickt: Der Browser bleibt offen, bis der Tester gesagt hat, ob die Webseite es angenommen hat. */
+        void submitted(String newPassword);
+    }
+
+    /**
+     * Wechselt das Passwort von {@code role} auf {@code website} (Auftrag 3b), nur auf Klick: sichtbarer Browser,
+     * Anmeldung über den Adapter der Webseite ({@code login}), dann der Ablauf aus WD4J ({@link PasswordChange#run}).
+     * Gespeichert wird hier nichts; {@code answers} bekommt das neue Passwort und entscheidet. {@code done} kommt nach
+     * dem Schließen des Browsers (true = abgeschickt), {@code failed} mit einem Grund ohne geheimen Wert.
+     */
+    public void changePassword(com.aresstack.spaceharvester.provingground.site.Website website, TestUser role,
+                               Supplier<Setup> setup, Supplier<Credentials> credentials,
+                               java.util.concurrent.Callable<SiteLogin> login, PasswordAnswers answers,
+                               Consumer<Boolean> done, Consumer<String> failed) {
+        if (busy) {
+            failed.accept("Es läuft schon ein Test oder eine Aufnahme");
+            return;
+        }
+        busy = true;
+        thread.execute(() -> {
+            // Passwörter, die eine Fehlermeldung von Playwright enthalten könnte: nie in die Meldung
+            List<String> secrets = new java.util.ArrayList<>();
+            try {
+                Setup current = setup.get();
+                SiteLogin siteLogin = login.call();
+                Credentials vault = credentials.get();
+                com.aresstack.spaceharvester.provingground.run.UserCredentials access = vault.of(role);
+                if (access == null) {
+                    throw new IllegalStateException("Die Rolle " + role.name() + " hat keinen KeePass-Eintrag");
+                }
+                TestProject project = new TestProject(website.name(), null, List.of(), List.of(role), role.name(),
+                        List.of(), website.id());
+                BrowserRuntime runtime = new BrowserRuntime(BrowserRuntimeConfig.of(BrowserChannel.of(current.channel()),
+                        current.executable(), current.dataDirectory(), current.browserStart()));
+                boolean submitted;
+                try (RunningBrowser browser = runtime.forTestRun(false, false)) {
+                    running.set(browser);
+                    BrowserContext context = browser.newTestContext();
+                    com.microsoft.playwright.Page page = new ProjectRunner().logIn(project, role, context, vault,
+                            RunOptions.defaults().withActionTimeout(current.actionTimeout()).withLogin(siteLogin));
+                    String oldPassword = access.password().get();
+                    secrets.add(oldPassword);
+                    String newPassword = website.passwordChange().run(page, access.address().get(), access.login(),
+                            oldPassword, (user, old) -> {
+                                String chosen = answers.newPassword(user, old);
+                                secrets.add(chosen);
+                                return chosen;
+                            });
+                    submitted = newPassword != null;
+                    if (submitted) {
+                        answers.submitted(newPassword);
+                    }
+                } finally {
+                    running.set(null);
+                }
+                done.accept(submitted);
+            } catch (Exception | LinkageError broken) {
+                String message = broken.getMessage() == null ? broken.getClass().getSimpleName() : broken.getMessage();
+                for (String secret : secrets) {
+                    if (secret != null && !secret.isEmpty()) {
+                        message = message.replace(secret, PasswordChange.HIDDEN);
+                    }
+                }
+                failed.accept(message);
+            } finally {
+                busy = false;
+            }
+        });
     }
 
     /** Bricht den laufenden Test ab (trennt seinen Browser); kehrt sofort zurück. */
