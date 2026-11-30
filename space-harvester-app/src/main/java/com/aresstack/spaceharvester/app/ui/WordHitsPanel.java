@@ -1,6 +1,5 @@
 package com.aresstack.spaceharvester.app.ui;
 
-import com.aresstack.enterpriseai.ui.comic.control.ComposerButton;
 import com.aresstack.spaceharvester.app.ui.content.WordSearch;
 import com.aresstack.spaceharvester.app.ui.controls.InfoPopup;
 
@@ -19,7 +18,7 @@ import java.util.function.Consumer;
 
 /**
  * Die Trefferliste der Wortsuche (Angelo 27.11.2026): statt Seiten die Wörter im Bereich der Suche mit Worttyp, Zahl der
- * Seiten und Fundstellen, darunter „Weitere laden“. Ein Klick auf ein Wort zeigt seine Seiten wie die Pillen im Reiter
+ * Seiten und Fundstellen, darunter lädt die Liste beim Scrollen endlos nach. Ein Klick auf ein Wort zeigt seine Seiten wie die Pillen im Reiter
  * „Begriffe“; ein Klick auf eine Seite öffnet sie. Nur auf dem EDT.
  */
 final class WordHitsPanel extends JPanel {
@@ -34,11 +33,13 @@ final class WordHitsPanel extends JPanel {
 
     final WordsModel model = new WordsModel();
     private final JTable table = Comic.table(new JTable(model));
-    private final ComposerButton more = Comic.button("Weitere laden", "Die nächsten Wörter derselben Suche laden");
+    private final javax.swing.JScrollPane scroll = Comic.scroll(table);
+    /** Ob weitere Wörter folgen und gerade keins geladen wird; die Liste lädt endlos nach (Angelo 30.11.2026). */
+    private boolean more;
     private final InfoPopup popup = new InfoPopup();
     /** Der drehende Kreis über der Liste, solange die ersten Wörter einer Suche geladen werden. */
     final com.aresstack.spaceharvester.app.ui.controls.BusyOverlay busy =
-            new com.aresstack.spaceharvester.app.ui.controls.BusyOverlay(Comic.scroll(table));
+            new com.aresstack.spaceharvester.app.ui.controls.BusyOverlay(scroll);
     static final String SEARCHING = "Wörter werden gesucht …";
     private final Consumer<WordSearch.Place> onOpen;
     /** Ob eine Vorschau offen ist und was eine Seite dort zeigt; ohne Vorschau öffnet ein Klick die Seite ganz. */
@@ -82,12 +83,14 @@ final class WordHitsPanel extends JPanel {
             table.getColumnModel().getColumn(column).setMaxWidth(digits * 2);
         }
         table.getColumnModel().getColumn(1).setPreferredWidth(digits);
-        more.addActionListener(e -> loadMore());
-        more.setVisible(false);
-        more.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
+        // Endloses Scrollen: Kommt das Ende der Liste in Sicht, folgen die nächsten Wörter.
+        com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.watch(scroll, () -> 4 * table.getRowHeight(), () -> {
+            if (scroll.isShowing()) {
+                scrolledToEnd();
+            }
+        });
         busy.setText(SEARCHING);
         add(busy, BorderLayout.CENTER);
-        add(more, BorderLayout.SOUTH);
     }
 
     /** Sucht die Wörter neu; die Liste beginnt leer. */
@@ -110,7 +113,7 @@ final class WordHitsPanel extends JPanel {
         pager = null;
         seen.clear();
         model.set(List.of());
-        more.setVisible(false);
+        more = false;
         popup.setVisible(false);
         busy.setBusy(false);
     }
@@ -121,7 +124,7 @@ final class WordHitsPanel extends JPanel {
             return;
         }
         int mine = request;
-        more.setEnabled(false);
+        more = false;
         runner.run(() -> {
             List<WordSearch.Word> next = current.next(WordSearch.step());
             return new Batch(next, current.hasMore());
@@ -137,16 +140,36 @@ final class WordHitsPanel extends JPanel {
                 }
             }
             model.set(rows);
-            more.setEnabled(true);
-            more.setVisible(batch.more());
+            more = batch.more();
             onStatus.accept(status(rows.size(), batch.more()));
+            // Steht das Ende der Liste schon in Sicht (wenige Wörter), folgen die nächsten gleich.
+            if (more) {
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    if (scroll.isShowing() && com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.near(scroll,
+                            4 * table.getRowHeight())) {
+                        scrolledToEnd();
+                    }
+                });
+            }
         }, failure -> {
             if (mine == request) {
                 busy.setBusy(false);
-                more.setEnabled(true);
+                more = true;
                 onProblem.accept(failure);
             }
         });
+    }
+
+    /** Lädt die nächsten Wörter, als wäre ans Ende gescrollt; paketweit für Tests. */
+    void scrolledToEnd() {
+        if (more) {
+            loadMore();
+        }
+    }
+
+    /** Für Tests: ob beim Scrollen ans Ende weitere Wörter folgen. */
+    boolean moreAvailable() {
+        return more;
     }
 
     private record Batch(List<WordSearch.Word> words, boolean more) {
