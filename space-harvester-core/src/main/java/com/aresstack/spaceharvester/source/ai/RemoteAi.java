@@ -40,6 +40,7 @@ import com.aresstack.spaceharvester.ai.AiProvider;
 import com.aresstack.spaceharvester.ai.AiServiceException;
 import com.aresstack.spaceharvester.ai.AiServiceSettings;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingProvider;
+import com.aresstack.spaceharvester.application.enrichment.embedding.ServiceRelease;
 import com.aresstack.spaceharvester.application.jobs.Foreground;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingUnavailableException;
 import com.aresstack.spaceharvester.application.enrichment.statements.StatementChat;
@@ -123,7 +124,7 @@ public final class RemoteAi {
             OpenAiCompatibleEmbeddingAdapter port = adapter(settings.embeddingModel(),
                     settings.embeddingDimensions(), form);
             return port::embed;
-        });
+        }, ServiceRelease::check);
         return new EmbeddingProvider() {
             @Override
             public String modelId() {

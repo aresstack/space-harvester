@@ -30,7 +30,10 @@ import java.util.function.BiFunction;
  *       Anfrage wie bisher; der Aufruf wird dann sofort einzeln wiederholt. Ein Netz- oder Dienstfehler entscheidet
  *       nichts: Der nächste Aufruf prüft erneut.</li>
  * </ul>
- * Suchanfragen gehen über einen eigenen Adapter außerhalb der Plätze und warten so nie hinter der Aufbereitung; die
+ * <b>Freigabe:</b> Unmittelbar bevor eine Anfrage hinausgeht, also nach dem Warten auf einen Platz oder auf die
+ * Prüfung der Form, fragt der Pool {@code beforeSend}; wirft es, geht nichts hinaus (ADR 0015: eine vor dem Entzug der
+ * Freigabe eingereihte Berechnung schickt danach nichts mehr an den Dienst).
+ * <p>Suchanfragen gehen über einen eigenen Adapter außerhalb der Plätze und warten so nie hinter der Aufbereitung; die
  * offene Ansicht behält ihren Vorrang über {@code Foreground} beim Aufrufer.
  */
 final class EmbeddingPool {
@@ -48,6 +51,7 @@ final class EmbeddingPool {
     private final Port[] singles;
     private final Port[] arrays;
     private final BlockingQueue<Integer> free;
+    private final Runnable beforeSend;
     private final Object probing = new Object();
     private volatile Mode mode = Mode.UNKNOWN;
 
@@ -57,6 +61,12 @@ final class EmbeddingPool {
     }
 
     EmbeddingPool(int parallel, BiFunction<EmbeddingInputMode, Integer, Port> ports) {
+        this(parallel, ports, () -> { });
+    }
+
+    /** Wie oben; {@code beforeSend} läuft unmittelbar vor jeder Anfrage und verhindert sie, wenn es wirft. */
+    EmbeddingPool(int parallel, BiFunction<EmbeddingInputMode, Integer, Port> ports, Runnable beforeSend) {
+        this.beforeSend = Objects.requireNonNull(beforeSend, "beforeSend");
         if (parallel < 1) {
             throw new IllegalArgumentException("parallel muss mindestens 1 sein");
         }
@@ -88,10 +98,12 @@ final class EmbeddingPool {
                 synchronized (probing) {
                     now = mode;
                     if (now == Mode.UNKNOWN) {
+                        beforeSend.run();
                         return probe(slot, texts);
                     }
                 }
             }
+            beforeSend.run();
             return port(now == Mode.ARRAY ? EmbeddingInputMode.ARRAY_UNVERIFIED : EmbeddingInputMode.SINGLE_STRING,
                     slot).embed(texts);
         } finally {
