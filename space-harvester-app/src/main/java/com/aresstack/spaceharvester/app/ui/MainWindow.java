@@ -837,6 +837,8 @@ public final class MainWindow implements AppContext.Navigator {
         // Command Deck: anderer Reiter, anderer Hinweis und andere Vorschläge im Chat.
         if (commandDeck != null) {
             commandDeck.onAreaChanged(chatSidebar.chat()::toolScopeChanged);
+            // Die Pille „aktuelle Seite“ folgt der offenen Datei (Angelo 01.12.2026).
+            commandDeck.onShownEditor(chatSidebar.chat()::toolScopeChanged);
         }
         // Ein Quellen-Link soll die Seite zeigen: die große Ansicht wird wieder zur Leiste.
         chatSidebar.chat().onSourceOpened(() -> {
