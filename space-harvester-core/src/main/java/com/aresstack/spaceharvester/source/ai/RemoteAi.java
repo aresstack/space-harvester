@@ -120,7 +120,9 @@ public final class RemoteAi {
         String modelId = settings.embeddingModel() + "@"
                 + ChatNavigationLabeler.fingerprint(String.valueOf(settings.baseUrl()));
         int dimensions = settings.embeddingDimensions();
-        EmbeddingPool pool = new EmbeddingPool(settings.parallel(), (form, slot) -> {
+        // Angelo 01.12.2026: zu lange Texte (HTTP 400 context_length_exceeded) teilen statt scheitern.
+        ContextFit fit = new ContextFit();
+        EmbeddingPool pool = new EmbeddingPool(settings.parallel(), settings.embeddingBatch(), (form, slot) -> {
             OpenAiCompatibleEmbeddingAdapter port = adapter(settings.embeddingModel(),
                     settings.embeddingDimensions(), form);
             return port::embed;
@@ -140,12 +142,12 @@ public final class RemoteAi {
             public List<float[]> embed(List<String> texts) {
                 // Angelo 30.11.2026: Aufbereitung gebündelt und so breit wie ai.parallel (EmbeddingPool); Suchanfragen
                 // bleiben auf ihrem eigenen Adapter und warten nie dahinter.
-                return vectors(() -> pool.embed(texts));
+                return fit.embed(texts, part -> vectors(() -> pool.embed(part)));
             }
 
             @Override
             public List<float[]> embedQueries(List<String> texts) {
-                return vectors(() -> adapter.embedQueries(texts));
+                return fit.embed(texts, part -> vectors(() -> adapter.embedQueries(part)));
             }
         };
     }
@@ -1165,13 +1167,13 @@ public final class RemoteAi {
         return adapter(model, dimension, com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode.SINGLE_STRING);
     }
 
-    /** Wie {@link #adapter(String, int)}, mit {@code form}; gebündelt bis {@link EmbeddingPool#BATCH} Texte. */
+    /** Wie {@link #adapter(String, int)}, mit {@code form}; gebündelt bis {@code ai.embedding-batch} Texte. */
     private OpenAiCompatibleEmbeddingAdapter adapter(String model, int dimension,
                                                      com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode form) {
         OpenAiCompatibleEmbeddingConfiguration.Builder config = OpenAiCompatibleEmbeddingConfiguration
                 .builder(settings.apiBaseUrl().toString(), model, dimension)
                 .inputMode(form)
-                .maxBatchSize(EmbeddingPool.BATCH)
+                .maxBatchSize(settings.embeddingBatch())
                 .routes(routes)
                 .userAgent(userAgent)
                 .connectTimeoutMillis(timeoutMillis())

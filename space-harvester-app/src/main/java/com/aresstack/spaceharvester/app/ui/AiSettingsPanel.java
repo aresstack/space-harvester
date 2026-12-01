@@ -112,6 +112,15 @@ final class AiSettingsPanel {
             + "(Bildbeschreibungen, „In PPTX umwandeln“); bei Ollama höchstens OLLAMA_NUM_PARALLEL; leer: "
             + com.aresstack.spaceharvester.ai.AiServiceSettings.DEFAULT_PARALLEL;
     /**
+     * Texte je Embedding-Anfrage der Aufbereitung ({@code embedding-batch}, Angelo 01.12.2026: global wie „Gleichzeitige
+     * Anfragen“, nicht an den Chat gebunden); leer: Standard des Core.
+     */
+    final JTextField embeddingBatch = Comic.field(4);
+    static final String EMBEDDING_BATCH_LABEL = "Texte je Embedding-Anfrage";
+    static final String EMBEDDING_BATCH_HINT = "So viele Texte gehen in eine Embedding-Anfrage der Aufbereitung, "
+            + "wenn der Dienst Listen annimmt; leer: "
+            + com.aresstack.spaceharvester.ai.AiServiceSettings.DEFAULT_EMBEDDING_BATCH;
+    /**
      * Nachdenken je Modell (Angelo 20.11. und 22.11.2026) in derselben Zeile wie Modell und Tokenlänge: Das Text-Modell
      * ({@code step-thinking}) denkt standardmäßig nicht, die übrigen folgen ihm, solange nichts anderes gewählt ist.
      * Die Stufe geht bei jeder Anfrage mit, außer ein Aufruf legt das Nachdenken aus gutem Grund selbst fest.
@@ -679,6 +688,7 @@ final class AiSettingsPanel {
                 new HelpButton(Dialogs.CLOSE_SIZE, TIMEOUTS_LABEL, TIMEOUTS_HELP)), null);
         modelRows.add(RETRIES_LABEL, retries, RETRIES_HINT);
         modelRows.add(PARALLEL_LABEL, parallel, PARALLEL_HINT);
+        modelRows.add(EMBEDDING_BATCH_LABEL, embeddingBatch, EMBEDDING_BATCH_HINT);
         {
             modelRows.add("Rerank-Modell", Comic.fieldWithButton(rerankModel, pickRerank),
                     "Cross-Encoder des Dienstes (/rerank); ordnet die Treffer aus dem Cache neu, leer: Reihenfolge "
@@ -844,6 +854,7 @@ final class AiSettingsPanel {
         loadTimeout.setText(current.loadTimeout() == null ? "" : current.loadTimeout());
         retries.setText(current.retries() == null ? "" : current.retries());
         parallel.setText(current.parallel() == null ? "" : current.parallel());
+        embeddingBatch.setText(current.embeddingBatch() == null ? "" : current.embeddingBatch());
         stepThinking.showStored(current.thinking());
         visionThinking.showStored(current.visionLevel());
         imageThinking.showStored(current.imageLevel());
@@ -1201,7 +1212,8 @@ final class AiSettingsPanel {
                         own(summaryTimeout, AiServiceSettings.Timeouts.DEFAULT_SUMMARY),
                         own(labelTimeout, AiServiceSettings.Timeouts.DEFAULT_LABEL),
                         own(expansionTimeout, AiServiceSettings.Timeouts.DEFAULT_EXPANSION)),
-                new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()));
+                new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()),
+                embeddingBatch.getText());
     }
 
     /** Die Frist eines Felds; die Vorgabe oder 0 heißt nichts eingestellt ({@code null}), dann gilt die des Core. */
