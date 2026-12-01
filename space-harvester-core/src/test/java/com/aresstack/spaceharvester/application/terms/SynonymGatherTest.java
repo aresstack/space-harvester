@@ -50,6 +50,8 @@ class SynonymGatherTest {
     private final Map<PageKey, String> texts = new HashMap<>();
     private final int[] read = {0};
     private SynonymCandidates candidates;
+    /** Läuft einmal nach dem ersten Schlüssel eines Durchgangs, etwa ein paralleler Lauf. */
+    private Runnable midway;
 
     @BeforeEach
     void setUp() {
@@ -78,7 +80,14 @@ class SynonymGatherTest {
 
             @Override
             public void eachKey(Filter filter, Consumer<TermKey> consumer) {
-                store.eachKey(filter, consumer);
+                store.eachKey(filter, key -> {
+                    consumer.accept(key);
+                    Runnable once = midway;
+                    midway = null;
+                    if (once != null) {
+                        once.run();
+                    }
+                });
             }
 
             @Override
@@ -216,5 +225,20 @@ class SynonymGatherTest {
         assertThat(pages(spelling().fromContext())).containsExactly("p01", "p03", "p05", "p06");
         assertThat(pages(spelling().fromContext())).as("aus dem gemerkten Stand").containsExactly("p01", "p03",
                 "p05", "p06");
+    }
+
+    /** Füllt ein paralleler Lauf den gemerkten Stand mitten im Durchgang, zählt keine Seite doppelt. */
+    @Test
+    void aParallelRunFillingTheKnownPagesMidwayCountsNoPageTwice() {
+        for (int number = 1; number <= PAGES; number++) {
+            page(number, "");
+        }
+        midway = () -> candidates.collect(SynonymScope.space("wiki", "DEV"), SynonymBudget.DEFAULT, null);
+
+        SynonymCandidate overlapped = spelling();
+        SynonymCandidate alone = spelling();
+
+        assertThat(overlapped).isEqualTo(alone);
+        assertThat(pages(overlapped.fromContext())).containsExactly("p01", "p03", "p04", "p05");
     }
 }

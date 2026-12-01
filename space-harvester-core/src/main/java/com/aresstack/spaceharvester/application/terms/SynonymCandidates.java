@@ -448,6 +448,7 @@ public class SynonymCandidates {
             GATHERED_KINDS.forEach(kind -> kinds.put(kind, new HashMap<>()));
             Set<PageKey> seen = new HashSet<>();
             Set<PageKey> unknown = new HashSet<>();
+            Map<PageKey, Optional<PageEntries>> known = new HashMap<>();
             int[] read = {0};
             checkpoint();
             index.eachKey(new TermIndex.Filter(sourceIds, null, null, null, processorVersion), key -> {
@@ -462,9 +463,18 @@ public class SynonymCandidates {
                 if (!current.test(key)) {
                     return;
                 }
-                PageEntries entries = pageEntries.get(key.page());
-                if (entries == null || !entries.inputSha256().equals(key.inputSha256())) {
+                if (unknown.contains(key.page())) {
+                    return;
+                }
+                // Je Seite einmal je Lauf am ersten Schlüssel entschieden: Ein paralleler Lauf kann den gemerkten
+                // Stand unterdessen füllen, und eine Seite zählt nie teils über Schlüssel, teils über ihre Einträge.
+                PageEntries entries = known.computeIfAbsent(key.page(), page -> Optional.ofNullable(
+                        pageEntries.get(page)).filter(held -> held.inputSha256().equals(key.inputSha256())))
+                        .orElse(null);
+                if (entries == null) {
                     unknown.add(key.page());
+                } else if (!entries.inputSha256().equals(key.inputSha256())) {
+                    return;
                 } else if (!entries.empty().contains(key.groupKey())) {
                     // Das Schlüsselverzeichnis kommt in Schlüsselreihenfolge.
                     kind.computeIfAbsent(key.normalized(), normalized -> new Gathered())
