@@ -15,6 +15,7 @@ import com.aresstack.spaceharvester.provingground.store.TestCaseFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +30,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProvingGroundEditorsTest {
 
     @TempDir
+    Path temp;
+    /** Der Ordner des Testprojekts, allein im Ordner der Testprojekte (die Projekte daneben gehören zum Baum). */
     Path directory;
+
+    @org.junit.jupiter.api.BeforeEach
+    void projectFolder() throws java.io.IOException {
+        directory = Files.createDirectories(temp.resolve("projekt"));
+    }
 
     @Test
     void scopeRowsRoundTripAndDropEmptyRowsAndChecksOfBeforeHooks() {

@@ -77,6 +77,7 @@ public final class CucumberExport {
         List<String> notExported = new ArrayList<>();
         Set<String> played = new LinkedHashSet<>();
         List<String> users = new ArrayList<>();
+        Set<String> userFiles = new LinkedHashSet<>();
         for (TestSuite suite : project.suites()) {
             for (TestCaseEntry entry : suite.cases()) {
                 if (!entry.gherkin()) {
@@ -90,7 +91,8 @@ public final class CucumberExport {
                 }
                 // each feature keeps the user of its test case (the package picks it by the scenario's file)
                 String own = entry.user() != null && !entry.user().isBlank() ? entry.user() : project.defaultUser();
-                if (own != null && !own.isBlank()) {
+                // a suite's feature holds several test cases (Angelo 01.12.2026): the file keeps the first one's user
+                if (own != null && !own.isBlank() && userFiles.add(entry.featureFile())) {
                     users.add(TestStep.javaString(entry.featureFile()));
                     users.add(TestStep.javaString(own));
                 }

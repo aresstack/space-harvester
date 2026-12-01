@@ -123,6 +123,47 @@ public final class ProjectFile {
         return suiteId + "/" + caseId + ".feature";
     }
 
+    /**
+     * The Gherkin file of a suite, {@code <suite>/<suite>.feature}; when a test case already has that file, a free name
+     * {@code <suite>/<suite>-2.feature} ... among {@code taken} and the files in {@code directory}.
+     */
+    public static String defaultSuiteFeature(Path directory, String suiteId, java.util.Collection<String> taken) {
+        String file = suiteId + "/" + suiteId + ".feature";
+        for (int n = 2; taken.contains(file) || directory != null && Files.exists(directory.resolve(file)); n++) {
+            file = suiteId + "/" + suiteId + "-" + n + ".feature";
+        }
+        return file;
+    }
+
+    /** Reads a text file of the project ({@code relative} to the project directory, never outside it). */
+    public static String readText(Path directory, String relative) throws IOException {
+        return Files.readString(inside(directory, relative, relative), StandardCharsets.UTF_8);
+    }
+
+    /** Writes a text file of the project (its folder is created when missing). */
+    public static void writeText(Path directory, String relative, String text) throws IOException {
+        Path file = inside(directory, relative, relative);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+    }
+
+    /** Deletes a file of the project if it is there. */
+    public static void deleteFile(Path directory, String relative) throws IOException {
+        Files.deleteIfExists(inside(directory, relative, relative));
+    }
+
+    /** The simple names of the project's step classes ({@link #STEPS_FOLDER}), sorted; none if the folder is missing. */
+    public static List<String> stepNames(Path directory) throws IOException {
+        Path folder = directory.resolve(STEPS_FOLDER);
+        if (!Files.isDirectory(folder)) {
+            return List.of();
+        }
+        try (var files = Files.list(folder)) {
+            return files.map(each -> each.getFileName().toString()).filter(name -> name.endsWith(".java"))
+                    .map(name -> name.substring(0, name.length() - ".java".length())).sorted().toList();
+        }
+    }
+
     /** The folder of the project's Gherkin steps (Java step definitions of cucumber-java, package {@code schritte}). */
     public static final String STEPS_FOLDER = "schritte";
 
@@ -266,6 +307,7 @@ public final class ProjectFile {
             entry.addProperty("id", suite.id());
             entry.addProperty("name", suite.name());
             putIfNotEmpty(entry, "description", suite.description());
+            putIfNotEmpty(entry, "featureFile", suite.featureFile());
             putScope(entry, suite.scope());
             putList(entry, "preconditions", suite.preconditions());
             JsonArray cases = new JsonArray();
@@ -381,7 +423,8 @@ public final class ProjectFile {
                 cases.add(testCase(testCase));
             }
             suites.add(new TestSuite(string(suite, "id"), string(suite, "name"), scope(suite),
-                    strings(suite, "preconditions"), cases, string(suite, "description")));
+                    strings(suite, "preconditions"), cases, string(suite, "description"),
+                    string(suite, "featureFile")));
         }
         return new TestProject(string(json, "name"), scope(json), strings(json, "preconditions"), users,
                 string(json, "defaultUser"), suites, string(json, "website"));

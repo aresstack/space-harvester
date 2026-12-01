@@ -397,6 +397,172 @@ public class NavigationTree extends JTree implements FindBar.Own {
         }
     }
 
+    // ------------------------------------------------------------------ Umbenennen
+
+    /** Doppelklickzeit, wenn das System keine meldet (Vorgabe von Windows). */
+    private static final int DEFAULT_DOUBLE_CLICK_MILLIS = 500;
+    /** Welche Knoten umbenennbar sind; {@code null} = der Baum benennt nicht um. */
+    private Predicate<Object> renamable;
+    private RenameEditor renameEditor;
+    /** Zeile, deren Name beim Drücken schon allein gewählt war: Ein Klick darauf benennt nach kurzer Pause um. */
+    private TreePath armed;
+    private javax.swing.Timer renameDelay;
+
+    /**
+     * Umbenennen direkt im Baum, wie im Explorer (herausgelöst aus {@link FolderTree}, Angelo 30.11.2026 und
+     * 01.12.2026: in jedem Baum gleich): F2, ein einfacher Klick auf den schon allein gewählten Namen nach der
+     * Doppelklickzeit, und {@link #rename} für Kontextmenüs. {@code which} bekommt den Knoten des Baums und sagt, ob er
+     * umbenennbar ist. Der neue Name geht, wie in Swing üblich, an {@code TreeModel.valueForPathChanged}.
+     */
+    public NavigationTree renaming(Predicate<Object> which) {
+        renamable = Objects.requireNonNull(which, "which");
+        if (renameEditor == null) {
+            renameEditor = new RenameEditor();
+            setCellEditor(renameEditor);
+            setEditable(true);
+            setInvokesStopCellEditing(true);
+            renameDelay = new javax.swing.Timer(doubleClickInterval(), e -> renameArmed());
+            renameDelay.setRepeats(false);
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "navigation-tree-rename");
+            getActionMap().put("navigation-tree-rename", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    rename(getSelectionPath(), null);
+                }
+            });
+        }
+        return this;
+    }
+
+    /** Ob der Knoten am Ende von {@code path} umbenannt werden kann. */
+    public boolean renamable(TreePath path) {
+        return renamable != null && path != null && renamable.test(path.getLastPathComponent());
+    }
+
+    /**
+     * Startet das Umbenennen von {@code path}, wenn er umbenennbar ist; mit {@code text} statt des Namens im Feld
+     * ({@code null} = der Name). Der Text ist ganz markiert, Tippen ersetzt ihn.
+     */
+    public void rename(TreePath path, String text) {
+        if (!renamable(path)) {
+            return;
+        }
+        if (!isPathSelected(path) || getSelectionCount() != 1) {
+            setSelectionPath(path); // das Feld prüft die Auswahl
+        }
+        scrollPathToVisible(path);
+        startEditingAtPath(path);
+        if (isEditing()) {
+            renameField().ifPresent(field -> {
+                if (text != null) {
+                    field.setText(text);
+                }
+                field.selectAll();
+                field.requestFocusInWindow();
+            });
+        }
+    }
+
+    /** Das Eingabefeld des Umbenennens, solange es eins gibt. */
+    public java.util.Optional<javax.swing.text.JTextComponent> renameField() {
+        return renameEditor == null ? java.util.Optional.empty() : renameEditor.field();
+    }
+
+    /**
+     * Wie im Explorer: Ein einfacher Klick auf den Namen, der schon allein gewählt ist, startet nach der
+     * Doppelklickzeit das Umbenennen; ein zweiter Klick (Doppelklick), Ziehen oder ein anderer Klick bricht ab.
+     * Geprüft vor allen anderen Mauszuhörern, denn die Auswahl ändert sich schon beim Drücken.
+     */
+    @Override
+    protected void processMouseEvent(MouseEvent event) {
+        if (renamable != null) {
+            switch (event.getID()) {
+                case MouseEvent.MOUSE_PRESSED -> renamePressed(event);
+                case MouseEvent.MOUSE_CLICKED -> renameClicked(event);
+                default -> {
+                }
+            }
+        }
+        super.processMouseEvent(event);
+    }
+
+    @Override
+    protected void processMouseMotionEvent(MouseEvent event) {
+        if (renamable != null && event.getID() == MouseEvent.MOUSE_DRAGGED) {
+            armed = null;
+            renameDelay.stop();
+        }
+        super.processMouseMotionEvent(event);
+    }
+
+    /** Drücken: merkt die Zeile, wenn sie schon allein gewählt war (auch für Tests ohne Bildschirm). */
+    void renamePressed(MouseEvent event) {
+        if (renamable == null) {
+            return;
+        }
+        renameDelay.stop();
+        TreePath path = getPathForLocation(event.getX(), event.getY());
+        boolean plain = SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 1
+                && !event.isControlDown() && !event.isShiftDown() && !event.isMetaDown();
+        armed = plain && path != null && !isEditing() && getSelectionCount() == 1
+                && isPathSelected(path) && renamable(path) ? path : null;
+    }
+
+    /** Klick: auf der gemerkten Zeile startet das verzögerte Umbenennen. */
+    void renameClicked(MouseEvent event) {
+        if (renamable == null) {
+            return;
+        }
+        TreePath path = getPathForLocation(event.getX(), event.getY());
+        if (armed != null && event.getClickCount() == 1 && armed.equals(path)) {
+            renameDelay.restart();
+        } else {
+            armed = null;
+        }
+    }
+
+    private void renameArmed() {
+        TreePath path = armed;
+        armed = null;
+        if (path != null && !isEditing() && getSelectionCount() == 1 && isPathSelected(path)
+                && !typingElsewhere()) {
+            rename(path, null);
+        }
+    }
+
+    /** Ob der Nutzer inzwischen in ein Eingabefeld außerhalb des Baums gewechselt ist (dann nicht umbenennen). */
+    private boolean typingElsewhere() {
+        Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        return owner instanceof javax.swing.text.JTextComponent text && text.isEditable()
+                && !SwingUtilities.isDescendingFrom(owner, this);
+    }
+
+    /** Doppelklickzeit des Systems; ohne Angabe die übliche Vorgabe von Windows. */
+    private static int doubleClickInterval() {
+        Object value = java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.multiClickInterval");
+        return value instanceof Integer millis && millis > 0 ? millis : DEFAULT_DOUBLE_CLICK_MILLIS;
+    }
+
+    /** Das Umbenennen-Feld im Baum; startet nur ohne Ereignis (F2, Menü, Klick auf den gewählten Namen). */
+    private final class RenameEditor extends javax.swing.tree.DefaultTreeCellEditor {
+        RenameEditor() {
+            super(NavigationTree.this, new javax.swing.tree.DefaultTreeCellRenderer());
+        }
+
+        @Override
+        public boolean isCellEditable(java.util.EventObject event) {
+            // Nie direkt per Mausereignis: Der Klick wählt bzw. öffnet; den Klick auf den schon gewählten Namen
+            // übersetzt der Baum selbst verzögert (ein Doppelklick klappt dann nur).
+            return event == null && renamable(getSelectionPath()) && super.isCellEditable(null);
+        }
+
+        java.util.Optional<javax.swing.text.JTextComponent> field() {
+            return realEditor instanceof javax.swing.DefaultCellEditor cell
+                    && cell.getComponent() instanceof javax.swing.text.JTextComponent text
+                    ? java.util.Optional.of(text) : java.util.Optional.empty();
+        }
+    }
+
     // ------------------------------------------------------------------ Lupe
 
     /** Ob die Lupe diesen Knoten markiert. */
