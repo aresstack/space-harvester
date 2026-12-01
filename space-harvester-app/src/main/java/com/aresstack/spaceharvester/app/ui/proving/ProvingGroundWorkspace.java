@@ -1563,6 +1563,9 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     /** Macht das Projekt im Ordner {@code base} zum gezeigten (Wahl im Baum). */
     private void activate(Path base) {
+        if (directory != null && project != null) {
+            projects.put(directory, project); // Änderungen des bisherigen Projekts bleiben beim Zurückwechseln
+        }
         TestProject chosen = projects.get(base);
         directory = base;
         project = chosen;
@@ -2025,6 +2028,10 @@ public final class ProvingGroundWorkspace extends JPanel {
         if (showing) {
             gherkin.saveAll();
         }
+        if (scenarioTaken(location, name, null)) {
+            status.show(new StatusNote(scenarioTakenNote(name), StatusNote.Tone.WARNING, null, null));
+            return;
+        }
         String edited = showing ? gherkin.featureText() : null;
         TestCaseEntry entry = newCase(suite, name).withFeatureFile(location);
         TestProject changed = project.withSuite(suite.withFeatureFile(location).withCase(entry));
@@ -2182,6 +2189,17 @@ public final class ProvingGroundWorkspace extends JPanel {
         }
         if (node != null && node.suite() != null && only.isEmpty()) {
             status.show(StatusNote.plain("Diese Suite hat keine Testfälle"));
+            return;
+        }
+        if (gherkin.shown()) {
+            // die Feature-Datei der Suite (und ihre Schritte) steht vor dem Lauf auf der Platte
+            startGherkin(only);
+            return;
+        }
+        if (stepCode.shown() && stepCode.dirty()) {
+            stepCode.save();
+            // nach dem Speichern in derselben Warteschlange starten: der Lauf liest die Schritt-Datei dort
+            io.execute(() -> SwingUtilities.invokeLater(() -> start(only, null)));
             return;
         }
         start(only, null);
@@ -2529,6 +2547,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         }
         TestProject changed = change.apply(project);
         project = changed;
+        projects.put(directory, changed);
         if (shownSuite != null) {
             shownSuite = changed.suite(shownSuite.id());
             if (shownEntry != null && shownSuite != null) {
@@ -2631,6 +2650,11 @@ public final class ProvingGroundWorkspace extends JPanel {
                 if (entry == null) {
                     return;
                 }
+                if (entry.gherkin() && scenarioTaken(entry.featureFile(), name, entry.id())) {
+                    status.show(new StatusNote(scenarioTakenNote(name), StatusNote.Tone.WARNING, null, null));
+                    refreshTree();
+                    return;
+                }
                 editSuite(suite.id(), each -> each.withCase(entry.withName(name)));
                 if (entry.gherkin()) {
                     String old = entry.name();
@@ -2644,6 +2668,21 @@ public final class ProvingGroundWorkspace extends JPanel {
             default -> {
             }
         }
+    }
+
+    /**
+     * Ob in der Feature-Datei {@code location} schon ein anderer Testfall so heißt: Testfälle finden ihr Szenario über
+     * den Namen, zwei gleiche träfen beide das erste.
+     */
+    private boolean scenarioTaken(String location, String name, String exceptId) {
+        String wanted = name.replace('\n', ' ').strip();
+        return project.suites().stream().flatMap(each -> each.cases().stream())
+                .anyMatch(other -> other.gherkin() && location.equals(other.featureFile())
+                        && !other.id().equals(exceptId) && other.name().replace('\n', ' ').strip().equals(wanted));
+    }
+
+    private static String scenarioTakenNote(String name) {
+        return "In dieser Suite gibt es schon ein Szenario „" + name.strip() + "“";
     }
 
     /** Ändert eine Feature-Datei auf der Platte; zeigt der Editor sie, wird erst sein Text gespeichert. */
@@ -2853,22 +2892,32 @@ public final class ProvingGroundWorkspace extends JPanel {
                 refreshTree();
                 select(suite.id(), null);
             }
-            case STEP -> io.execute(() -> {
-                try {
-                    Files.deleteIfExists(ProjectFile.stepFile(base, node.step()));
-                    SwingUtilities.invokeLater(() -> {
-                        refreshTree();
-                        select(node.suite().id(), null);
-                        status.show(StatusNote.plain("Schritt-Datei gelöscht: " + node.label()));
-                    });
-                } catch (IOException broken) {
-                    SwingUtilities.invokeLater(() -> status.show(new StatusNote("Löschen fehlgeschlagen: "
-                            + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+            case STEP -> {
+                if ((ProjectFile.STEPS_FOLDER + "/" + node.step() + ".java").equals(stepCode.shownLocation())) {
+                    // nicht mehr speichern: sonst schriebe das Neuaufbauen des Baums die gelöschte Datei wieder
+                    stepCode.clear();
                 }
-            });
+                deleteStep(base, node);
+            }
             default -> {
             }
         }
+    }
+
+    private void deleteStep(Path base, Node node) {
+        io.execute(() -> {
+            try {
+                Files.deleteIfExists(ProjectFile.stepFile(base, node.step()));
+                SwingUtilities.invokeLater(() -> {
+                    refreshTree();
+                    select(node.suite().id(), null);
+                    status.show(StatusNote.plain("Schritt-Datei gelöscht: " + node.label()));
+                });
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Löschen fehlgeschlagen: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+            }
+        });
     }
 
     /** Ob die Feature-Datei des Gherkin-Testfalls auch die der Suite oder eines anderen Testfalls ist. */

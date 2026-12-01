@@ -77,4 +77,15 @@ class FeatureTextTest {
         assertEquals(file, ProjectFile.read(directory).suite("konto").featureFile());
         assertEquals("Neu", ProjectFile.read(directory).suite("konto").withName("Neu").name());
     }
+
+    @Test
+    void keywordsInsideDocStringsAreText() {
+        String text = String.join("\n", "Funktionalität: Notizen", "", "  Szenario: Eins",
+                "    Wenn ich schreibe", "      \"\"\"", "      Szenario: kein Szenario", "      \"\"\"",
+                "    Dann steht es da", "", "  Szenario: Zwei", "    Dann gut", "");
+        assertEquals(List.of("Eins", "Zwei"), FeatureText.scenarios(text));
+        assertEquals(-1, FeatureText.scenarioLine(text, "kein Szenario"));
+        assertEquals(String.join("\n", "Funktionalität: Notizen", "", "  Szenario: Zwei", "    Dann gut", ""),
+                FeatureText.removeScenario(text, "Eins"));
+    }
 }

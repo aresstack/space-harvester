@@ -152,6 +152,36 @@ class ProvingGroundTreeTest {
         await(() -> !readQuietly(project.resolve("konto/konto.feature")).contains("Szenario"));
     }
 
+    @Test
+    void aSuiteRefusesASecondScenarioOfTheSameName() throws Exception {
+        Path project = temp.resolve("projekt");
+        ProjectFile.write(TestProject.of("Fachverfahren", List.of()), project);
+        ProvingGroundWorkspace workspace = workspace(project);
+        NavigationTree tree = tree(workspace);
+        SwingUtilities.invokeAndWait(() -> workspace.createSuite("Konto"));
+        await(() -> labels(tree).equals(List.of("Fachverfahren", "Konto", ProvingGroundWorkspace.GLUE)));
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(1));
+        SwingUtilities.invokeAndWait(() -> workspace.createGherkinCase("Einloggen"));
+        workspace.flush();
+        await(() -> labels(tree).contains("Einloggen"));
+
+        // Testfälle finden ihr Szenario über den Namen: ein zweites „Einloggen“ träfe das erste
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(1));
+        SwingUtilities.invokeAndWait(() -> workspace.createGherkinCase(" Einloggen "));
+        workspace.flush();
+        assertThat(ProjectFile.read(project).suite("konto").cases()).hasSize(1);
+        assertThat(Files.readString(project.resolve("konto/konto.feature")).split("Szenario:", -1)).hasSize(2);
+
+        SwingUtilities.invokeAndWait(() -> workspace.createGherkinCase("Ausloggen"));
+        workspace.flush();
+        await(() -> labels(tree).contains("Ausloggen"));
+        int row = labels(tree).indexOf("Ausloggen");
+        SwingUtilities.invokeAndWait(() -> workspace.rename(node(tree, row), "Einloggen"));
+        workspace.flush();
+        assertThat(ProjectFile.read(project).suite("konto").cases()).extracting(TestCaseEntry::name)
+                .containsExactlyInAnyOrder("Einloggen", "Ausloggen");
+    }
+
     private ProvingGroundWorkspace workspace(Path project) throws Exception {
         AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> temp)));

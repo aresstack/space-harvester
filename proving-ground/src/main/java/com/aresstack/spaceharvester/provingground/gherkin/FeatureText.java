@@ -24,8 +24,10 @@ public final class FeatureText {
     /** The names of the scenarios in order. */
     public static List<String> scenarios(String text) {
         List<String> names = new ArrayList<>();
-        for (String line : lines(text)) {
-            String name = after(line, SCENARIO);
+        List<String> lines = lines(text);
+        boolean[] payload = docStrings(lines);
+        for (int i = 0; i < lines.size(); i++) {
+            String name = payload[i] ? null : after(lines.get(i), SCENARIO);
             if (name != null) {
                 names.add(name);
             }
@@ -37,8 +39,9 @@ public final class FeatureText {
     public static int scenarioLine(String text, String name) {
         List<String> lines = lines(text);
         String wanted = FeatureTemplate.title(name);
+        boolean[] payload = docStrings(lines);
         for (int i = 0; i < lines.size(); i++) {
-            if (wanted.equals(after(lines.get(i), SCENARIO))) {
+            if (!payload[i] && wanted.equals(after(lines.get(i), SCENARIO))) {
                 return i + 1;
             }
         }
@@ -63,8 +66,9 @@ public final class FeatureText {
     /** {@code text} with the feature named {@code name}; unchanged when it has no feature line. */
     public static String renameFeature(String text, String name) {
         List<String> lines = lines(text);
+        boolean[] payload = docStrings(lines);
         for (int i = 0; i < lines.size(); i++) {
-            if (after(lines.get(i), FEATURE) != null) {
+            if (!payload[i] && after(lines.get(i), FEATURE) != null) {
                 return retitle(text, i, FEATURE, name);
             }
         }
@@ -85,9 +89,10 @@ public final class FeatureText {
         while (start > 0 && tag(lines.get(start - 1))) {
             start--;
         }
+        boolean[] payload = docStrings(lines);
         int end = line;
-        while (end < lines.size() && after(lines.get(end), SCENARIO) == null
-                && after(lines.get(end), SECTION) == null) {
+        while (end < lines.size() && (payload[end] || after(lines.get(end), SCENARIO) == null
+                && after(lines.get(end), SECTION) == null)) {
             end++;
         }
         while (end > line && (tag(lines.get(end - 1)) || lines.get(end - 1).isBlank())) {
@@ -116,6 +121,30 @@ public final class FeatureText {
         }
         String joined = String.join("\n", lines);
         return text.endsWith("\n") && !joined.endsWith("\n") ? joined + "\n" : joined;
+    }
+
+    /**
+     * Which lines belong to a doc string (its delimiters included): their text is a step's argument, never a keyword,
+     * as in {@link StepIndex}.
+     */
+    private static boolean[] docStrings(List<String> lines) {
+        boolean[] inside = new boolean[lines.size()];
+        String open = null;
+        for (int i = 0; i < lines.size(); i++) {
+            String stripped = lines.get(i).strip();
+            if (open == null) {
+                if (stripped.startsWith("\"\"\"") || stripped.startsWith("```")) {
+                    open = stripped.substring(0, 3);
+                    inside[i] = true;
+                }
+            } else {
+                inside[i] = true;
+                if (stripped.startsWith(open)) {
+                    open = null;
+                }
+            }
+        }
+        return inside;
     }
 
     private static boolean tag(String line) {

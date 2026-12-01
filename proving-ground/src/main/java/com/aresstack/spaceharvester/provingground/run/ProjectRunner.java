@@ -568,20 +568,22 @@ public final class ProjectRunner {
         }
 
         /**
-         * Which scenarios of {@code feature} belong to the Gherkin test case {@code entry}: the one named like it (a
-         * suite's feature holds the scenarios of all its test cases, Angelo 01.12.2026); all, when the file is the test
-         * case's own; null, when it shares the file and no scenario has its name.
+         * Which scenarios of {@code feature} belong to the Gherkin test case {@code entry}: all, when the file is the test
+         * case's own; the one named like it, when the file is a suite's feature or other test cases use it too (a
+         * suite's feature holds the scenarios of all its test cases, Angelo 01.12.2026); null, when it shares the file
+         * and no scenario has its name.
          */
         private List<Integer> scenarioLines(TestCaseEntry entry, Path feature) throws IOException {
-            String text = java.nio.file.Files.readString(feature, java.nio.charset.StandardCharsets.UTF_8);
-            int line = com.aresstack.spaceharvester.provingground.gherkin.FeatureText.scenarioLine(text, entry.name());
-            if (line > 0) {
-                return List.of(line);
-            }
             boolean shared = project.suites().stream().flatMap(suite -> suite.cases().stream())
                     .filter(other -> other != entry && entry.featureFile().equals(other.featureFile())).findAny()
-                    .isPresent();
-            return shared ? null : List.of();
+                    .isPresent()
+                    || project.suites().stream().anyMatch(suite -> entry.featureFile().equals(suite.featureFile()));
+            if (!shared) {
+                return List.of();
+            }
+            String text = java.nio.file.Files.readString(feature, java.nio.charset.StandardCharsets.UTF_8);
+            int line = com.aresstack.spaceharvester.provingground.gherkin.FeatureText.scenarioLine(text, entry.name());
+            return line > 0 ? List.of(line) : null;
         }
 
         /** What the steps of a Gherkin test case get from this run ({@link com.aresstack.spaceharvester.provingground.gherkin.Browser}). */
