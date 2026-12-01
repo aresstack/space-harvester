@@ -200,6 +200,20 @@ public class NavigationTree extends JTree implements FindBar.Own {
         return visibleWidth() - RIGHT_GAP;
     }
 
+    /**
+     * Wo die Zeile {@code path} beim Zeichnen endet: am rechten Rand des Sichtbaren, aber nie vor der Mindestbreite für
+     * Titel und Spalten (tief eingerückt in schmaler Leiste). Treffer auf die Spalten rechnen mit demselben Rand wie
+     * das Zeichnen ({@link NavigationTreeRenderer#setBounds}).
+     */
+    public int rowEnd(TreePath path) {
+        Rectangle bounds = path == null ? null : getPathBounds(path);
+        if (bounds == null || !(getCellRenderer() instanceof NavigationTreeRenderer renderer)) {
+            return rowEnd();
+        }
+        int columns = renderer.columns(path.getLastPathComponent(), stars != null);
+        return bounds.x + NavigationTreeRenderer.rowWidth(bounds.x, columns, rowEnd());
+    }
+
     /** Mit Sternen ist der Baum so breit wie der sichtbare Bereich; die Zeilen enden an seinem Rand. */
     @Override
     public boolean getScrollableTracksViewportWidth() {
@@ -229,7 +243,7 @@ public class NavigationTree extends JTree implements FindBar.Own {
     public boolean onStar(TreePath path, Point point) {
         Rectangle bounds = path == null || stars == null ? null : getPathBounds(path);
         return bounds != null && point != null && stars.starrable(path.getLastPathComponent())
-                && point.x >= rowEnd() - STAR_WIDTH && point.x < rowEnd();
+                && point.x >= rowEnd(path) - STAR_WIDTH && point.x < rowEnd(path);
     }
 
     /** Zeile, über deren Stern die Maus gerade steht, sonst -1. */

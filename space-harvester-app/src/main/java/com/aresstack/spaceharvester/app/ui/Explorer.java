@@ -2780,8 +2780,8 @@ public final class Explorer {
         java.awt.Rectangle bounds = path == null ? null : tree.getPathBounds(path);
         return bounds != null && path.getLastPathComponent() instanceof Node node
                 && node.item() instanceof KnowledgeNode known && known.refreshable()
-                && point.x >= tree.rowEnd() - ACTION_WIDTH - BADGE_WIDTH
-                && point.x < tree.rowEnd() - ACTION_WIDTH;
+                && point.x >= tree.rowEnd(path) - ACTION_WIDTH - BADGE_WIDTH
+                && point.x < tree.rowEnd(path) - ACTION_WIDTH;
     }
 
     private String badgeTip(TreePath path) {

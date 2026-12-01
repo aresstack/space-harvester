@@ -111,6 +111,24 @@ class NavigationTreeMeasureTest {
         assertThat(rendered.get()).as("eine neue Breite vermisst keine Zeile").isZero();
         assertThat(tree.getPreferredScrollableViewportSize().width).as("gewünschte Breite: die sichtbare")
                 .isEqualTo(tree.getParent().getWidth());
+        SwingUtilities.invokeAndWait(() -> {
+            // Sehr schmal: Die Zeile behält ihre Mindestbreite und reicht über den Rand; Treffer auf den Stern rechnen
+            // mit derselben Kante wie das Zeichnen.
+            outer[0].setSize(60, 400);
+            layoutAll(outer[0]);
+            int row = 3;
+            javax.swing.tree.TreePath path = tree.getPathForRow(row);
+            Component cell = tree.getCellRenderer().getTreeCellRendererComponent(tree, path.getLastPathComponent(),
+                    false, false, true, row, false);
+            cell.setBounds(tree.getRowBounds(row));
+            int end = cell.getX() + cell.getWidth();
+            assertThat(end).as("Mindestbreite").isGreaterThan(tree.rowEnd());
+            assertThat(tree.rowEnd(path)).as("Treffer und Zeichnen enden gleich").isEqualTo(end);
+            java.awt.Rectangle bounds = tree.getRowBounds(row);
+            int y = bounds.y + bounds.height / 2;
+            assertThat(tree.onStar(path, new java.awt.Point(end - NavigationTree.STAR_WIDTH / 2, y))).isTrue();
+            assertThat(tree.onStar(path, new java.awt.Point(end - NavigationTree.STAR_WIDTH - 2, y))).isFalse();
+        });
     }
 
     private static Component firstScroll(Component component) {

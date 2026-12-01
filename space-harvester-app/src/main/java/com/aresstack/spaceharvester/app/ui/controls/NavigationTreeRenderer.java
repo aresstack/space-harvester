@@ -72,10 +72,15 @@ public class NavigationTreeRenderer extends ComicTreeRenderer {
      * am rechten Rand des sichtbaren Bereichs, wie er jetzt ist. Stern, Bestandszeichen und Kürzen mit „…“ richten sich
      * nach {@code getWidth()} und stehen so im selben Bild wie der Rand an ihrem Platz.
      */
+    /** Breite einer Zeile ab {@code x} bis {@code end}, mindestens Platz für die Spalten und etwas Titel. */
+    static int rowWidth(int x, int columns, int end) {
+        return Math.max(columns + MIN_TITLE_WIDTH, end - x);
+    }
+
     @Override
     public void setBounds(int x, int y, int width, int height) {
         if (reach != null) {
-            width = Math.min(width, Math.max(columns + MIN_TITLE_WIDTH, reach.rowEnd() - x));
+            width = Math.min(width, rowWidth(x, columns, reach.rowEnd()));
         }
         super.setBounds(x, y, width, height);
     }
