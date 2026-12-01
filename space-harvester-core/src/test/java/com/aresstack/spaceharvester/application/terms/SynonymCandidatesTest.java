@@ -177,6 +177,40 @@ class SynonymCandidatesTest {
                 .isNotEqualTo(candidates.state("wiki", false));
     }
 
+    /**
+     * Der Stand liest nur noch die Schlüssel (Angelo 01.12.2026) und bleibt derselbe Fingerabdruck wie aus den ganzen
+     * Einträgen: Ein Update löst keinen neuen automatischen Lauf aus.
+     */
+    @Test
+    void theStateIsTheFingerprintOverKeyAndInputOfEveryEntryOfTheSource() throws Exception {
+        cached("Die E-Mail geht an die Fachabteilung.");
+        cached("Jede Email wird im Postfach archiviert. Der Antrag liegt beim Bearbeiter.");
+        cached("intern", "OPS", "Der Antrag liegt beim Bearbeiter.");
+        provider = Optional.of(keywords);
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        digest.update("true|fake@1|".getBytes(StandardCharsets.UTF_8));
+        TermIndex.Filter filter = new TermIndex.Filter(Set.of("wiki"), null, null, null,
+                new TermProcessor().version());
+        String from = null;
+        int entries = 0;
+        while (true) {
+            // Wie bisher: ganze Einträge, Stapel für Stapel ab dem letzten Schlüssel.
+            List<TermPosting> batch = store.postings(filter, from, false, 3);
+            for (TermPosting posting : batch) {
+                digest.update((posting.sortKey() + '\u0001' + posting.inputSha256() + '\u0002')
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+            entries += batch.size();
+            if (batch.size() < 3) {
+                break;
+            }
+            from = batch.get(batch.size() - 1).sortKey();
+        }
+
+        assertThat(entries).isGreaterThan(3);
+        assertThat(candidates.state("wiki")).isEqualTo(java.util.HexFormat.of().formatHex(digest.digest()));
+    }
+
     @Test
     void glossaryTermsOnlyKeepsThePairOrientationSoTheJudgmentCacheStillHits() {
         cached("Die Rückmeldung kommt aus der Fachabteilung. Die Rückmeldung ist Pflicht.");

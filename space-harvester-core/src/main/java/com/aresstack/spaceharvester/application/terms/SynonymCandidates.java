@@ -214,18 +214,10 @@ public class SynonymCandidates {
                     java.nio.charset.StandardCharsets.UTF_8));
         }
         TermIndex.Filter filter = new TermIndex.Filter(Set.of(sourceId), null, null, null, processorVersion);
-        String from = null;
-        while (true) {
-            List<TermPosting> batch = index.postings(filter, from, false, TermIndex.MAX_BATCH);
-            for (TermPosting posting : batch) {
-                digest.update((posting.sortKey() + '\u0001' + posting.inputSha256() + '\u0002')
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            }
-            if (batch.size() < TermIndex.MAX_BATCH) {
-                break;
-            }
-            from = batch.get(batch.size() - 1).sortKey();
-        }
+        // Nur Schlüssel und Eingabe-Hash, in einem Durchgang: keine ganzen Einträge, kein Weiterlesen je Stapel über
+        // eine Bereichsabfrage (Angelo 01.12.2026). Derselbe Wert wie aus den Einträgen selbst.
+        index.eachKey(filter, key -> digest.update((key.sortKey() + '\u0001' + key.inputSha256() + '\u0002')
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         return java.util.HexFormat.of().formatHex(digest.digest());
     }
 
