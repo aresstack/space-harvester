@@ -1180,56 +1180,104 @@ class ChatPanelTest {
         assertThat(instructions).containsExactly(com.aresstack.spaceharvester.app.chat.AttachmentImages.PROMPT);
     }
 
-    /** Angelo 30.11.2026: „Aktuelle Seite mitsenden“ ist ohne gemerkten Wert an; aus verschwindet die Pille. */
+    /**
+     * Angelo 30.11. und 01.12.2026: Die aktuelle Seite steht als gestrichelte Pille mit kleinem Schieberegler ganz
+     * links über der Eingabe, ohne gemerkten Wert an. Aus schrumpft sie auf den Regler, bleibt aber stehen; der Regler
+     * schaltet „Aktuelle Seite mitsenden“ und merkt es sich.
+     */
     @Test
-    void theCurrentPageShowsAsDashedPillUntilSwitchedOff() throws Exception {
+    void theCurrentPageShowsAsDashedPillWithASliderOnTheFarLeft() throws Exception {
         Path config = home.resolve("app.yml");
         Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
         context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
-        List<java.awt.Component> before = new ArrayList<>();
-        List<java.awt.Component> after = new ArrayList<>();
-        List<Boolean> on = new ArrayList<>();
+        List<Object> seen = new ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             ChatPanel panel = new ChatPanel(context);
-            on.add(panel.sendingPageOn());
+            seen.add(panel.sendingPageOn());
             panel.reading(ExportPanel.Selection.of("src", "SP", "42", "Betriebshandbuch"));
             panel.readingFront(true);
-            collectNamed(panel, "chat.pageChip", before);
-            panel.sendingPage(false);
-            collectNamed(panel, "chat.pageChip", after);
+            com.aresstack.spaceharvester.app.ui.controls.PagePill pill = pagePill(panel);
+            seen.add(pill.getParent().getComponent(0) == pill);
+            seen.add(SwingUtilities.isDescendingFrom(pill, panel.composerSurface()));
+            seen.add(pill.full());
+            seen.add(pageTitle(pill));
+            pill.slider().doClick();
+            seen.add(panel.sendingPageOn());
+            seen.add(pill.isShowing() || pill.getParent() != null);
+            seen.add(pill.full());
+            pill.slider().doClick();
+            seen.add(panel.sendingPageOn());
         });
-        assertThat(on).containsExactly(true);
-        assertThat(before).singleElement().satisfies(chip -> assertThat(
-                ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) chip).isDashed()).isTrue());
-        assertThat(after).isEmpty();
+        assertThat(seen).containsExactly(true, true, false, true, "Betriebshandbuch", false, true, false, true);
     }
 
-    /** Angelo 01.12.2026: Auch im Command Deck steht die offene Datei als gestrichelte Pille über der Eingabe. */
+    /**
+     * Angelo 01.12.2026: Anhänge stehen über der Eingabefläche rechts neben der Seiten-Pille, nicht darin; mit einem
+     * Anhang verschwinden die Vorschläge, ohne ihn kommen sie wieder. Die Seiten-Pille bleibt immer stehen.
+     */
+    @Test
+    void attachmentsSitAboveTheComposerAndHideTheSuggestions() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
+        List<Boolean> shown = new ArrayList<>();
+        List<Boolean> inside = new ArrayList<>();
+        List<Boolean> pill = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            panel.selection(new Selection.Node("handbuch", "HB", null, "Handbuch"));
+            shown.add(panel.quickActionsShown());
+            panel.attach(notes);
+            shown.add(panel.quickActionsShown());
+            pill.add(pagePill(panel).isVisible());
+            List<java.awt.Component> found = new ArrayList<>();
+            collectNamed(panel, "chat.attachmentChip", found);
+            for (java.awt.Component chip : found) {
+                inside.add(SwingUtilities.isDescendingFrom(chip, panel.composerSurface()));
+                ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) chip).removeButton().doClick();
+            }
+            shown.add(panel.quickActionsShown());
+        });
+        assertThat(inside).containsExactly(false);
+        assertThat(shown).containsExactly(true, false, true);
+        assertThat(pill).containsExactly(true);
+    }
+
+    /** Angelo 01.12.2026: Auch im Command Deck steht die offene Datei in der gestrichelten Seiten-Pille. */
     @Test
     void theOpenFileOfAPerspectiveShowsAsDashedPill() throws Exception {
         Path config = home.resolve("app.yml");
         Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
         context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
-        List<String> shown = new ArrayList<>();
-        List<java.awt.Component> after = new ArrayList<>();
+        List<Object> shown = new ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             ChatPanel panel = new ChatPanel(context);
             panel.sendingPage(true);
             panel.toolScope(() -> new ChatPanel.ToolScope("Command Deck › Dateien", "command-deck/files", null,
                     "mit Ansicht", "ohne Ansicht"), () -> new ChatPanel.ToolHints("Hinweis", List.of(), "bericht.pdf"));
-            List<java.awt.Component> found = new ArrayList<>();
-            collectNamed(panel, "chat.pageChip", found);
-            for (java.awt.Component chip : found) {
-                shown.add(((javax.swing.JLabel) ((java.awt.Container) chip).getComponent(0)).getText());
-            }
+            com.aresstack.spaceharvester.app.ui.controls.PagePill pill = pagePill(panel);
+            shown.add(pageTitle(pill));
             panel.sendingPage(false);
-            collectNamed(panel, "chat.pageChip", after);
+            shown.add(pill.full());
         });
-        assertThat(shown).containsExactly("bericht.pdf");
-        assertThat(after).isEmpty();
+        assertThat(shown).containsExactly("bericht.pdf", false);
         ChatPanel.ToolScope scope = new ChatPanel.ToolScope("a", "k", null, "mit Ansicht", "ohne Ansicht");
         assertThat(scope.system(true)).isEqualTo("mit Ansicht");
         assertThat(scope.system(false)).isEqualTo("ohne Ansicht");
+    }
+
+    private static com.aresstack.spaceharvester.app.ui.controls.PagePill pagePill(java.awt.Container panel) {
+        List<java.awt.Component> found = new ArrayList<>();
+        collectNamed(panel, "chat.pageChip", found);
+        assertThat(found).hasSize(1);
+        return (com.aresstack.spaceharvester.app.ui.controls.PagePill) found.get(0);
+    }
+
+    private static String pageTitle(java.awt.Container pill) {
+        List<java.awt.Component> found = new ArrayList<>();
+        collectNamed(pill, "chat.pageChip.title", found);
+        return ((javax.swing.JLabel) found.get(0)).getText();
     }
 
     @Test
