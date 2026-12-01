@@ -56,7 +56,7 @@ final class GherkinCode extends JPanel {
     /** The project's step classes by simple name, as they stand in the editors. */
     private final Map<String, String> steps = new TreeMap<>();
     private Path base;
-    private TestCaseEntry entry;
+    private String location;
     private StepIndex index = new StepIndex(List.of());
     private String shownClass;
     private boolean marking;
@@ -98,16 +98,27 @@ final class GherkinCode extends JPanel {
 
     /** Shows the Gherkin test case {@code entry} of the project in {@code base} with the project's steps. */
     void show(Path base, TestCaseEntry entry, String text, Map<String, String> steps) {
+        String location = entry.featureFile();
+        show(base, location, text, steps, -1, (where, edited) -> ProjectFile.writeText(base, location, edited));
+    }
+
+    /**
+     * Shows the feature {@code location} (relative to {@code base}) with the project's steps: the feature of a suite,
+     * whose scenarios are its Gherkin test cases (Angelo 01.12.2026). The caret goes to {@code line} (from 1; none when
+     * not positive), the scenario of the chosen test case; edits are saved through {@code write}.
+     */
+    void show(Path base, String location, String text, Map<String, String> steps, int line, CaseCode.Writer write) {
         clear();
         this.base = base;
-        this.entry = entry;
+        this.location = location;
         this.steps.putAll(steps);
         index = new StepIndex(List.copyOf(this.steps.values()));
-        String location = entry.featureFile();
-        feature.show(location, location.substring(location.lastIndexOf('/') + 1), text, true,
-                (where, edited) -> ProjectFile.writeFeature(base, entry, edited), null);
-        feature.editor().onCaretLine(line -> lineChosen());
+        feature.show(location, location.substring(location.lastIndexOf('/') + 1), text, true, write, null);
+        feature.editor().onCaretLine(caret -> lineChosen());
         markUndefined();
+        if (line > 0) {
+            feature.showLine(line);
+        }
         lineChosen();
         share.restore();
     }
@@ -119,7 +130,7 @@ final class GherkinCode extends JPanel {
         plate.dismiss();
         steps.clear();
         shownClass = null;
-        entry = null;
+        location = null;
         base = null;
     }
 
@@ -127,8 +138,9 @@ final class GherkinCode extends JPanel {
         return feature.shown();
     }
 
-    TestCaseEntry entry() {
-        return entry;
+    /** The shown feature file, relative to the project directory; null when none is shown. */
+    String featureLocation() {
+        return location;
     }
 
     DocumentEditor featureEditor() {
@@ -156,6 +168,14 @@ final class GherkinCode extends JPanel {
     /** The project's step classes by simple name, as they stand in the editors. */
     Map<String, String> stepFiles() {
         return new LinkedHashMap<>(steps);
+    }
+
+    /** Saves what changed in the editors; an unchanged text is not written again (it may be older than the file). */
+    void saveDirty() {
+        if (feature.shown() && feature.dirty()) {
+            feature.save();
+        }
+        saveStep();
     }
 
     /** Saves both editors' texts (before a run). */

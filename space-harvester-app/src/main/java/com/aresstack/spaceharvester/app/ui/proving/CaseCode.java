@@ -122,6 +122,11 @@ final class CaseCode extends JPanel {
     }
 
     /** Whether the editor has changes not saved yet. */
+    /** Where the shown text is stored (relative to the project), or null when nothing is shown. */
+    String shownLocation() {
+        return session == null ? null : session.location();
+    }
+
     boolean dirty() {
         return session != null && session.dirty();
     }

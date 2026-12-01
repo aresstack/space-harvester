@@ -14,8 +14,6 @@ import javax.swing.TransferHandler;
 import javax.swing.event.TreeExpansionEvent;
 import javax.swing.event.TreeExpansionListener;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellEditor;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
@@ -107,8 +105,6 @@ public final class FolderTree<T> {
     public static final String TOP_LEVEL = "Oberste Ebene";
 
     private static final DataFlavor FLAVOR = new DataFlavor(List.class, "Ordnerbaum");
-    /** Doppelklickzeit, wenn das System keine meldet (Vorgabe von Windows). */
-    private static final int DEFAULT_DOUBLE_CLICK_MILLIS = 500;
 
     private final Shape<T> shape;
     private final Actions actions;
@@ -179,7 +175,6 @@ public final class FolderTree<T> {
             }
         });
         bind(KeyEvent.VK_DELETE, "folder-tree-remove", this::removeSelected);
-        bind(KeyEvent.VK_F2, "folder-tree-rename", () -> edit(tree.getSelectionPath(), null));
     }
 
     /**
@@ -193,13 +188,13 @@ public final class FolderTree<T> {
 
     /** Für Tests ohne Bildschirm: ein Mausklick (Drücken, dann Klick) an der Stelle, ohne die Swing-Oberfläche. */
     void click(MouseEvent pressed, MouseEvent clicked) {
-        tree.pressed(pressed);
-        tree.clicked(clicked);
+        tree.renamePressed(pressed);
+        tree.renameClicked(clicked);
     }
 
     /** Für Tests: das Eingabefeld des Umbenennens. */
     javax.swing.text.JTextComponent editorField() {
-        return tree.editor.field().orElse(null);
+        return tree.renameField().orElse(null);
     }
 
     /** Ob gerade ein Eintrag im Baum umbenannt wird. */
@@ -499,24 +494,7 @@ public final class FolderTree<T> {
      * Feld (nach einem Neuaufbau). Der Text ist ganz markiert, Tippen ersetzt ihn.
      */
     private void edit(TreePath path, String text) {
-        T entry = path == null ? null : entryOf(path.getLastPathComponent());
-        if (entry == null || !shape.renamable(entry)) {
-            return;
-        }
-        if (!tree.isPathSelected(path) || tree.getSelectionCount() != 1) {
-            tree.setSelectionPath(path); // das Feld prüft die Auswahl
-        }
-        tree.scrollPathToVisible(path);
-        tree.startEditingAtPath(path);
-        if (tree.isEditing()) {
-            tree.editor.field().ifPresent(field -> {
-                if (text != null) {
-                    field.setText(text);
-                }
-                field.selectAll();
-                field.requestFocusInWindow();
-            });
-        }
+        tree.rename(path, text);
     }
 
     /** Ein Knoten samt Kindern; null, wenn der Filter weder ihn noch ein Kind annimmt. */
@@ -586,12 +564,6 @@ public final class FolderTree<T> {
         });
     }
 
-    /** Doppelklickzeit des Systems; ohne Angabe die übliche Vorgabe von Windows. */
-    private static int doubleClickInterval() {
-        Object value = java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.multiClickInterval");
-        return value instanceof Integer millis && millis > 0 ? millis : DEFAULT_DOUBLE_CLICK_MILLIS;
-    }
-
     private static JMenuItem item(String text, Runnable action) {
         JMenuItem item = new JMenuItem(text);
         item.addActionListener(e -> action.run());
@@ -626,101 +598,14 @@ public final class FolderTree<T> {
         }
     }
 
-    /** Das Umbenennen-Feld im Baum; startet nur ohne Ereignis (F2, Menü, Klick auf den gewählten Namen). */
-    private final class Editor extends DefaultTreeCellEditor {
-        Editor(JTree owner) {
-            super(owner, new DefaultTreeCellRenderer());
-        }
-
-        @Override
-        public boolean isCellEditable(java.util.EventObject event) {
-            // Nie direkt per Mausereignis: Der Klick wählt bzw. öffnet; den Klick auf den schon gewählten Namen
-            // übersetzt der Baum selbst verzögert (ein Doppelklick klappt dann nur).
-            TreePath path = tree.getSelectionPath();
-            T entry = path == null ? null : entryOf(path.getLastPathComponent());
-            return event == null && entry != null && shape.renamable(entry) && super.isCellEditable(null);
-        }
-
-        java.util.Optional<javax.swing.text.JTextComponent> field() {
-            return realEditor instanceof javax.swing.DefaultCellEditor cell
-                    && cell.getComponent() instanceof javax.swing.text.JTextComponent text
-                    ? java.util.Optional.of(text) : java.util.Optional.empty();
-        }
-    }
-
     /** Der Baum: füllt die Höhe (Ablegen und Rechtsklick auf der freien Fläche) und zeichnet eine deutliche Marke. */
     private final class Tree extends NavigationTree {
-        private final Editor editor;
-        /** Zeile, deren Name beim Drücken schon allein gewählt war: Ein Klick darauf benennt nach kurzer Pause um. */
-        private TreePath armed;
-        private final javax.swing.Timer renameDelay;
-
         Tree(DefaultTreeModel model) {
             super(model, "Ordnerbaum");
-            editor = new Editor(this);
-            setCellEditor(editor);
-            renameDelay = new javax.swing.Timer(doubleClickInterval(), e -> renameArmed());
-            renameDelay.setRepeats(false);
-        }
-
-        /**
-         * Wie im Explorer: Ein einfacher Klick auf den Namen, der schon allein gewählt ist, startet nach der
-         * Doppelklickzeit das Umbenennen; ein zweiter Klick (Doppelklick), Ziehen oder ein anderer Klick bricht ab.
-         * Geprüft vor allen anderen Mauszuhörern, denn die Auswahl ändert sich schon beim Drücken.
-         */
-        @Override
-        protected void processMouseEvent(MouseEvent event) {
-            switch (event.getID()) {
-                case MouseEvent.MOUSE_PRESSED -> pressed(event);
-                case MouseEvent.MOUSE_CLICKED -> clicked(event);
-                default -> {
-                }
-            }
-            super.processMouseEvent(event);
-        }
-
-        void pressed(MouseEvent event) {
-            renameDelay.stop();
-            TreePath path = getPathForLocation(event.getX(), event.getY());
-            T entry = path == null ? null : entryOf(path.getLastPathComponent());
-            boolean plain = SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 1
-                    && !event.isControlDown() && !event.isShiftDown() && !event.isMetaDown();
-            armed = plain && entry != null && !isEditing() && getSelectionCount() == 1
-                    && isPathSelected(path) && shape.renamable(entry) ? path : null;
-        }
-
-        void clicked(MouseEvent event) {
-            TreePath path = getPathForLocation(event.getX(), event.getY());
-            if (armed != null && event.getClickCount() == 1 && armed.equals(path)) {
-                renameDelay.restart();
-            } else {
-                armed = null;
-            }
-        }
-
-        @Override
-        protected void processMouseMotionEvent(MouseEvent event) {
-            if (event.getID() == MouseEvent.MOUSE_DRAGGED) {
-                armed = null;
-                renameDelay.stop();
-            }
-            super.processMouseMotionEvent(event);
-        }
-
-        private void renameArmed() {
-            TreePath path = armed;
-            armed = null;
-            if (path != null && !isEditing() && getSelectionCount() == 1 && isPathSelected(path)
-                    && !typingElsewhere()) {
-                edit(path, null);
-            }
-        }
-
-        /** Ob der Nutzer inzwischen in ein Eingabefeld außerhalb des Baums gewechselt ist (dann nicht umbenennen). */
-        private boolean typingElsewhere() {
-            java.awt.Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-            return owner instanceof javax.swing.text.JTextComponent text && text.isEditable()
-                    && !SwingUtilities.isDescendingFrom(owner, this);
+            renaming(node -> {
+                T entry = entryOf(node);
+                return entry != null && shape.renamable(entry);
+            });
         }
 
         @Override

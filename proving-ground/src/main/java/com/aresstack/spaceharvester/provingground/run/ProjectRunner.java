@@ -533,8 +533,14 @@ public final class ProjectRunner {
             long started = System.nanoTime();
             com.aresstack.spaceharvester.provingground.gherkin.Browser.Session session = new GherkinSession(entry,
                     sessions, output);
+            List<Integer> lines = scenarioLines(entry, feature);
+            if (lines == null) {
+                return new RunResult(entry.name(), List.of(new StepResult(0, description, StepResult.Status.FAILED, 0,
+                        "Szenario „" + entry.name() + "“ fehlt in " + feature.getFileName())), null, null);
+            }
             com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.Outcome outcome =
-                    com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.run(feature, source.steps(), session);
+                    com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.run(feature, lines, source.steps(),
+                            session);
             List<StepResult> results = new ArrayList<>();
             for (var error : outcome.errors()) {
                 results.add(new StepResult(results.size(), "Schritte " + error.unit() + ", Zeile " + error.line(),
@@ -559,6 +565,25 @@ public final class ProjectRunner {
                         (System.nanoTime() - started) / 1_000_000L, variables.redact(outcome.failure())));
             }
             return new RunResult(entry.name(), results, null, null);
+        }
+
+        /**
+         * Which scenarios of {@code feature} belong to the Gherkin test case {@code entry}: all, when the file is the test
+         * case's own; the one named like it, when the file is a suite's feature or other test cases use it too (a
+         * suite's feature holds the scenarios of all its test cases, Angelo 01.12.2026); null, when it shares the file
+         * and no scenario has its name.
+         */
+        private List<Integer> scenarioLines(TestCaseEntry entry, Path feature) throws IOException {
+            boolean shared = project.suites().stream().flatMap(suite -> suite.cases().stream())
+                    .filter(other -> other != entry && entry.featureFile().equals(other.featureFile())).findAny()
+                    .isPresent()
+                    || project.suites().stream().anyMatch(suite -> entry.featureFile().equals(suite.featureFile()));
+            if (!shared) {
+                return List.of();
+            }
+            String text = java.nio.file.Files.readString(feature, java.nio.charset.StandardCharsets.UTF_8);
+            int line = com.aresstack.spaceharvester.provingground.gherkin.FeatureText.scenarioLine(text, entry.name());
+            return line > 0 ? List.of(line) : null;
         }
 
         /** What the steps of a Gherkin test case get from this run ({@link com.aresstack.spaceharvester.provingground.gherkin.Browser}). */
