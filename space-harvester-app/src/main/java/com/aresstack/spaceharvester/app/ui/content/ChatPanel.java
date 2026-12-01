@@ -1212,6 +1212,20 @@ public final class ChatPanel extends JPanel {
     public record QuickAction(String label, String tip, String question) {
     }
 
+    /** Werkzeuge einer Perspektive zusätzlich zu den übrigen (Proving Ground), samt Regeln für die Systemnachricht. */
+    public record ExtraTools(com.aresstack.spaceharvester.app.chat.ChatToolset tools, String rules) {
+    }
+
+    private java.util.function.Supplier<ExtraTools> extraTools;
+
+    /**
+     * Setzt die zusätzlichen Werkzeuge der gezeigten Perspektive (beim Senden ausgewertet) oder nimmt sie mit
+     * {@code null} weg. Anders als {@link #toolScope} bleiben Wissen, Anhänge und Websuche dabei (Angelo 01.12.2026).
+     */
+    public void extraTools(java.util.function.Supplier<ExtraTools> tools) {
+        this.extraTools = tools;
+    }
+
     private java.util.function.Supplier<ToolScope> toolScope;
     private java.util.function.Supplier<ToolHints> toolHints;
 
@@ -3143,6 +3157,11 @@ public final class ChatPanel extends JPanel {
                         () -> context.settings() == null
                                 ? com.aresstack.spaceharvester.application.configuration.CheckSettings.DEFAULT
                                 : context.settings().check()));
+        ExtraTools extra = extraTools == null ? null : extraTools.get();
+        if (extra != null) {
+            extra.tools().modelSelected(modelName);
+            turn.extraTools(extra.tools(), extra.rules());
+        }
         if (custom != null) {
             // #1151: dieselbe Unterhaltung, aber die Werkzeuge der Perspektive (Command Deck: Maskenassistent).
             custom.tools().modelSelected(modelName);

@@ -629,6 +629,122 @@ class LoginAdapterLiveTest {
     }
 
     /**
+     * ADR 0050, step 8 (Angelo 01.12.2026): a test session recorded while the tester tells what he does becomes a Gherkin
+     * proposal whose lines name their actions (here as the chat would map them), and the proposal runs as it is, without
+     * writing a feature or a step class into the project: the steps are the code Playwright recorded, the role logs in
+     * through the adapter. With {@code GHERKIN_SESSION_OUT} set, the session log is kept there (for the chat's run).
+     */
+    @Test
+    void aToldTestSessionBecomesAGherkinProposalThatRunsFromTheRecording() throws Exception {
+        TestProject project = project("sb", null);
+        TestUser sb = project.user("sb");
+        Credentials vault = vault(base + "konto");
+        Path directory = data.resolve("tests");
+        Path file = directory.resolve(com.aresstack.spaceharvester.provingground.session.SessionLog.FOLDER)
+                .resolve("20261201-101500" + com.aresstack.spaceharvester.provingground.session.SessionLog.EXTENSION);
+        java.time.Clock clock = java.time.Clock.systemUTC();
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false);
+             com.microsoft.playwright.BrowserContext context = browser.browser().newContext()) {
+            var log = com.aresstack.spaceharvester.provingground.session.SessionLog.open(file, 0, null);
+            var placeholders = new com.aresstack.spaceharvester.provingground.session.Placeholders(vault.of(sb),
+                    List.of(), clock, com.aresstack.spaceharvester.provingground.session.Placeholders.DEFAULT_OTP_WINDOWS);
+            var session = com.aresstack.spaceharvester.provingground.session.TestSession.start(context, log, clock,
+                    placeholders, "Testseite", "sb", null, failed -> { throw new AssertionError(failed); });
+            com.microsoft.playwright.Page page = new ProjectRunner().logIn(project, sb, context, vault,
+                    RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+            session.record(page);
+            long said = clock.millis();
+            page.getByText("Formular").click();
+            page.waitForURL("**/formular");
+            session.recorder().processPending();
+            session.spoken(said, clock.millis(), "Ich öffne das Formular für eine neue Notiz");
+            said = clock.millis();
+            type(session, page, "Notiz", "Rückruf am Montag");
+            session.spoken(said, clock.millis(), "Als Notiz schreibe ich Rückruf am Montag");
+            said = clock.millis();
+            page.getByText("Speichern").click();
+            session.recorder().processPending();
+            session.spoken(said, clock.millis(), "Jetzt speichere ich, danach muss Gespeichert dastehen");
+            session.feedback(true, null);
+            session.end();
+        }
+        var entries = com.aresstack.spaceharvester.provingground.session.SessionLog.read(file);
+        var timeline = com.aresstack.spaceharvester.provingground.session.SessionTimeline.of(entries);
+        System.out.println(timeline.render());
+        String out = System.getenv("GHERKIN_SESSION_OUT");
+        if (out != null && !out.isBlank()) {
+            java.nio.file.Files.createDirectories(Path.of(out));
+            java.nio.file.Files.copy(file, Path.of(out).resolve(file.getFileName()),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        // the chat's mapping: opening and the click on „Formular“, typing the note, saving
+        List<Integer> open = new java.util.ArrayList<>();
+        List<Integer> note = new java.util.ArrayList<>();
+        List<Integer> save = new java.util.ArrayList<>();
+        for (var action : timeline.actions()) {
+            String selector = String.valueOf(action.step().selector());
+            if (selector.contains("Speichern")) {
+                save.add(action.number());
+            } else if (selector.contains("Notiz")) {
+                note.add(action.number());
+            } else {
+                open.add(action.number());
+            }
+        }
+        // stage 1, as the chat would annotate the recording: each section of code gets its sentence; the value the
+        // tester named becomes a parameter
+        List<com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step> steps = List.of(
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step("Angenommen",
+                        "ich habe das Formular für eine neue Notiz geöffnet", open),
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step("Wenn",
+                        "ich als Notiz \"Rückruf am Montag\" eintrage", note),
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step("Und",
+                        "ich die Notiz speichere", save));
+        var draft = com.aresstack.spaceharvester.provingground.session.GherkinDraft.ofSteps(steps, "von Hand",
+                clock.millis());
+        var stepsCheck = draft.checkSteps(timeline);
+        assertTrue(stepsCheck.fits(), stepsCheck.render());
+        String stepClass = draft.steps("Sitzung", timeline, List.of());
+        System.out.println(stepClass);
+        assertTrue(stepClass.contains("@Wenn(\"ich als Notiz {string} eintrage\")"), stepClass);
+        // stage 2: a feature of the known steps, the second scenario uses the step with another value
+        draft = draft.withFeature("Notizen", List.of(
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Scenario("Rückruf notieren",
+                        List.of(new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Angenommen",
+                                        "ich habe das Formular für eine neue Notiz geöffnet"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Wenn",
+                                        "ich als Notiz \"Rückruf am Montag\" eintrage"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Und",
+                                        "ich die Notiz speichere"))),
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Scenario("Termin notieren",
+                        List.of(new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Angenommen",
+                                        "ich habe das Formular für eine neue Notiz geöffnet"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Wenn",
+                                        "ich als Notiz \"Termin am Dienstag\" eintrage"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Und",
+                                        "ich die Notiz speichere")))), "von Hand", clock.millis());
+        var featureCheck = draft.checkFeature(timeline, ProjectFile.readSteps(directory));
+        assertTrue(featureCheck.fits(), featureCheck.render());
+        draft.write(file);
+        var runnable = com.aresstack.spaceharvester.provingground.session.DraftProject.of(project, directory,
+                "20261201-101500",
+                com.aresstack.spaceharvester.provingground.session.GherkinDraft.read(file).orElseThrow(), timeline,
+                com.aresstack.spaceharvester.provingground.session.DraftProject.role(timeline), data.resolve("lauf"));
+        ProjectRunResult result;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            result = new ProjectRunner().run(runnable.project(), runnable.source(),
+                    user -> browser.browser().newContext(), vault, RunOptions.defaults()
+                            .withActionTimeout(Duration.ofSeconds(5)).withLogin(fields())
+                            .withOnly(List.of(runnable.reference())));
+        }
+        String report = result.render();
+        System.out.println(report);
+        assertTrue(result.passed(), report);
+        assertEquals(6, result.cases().get(0).steps().steps().size(), "one result per line: " + report);
+        assertFalse(java.nio.file.Files.exists(directory.resolve("schritte")), "no step class in the project");
+    }
+
+    /**
      * ADR 0050, step 5: a Gherkin test case on Cucumber-JVM. Its first line plays the recorded test case „Konto“ as a
      * step, the other lines are Java steps of the project compiled at run time; the steps get the run's pages, logged
      * in through the adapter, also a second role's page opened in the middle of a line, once each.

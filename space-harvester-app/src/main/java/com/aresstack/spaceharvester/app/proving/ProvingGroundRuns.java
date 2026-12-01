@@ -91,6 +91,18 @@ public final class ProvingGroundRuns implements AutoCloseable {
                     Supplier<Credentials> credentials, Path outputDirectory, JUnitExport.Launch junit,
                     java.util.concurrent.Callable<SiteLogin> login, Consumer<ProjectRunResult> done,
                     Consumer<String> failed) {
+        run(project, ProjectRunner.files(directory), only, setup, credentials, outputDirectory, junit, login, done,
+                failed);
+    }
+
+    /**
+     * Wie oben, die Testfälle aus {@code source} statt aus den Dateien des Projekts: so läuft ein Gherkin-Vorschlag
+     * einer Sitzung, ohne Feature oder Schritte ins Projekt zu schreiben (ADR 0050, Schritt 8).
+     */
+    public void run(TestProject project, ProjectRunner.CaseSource source, List<String> only, Supplier<Setup> setup,
+                    Supplier<Credentials> credentials, Path outputDirectory, JUnitExport.Launch junit,
+                    java.util.concurrent.Callable<SiteLogin> login, Consumer<ProjectRunResult> done,
+                    Consumer<String> failed) {
         if (busy) {
             failed.accept("Es läuft schon ein Test");
             return;
@@ -102,7 +114,7 @@ public final class ProvingGroundRuns implements AutoCloseable {
                 SiteLogin siteLogin = login.call();
                 if (junit != null) {
                     try {
-                        done.accept(new ProjectRunner().run(project, directory, user -> {
+                        done.accept(new ProjectRunner().run(project, source, user -> {
                             throw new IllegalStateException("Der JUnit-Test startet seinen Browser selbst");
                         }, credentials.get(), RunOptions.defaults().withOnly(only)
                                 .withActionTimeout(current.actionTimeout()).withOutputDirectory(outputDirectory)
@@ -117,7 +129,7 @@ public final class ProvingGroundRuns implements AutoCloseable {
                 // ein Fenster: das Startfenster von Firefox schließt, sobald das Fenster des Tests offen ist
                 try (RunningBrowser browser = runtime.forTestRun(current.headless(), false)) {
                     running.set(browser);
-                    ProjectRunResult result = new ProjectRunner().run(project, directory,
+                    ProjectRunResult result = new ProjectRunner().run(project, source,
                             user -> browser.newTestContext(), credentials.get(),
                             RunOptions.defaults().withOnly(only).withActionTimeout(current.actionTimeout())
                                     .withOutputDirectory(outputDirectory).withLogin(siteLogin));

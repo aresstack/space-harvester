@@ -138,7 +138,8 @@ class SessionBarTest {
                     "Nicht bestanden: Sagen, was du erwartet hättest",
                     "Bemerkung zu dieser Stelle schreiben",
                     "Bemerkung sprechen: Mikrofon einschalten",
-                    "Abschnitt als Testfall übernehmen");
+                    "Abschnitt als Testfall übernehmen",
+                    "Gherkin-Vorschlag aus der Sitzung");
             for (javax.swing.AbstractButton each : List.<javax.swing.AbstractButton>of(bar.passed, bar.failed, bar.remark, bar.mic)) {
                 assertThat(each.isEnabled()).as(each.getToolTipText()).isFalse();
                 assertThat(each.isVisible()).as("ausgegraut, nicht ausgeblendet").isTrue();
