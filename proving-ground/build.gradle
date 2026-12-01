@@ -32,7 +32,7 @@ dependencies {
     constraints {
         // Feste Fassung statt des Bereichs aus cucumber-core: Gradle braucht dann keine Versionsliste aus Maven Central.
         api(libs.cucumber.query) {
-            version { strictly libs.versions.cucumber.query.get() }
+            version { strictly libs.versions.cucumberQuery.get() }
         }
     }
 

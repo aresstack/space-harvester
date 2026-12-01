@@ -6,7 +6,7 @@
 cucumber = "8.1.0"
 # Cucumber 8.1.0 verlangt io.cucumber:query als Bereich [15,17); ein Bereich braucht die Versionsliste aus Maven
 # Central, die dort zeitweise leer kommt (CI rot, PR #1937). Feste Fassung innerhalb des Bereichs.
-cucumber-query = "16.4.0"
+cucumberQuery = "16.4.0"
 # Fassung der Quellkopie libs/googleauth (UPSTREAM.md); das Cucumber-Paket des Exports holt sie aus Maven Central
 googleauth = "1.5.0"
 # Bibliotheken der Ask-AI-Aufteilung: Gradle ersetzt diese Koordinaten durch die Kopien unter libs/ (Composite Build,
@@ -99,7 +99,7 @@ zxing = "3.5.3"
 
 [libraries]
 cucumber-java = { module = "io.cucumber:cucumber-java", version.ref = "cucumber" }
-cucumber-query = { module = "io.cucumber:query", version.ref = "cucumber-query" }
+cucumber-query = { module = "io.cucumber:query", version.ref = "cucumberQuery" }
 knowledge4j-api = { module = "com.aresstack:knowledge4j-knowledge-api", version.ref = "knowledge4j" }
 knowledge4j-model = { module = "com.aresstack:knowledge4j-knowledge-model", version.ref = "knowledge4j" }
 research4j-core = { module = "com.aresstack:research4j-research-core", version.ref = "research4j" }
