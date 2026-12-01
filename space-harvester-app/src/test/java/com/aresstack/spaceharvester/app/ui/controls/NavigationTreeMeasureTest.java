@@ -105,7 +105,8 @@ class NavigationTreeMeasureTest {
                     tree.getPathForRow(row).getLastPathComponent(), false, false, true, row, false);
             cell.setBounds(tree.getRowBounds(row));
             assertThat(cell.getX() + cell.getWidth()).as("die Zeile endet am neuen Rand").isEqualTo(tree.rowEnd());
-            rendered.set(0);
+            // Nur der eigene Aufruf zählt nicht: Ein Vermessen während des Legens fiele weiter auf.
+            rendered.decrementAndGet();
         });
         settle();
         assertThat(rendered.get()).as("eine neue Breite vermisst keine Zeile").isZero();
