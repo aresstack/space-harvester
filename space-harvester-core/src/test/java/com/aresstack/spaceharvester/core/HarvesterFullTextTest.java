@@ -176,10 +176,24 @@ class HarvesterFullTextTest {
         }
     }
 
+    /**
+     * Das Öffnen plant die Analyse des lokalen Originals als Hintergrundteil. Die Suche wartet nicht darauf (Angelo
+     * 01.12.2026, vorher bis zu 10 s je Stufe der Suchanfragen): Der Test wartet hier selbst auf das Ende des Teils.
+     */
     @Test
-    void localFilesGetEmbeddingsWhenOpenedToo() {
+    void localFilesGetEmbeddingsWhenOpenedToo() throws Exception {
         try (Harvester harvester = files(Harvester.builder().embeddings(MODEL))) {
             harvester.pages().page(harvester.caller(), "docs", id("betrieb.md"), false);
+            List<com.aresstack.spaceharvester.application.jobs.JobStatus> analyses = harvester.jobs()
+                    .listAll(com.aresstack.spaceharvester.application.jobs.JobType.BACKGROUND).stream()
+                    .filter(part -> com.aresstack.spaceharvester.application.enrichment.DocumentEnrichments
+                            .BACKGROUND_KIND.equals(part.parameter(
+                                    com.aresstack.spaceharvester.application.background.BackgroundJobs.KIND)))
+                    .toList();
+            assertThat(analyses).as("das Öffnen plant die Analyse").isNotEmpty();
+            for (var part : analyses) {
+                harvester.await(part.id(), Duration.ofSeconds(120));
+            }
             PageSearchQuery docs = PageSearchQuery.of("docs", List.of(), null, null, null, null, null, null,
                     SearchSort.TITLE);
 
