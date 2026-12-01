@@ -69,6 +69,67 @@ class AttachmentFollowUpLiveTest {
         assertThat(followUp.failed).as("Nachfrage").isNull();
     }
 
+    /**
+     * Der Dienst meldet die erste Runde leer (nur Gedanken, finish_reason=STOP, wie bei Angelo); danach antwortet das
+     * echte Modell auf den Hinweis des Clients, statt dass die Frage scheitert.
+     */
+    @Test
+    void anEmptyFirstRoundOfTheServiceStillEndsWithARealAnswer() throws Exception {
+        Workspace workspace = start();
+        Path mail = home.resolve("AW_ TICK-4711 Rollenaenderung- Erika Muster.eml");
+        Files.writeString(mail, mail("AW: TICK-4711 Rollenänderung", "Die Azure-Kennung ist angelegt, der "
+                + "Datenhaus-Zugriff ist noch zu prüfen."));
+        List<Path> attached = List.of(mail);
+        String question = AttachmentChatTools.withMarks(PASTED_ANSWER, attached);
+        java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+        Events events = new Events();
+        AiChat port = (request, listener) -> {
+            if (requests.getAndIncrement() > 0) {
+                return workspace.aiChat().stream(request, listener);
+            }
+            return workspace.aiChat().stream(request, new AiChat.Listener() {
+                @Override
+                public void delta(String text) {
+                }
+
+                @Override
+                public void reasoning(String text) {
+                    listener.reasoning(text);
+                }
+
+                @Override
+                public void toolCalls(String text, List<AiChat.ToolCall> calls) {
+                    listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
+                            com.aresstack.spaceharvester.ai.AiChatException.Kind.EMPTY, 0,
+                            "Die Antwort enthielt keinen Text (finish_reason=STOP).", null));
+                }
+
+                @Override
+                public void completed(String text) {
+                    toolCalls(text, List.of());
+                }
+
+                @Override
+                public void failed(com.aresstack.spaceharvester.ai.AiChatException error) {
+                    listener.failed(error);
+                }
+
+                @Override
+                public void cancelled() {
+                    listener.cancelled();
+                }
+            });
+        };
+        new ChatTurn(workspace, port, model(), null, List.of(), question, null, null, events, Runnable::run)
+                .knowledgeByTools(null).attachments(new AttachmentChatTools(attached, null)).start();
+        assertThat(events.done.await(20, TimeUnit.MINUTES)).isTrue();
+        System.out.println("[live] Leere erste Runde, Anfragen: " + requests.get() + "\n[live] Aufrufe: "
+                + events.calls + "\n[live] Antwort: " + events.completed + "\n[live] Fehler: " + events.failed);
+        assertThat(requests.get()).isGreaterThan(1);
+        assertThat(events.failed).isNull();
+        assertThat(events.completed).isNotBlank();
+    }
+
     private static String mail(String subject, String body) {
         return "From: Service Desk <servicedesk@beispiel.invalid>\r\nTo: Erika Muster <erika@beispiel.invalid>\r\n"
                 + "Subject: " + subject + "\r\nDate: Mon, 30 Nov 2026 10:00:00 +0100\r\nMIME-Version: 1.0\r\n"

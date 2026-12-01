@@ -989,6 +989,8 @@ public final class ChatTurn {
         // Noch nicht gezeigter Text dieser Runde und ob die Runde schon in die Blase schreibt; beides unter received.
         StringBuilder held = new StringBuilder();
         boolean[] flowing = {false};
+        // Die Gedanken dieser Runde: Endet sie ohne Text und ohne tool_calls, kann der Aufruf darin stehen.
+        StringBuilder thought = new StringBuilder();
         task = port.stream(new AiChat.Request(messages, model, effort, offered), guarded(new AiChat.Listener() {
             @Override
             public void delta(String text) {
@@ -1110,8 +1112,19 @@ public final class ChatTurn {
             @Override
             public void failed(AiChatException error) {
                 boolean nothingYet;
+                boolean roundEmpty;
                 synchronized (received) {
                     nothingYet = received.length() == 0;
+                    roundEmpty = received.length() == roundStart;
+                }
+                if (error.kind() == AiChatException.Kind.EMPTY && roundEmpty) {
+                    String thinking;
+                    synchronized (thought) {
+                        thinking = thought.toString();
+                    }
+                    if (afterEmptyAnswer(messages, thinking, offered, round)) {
+                        return;
+                    }
                 }
                 if (contextExceeded(error)) {
                     // Zu lang ist zu lang – mit Werkzeugen hat das nichts zu tun; das Modell nicht als werkzeuglos merken.
@@ -1149,6 +1162,9 @@ public final class ChatTurn {
 
             @Override
             public void reasoning(String text) {
+                synchronized (thought) {
+                    thought.append(text);
+                }
                 onUi(() -> listener.reasoning(text));
             }
 
@@ -1174,6 +1190,47 @@ public final class ChatTurn {
             task.cancel();
         }
     }
+
+    /**
+     * Eine Runde endete ohne Antworttext und ohne {@code tool_calls}, nur mit Gedanken (Angelo 01.12.2026: gpt-oss-120b
+     * dachte „Use anhang_lesen …“, der Dienst meldete danach {@code finish_reason=STOP} ohne Aufruf; im selben Chat
+     * scheiterte dann jede Nachfrage gleich). Steht ein Aufruf eines angebotenen Werkzeugs in den Gedanken, führt der
+     * Turn ihn aus wie einen als Text geschriebenen ({@link TextToolCalls}); sonst bittet er das Modell einmal je Turn
+     * offen um Antwort oder Aufruf über die Schnittstelle. Erst danach gilt die leere Antwort als Fehler.
+     *
+     * @return ob der Turn weiterläuft
+     */
+    private boolean afterEmptyAnswer(List<AiChat.Message> messages, String thinking, List<AiChat.Tool> offered,
+                                     int round) {
+        List<AiChat.ToolCall> calls = TextToolCalls.parse(thinking, offered);
+        ChatTools.diagnosis.accept("Chat: Antwort ohne Text und ohne Werkzeugaufruf (Runde " + (round + 1)
+                + ", Gedanken " + thinking.length() + " Zeichen, " + (calls.isEmpty() ? "kein Aufruf darin"
+                : "Aufruf darin: " + calls.stream().map(AiChat.ToolCall::name)
+                .collect(java.util.stream.Collectors.joining(", "))) + ")");
+        if (!calls.isEmpty()) {
+            startTools(messages, "", calls, round);
+            return true;
+        }
+        if (emptyReminded) {
+            return false;
+        }
+        emptyReminded = true;
+        List<AiChat.Message> next = new ArrayList<>(messages);
+        next.add(AiChat.Message.user(EMPTY_REMINDER));
+        spawn("chat-turn-round", () -> round(next, round + 1));
+        return true;
+    }
+
+    /** Ob der Turn das Modell schon einmal um Antwort gebeten hat, nachdem eine Runde leer endete. */
+    private volatile boolean emptyReminded;
+
+    /**
+     * Hinweis an das Modell, wenn seine letzte Runde weder Text noch einen Werkzeugaufruf enthielt; geht einmal je Turn
+     * an das Modell, nie in die Blase oder den Verlauf.
+     */
+    static final String EMPTY_REMINDER = "[Hinweis des Clients] Deine letzte Nachricht enthielt weder Antworttext noch "
+            + "einen Werkzeugaufruf; angekommen ist nichts. Rufe benötigte Werkzeuge über die Werkzeugschnittstelle auf "
+            + "oder antworte jetzt direkt auf Deutsch.";
 
     /** Ob der Turn das Modell schon einmal an die Werkzeugschnittstelle erinnert hat. */
     private volatile boolean channelReminded;
