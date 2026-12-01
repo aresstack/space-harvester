@@ -195,8 +195,13 @@ public final class PillRowLayout implements LayoutManager {
             }
             shrinking.sort(Comparator.comparingInt(component -> component.getPreferredSize().width));
             int left = shrinking.size();
+            // Sobald eine Pille mehr braucht als ihr Anteil, bekommen sie und alle breiteren denselben Anteil.
+            int level = -1;
             for (Component component : shrinking) {
-                int share = left == 0 ? 0 : free / left;
+                int share = level >= 0 ? level : free / left;
+                if (component.getPreferredSize().width > share) {
+                    level = share;
+                }
                 int preferred = component.getPreferredSize().width;
                 int w = Math.min(preferred, Math.max(share, Math.min(preferred, SHRUNK_WIDTH)));
                 w = Math.min(w, Math.max(0, inner));
