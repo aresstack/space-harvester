@@ -928,7 +928,9 @@ public final class Harvester implements AutoCloseable {
             synonymDiscovery.owner(OWNER);
             // Der automatische Lauf ist ein Hintergrundauftrag (Angelo 21.11.2026: nichts läuft unsichtbar).
             synonymDiscovery.background(backgroundJobs);
-            // SY1: Neue KI-Freigaben von Seiten lösen den automatischen Lauf ihrer Quelle aus.
+            // Schließt nach dem Abmelden unten und holt noch nicht verarbeitete Freigabeänderungen nach.
+            opened.add(synonymDiscovery);
+            // SY1: Neue KI-Freigaben von Seiten lösen den automatischen Lauf ihrer Quelle aus, auf eigenem Thread.
             opened.add(pageReleases.subscribe(synonymDiscovery::releasesChanged));
             // ADR 0016: Die Warteschlange der Hintergrundfüllung schließt erst nach dem Planer, damit kein Abruf mehr
             // endet, wenn sie zu ist.
