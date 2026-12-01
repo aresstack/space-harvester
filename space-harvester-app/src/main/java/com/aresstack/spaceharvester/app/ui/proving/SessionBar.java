@@ -39,6 +39,8 @@ final class SessionBar {
     static final String MIC_OFF_TIP = "Bemerkung sprechen: Mikrofon einschalten";
     static final String MIC_ON_TIP = "Mikrofon läuft. Klicken zum Ausschalten";
     static final String CUT_TIP = "Abschnitt als Testfall übernehmen";
+    /** Öffnet den Gherkin-Vorschlag, den der Chat aus einer Sitzung macht (ADR 0050, Schritt 8). */
+    static final String PROPOSAL_TIP = GherkinProposalPanel.TITLE;
     /** Statuszeile beim Start: die Leiste von Playwright liegt oben mittig und kann ein Feld verdecken. */
     static final String TOOLBAR_HINT = "Liegt die Leiste von Playwright über der Seite, zieh sie am Griff links zur "
             + "Seite. Sie bleibt dann dort.";
@@ -52,6 +54,7 @@ final class SessionBar {
             new com.aresstack.enterpriseai.ui.comic.control.ComposerToggleButton(ComposerIcons.microphone(), null,
                     MIC_OFF_TIP);
     final IconButton cut = new IconButton(Glyph.SCISSORS, CUT_TIP).compact();
+    final IconButton proposal = new IconButton(Glyph.SPARKLE, PROPOSAL_TIP).compact();
 
     private final Component owner;
     private final Consumer<StatusNote> status;
@@ -105,7 +108,7 @@ final class SessionBar {
 
     /** Die Knöpfe in ihrer Reihenfolge in der Werkzeugleiste. */
     List<javax.swing.AbstractButton> buttons() {
-        return List.of(start, passed, failed, remark, mic, cut);
+        return List.of(start, passed, failed, remark, mic, cut, proposal);
     }
 
     /** Die Sitzung, die jetzt aufnimmt, oder null: schaltet bestanden, nicht bestanden, Bemerkung und Mikrofon. */

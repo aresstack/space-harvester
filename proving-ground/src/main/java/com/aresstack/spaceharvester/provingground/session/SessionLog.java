@@ -26,6 +26,8 @@ public final class SessionLog implements AutoCloseable {
 
     /** File extension of a session log. */
     public static final String EXTENSION = ".session.jsonl";
+    /** Folder of the session logs in a test project. */
+    public static final String FOLDER = "sitzungen";
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     private final Path file;
@@ -78,6 +80,24 @@ public final class SessionLog implements AutoCloseable {
     @Override
     public synchronized void close() throws IOException {
         writer.close();
+    }
+
+    /** The session logs in {@code folder}, the newest first (named by their beginning); empty without any. */
+    public static List<Path> logs(Path folder) throws IOException {
+        if (folder == null || !Files.isDirectory(folder)) {
+            return List.of();
+        }
+        try (java.util.stream.Stream<Path> files = Files.list(folder)) {
+            return files.filter(file -> file.getFileName().toString().endsWith(EXTENSION))
+                    .sorted(java.util.Comparator.comparing((Path file) -> file.getFileName().toString()).reversed())
+                    .toList();
+        }
+    }
+
+    /** The name of a session: its file name without {@link #EXTENSION}, e.g. {@code 20261201-101500}. */
+    public static String name(Path log) {
+        String file = log.getFileName().toString();
+        return file.endsWith(EXTENSION) ? file.substring(0, file.length() - EXTENSION.length()) : file;
     }
 
     /**

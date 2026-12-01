@@ -370,7 +370,7 @@ public final class ChatPanel extends JPanel {
     private final ComposerButton load = Comic.button(LOAD, "Die gewählten Seiten jetzt laden; der Auftrag läuft "
             + "unter Aufträge");
     private final Feedback feedback = new Feedback();
-    private final JPanel chips = new JPanel(new com.aresstack.spaceharvester.app.ui.controls.WrapLayout(FlowLayout.LEFT, 4, 2));
+    private final JPanel chips = new JPanel(new com.aresstack.spaceharvester.app.ui.controls.PillRowLayout(4, 2));
     private final List<Path> attachments = new ArrayList<>();
     /**
      * Vorgemerkte Zitate (Angelo 27.11.2026, wie bei ChatGPT): markierte Ausschnitte aus Antworten, der Seitenansicht
@@ -756,7 +756,7 @@ public final class ChatPanel extends JPanel {
         chips.setOpaque(false);
         // Angelo 01.12.2026: Eine Zeile über der Eingabefläche, ganz links immer die Seiten-Pille, rechts daneben die
         // Vorschläge (nur im Ausgangszustand) und die Anhänge.
-        chips.add(pagePill);
+        chips.add(com.aresstack.spaceharvester.app.ui.controls.PillRowLayout.shrinkable(pagePill));
         chips.setVisible(true);
         updateQuickActions();
 
@@ -1210,6 +1210,20 @@ public final class ChatPanel extends JPanel {
 
     /** Ein Vorschlag als Chip: Beschriftung, Tooltip und die Frage, die er stellt. */
     public record QuickAction(String label, String tip, String question) {
+    }
+
+    /** Werkzeuge einer Perspektive zusätzlich zu den übrigen (Proving Ground), samt Regeln für die Systemnachricht. */
+    public record ExtraTools(com.aresstack.spaceharvester.app.chat.ChatToolset tools, String rules) {
+    }
+
+    private java.util.function.Supplier<ExtraTools> extraTools;
+
+    /**
+     * Setzt die zusätzlichen Werkzeuge der gezeigten Perspektive (beim Senden ausgewertet) oder nimmt sie mit
+     * {@code null} weg. Anders als {@link #toolScope} bleiben Wissen, Anhänge und Websuche dabei (Angelo 01.12.2026).
+     */
+    public void extraTools(java.util.function.Supplier<ExtraTools> tools) {
+        this.extraTools = tools;
     }
 
     private java.util.function.Supplier<ToolScope> toolScope;
@@ -2761,7 +2775,8 @@ public final class ChatPanel extends JPanel {
             chips.remove(chip);
             showChips();
         });
-        chips.add(chip);
+        // Angelo 01.12.2026: Mehrere Anhänge teilen sich die Breite, ihr Text wird mit „…“ gekürzt.
+        chips.add(com.aresstack.spaceharvester.app.ui.controls.PillRowLayout.shrinkable(chip));
         chips.setVisible(true);
         chips.revalidate();
         composer.repaint();
@@ -3142,6 +3157,11 @@ public final class ChatPanel extends JPanel {
                         () -> context.settings() == null
                                 ? com.aresstack.spaceharvester.application.configuration.CheckSettings.DEFAULT
                                 : context.settings().check()));
+        ExtraTools extra = extraTools == null ? null : extraTools.get();
+        if (extra != null) {
+            extra.tools().modelSelected(modelName);
+            turn.extraTools(extra.tools(), extra.rules());
+        }
         if (custom != null) {
             // #1151: dieselbe Unterhaltung, aber die Werkzeuge der Perspektive (Command Deck: Maskenassistent).
             custom.tools().modelSelected(modelName);

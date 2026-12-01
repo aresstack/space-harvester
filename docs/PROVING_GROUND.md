@@ -476,3 +476,43 @@ Tresor unverändert, Abbrechen sendet nichts), `PasswordRulesTest`, `WebsiteLibr
 (Regeln untereinander, „Ändern“ aus, Schreibfehler hält den Dialog offen ohne das Passwort im Text, erneutes Speichern
 gelingt), `KeePassLinkPasswordTest` (nur das Passwort ändert sich), `ProvingGroundWebsiteTest` (Sperre ohne Rolle,
 ohne Eintrag und während etwas läuft). Kein Test ändert einen echten KeePass-Eintrag.
+
+## 12. Gherkin aus einer erzählten Testsitzung (ADR 0050, Schritte 7 und 8)
+
+Festlegung Angelo 01.12.2026: Der Tester nimmt eine Testsitzung auf und erzählt dabei, was er tut. Aktionen und
+Gesagtes stehen mit Zeitstempeln im Sitzungsprotokoll (`sitzungen/*.session.jsonl`, Abschnitt 8); das ist die einzige
+Quelle. Gherkin entsteht nicht beim Öffnen, sondern über Werkzeuge des Chats, als **Vorschlag**, den der Tester
+annimmt, neu erzeugen lässt oder ändert.
+
+**Zwei Stufen** (`session.GherkinDraft`, gemerkt als `<sitzung>.gherkin.json` neben dem Protokoll):
+
+1. **Schritte:** Die KI teilt die Aktionen (A1, A2, …) anhand des Gesagten in Abschnitte und gibt jedem seinen
+   fachlichen Satz (Angenommen, Wenn, Dann). Daraus wird je Abschnitt eine Schrittdefinition von cucumber-java: der
+   Satz als Annotation, der Rumpf der Code, den Playwright aufgezeichnet hat. Gesprochene Schlüsselwörter („gegeben
+   sei“, „angenommen“, „wenn“, „und“, „dann“) sind starke Grenzen und Satzvorlagen; freie Rede funktioniert auch.
+   Ein Wert, den der Tester nennt und den der Code benutzt, wird Parameter (`gherkin.StepWriter.addWithValues`): Text
+   in Anführungszeichen wird `{string}`, eine Zahl `{int}`. Aus „Wenn ich den Kunden 42 aufrufe“ und
+   `fill("42")` wird `@Wenn("ich den Kunden {int} aufrufe")` mit `fill(String.valueOf(zahl1))`. Die Prüfung meldet,
+   bis jede Aktion zu genau einem Schritt gehört („Die Aufnahme passt“).
+2. **Feature:** Aus bekannten Schritten (dieser Sitzung, anderer Sitzungen, des Projekts; `DraftProject.known`) setzt
+   die KI eine Funktionalität mit Szenarien zusammen, auch mit anderen Werten. Zeilen ohne Schritt meldet die Prüfung;
+   sie laufen als „noch nicht umgesetzt“.
+
+**Chat-Werkzeuge** (`app.chat.ProvingGroundChatTools`, solange Proving Ground gezeigt ist, zusätzlich zu Wissenssuche,
+Seiten, Tickets und Anhängen): `sitzungen_auflisten`, `sitzung_lesen` (Zeitachse ohne Code), `schritte_auflisten`,
+`schritte_annotieren` (Stufe 1), `feature_zusammensetzen` (Stufe 2), `vorschlag_lesen`. Das Modell schreibt nie
+Java. Die Werkzeuge erzwingen den Weg mit Werkzeugen auch ohne gewählte Wissensquelle.
+
+**Ansicht** „Gherkin-Vorschlag aus der Sitzung“ (Knopf mit dem Funkeln in der Leiste der Testsitzung, und „Vorschlag
+öffnen“ in der Meldung nach dem Ende einer Sitzung): Sitzung wählen; Stufe 1 mit den Sätzen und ihren Aktionen, der
+Aufnahme samt Gesagtem und dem Java-Code, der daraus wird; Stufe 2 mit dem Feature. Je Stufe „Annehmen“, „Änderung
+merken“ (Text bearbeitet) und „Mit dem Chat erzeugen“ (stellt die Frage im Chat, dort kann der Tester Fachliches
+ergänzen). ▶ führt das Feature aus wie einen Gherkin-Testfall: der Adapter meldet die Rolle der Sitzung an, Feature
+und Schritte entstehen nur für den Lauf (`DraftProject`), nichts wird ins Projekt geschrieben. Die Ansicht sperrt das
+Fenster nicht und zeigt jede Änderung des Chats sofort.
+
+Nachweis: `LoginAdapterLiveTest.aToldTestSessionBecomesAGherkinProposalThatRunsFromTheRecording` (echter Browser,
+erfundene Seite: erzählte Sitzung, Stufe 1 mit `{string}`, Stufe 2 mit einem zweiten Szenario und anderem Wert, sechs
+Zeilen bestanden, kein Ordner `schritte` im Projekt), `GherkinDraftTest`, `StepWriterValuesTest`,
+`ProvingGroundChatToolsTest` (Werkzeuge beider Stufen, und ein Chat-Turn nach Drehbuch mit den Werkzeugen neben den
+anderen), `GherkinProposalScreenshotTest`. Ein Lauf mit einem echten Modell steht aus.
