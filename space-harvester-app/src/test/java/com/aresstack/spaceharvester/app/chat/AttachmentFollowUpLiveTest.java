@@ -82,15 +82,24 @@ class AttachmentFollowUpLiveTest {
         String question = AttachmentChatTools.withMarks("Man sieht hier das alpha nur eine Instanz ist", attached);
 
         Events first = ask(workspace, List.of(), question, attached);
-        List<com.aresstack.spaceharvester.app.chat.ChatRecord.Message> history = new ArrayList<>();
-        history.add(ChatRecord.Message.user(question, System.currentTimeMillis(), null, null,
-                attached.stream().map(Path::toString).toList()));
-        if (first.completed != null) {
-            history.add(ChatRecord.Message.assistant(first.completed, false, System.currentTimeMillis()));
-        }
-        Events second = ask(workspace, history, "?", attached);
         assertThat(first.failed).as("erste Frage").isNull();
-        assertThat(second.failed).as("Nachfrage").isNull();
+        // Angelos Befund: die Antwort samt beiden Anhängen erneut in einen neuen Chat geben.
+        StringBuilder quoted = new StringBuilder();
+        for (String line : first.completed.split("\\R", -1)) {
+            quoted.append(line.isBlank() ? ">" : "> " + line).append('\n');
+        }
+        String again = AttachmentChatTools.withMarks(quoted + "\nMan sieht hier das alpha nur eine Instanz ist",
+                attached);
+        Events second = ask(workspace, List.of(), again, attached);
+        List<ChatRecord.Message> history = new ArrayList<>();
+        history.add(ChatRecord.Message.user(again, System.currentTimeMillis(), null, null,
+                attached.stream().map(Path::toString).toList()));
+        if (second.completed != null) {
+            history.add(ChatRecord.Message.assistant(second.completed, false, System.currentTimeMillis()));
+        }
+        Events third = ask(workspace, history, "?", attached);
+        assertThat(second.failed).as("Antwort samt Anhängen erneut").isNull();
+        assertThat(third.failed).as("Nachfrage").isNull();
     }
 
     private Events ask(Workspace workspace, List<ChatRecord.Message> history, String question, List<Path> attached)
@@ -108,7 +117,7 @@ class AttachmentFollowUpLiveTest {
                         file -> "(Bildinhalt, abgelesen vom Vision-Modell test)\nLabor: Alpha (1 Instanz)   "
                                 + "Fabrik: Beta (2 Knoten)")).start();
         assertThat(events.done.await(20, TimeUnit.MINUTES)).isTrue();
-        System.out.println("[live] Frage: " + question.lines().findFirst().orElse("") + "\n[live] Aufrufe: "
+        System.out.println("[live] Frage: " + question + "\n[live] Aufrufe: "
                 + events.calls + "\n[live] Gedanken: " + events.reasoning + "\n[live] Antwort: " + events.completed
                 + "\n[live] Fehler: " + events.failed + "\n[live] " + (System.nanoTime() - started) / 1_000_000_000L
                 + " s");
