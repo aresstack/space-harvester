@@ -169,6 +169,21 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
 
     /** Delegate search preparation to the existing document scheduler; do not compute a second page embedding. */
     public boolean prepareLocal(PageSnapshot snapshot, String processorId) {
+        if (localPrepared(snapshot, processorId)) {
+            return true;
+        }
+        indexedLocal(snapshot);
+        return hasCurrentLocalAnalysis(snapshot, processorId);
+    }
+
+    /**
+     * Für die Suche: ob es am lokalen Original für diesen Prozessor nichts zu analysieren gibt oder seine Analyse
+     * aktuell ist. Startet nichts und wartet auf nichts (Angelo 01.12.2026: Die Suche startet keine KI-Aufbereitung,
+     * Hintergrundarbeit hält keine Nutzeraktion auf). Vorher plante die Suche hier die Analyse als Hintergrundteil
+     * ein und fragte im Takt von 25 ms bis zum Ende ihrer Frist nach, ob sie fertig ist: gemessen 9,9 s je Stufe der
+     * Suchanfragen, rund 20 s je interner Suche im Chat.
+     */
+    public boolean localPrepared(PageSnapshot snapshot, String processorId) {
         if (!enabled.getAsBoolean()
                 || !enrichments.documentProcessorVersions(snapshot.key()).containsKey(processorId)
                 || LocalOriginalReference.read(snapshot.payload())
@@ -179,29 +194,6 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
         if (pending.isPresent() && pending.get().extraction()
                 .map(extraction -> pending.get().extractions().documents(extraction).isEmpty()).orElse(false)) {
             return true;
-        }
-        if (hasCurrentLocalAnalysis(snapshot, processorId)) {
-            return true;
-        }
-        indexedLocal(snapshot);
-        return hasCurrentLocalAnalysis(snapshot, processorId);
-    }
-
-    /** Wait only within the search's existing deadline; the scheduled analysis owns the computation. */
-    public boolean awaitLocal(PageSnapshot snapshot, String processorId, long deadline) {
-        if (prepareLocal(snapshot, processorId)) {
-            return true;
-        }
-        while (System.nanoTime() < deadline) {
-            if (hasCurrentLocalAnalysis(snapshot, processorId)) {
-                return true;
-            }
-            try {
-                Thread.sleep(25);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
         }
         return hasCurrentLocalAnalysis(snapshot, processorId);
     }
