@@ -180,6 +180,12 @@ public final class ChatPanel extends JPanel {
     static final String WRITE_OFF = "Schreiben einschalten: Der Assistent legt Dokumente dieses Chats an und "
             + "überarbeitet sie Abschnitt für Abschnitt; sie erscheinen in der Mitte";
     static final String WRITE_ON = "Schreiben ist an: Der Assistent arbeitet an den Dokumenten dieses Chats (Klick: aus)";
+    static final String PAGE_LABEL = "Aktuelle Seite mitsenden";
+    static final String PAGE_ON = "Aktuelle Seite wird mitgesendet: Die Seite der Leseansicht geht im Volltext mit, "
+            + "wenn sie nicht zu groß ist (Klick: aus)";
+    static final String PAGE_OFF = "Aktuelle Seite mitsenden einschalten: Die Seite der Leseansicht geht im Volltext "
+            + "mit; aus liest der Assistent sie nur bei Bedarf per Werkzeug";
+    static final String PAGE_CHIP_TIP = "Geht automatisch mit (Schalter \u201EAktuelle Seite mitsenden\u201C)";
     static final String WEB_LABEL = "Websuche";
     static final String WEB = "Websuche für diesen Chat einschalten: Der Assistent sucht mit einem eigenen Browser im "
             + "Web und im Intranet";
@@ -227,6 +233,8 @@ public final class ChatPanel extends JPanel {
     static final String SWITCH_WRITE = "chat.switch.write";
     static final String SWITCH_APP_SEARCH = "chat.switch.appSearch";
     static final String SWITCH_WEB = "chat.switch.web";
+    /** „Aktuelle Seite mitsenden“ (Angelo 30.11.2026); ohne gemerkten Wert an wie bisher. */
+    static final String SWITCH_PAGE = "chat.switch.page";
     /**
      * Die zuletzt gewählte Denkstufe im Eingabefeld (Angelo 30.11.2026): einmal global im Bedienzustand, gilt für alle
      * Chats und bleibt nach einem Neustart erhalten. Gespeichert als {@code low}/{@code medium}/{@code high}.
@@ -405,6 +413,17 @@ public final class ChatPanel extends JPanel {
     private final ComposerButton write = ComposerButton.iconButton(ComposerIcons.pencil(), WRITE_OFF);
     private final java.awt.Component writeGap = Box.createHorizontalStrut(4);
     private boolean writeOn;
+    /**
+     * Schalter „Aktuelle Seite mitsenden“ (Angelo 30.11.2026, wie in Copilot): an steht die Seite der Leseansicht als
+     * gestrichelte Pille über der Eingabe und geht im Volltext mit; aus verschwindet die Pille.
+     */
+    private final ComposerButton pageSwitch = ComposerButton.iconButton(ComposerIcons.document(), PAGE_OFF);
+    private final java.awt.Component pageGap = Box.createHorizontalStrut(4);
+    private boolean pageOn = true;
+    /** Die gestrichelte Pille der aktuellen Seite; {@code null}, solange keine steht. */
+    private com.aresstack.spaceharvester.app.ui.controls.QuoteChip pageChip;
+    /** Für welche Seite die Pille steht. */
+    private Selection pageChipFor;
     private final ComposerButton appSearch = ComposerButton.iconButton(
             com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.openBook(), APP_SEARCH_OFF);
     /** Ob die interne Suche an ist; gilt für die nächsten Fragen, bis man sie ausschaltet. */
@@ -747,6 +766,8 @@ public final class ChatPanel extends JPanel {
         appSearch.addActionListener(e -> remember(SWITCH_APP_SEARCH, appSearch(!appSearchOn)));
         write.getAccessibleContext().setAccessibleName(WRITE_LABEL);
         write.addActionListener(e -> remember(SWITCH_WRITE, writing(!writeOn)));
+        pageSwitch.getAccessibleContext().setAccessibleName(PAGE_LABEL);
+        pageSwitch.addActionListener(e -> remember(SWITCH_PAGE, sendingPage(!pageOn)));
         web.getAccessibleContext().setAccessibleName(WEB_LABEL);
         web.addActionListener(e -> remember(SWITCH_WEB, webSearch(!webOn)));
         webBudget.setPreferredSize(new Dimension(14, 28));
@@ -780,6 +801,8 @@ public final class ChatPanel extends JPanel {
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.X_AXIS));
         east.add(Box.createHorizontalGlue());
+        east.add(pageSwitch);
+        east.add(pageGap);
         east.add(write);
         east.add(writeGap);
         east.add(appSearch);
@@ -1179,6 +1202,7 @@ public final class ChatPanel extends JPanel {
                           java.util.function.Supplier<ToolHints> hints) {
         this.toolScope = scope;
         this.toolHints = scope == null ? null : hints;
+        showPageChip();
         if (scope != null) {
             toolScopeChanged();
         } else {
@@ -1192,6 +1216,7 @@ public final class ChatPanel extends JPanel {
             return;
         }
         knowledge.setText(toolScopeHint());
+        showPageChip();
         load.setVisible(false);
         updateSend();
         updateQuickActions();
@@ -1281,6 +1306,7 @@ public final class ChatPanel extends JPanel {
         }
         this.selection = selection;
         openView(selection);
+        showPageChip();
         ChatNode next = selection == null ? null
                 : selection.global() ? ChatNode.ALL
                 : selection instanceof Selection.Collection collection ? ChatNode.collection(collection.folderId())
@@ -1467,7 +1493,7 @@ public final class ChatPanel extends JPanel {
      * Chat ohne Bereich, Angelo 24.11.2026).
      */
     private void updateSend() {
-        send.setEnabled(!readingAttachments && (turn != null || toolScope != null || selection == null || settled));
+        send.setEnabled(turn != null || toolScope != null || selection == null || settled);
     }
 
     // ------------------------------------------------------------------ Schnellaktionen
@@ -1815,6 +1841,8 @@ public final class ChatPanel extends JPanel {
         appSearchGap.setVisible(stage < 3);
         write.setVisible(stage < 3);
         writeGap.setVisible(stage < 3);
+        pageSwitch.setVisible(stage < 3);
+        pageGap.setVisible(stage < 3);
     }
 
     /** Schaltet die Schreibumgebung (ADR 0045): an ist der Knopf eingerastet; gilt ab der nächsten Frage. */
@@ -1834,10 +1862,71 @@ public final class ChatPanel extends JPanel {
         writing(state.getBoolean(SWITCH_WRITE, false));
         appSearch(state.getBoolean(SWITCH_APP_SEARCH, false));
         webSearch(state.getBoolean(SWITCH_WEB, false));
+        sendingPage(state.getBoolean(SWITCH_PAGE, true));
         String saved = state.get(EFFORT_KEY);
         // List.of(...).indexOf(null) wirft, darum zuerst prüfen, ob überhaupt etwas gemerkt ist.
         int stored = saved == null ? -1 : EFFORT_VALUES.indexOf(saved);
         effort(EFFORTS.get(stored < 0 ? 1 : stored));
+    }
+
+    /**
+     * Schaltet „Aktuelle Seite mitsenden“: an ist der Knopf eingerastet und die Seite der Leseansicht steht als
+     * gestrichelte Pille über der Eingabe; gilt ab der nächsten Frage.
+     */
+    boolean sendingPage(boolean on) {
+        pageOn = on;
+        pageSwitch.setEmphasized(on);
+        pageSwitch.setToolTipText(on ? PAGE_ON : PAGE_OFF);
+        showPageChip();
+        return pageOn;
+    }
+
+    boolean sendingPageOn() {
+        return pageOn;
+    }
+
+    /** Die Seite, die mitgehen würde: die offene Seite des Bereichs, nicht in einer Perspektive mit eigenen Werkzeugen. */
+    private Selection sentPage() {
+        Selection current = selection;
+        return pageOn && toolScope == null && current != null && !current.global() && current.pageId() != null
+                ? current : null;
+    }
+
+    /** Stellt die gestrichelte Pille der aktuellen Seite her, nimmt sie weg oder benennt sie neu. */
+    private void showPageChip() {
+        Selection page = sentPage();
+        if (Objects.equals(page, pageChipFor) && (page == null) == (pageChip == null)) {
+            return;
+        }
+        if (pageChip != null) {
+            chips.remove(pageChip);
+            pageChip = null;
+        }
+        pageChipFor = page;
+        if (page != null) {
+            String title = page.title() == null || page.title().isBlank() ? page.pageId() : page.title();
+            pageChip = new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.pageChip",
+                    ComposerIcons.document(), ellipsize(title, PAGE_CHIP_CHARS), title + " \u00B7 " + PAGE_CHIP_TIP,
+                    "Aktuelle Seite nicht mitsenden");
+            pageChip.setDashed(true);
+            // Das ✕ der Pille schaltet „Aktuelle Seite mitsenden“ aus, wie der Knopf.
+            pageChip.removeButton().addActionListener(e -> remember(SWITCH_PAGE, sendingPage(false)));
+            chips.add(pageChip, 0);
+        }
+        showChips();
+    }
+
+    private static final int PAGE_CHIP_CHARS = 32;
+
+    /** Die Zeile über der Eingabe ist nur zu sehen, wenn darin etwas steht. */
+    private void showChips() {
+        chips.setVisible(chips.getComponentCount() > 0);
+        chips.revalidate();
+        chips.repaint();
+        if (composer != null) {
+            composer.revalidate();
+            composer.repaint();
+        }
     }
 
     /** Merkt einen per Klick gesetzten Schalter (nur Klicks, nicht das Setzen aus Code oder Tests). */
@@ -2486,7 +2575,7 @@ public final class ChatPanel extends JPanel {
 
     public boolean askAbout(String question, String excerpt, String reference) {
         quote(excerpt, reference);
-        if (turn != null || readingAttachments || !editor.getText().isBlank()) {
+        if (turn != null || !editor.getText().isBlank()) {
             return false;
         }
         editor.setText(question);
@@ -2550,9 +2639,7 @@ public final class ChatPanel extends JPanel {
         remove.addActionListener(e -> {
             removed.run();
             chips.remove(chip);
-            chips.setVisible(!attachments.isEmpty() || !quotes.isEmpty());
-            chips.revalidate();
-            composer.repaint();
+            showChips();
         });
         chips.add(chip);
         chips.setVisible(true);
@@ -2698,8 +2785,8 @@ public final class ChatPanel extends JPanel {
 
     /**
      * Senden (Enter): die Nachricht erscheint als Sprechblase, der Turn holt das Wissen aus dem Bestand und streamt die
-     * Antwort in eine zweite Blase; der Knopf heißt solange „Stopp“. Dateien aus den Chips gehen als Text mit, wenn
-     * sie lesbarer Text sind. Läuft schon ein Turn, bricht der Klick auf den Knopf ihn ab; Enter tut das nicht
+     * Antwort in eine zweite Blase; der Knopf heißt solange „Stopp“. Dateien aus den Chips gehen nur mit Namen mit, ihren
+     * Inhalt liest das Modell per Werkzeug ({@link com.aresstack.spaceharvester.app.chat.AttachmentChatTools}). Läuft schon ein Turn, bricht der Klick auf den Knopf ihn ab; Enter tut das nicht
      * ({@link #enterSends}).
      */
     void send() {
@@ -2718,65 +2805,18 @@ public final class ChatPanel extends JPanel {
             turn.cancel();
             return;
         }
-        if (readingAttachments) {
-            return;
-        }
         String typed = editor.getText().strip();
         if (typed.isEmpty() || !send.isEnabled()) {
             return;
         }
         String text = withQuotes(typed, quotes);
         sendingQuotes = true;
-        if (attachments.isEmpty()) {
-            sendAsked(text);
-            sendingQuotes = false; // nicht gesendet (kein Modell …): die Zitate bleiben für den nächsten Versuch
-            return;
-        }
-        // Anhänge einmal lesen, nicht auf dem EDT: ein Bild liest das Vision-Modell, das dauert. Ihr Text zählt zum
-        // Platz der Anfrage.
-        List<Path> files = List.copyOf(attachments);
-        int room = roomBeside(text);
-        AppRuntime runtime = context.runtime();
-        AttachmentImageReading images = runtime == null ? null : new AttachmentImageReading(
-                runtime.workspace().visionModel().orElse(null), runtime.workspace()::describeAttachmentImage);
-        java.util.Map<Path, java.util.concurrent.CompletableFuture<String>> early = earlyFor(images);
-        // Senden ging; bis die Anhänge gelesen sind, wartet die Frage sichtbar, ein zweites Senden gibt es nicht.
-        readingAttachments = true;
-        editor.setEditable(false);
-        updateSend();
-        send.setToolTipText(WAITING_FOR_ATTACHMENTS);
-        status.setText(com.aresstack.spaceharvester.app.chat.AttachmentImages.anyImage(files) && images != null
-                && images.model() != null ? READING_IMAGES_STATUS : READING_ATTACHMENTS_STATUS);
-        // Die Frage gehört dem Chat, in dem sie gestellt wurde: Wechselt der Benutzer währenddessen den Chat (oder
-        // löscht ihn), geht sie nicht in einen anderen.
-        String startedChat = chat.id();
-        Thread reading = new Thread(() -> {
-            String asked = withAttachments(text, files, room, images, early);
-            SwingUtilities.invokeLater(() -> {
-                readingAttachments = false;
-                editor.setEditable(true);
-                send.setToolTipText("Senden (Enter)");
-                updateSend();
-                if (!startedChat.equals(chat.id())) {
-                    sendingQuotes = false;
-                    status.setText(CHAT_CHANGED_WHILE_READING);
-                    return;
-                }
-                status.setText(" ");
-                sendAsked(asked);
-                sendingQuotes = false;
-            });
-        }, "chat-anhaenge");
-        reading.setDaemon(true);
-        reading.start();
+        // Dateianhänge gehen nur als Referenz mit (Angelo 30.11.2026): Ihren Inhalt liest das Modell selbst per
+        // Werkzeug; gesendet wird sofort, ohne vorher etwas zu lesen.
+        sendAsked(text);
+        sendingQuotes = false; // nicht gesendet (kein Modell …): die Zitate bleiben für den nächsten Versuch
     }
 
-    static final String READING_ATTACHMENTS_STATUS = "Anhänge werden gelesen … die Frage geht danach von selbst hinaus";
-    static final String READING_IMAGES_STATUS = "Bild wird vom Vision-Modell gelesen … die Frage geht danach von selbst "
-            + "hinaus";
-    static final String WAITING_FOR_ATTACHMENTS = "Wartet, bis die Anhänge gelesen sind";
-    static final String CHAT_CHANGED_WHILE_READING = "Nicht gesendet: Der Chat wurde gewechselt, während die Anhänge "
-            + "gelesen wurden";
     /** Bildangaben im Bild ohne Vision-Modell: wohin der Benutzer gehen muss. */
     static final String NO_VISION_MODEL = "(Bild: Kein Vision-Modell eingestellt – Einstellungen › KI-Dienst › Modelle "
             + "› „Vision-Modell“, etwa gemma)";
@@ -2788,9 +2828,6 @@ public final class ChatPanel extends JPanel {
     static boolean enterSends(boolean answerRunning) {
         return !answerRunning;
     }
-
-    /** Solange die Anhänge gelesen werden, sendet Enter nichts zweites. */
-    private boolean readingAttachments;
 
     /** Vision-Modell und Leser für Bildanhänge; {@code model} ist {@code null} ohne Vision-Modell. */
     record AttachmentImageReading(String model, com.aresstack.spaceharvester.app.chat.AttachmentImages.Reader reader) {
@@ -2907,6 +2944,12 @@ public final class ChatPanel extends JPanel {
             status.setText(NO_CHAT_MODEL);
             return;
         }
+        // Dateianhänge als Referenz (Angelo 30.11.2026): In Frage, Blase und Verlauf steht nur ihr Name; den Inhalt
+        // liest das Modell mit anhang_lesen, auch in späteren Fragen dieses Chats.
+        List<Path> attached = List.copyOf(attachments);
+        question = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks(question, attached,
+                chatAttachments(chat));
+        java.util.function.Function<Path, String> imageReader = imageReader(runtime, question);
         // Nur die Seite statt der Auswahl samt Unterseiten ist ein eigener Bereich.
         String scopeKey = custom != null ? custom.scopeKey() : scopeKey(node, scope != resolved);
         addAreaMark(lastQuestion(chat), area, scopeKey);
@@ -2916,7 +2959,8 @@ public final class ChatPanel extends JPanel {
         if (home == null) {
             home = store.folder(stored());
         }
-        chat = chat.plus(ChatRecord.Message.user(question, now, area, scopeKey), now);
+        chat = chat.plus(ChatRecord.Message.user(question, now, area, scopeKey,
+                attached.stream().map(Path::toString).toList()), now);
         List<ChatRecord.Message> history = chat.messages().subList(0, chat.messages().size() - 1);
         store.save(home, chat);
         showChatName();
@@ -2930,8 +2974,11 @@ public final class ChatPanel extends JPanel {
             quoteChips.clear();
         }
         sendingQuotes = false;
+        if (pageChip != null) {
+            chips.add(pageChip);
+        }
         quoteChips.values().forEach(chips::add);
-        chips.setVisible(!quotes.isEmpty());
+        chips.setVisible(chips.getComponentCount() > 0);
         attach.setToolTipText(ATTACH);
         composer.revalidate();
         composer.repaint();
@@ -2962,6 +3009,8 @@ public final class ChatPanel extends JPanel {
         listener.thinkingStarted();
         turn = new ChatTurn(runtime.workspace(), port, modelName, effort, history, question, scope, area, kind,
                 listener, SwingUtilities::invokeLater).budget(() -> chatBudget(true, use))
+                .attachments(new com.aresstack.spaceharvester.app.chat.AttachmentChatTools(chatAttachments(chat),
+                        imageReader))
                 // Spezialmodelle (Angelo 27.11.2026): Schaubilder über die Zeilen „Bildgenerierung“.
                 .diagrams(runtime.workspace()::composeDiagram)
                 // Angelo 30.11.2026: Seite in der Leseansicht öffnen, Favoriten im Ordner dieses Chats ablegen.
@@ -2995,6 +3044,8 @@ public final class ChatPanel extends JPanel {
                     : new com.aresstack.spaceharvester.application.snapshot.PageKey(open.sourceId(),
                             open.pageId()));
             turn.releasing(releases(runtime, open));
+            // Schalter „Aktuelle Seite mitsenden“: aus bleibt die Seite Bereich, geht aber nicht im Volltext mit.
+            turn.sendingOpenPage(pageOn);
             // Die Wurzeln der Auswahl wie im Baum: Was der Katalog davon nicht kennt (etwa ein SharePoint-Ordner),
             // erschließen die Werkzeuge über die Navigation (Angelo 26.11.2026).
             turn.area(chatRoots(runtime, open));
@@ -3056,6 +3107,35 @@ public final class ChatPanel extends JPanel {
         turn.start();
     }
 
+    /** Alle Dateianhänge des Chats in der Reihenfolge der Fragen; nicht mehr vorhandene Dateien fallen weg. */
+    static List<Path> chatAttachments(ChatRecord chat) {
+        List<Path> all = new ArrayList<>();
+        for (ChatRecord.Message message : chat.messages()) {
+            for (String file : message.attachments()) {
+                try {
+                    Path path = Path.of(file);
+                    if (Files.isRegularFile(path)) {
+                        all.add(path);
+                    }
+                } catch (java.nio.file.InvalidPathException gone) {
+                    // Ein Pfad von einem anderen Rechner: nicht lesbar, also kein Anhang mehr.
+                }
+            }
+        }
+        return all;
+    }
+
+    /**
+     * Liest einen Bildanhang über das Vision-Modell, wenn das Modell ihn per Werkzeug anfordert; ein schon beim
+     * Anhängen gestartetes Lesen wird nur abgewartet (Angelo 27.11.2026).
+     */
+    private java.util.function.Function<Path, String> imageReader(AppRuntime runtime, String question) {
+        AttachmentImageReading images = new AttachmentImageReading(runtime.workspace().visionModel().orElse(null),
+                runtime.workspace()::describeAttachmentImage);
+        java.util.Map<Path, java.util.concurrent.CompletableFuture<String>> early = earlyFor(images);
+        return file -> imageText(file, ChatRoom.UNLIMITED, question, images, early.get(file));
+    }
+
     /** Die Wurzeln der Auswahl für den Chat; leer ohne Auswahl oder wenn sie sich nicht bestimmen lassen. */
     static List<com.aresstack.spaceharvester.application.holdings.Selection.Root> chatRoots(AppRuntime runtime,
                                                                                          Selection open) {
@@ -3092,64 +3172,10 @@ public final class ChatPanel extends JPanel {
     }
 
     /**
-     * Hängt lesbare Textdateien und Dokumente (PDF, Word …) aus den Chips an; Binäres wird nur genannt. Die Dateien
-     * werden gleichzeitig gelesen, höchstens „Parallele Dateien“ auf einmal (Angelo 24.11.2026); die Reihenfolge der
-     * Chips bleibt.
-     */
-    static String withAttachments(String text, List<Path> files, int room, AttachmentImageReading images) {
-        return withAttachments(text, files, room, images, java.util.Map.of());
-    }
-
-    /** Wie oben; Bilder aus {@code early} werden schon gelesen, auf sie wird nur gewartet. */
-    static String withAttachments(String text, List<Path> files, int room, AttachmentImageReading images,
-                                  java.util.Map<Path, java.util.concurrent.CompletableFuture<String>> early) {
-        if (files.isEmpty()) {
-            return text;
-        }
-        String[] contents = new String[files.size()];
-        // Die Anhänge teilen sich, was neben Verlauf und Frage in die Anfrage passt.
-        int each = room == ChatRoom.UNLIMITED ? room : room / files.size();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(
-                Math.min(parallel("files", FILES_DEFAULT), files.size()), work -> {
-                    Thread thread = new Thread(work, "chat-anhang");
-                    thread.setDaemon(true);
-                    return thread;
-                });
-        try {
-            List<java.util.concurrent.Future<?>> running = new ArrayList<>();
-            for (int i = 0; i < files.size(); i++) {
-                int index = i;
-                running.add(pool.submit(() -> contents[index] = attachmentText(files.get(index), each, text, images,
-                        early.get(files.get(index)))));
-            }
-            for (java.util.concurrent.Future<?> future : running) {
-                try {
-                    future.get();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                } catch (java.util.concurrent.ExecutionException e) {
-                    // Dann fehlt nur der Text dieser Datei; sie gilt unten als nicht lesbar.
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        StringBuilder b = new StringBuilder(text);
-        for (int i = 0; i < files.size(); i++) {
-            b.append("\n\n--- Anhang: ").append(files.get(i).getFileName()).append(" ---\n")
-                    .append(contents[i] == null ? UNREADABLE : contents[i]);
-        }
-        return b.toString();
-    }
-
-    private static final String UNREADABLE = "(nicht als Text lesbar)";
-
-    /**
      * Ein Bild liest das Vision-Modell ab (Angelo 27.11.2026); scheitert es, steht der Grund da, damit das Chat-Modell
      * ihn nennen kann statt zu raten.
      */
-    private static String imageText(Path file, int room, String question, AttachmentImageReading images,
+    static String imageText(Path file, int room, String question, AttachmentImageReading images,
                                     java.util.concurrent.CompletableFuture<String> early) {
         if (images == null || images.model() == null) {
             return NO_VISION_MODEL;
@@ -3179,31 +3205,6 @@ public final class ChatPanel extends JPanel {
         } catch (RuntimeException failed) {
             return "(Bild: Das Vision-Modell " + images.model() + " hat nicht geantwortet: "
                     + (failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage()) + ")";
-        }
-    }
-
-    /**
-     * Der Text einer angehängten Datei, so weit er in die Anfrage passt ({@code room}, {@link ChatRoom}; früher fest
-     * 12.000 Zeichen); was nicht passt, steht als gekürzt da.
-     */
-    private static String attachmentText(Path file, int room, String question, AttachmentImageReading images,
-                                         java.util.concurrent.CompletableFuture<String> early) {
-        try {
-            // Dokumente (PDF, Word, Excel …) wie die Vorschau im Command Deck über den Tika-Adapter des Core.
-            String name = file.getFileName() == null ? "" : file.getFileName().toString();
-            if (com.aresstack.spaceharvester.app.chat.AttachmentImages.isImage(name)) {
-                return imageText(file, room, question, images, early);
-            }
-            String content = com.aresstack.spaceharvester.app.deck.DocumentPreviewStore.isDocument(name)
-                    ? new com.aresstack.spaceharvester.app.deck.DocumentPreviewStore().load(file.toString()).text()
-                    : Files.readString(file, StandardCharsets.UTF_8);
-            String shown = ChatKnowledge.excerpt(content, room);
-            return shown.length() >= content.strip().length() ? shown
-                    : shown + "\n(gekürzt: Die Anfrage hat für diesen Anhang nur Platz für " + room + " von "
-                    + content.strip().length() + " Zeichen)";
-        } catch (java.io.IOException | RuntimeException
-                 | com.aresstack.spaceharvester.deck.editor.DocumentException unreadable) {
-            return UNREADABLE;
         }
     }
 

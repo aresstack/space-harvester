@@ -81,7 +81,7 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
         List<Message> next = new ArrayList<>(messages.size());
         for (Message message : messages) {
             next.add(new Message(message.role(), rewrite.apply(message.text()), message.cancelled(), message.at(),
-                    message.area(), message.scope(), message.sources()));
+                    message.area(), message.scope(), message.sources(), message.attachments()));
         }
         return new ChatRecord(id, title, createdAt, modifiedAt, next, projectId, groupId);
     }
@@ -125,7 +125,10 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
     public record Message(String role, String text, boolean cancelled, long at, String area, String scope,
                           @com.fasterxml.jackson.annotation.JsonInclude(
                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-                          List<Source> sources) {
+                          List<Source> sources,
+                          @com.fasterxml.jackson.annotation.JsonInclude(
+                                  com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                          List<String> attachments) {
 
         public static final String USER = "user";
         public static final String ASSISTANT = "assistant";
@@ -136,6 +139,12 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
             area = area == null || area.isBlank() ? null : area;
             scope = scope == null || scope.isBlank() ? null : scope;
             sources = sources == null ? List.of() : List.copyOf(sources);
+            attachments = attachments == null ? List.of() : List.copyOf(attachments);
+        }
+
+        public Message(String role, String text, boolean cancelled, long at, String area, String scope,
+                       List<Source> sources) {
+            this(role, text, cancelled, at, area, scope, sources, List.of());
         }
 
         public Message(String role, String text, boolean cancelled, long at, String area, String scope) {
@@ -153,6 +162,14 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
         /** Eine Frage samt dem Bereich, für den sie gestellt wurde: in Worten und als Kennung. */
         public static Message user(String text, long at, String area, String scope) {
             return new Message(USER, text, false, at, area, scope);
+        }
+
+        /**
+         * Eine Frage samt ihren Dateianhängen (Pfade): Im Text stehen nur ihre Namen, den Inhalt liest das Modell per
+         * {@link AttachmentChatTools} (Angelo 30.11.2026), auch in späteren Fragen desselben Chats.
+         */
+        public static Message user(String text, long at, String area, String scope, List<String> attachments) {
+            return new Message(USER, text, false, at, area, scope, List.of(), attachments);
         }
 
         public static Message assistant(String text, boolean cancelled, long at) {
