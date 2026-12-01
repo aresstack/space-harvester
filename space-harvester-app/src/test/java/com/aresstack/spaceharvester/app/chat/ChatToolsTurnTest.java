@@ -517,10 +517,11 @@ class ChatToolsTurnTest {
     }
 
     @Test
-    void aCallStandingOnlyInTheThoughtsRuns() throws Exception {
+    void aCallStandingOnlyInTheThoughtsNeverRuns() throws Exception {
+        // Codex #1949: In den Gedanken stehen auch verworfene Erwägungen; ausgeführt wird nur ein echter Aufruf.
         ScriptedChat port = new ScriptedChat(List.of(
                 (request, listener) -> {
-                    listener.reasoning("Need to search. " + ChatTools.SEARCH + " {\"text\":\"Nachtlauf\"}");
+                    listener.reasoning("Do not call " + ChatTools.SEARCH + " {\"text\":\"Nachtlauf\"}");
                     listener.failed(empty());
                 },
                 (request, listener) -> listener.completed("Bei vollem Spool [1].")));
@@ -532,9 +533,27 @@ class ChatToolsTurnTest {
 
         assertThat(port.requests).hasSize(2);
         List<AiChat.Message> second = port.requests.get(1).messages();
-        assertThat(second.get(second.size() - 2).toolCalls()).singleElement()
-                .satisfies(call -> assertThat(call.name()).isEqualTo(ChatTools.SEARCH));
-        assertThat(second.get(second.size() - 1).role()).isEqualTo(AiChat.Role.TOOL);
+        assertThat(second.get(second.size() - 1).text()).isEqualTo(ChatTurn.EMPTY_REMINDER);
+        assertThat(second).noneMatch(message -> message.role() == AiChat.Role.TOOL);
+        assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
+    }
+
+    @Test
+    void aRoundWithOnlyWhitespaceCountsAsEmpty() throws Exception {
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> {
+                    listener.delta("\n ");
+                    listener.failed(empty());
+                },
+                (request, listener) -> listener.completed("Bei vollem Spool [1].")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).hasSize(2);
+        assertThat(events.failed).isNull();
         assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
     }
 

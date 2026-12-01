@@ -989,8 +989,6 @@ public final class ChatTurn {
         // Noch nicht gezeigter Text dieser Runde und ob die Runde schon in die Blase schreibt; beides unter received.
         StringBuilder held = new StringBuilder();
         boolean[] flowing = {false};
-        // Die Gedanken dieser Runde: Endet sie ohne Text und ohne tool_calls, kann der Aufruf darin stehen.
-        StringBuilder thought = new StringBuilder();
         task = port.stream(new AiChat.Request(messages, model, effort, offered), guarded(new AiChat.Listener() {
             @Override
             public void delta(String text) {
@@ -1115,16 +1113,16 @@ public final class ChatTurn {
                 boolean roundEmpty;
                 synchronized (received) {
                     nothingYet = received.length() == 0;
-                    roundEmpty = received.length() == roundStart;
+                    // Auch Leerzeichen oder Zeilenumbrüche allein sind keine Antwort (Codex #1949).
+                    roundEmpty = received.substring(roundStart).isBlank();
+                    if (roundEmpty && error.kind() == AiChatException.Kind.EMPTY && !emptyReminded) {
+                        received.setLength(roundStart);
+                        held.setLength(0);
+                    }
                 }
-                if (error.kind() == AiChatException.Kind.EMPTY && roundEmpty) {
-                    String thinking;
-                    synchronized (thought) {
-                        thinking = thought.toString();
-                    }
-                    if (afterEmptyAnswer(messages, thinking, offered, round)) {
-                        return;
-                    }
+                if (error.kind() == AiChatException.Kind.EMPTY && roundEmpty
+                        && afterEmptyAnswer(messages, round)) {
+                    return;
                 }
                 if (contextExceeded(error)) {
                     // Zu lang ist zu lang – mit Werkzeugen hat das nichts zu tun; das Modell nicht als werkzeuglos merken.
@@ -1162,9 +1160,6 @@ public final class ChatTurn {
 
             @Override
             public void reasoning(String text) {
-                synchronized (thought) {
-                    thought.append(text);
-                }
                 onUi(() -> listener.reasoning(text));
             }
 
@@ -1194,23 +1189,15 @@ public final class ChatTurn {
     /**
      * Eine Runde endete ohne Antworttext und ohne {@code tool_calls}, nur mit Gedanken (Angelo 01.12.2026: gpt-oss-120b
      * dachte „Use anhang_lesen …“, der Dienst meldete danach {@code finish_reason=STOP} ohne Aufruf; im selben Chat
-     * scheiterte dann jede Nachfrage gleich). Steht ein Aufruf eines angebotenen Werkzeugs in den Gedanken, führt der
-     * Turn ihn aus wie einen als Text geschriebenen ({@link TextToolCalls}); sonst bittet er das Modell einmal je Turn
-     * offen um Antwort oder Aufruf über die Schnittstelle. Erst danach gilt die leere Antwort als Fehler.
+     * scheiterte dann jede Nachfrage gleich). Der Turn bittet das Modell einmal je Turn offen um Antwort oder Aufruf über
+     * die Schnittstelle; erst danach gilt die leere Antwort als Fehler. Aufrufe aus den Gedanken führt er nie aus: Dort
+     * stehen auch verworfene Erwägungen, etwa ein Löschen, das das Modell gerade nicht will (Codex #1949).
      *
      * @return ob der Turn weiterläuft
      */
-    private boolean afterEmptyAnswer(List<AiChat.Message> messages, String thinking, List<AiChat.Tool> offered,
-                                     int round) {
-        List<AiChat.ToolCall> calls = TextToolCalls.parse(thinking, offered);
+    private boolean afterEmptyAnswer(List<AiChat.Message> messages, int round) {
         ChatTools.diagnosis.accept("Chat: Antwort ohne Text und ohne Werkzeugaufruf (Runde " + (round + 1)
-                + ", Gedanken " + thinking.length() + " Zeichen, " + (calls.isEmpty() ? "kein Aufruf darin"
-                : "Aufruf darin: " + calls.stream().map(AiChat.ToolCall::name)
-                .collect(java.util.stream.Collectors.joining(", "))) + ")");
-        if (!calls.isEmpty()) {
-            startTools(messages, "", calls, round);
-            return true;
-        }
+                + (emptyReminded ? ", schon erinnert)" : ", erinnere einmal)"));
         if (emptyReminded) {
             return false;
         }
