@@ -91,6 +91,12 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     private static final double SYMBOL_SWING_DEGREES = 16.0d;
     /** Plain card with an own symbol: steps for one swing there and back. */
     private static final int SYMBOL_SWING_STEPS = 12;
+    /**
+     * Plain card with an own symbol: share of the icon square the symbol is drawn at, so that even at the widest swing
+     * its rotated square stays inside the icon (a square turned by a fits into a square of side cos a + sin a).
+     */
+    private static final double SYMBOL_FIT_SHARE = 1.0d
+            / (Math.cos(Math.toRadians(SYMBOL_SWING_DEGREES)) + Math.sin(Math.toRadians(SYMBOL_SWING_DEGREES)));
     /** Comic trail dots reach this far past the connector strip into the cloud (largest radius). */
     private static final int TRAIL_OVERHANG = 9;
     private static final long BURST_DURATION_MILLIS = 320L;
@@ -873,7 +879,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
                 if (symbol != null) {
                     double phase = Math.PI * 2.0d * (steps % SYMBOL_SWING_STEPS) / SYMBOL_SWING_STEPS;
                     copy.rotate(Math.toRadians(SYMBOL_SWING_DEGREES * Math.sin(phase)));
-                    symbol.paint(copy, size, theme.getForeground());
+                    symbol.paint(copy, (int) Math.floor(size * SYMBOL_FIT_SHARE), theme.getForeground());
                     return;
                 }
                 copy.rotate(Math.toRadians((steps * GEAR_STEP_DEGREES) % 360.0d));

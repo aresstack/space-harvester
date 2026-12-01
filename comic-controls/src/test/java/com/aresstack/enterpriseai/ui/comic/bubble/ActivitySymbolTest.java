@@ -30,7 +30,12 @@ public class ActivitySymbolTest {
                     });
                     render(card);
                     assertEquals("das Symbol wird einmal gezeichnet", 1, painted[0]);
-                    assertTrue("in der Höhe der Titelschrift", painted[1] >= 10);
+                    assertTrue("in der Höhe der Titelschrift", painted[1] >= 8);
+                    java.awt.Component icon = find(card, "activity.gear");
+                    double turned = painted[1] * (Math.cos(Math.toRadians(16)) + Math.sin(Math.toRadians(16)));
+                    assertTrue("auch ganz ausgeschwungen bleibt das Symbol im Feld: " + turned + " <= "
+                                    + icon.getWidth() + "x" + icon.getHeight(),
+                            turned <= icon.getWidth() && turned <= icon.getHeight());
                     card.setActivitySymbol(null);
                     render(card);
                     assertEquals("ohne Symbol wieder das Zahnrad", 1, painted[0]);
@@ -69,6 +74,21 @@ public class ActivitySymbolTest {
         Graphics2D graphics = image.createGraphics();
         card.printAll(graphics);
         graphics.dispose();
+    }
+
+    private static java.awt.Component find(java.awt.Component component, String name) {
+        if (name.equals(component.getName())) {
+            return component;
+        }
+        if (component instanceof java.awt.Container) {
+            for (java.awt.Component child : ((java.awt.Container) component).getComponents()) {
+                java.awt.Component found = find(child, name);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static void layOut(java.awt.Component component) {
