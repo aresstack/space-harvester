@@ -125,6 +125,7 @@ public final class SettingsView implements View {
     final ComposerButton back = Comic.button(ComposerIcons.chevronLeft(), "Zurück",
             "Einstellungen verlassen und zum vorigen Bereich zurückkehren");
     private final AiSettingsPanel ai;
+    private final ToolSymbolsPanel toolSymbols;
     /** Platte „Dateizugriff“ unter Allgemein: freigegebene Ordner für Ordner-Quellen. */
     final FileAccessEditor fileAccess;
     final StandingWordsEditor standingWords;
@@ -270,6 +271,15 @@ public final class SettingsView implements View {
         this.context = context;
         browser.onChannelChanged(context::browserChannelChanged);
         this.ai = new AiSettingsPanel(context);
+        // Werkzeug-Symbole (Angelo 01.12.2026): die KI zeichnet neue mit dem Chat-Modell, nur auf Klick.
+        this.toolSymbols = new ToolSymbolsPanel(ToolSymbols.shared(), () -> {
+            var runtime = context.runtime();
+            var settings = context.settings();
+            if (runtime == null || settings == null || settings.ai() == null) {
+                return null;
+            }
+            return new ToolSymbolsPanel.Target(runtime.workspace().aiChat(), settings.ai().chatModel());
+        });
         this.fileAccess = new FileAccessEditor(context);
         this.standingWords = new StandingWordsEditor(context);
         this.video = new VideoSettingsPanel(context);
@@ -412,7 +422,8 @@ public final class SettingsView implements View {
                 Comic.plate(CONSOLE_TITLE, Comic.DARK, consoleRows)));
         page(APPEARANCE, Comic.column(Comic.plate(DISPLAY_TITLE, Comic.BLUE, displayRows),
                 Comic.plate(HOLD_TIMES_HEADING, Comic.PETROL, holdTimes.component())));
-        page(AI, Comic.column(Comic.plate("KI-Dienst", Comic.YELLOW, ai.serviceComponent())));
+        page(AI, Comic.column(Comic.plate("KI-Dienst", Comic.YELLOW, ai.serviceComponent()),
+                Comic.plate(ToolSymbolsPanel.HEADING, Comic.YELLOW, toolSymbols.component())));
         page(MODELS, Comic.column(Comic.plate("Modelle für alle Quellen", Comic.YELLOW, ai.modelsComponent())));
         // Die Wortlisten stehen in einem eigenen Bereich: Wörter für den Stand (Aussagenanalyse, ADR 0032) und
         // Glossarregeln.
