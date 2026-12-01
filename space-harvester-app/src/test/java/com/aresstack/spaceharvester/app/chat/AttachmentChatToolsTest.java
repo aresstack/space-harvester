@@ -112,6 +112,29 @@ class AttachmentChatToolsTest {
                 .contains("braucht weder den Schalter").doesNotContain("Termin Freitag");
     }
 
+    /** Gleichnamige Dateien aus verschiedenen Ordnern bleiben beide lesbar, unter „Name“ und „Name (2)“. */
+    @Test
+    void sameNamedFilesGetDistinctLabels() throws Exception {
+        Path old = Files.writeString(Files.createDirectories(home.resolve("alt")).resolve("bestand.txt"), "alt");
+        Path fresh = Files.writeString(Files.createDirectories(home.resolve("neu")).resolve("bestand.txt"), "neu");
+        ChatToolset tools = new AttachmentChatTools(List.of(old, fresh), null).attach(BASE);
+
+        assertThat(AttachmentChatTools.withMarks("?", List.of(fresh), List.of(old)))
+                .isEqualTo("?\n\n(Anhang: bestand.txt (2))");
+        assertThat(tools.run(call(AttachmentChatTools.READ, "{\"anhang\":\"bestand.txt\"}"))).endsWith("alt");
+        assertThat(tools.run(call(AttachmentChatTools.READ, "{\"anhang\":\"bestand.txt (2)\"}"))).endsWith("neu");
+    }
+
+    /** Ohne Platz in der Anfrage liefert die Suche die feste Meldung statt der Treffer. */
+    @Test
+    void searchHonoursTheRoomOfTheRequest() throws Exception {
+        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag\nTermin Montag");
+        ChatToolset tools = new AttachmentChatTools(List.of(notes), null).attach(BASE);
+
+        assertThat(ChatRoom.within(0, () -> tools.run(call(AttachmentChatTools.SEARCH,
+                "{\"suchbegriff\":\"Termin\"}")))).isEqualTo(ChatRoom.FULL);
+    }
+
     @Test
     void withoutAttachmentsTheToolsetStaysAsItIs() {
         assertThat(new AttachmentChatTools(List.of(), null).attach(BASE)).isSameAs(BASE);

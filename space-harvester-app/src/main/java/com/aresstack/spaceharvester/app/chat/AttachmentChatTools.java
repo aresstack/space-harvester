@@ -46,12 +46,25 @@ public final class AttachmentChatTools {
      * @param images liest ein Bild als Text (Vision-Modell); {@code null} ohne Vision-Modell
      */
     public AttachmentChatTools(List<Path> attached, Function<Path, String> images) {
-        for (Path file : attached) {
-            // Bei gleichem Namen gilt der zuletzt angehängte.
-            files.remove(name(file));
-            files.put(name(file), file);
-        }
+        labels(attached).forEach((file, label) -> files.put(label, file));
         this.images = images;
+    }
+
+    /**
+     * Die Bezeichnung jedes Anhangs in der Reihenfolge des Anhängens: der Dateiname, bei verschiedenen Dateien gleichen
+     * Namens ab der zweiten „Name (2)“, „Name (3)“ …; dieselbe Datei behält ihre Bezeichnung.
+     */
+    public static Map<Path, String> labels(List<Path> attached) {
+        Map<Path, String> labels = new LinkedHashMap<>();
+        Map<String, Integer> seen = new java.util.HashMap<>();
+        for (Path file : attached) {
+            if (labels.containsKey(file)) {
+                continue;
+            }
+            int count = seen.merge(name(file).toLowerCase(Locale.ROOT), 1, Integer::sum);
+            labels.put(file, count == 1 ? name(file) : name(file) + " (" + count + ")");
+        }
+        return labels;
     }
 
     /** Ob der Chat Anhänge hat. */
@@ -59,18 +72,27 @@ public final class AttachmentChatTools {
         return files.isEmpty();
     }
 
-    /** Die Zeilen, mit denen die Anhänge in der Frage stehen (Name, kein Inhalt). */
-    public static String marks(List<Path> attached) {
-        StringBuilder b = new StringBuilder();
-        for (Path file : attached) {
-            b.append('\n').append(MARK).append(name(file)).append(')');
-        }
-        return b.toString();
+    /** Die Frage samt den Zeilen ihrer Anhänge (Bezeichnung, kein Inhalt). */
+    public static String withMarks(String question, List<Path> attached) {
+        return withMarks(question, attached, List.of());
     }
 
-    /** Die Frage samt den Zeilen ihrer Anhänge. */
-    public static String withMarks(String question, List<Path> attached) {
-        return attached.isEmpty() ? question : question + "\n" + marks(attached);
+    /**
+     * Wie oben; {@code earlier} sind die Anhänge früherer Fragen des Chats, damit gleichnamige Dateien dieselbe
+     * Bezeichnung tragen wie später in {@link #rules()} und beim Lesen.
+     */
+    public static String withMarks(String question, List<Path> attached, List<Path> earlier) {
+        if (attached.isEmpty()) {
+            return question;
+        }
+        List<Path> all = new ArrayList<>(earlier);
+        all.addAll(attached);
+        Map<Path, String> labels = labels(all);
+        StringBuilder b = new StringBuilder(question).append('\n');
+        for (Path file : attached) {
+            b.append('\n').append(MARK).append(labels.get(file)).append(')');
+        }
+        return b.toString();
     }
 
     /** Die Regeln für die Systemnachricht: welche Dateien es gibt und womit das Modell sie liest. */
@@ -181,9 +203,9 @@ public final class AttachmentChatTools {
         }
         String text = text(file);
         if (text.isBlank()) {
-            return name(file) + ": kein Text (leer oder nur Bilder).";
+            return label(file) + ": kein Text (leer oder nur Bilder).";
         }
-        return DeckChatTools.page(name(file), text, from);
+        return DeckChatTools.page(label(file), text, from);
     }
 
     private String search(String query, String wanted) {
@@ -212,14 +234,25 @@ public final class AttachmentChatTools {
                     continue;
                 }
                 hits++;
-                out.append(name(file)).append(", Absatz ").append(i + 1).append(": ")
+                out.append(label(file)).append(", Absatz ").append(i + 1).append(": ")
                         .append(excerpt(paragraph, at)).append("\n\n");
             }
         }
         if (hits == 0) {
             return "Keine Treffer für \"" + query + "\".";
         }
-        return hits + (hits >= MAX_HITS ? "+" : "") + " Treffer für \"" + query + "\":\n\n" + out.toString().strip();
+        return fitted(hits + (hits >= MAX_HITS ? "+" : "") + " Treffer für \"" + query + "\":\n\n"
+                + out.toString().strip());
+    }
+
+    /** Nur so viel, wie in die Anfrage passt ({@link ChatRoom}); ohne Platz die feste Meldung. */
+    private static String fitted(String text) {
+        int room = ChatRoom.chars();
+        if (room == 0) {
+            return ChatRoom.FULL;
+        }
+        int end = com.aresstack.spaceharvester.app.runtime.ModelBudget.fit(text, 0, room);
+        return end >= text.length() ? text : text.substring(0, end) + "\n… gekürzt, Suche genauer fassen";
     }
 
     private Path find(String wanted) {
@@ -276,6 +309,15 @@ public final class AttachmentChatTools {
         } catch (CharacterCodingException notUtf8) {
             return new String(bytes, java.nio.charset.Charset.forName("windows-1252"));
         }
+    }
+
+    private String label(Path file) {
+        for (Map.Entry<String, Path> entry : files.entrySet()) {
+            if (entry.getValue().equals(file)) {
+                return entry.getKey();
+            }
+        }
+        return name(file);
     }
 
     static String name(Path file) {

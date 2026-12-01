@@ -2947,7 +2947,8 @@ public final class ChatPanel extends JPanel {
         // Dateianhänge als Referenz (Angelo 30.11.2026): In Frage, Blase und Verlauf steht nur ihr Name; den Inhalt
         // liest das Modell mit anhang_lesen, auch in späteren Fragen dieses Chats.
         List<Path> attached = List.copyOf(attachments);
-        question = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks(question, attached);
+        question = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks(question, attached,
+                chatAttachments(chat));
         java.util.function.Function<Path, String> imageReader = imageReader(runtime, question);
         // Nur die Seite statt der Auswahl samt Unterseiten ist ein eigener Bereich.
         String scopeKey = custom != null ? custom.scopeKey() : scopeKey(node, scope != resolved);

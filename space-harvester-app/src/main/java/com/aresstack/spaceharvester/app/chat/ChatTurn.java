@@ -720,7 +720,8 @@ public final class ChatTurn {
 
     /** Ohne Werkzeuge: Wissen aus Suche oder ganzen Seiten im Kontextblock (vor ADR 0033, und als Rückfall). */
     private void runWithSearch() {
-        if (attachments != null) {
+        // Nur wenn Werkzeuge gewollt waren (eine Frage): „Was ist neu?“ läuft absichtlich ohne Werkzeuge.
+        if (attachments != null && toolsAsked) {
             finish(() -> listener.failed(NO_ATTACHMENT_TOOLS));
             return;
         }
@@ -744,7 +745,7 @@ public final class ChatTurn {
                 finish(() -> listener.completed(fixed));
                 return;
             }
-            context = ChatKnowledge.assemble(changes.excerpts(), knowledgeRoom());
+            context = ChatKnowledge.assemble(withoutWithheld(changes.excerpts()), knowledgeRoom());
             asked = whatsNewQuestion(question, changes.total(), context.accepted().size(), changes.since());
         } else {
             try {
@@ -1652,7 +1653,18 @@ public final class ChatTurn {
             // Überblicksfragen („Worum geht es hier?“) treffen kein Schlagwort: dann die Startseiten des Bereichs.
             excerpts = overview();
         }
-        return ChatKnowledge.assemble(excerpts, knowledgeRoom());
+        return ChatKnowledge.assemble(withoutWithheld(excerpts), knowledgeRoom());
+    }
+
+    /**
+     * Ohne Werkzeuge gelten Suche, Überblick und Änderungen als automatisch zusammengestellter Kontext: Ist „Aktuelle
+     * Seite mitsenden“ aus, geht die offene Seite darin nicht mit (und wird damit auch nicht freigegeben).
+     */
+    private List<ChatKnowledge.Excerpt> withoutWithheld(List<ChatKnowledge.Excerpt> excerpts) {
+        if (sendOpenPage || openPage == null) {
+            return excerpts;
+        }
+        return excerpts.stream().filter(excerpt -> !withheld(excerpt.sourceId(), excerpt.pageId())).toList();
     }
 
     /** Höchstens so viele Titel im Überblick über den Bereich. */
