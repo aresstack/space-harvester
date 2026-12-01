@@ -13,6 +13,7 @@ import com.aresstack.spaceharvester.application.jobs.JobState;
 import com.aresstack.spaceharvester.application.jobs.JobStatus;
 import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.jobs.Jobs;
+import com.aresstack.spaceharvester.application.query.PageCacheFill;
 import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import com.aresstack.spaceharvester.application.snapshot.PageSnapshot;
 import java.nio.charset.StandardCharsets;
@@ -532,6 +533,30 @@ class EnrichmentsBackgroundJobsTest {
             });
             assertThat(misses.get(0).message()).contains("Versuch 1, nächster in 0 s");
             assertThat(misses.get(1).message()).contains("Versuch 2, nächster in 0 s");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void aPageOnlyStoredInTheCacheStartsNoAiEnrichment() throws Exception {
+        // Angelo 01.12.2026: „Warum läuft da überhaupt sowas?“ – Suche und Abruf starten keine KI-Anreicherung.
+        Remote remote = new Remote();
+        ExecutorService executor = Enrichments.background(10);
+        java.util.Queue<Runnable> held = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        BackgroundJobs background = new BackgroundJobs(jobs(held::add, 4), "app");
+        try {
+            Enrichments enrichments = enrichments(remote, executor, background);
+            PageSnapshot first = page("wiki", "1", "Eins");
+            EnrichingCacheFill fill = new EnrichingCacheFill(
+                    PageCacheFill.of(key -> null, (snapshot, state) -> true, (snapshot, state) -> true), enrichments);
+
+            assertThat(fill.store(first, null)).isTrue();
+            runAll(held);
+
+            assertThat(background.parts(Enrichments.BACKGROUND_KIND)).isEmpty();
+            assertThat(remote.calls).isEmpty();
+            assertThat(store.find(first.key())).isEmpty();
         } finally {
             executor.shutdownNow();
         }
