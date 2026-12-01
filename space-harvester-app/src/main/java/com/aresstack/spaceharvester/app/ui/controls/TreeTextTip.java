@@ -46,7 +46,10 @@ public final class TreeTextTip {
         Icon icon = label.getIcon();
         int iconWidth = icon == null ? 0 : icon.getIconWidth() + label.getIconTextGap();
         Rectangle visible = tree.getVisibleRect();
-        int right = Math.min(bounds.x + bounds.width - insets.right, visible.x + visible.width);
+        // Eine Zeile mit Spalten rechts endet am sichtbaren Rand, nicht an ihrer vermessenen Reichweite.
+        int end = tree instanceof NavigationTree navigation && navigation.stars() != null ? navigation.rowEnd(path)
+                : bounds.x + bounds.width;
+        int right = Math.min(end - insets.right, visible.x + visible.width);
         int room = right - bounds.x - insets.left - iconWidth;
         int needed = label.getFontMetrics(label.getFont()).stringWidth(text);
         return needed > room ? text : null;
