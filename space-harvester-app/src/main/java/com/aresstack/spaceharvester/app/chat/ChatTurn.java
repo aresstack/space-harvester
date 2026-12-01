@@ -1126,8 +1126,19 @@ public final class ChatTurn {
             @Override
             public void failed(AiChatException error) {
                 boolean nothingYet;
+                boolean roundEmpty;
                 synchronized (received) {
                     nothingYet = received.length() == 0;
+                    // Auch Leerzeichen oder Zeilenumbrüche allein sind keine Antwort (Codex #1949).
+                    roundEmpty = received.substring(roundStart).isBlank();
+                    if (roundEmpty && error.kind() == AiChatException.Kind.EMPTY && !emptyReminded) {
+                        received.setLength(roundStart);
+                        held.setLength(0);
+                    }
+                }
+                if (error.kind() == AiChatException.Kind.EMPTY && roundEmpty
+                        && afterEmptyAnswer(messages, round)) {
+                    return;
                 }
                 if (contextExceeded(error)) {
                     // Zu lang ist zu lang – mit Werkzeugen hat das nichts zu tun; das Modell nicht als werkzeuglos merken.
@@ -1190,6 +1201,39 @@ public final class ChatTurn {
             task.cancel();
         }
     }
+
+    /**
+     * Eine Runde endete ohne Antworttext und ohne {@code tool_calls}, nur mit Gedanken (Angelo 01.12.2026: gpt-oss-120b
+     * dachte „Use anhang_lesen …“, der Dienst meldete danach {@code finish_reason=STOP} ohne Aufruf; im selben Chat
+     * scheiterte dann jede Nachfrage gleich). Der Turn bittet das Modell einmal je Turn offen um Antwort oder Aufruf über
+     * die Schnittstelle; erst danach gilt die leere Antwort als Fehler. Aufrufe aus den Gedanken führt er nie aus: Dort
+     * stehen auch verworfene Erwägungen, etwa ein Löschen, das das Modell gerade nicht will (Codex #1949).
+     *
+     * @return ob der Turn weiterläuft
+     */
+    private boolean afterEmptyAnswer(List<AiChat.Message> messages, int round) {
+        ChatTools.diagnosis.accept("Chat: Antwort ohne Text und ohne Werkzeugaufruf (Runde " + (round + 1)
+                + (emptyReminded ? ", schon erinnert)" : ", erinnere einmal)"));
+        if (emptyReminded) {
+            return false;
+        }
+        emptyReminded = true;
+        List<AiChat.Message> next = new ArrayList<>(messages);
+        next.add(AiChat.Message.user(EMPTY_REMINDER));
+        spawn("chat-turn-round", () -> round(next, round + 1));
+        return true;
+    }
+
+    /** Ob der Turn das Modell schon einmal um Antwort gebeten hat, nachdem eine Runde leer endete. */
+    private volatile boolean emptyReminded;
+
+    /**
+     * Hinweis an das Modell, wenn seine letzte Runde weder Text noch einen Werkzeugaufruf enthielt; geht einmal je Turn
+     * an das Modell, nie in die Blase oder den Verlauf.
+     */
+    static final String EMPTY_REMINDER = "[Hinweis des Clients] Deine letzte Nachricht enthielt weder Antworttext noch "
+            + "einen Werkzeugaufruf; angekommen ist nichts. Rufe benötigte Werkzeuge über die Werkzeugschnittstelle auf "
+            + "oder antworte jetzt direkt auf Deutsch.";
 
     /** Ob der Turn das Modell schon einmal an die Werkzeugschnittstelle erinnert hat. */
     private volatile boolean channelReminded;
