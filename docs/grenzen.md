@@ -652,6 +652,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `TextToolCalls.ANNOUNCE_MAX_CHARS` | `300` | fest | Invariante/Darstellung (Erkennung eines Werkzeugaufrufs als Text) | im Code belassen |
 | `TextWithPicture.MAX_PICTURE_WIDTH` | `280` | fest | Invariante/Darstellung | im Code belassen |
 | `TiledDiagramRenderer.MAX_TILE_SVG_SIZE` | `800.0` | fest | Invariante/Darstellung | im Code belassen |
+| `ToolSymbolSvg.MAX_CHARS` | `8000` | fest; Prüfung eines von der KI gezeichneten Werkzeug-Symbols, größere Antworten kommen nicht in die Sammlung | Technische Invariante | im Code belassen |
 | `VlcPcmAudioDecoder.READ_BYTES` | `64 * 1024` | fest | Stapel-/Seitengröße | einstellbar |
 | `WhisperSpeechTranscriber.READ_BYTES` | `16_000 * 2 * 5` | fest | Stapel-/Seitengröße | einstellbar |
 | `WordDocumentPreview.MAX_PREVIEW_CHARACTERS` | `2_000_000` | fest | Bestandsgrenze | beseitigen |

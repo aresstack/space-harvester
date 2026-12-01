@@ -87,6 +87,10 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     static final int GEAR_STEP_MILLIS = 120;
     /** Plain card: degrees per step; with eight teeth 15 degrees reads as smooth turning. */
     private static final double GEAR_STEP_DEGREES = 15.0d;
+    /** Plain card with an own symbol: how far it swings to each side, in degrees. */
+    private static final double SYMBOL_SWING_DEGREES = 16.0d;
+    /** Plain card with an own symbol: steps for one swing there and back. */
+    private static final int SYMBOL_SWING_STEPS = 12;
     /** Comic trail dots reach this far past the connector strip into the cloud (largest radius). */
     private static final int TRAIL_OVERHANG = 9;
     private static final long BURST_DURATION_MILLIS = 320L;
@@ -252,6 +256,18 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         placeInlineActions();
     }
 
+    /**
+     * A plain card's own symbol before the title instead of the turning gear, e.g. the icon of the tool at
+     * work; it swings gently while the activity runs. {@code null} brings the gear back. A comic cloud has no
+     * symbol and ignores this.
+     */
+    public void setActivitySymbol(ActivitySymbol symbol) {
+        if (gear != null) {
+            gear.symbol = symbol;
+            gear.repaint();
+        }
+    }
+
     public String getResultSummary() {
         return resultSummary;
     }
@@ -293,6 +309,8 @@ public class AnimatedThoughtBubblePanel extends JPanel {
             text = marker.replaceAll(" ").trim();
         }
         explanationArea.setText(withInlineGap(text));
+        // A plain card without text is just its title line: no empty text row below it.
+        explanationArea.setVisible(!plain || !text.isEmpty());
         progressStrip.update(current, total);
     }
 
@@ -302,6 +320,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
             return;
         }
         explanationArea.setText(explanationArea.getText() + delta);
+        explanationArea.setVisible(true);
         refreshLayout();
     }
 
@@ -350,7 +369,8 @@ public class AnimatedThoughtBubblePanel extends JPanel {
                     Math.min(reportedContentWidth, getWidth() - connectorSpace - (contentPadding * 2)));
         }
         explanationArea.setSize(new Dimension(measureWidth, Short.MAX_VALUE));
-        Dimension explanationSize = explanationArea.getPreferredSize();
+        Dimension explanationSize = explanationArea.isVisible() ? explanationArea.getPreferredSize()
+                : new Dimension(0, 0);
         Dimension titleSize = headerRow.getPreferredSize();
         // Exactly as BorderLayout lays out: a VISIBLE south stack costs its gap even while its bar is hidden
         // (height 0). Leaving that gap out once clipped the last text line by those pixels.
@@ -811,6 +831,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
      */
     private final class GearIcon extends JComponent {
         private int steps;
+        private ActivitySymbol symbol;
         private java.awt.Shape shape;
         private int shapeSize = -1;
 
@@ -841,7 +862,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         @Override
         protected void paintComponent(Graphics graphics) {
             int size = gearSize();
-            if (shape == null || shapeSize != size) {
+            if (symbol == null && (shape == null || shapeSize != size)) {
                 shape = createGear(size);
                 shapeSize = size;
             }
@@ -849,6 +870,12 @@ public class AnimatedThoughtBubblePanel extends JPanel {
             try {
                 applyQualityHints(copy);
                 copy.translate(size / 2.0d, getHeight() / 2.0d);
+                if (symbol != null) {
+                    double phase = Math.PI * 2.0d * (steps % SYMBOL_SWING_STEPS) / SYMBOL_SWING_STEPS;
+                    copy.rotate(Math.toRadians(SYMBOL_SWING_DEGREES * Math.sin(phase)));
+                    symbol.paint(copy, size, theme.getForeground());
+                    return;
+                }
                 copy.rotate(Math.toRadians((steps * GEAR_STEP_DEGREES) % 360.0d));
                 copy.setColor(theme.getForeground());
                 copy.fill(shape);
