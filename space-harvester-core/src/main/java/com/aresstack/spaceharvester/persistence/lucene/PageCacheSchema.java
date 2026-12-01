@@ -502,6 +502,14 @@ public final class PageCacheSchema {
                 space.getValues(MISSING_PAGE_ID).length);
     }
 
+    /** Der Kopf der bestätigten Generation aus dem Space-Dokument allein, wie ihn {@link #baseline} zählt. */
+    static com.aresstack.spaceharvester.application.sync.SpaceCatalog.Head head(Document space) {
+        Instant confirmedAt = instant(space.get(CONFIRMED_AT));
+        return new com.aresstack.spaceharvester.application.sync.SpaceCatalog.Head(generation(space), confirmedAt,
+                space.getValues(STALE_PAGE_ID).length, space.getValues(WITHHELD_PAGE).length,
+                space.get(CHANGES_SINCE) == null ? confirmedAt : instant(space.get(CHANGES_SINCE)));
+    }
+
     /** Die bestätigte Generation aus dem Space-Dokument und den Dokumenten ihrer Seiten. */
     static SyncBaseline baseline(Document space, List<Document> entries) {
         SortedMap<String, BaselineEntry> pages = new TreeMap<>();
