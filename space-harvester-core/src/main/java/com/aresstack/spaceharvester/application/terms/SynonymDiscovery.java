@@ -418,8 +418,9 @@ public class SynonymDiscovery implements AutoCloseable {
 
     private Coalescer<String, Object> releases(Duration interval) {
         return new Coalescer<>("synonym-releases", interval, (sourceId, ignored) -> {
-            unprocessed.remove(sourceId);
-            releasedLogged(sourceId);
+            if (unprocessed.remove(sourceId)) {
+                releasedLogged(sourceId);
+            }
         });
     }
 
@@ -450,17 +451,23 @@ public class SynonymDiscovery implements AutoCloseable {
     }
 
     /**
-     * Beendet die Verarbeitung von Freigabeänderungen. Noch nicht verarbeitete gehen nicht verloren: Ihre Quellen
-     * bekommen hier noch {@link #released}, wie vorher gleich beim Melden.
+     * Verarbeitet gemeldete, noch nicht verarbeitete Freigabeänderungen sofort im aufrufenden Thread, wie vorher gleich
+     * beim Melden. Beim Beenden aufzurufen, solange Hintergrundaufträge noch angenommen werden: Ein jetzt geplanter
+     * Teil gilt dann als unterbrochen und setzt nach dem Neustart fort.
      */
-    @Override
-    public void close() {
-        releases.close();
+    public void flushReleases() {
         for (String sourceId : List.copyOf(unprocessed)) {
             if (unprocessed.remove(sourceId)) {
                 releasedLogged(sourceId);
             }
         }
+    }
+
+    /** Beendet die Verarbeitung von Freigabeänderungen; was bis dahin noch offen ist, {@link #flushReleases}. */
+    @Override
+    public void close() {
+        releases.close();
+        flushReleases();
     }
 
     /**

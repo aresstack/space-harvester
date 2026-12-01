@@ -534,6 +534,33 @@ class SynonymAutomaticTest {
         assertThat(jobs.list(null, JobType.ENRICHMENT)).hasSize(before + 1);
     }
 
+    /**
+     * Beim Beenden der App (wie {@code Harvester.close}): Erst planen noch nicht verarbeitete Freigaben ihren Lauf, dann
+     * nimmt der Hintergrund nichts mehr an. Der Teil gilt als unterbrochen und setzt nach dem Neustart fort.
+     */
+    @Test
+    void releasesNotYetHandledArePlannedWhileTheBackgroundStillTakesParts() {
+        // Ein einziger Platz: der Teil wartet (QUEUED), bis die App endet.
+        Jobs hosting = new Jobs(new InMemoryJobStore(), Runnable::run, new JobLimits(1, 10, Duration.ofHours(1)),
+                Clock.fixed(T0, ZoneOffset.UTC));
+        SynonymDiscovery hosted = discovery(hosting);
+        hosted.background(new BackgroundJobs(hosting, "app"));
+        PageReleases releases = PageReleases.inMemory();
+        releases.subscribe(hosted::releasesChanged);
+        releases.add(List.of(new PageReleases.Entry(new PageKey("wiki", "1"), "DEV", null, PageReleases.CHAT, T0)));
+
+        hosted.flushReleases();
+        hosting.interruptBackground();
+        hosted.close();
+        hosting.close();
+
+        assertThat(hosting.list("app", JobType.BACKGROUND)).singleElement().satisfies(part -> {
+            assertThat(part.sourceId()).isEqualTo("wiki");
+            assertThat(part.state()).isEqualTo(JobState.FAILED);
+            assertThat(part.error().code()).as("unterbrochen, setzt nach dem Neustart fort").isEqualTo("INTERRUPTED");
+        });
+    }
+
     private static EmbeddingProvider vectorsByWord(Map<String, Integer> groups) {
         Map<String, Integer> axes = new HashMap<>(groups);
         return new EmbeddingProvider() {

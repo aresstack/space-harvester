@@ -3613,6 +3613,16 @@ public final class Harvester implements AutoCloseable {
     /** Beendet Aufträge, schließt die Indizes und die Verbindungen der Quellen. */
     @Override
     public void close() {
+        // Noch nicht verarbeitete KI-Freigaben planen ihren Synonymlauf, solange Hintergrundaufträge angenommen
+        // werden; der Teil gilt gleich danach als unterbrochen und setzt nach dem Neustart fort.
+        try {
+            if (synonymDiscovery != null) {
+                synonymDiscovery.flushReleases();
+            }
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Freigabeänderungen der Synonymerkennung nicht verarbeitet ({0})",
+                    e.getClass().getName());
+        }
         // Vor allem anderen (Abnahme #1030): laufende Hintergrundaufträge gelten als unterbrochen, bevor der Planer
         // ihre Abrufe abwirft; sonst endeten sie als gescheitert und setzten nach dem Neustart nicht fort.
         try {
