@@ -391,10 +391,10 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         try {
             IndexSearcher searcher = searchers.acquire();
             try {
-                TopDocs top = searcher.search(new TermQuery(new Term(DOCUMENT, document.value())), Integer.MAX_VALUE);
+                ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(new Term(DOCUMENT, document.value())));
                 StoredFields stored = searcher.storedFields();
-                List<Enrichment> found = new ArrayList<>(top.scoreDocs.length);
-                for (ScoreDoc hit : top.scoreDocs) {
+                List<Enrichment> found = new ArrayList<>(hits.length);
+                for (ScoreDoc hit : hits) {
                     found.add(enrichment(stored.document(hit.doc)));
                 }
                 found.sort(Comparator.comparingInt(Enrichment::section).thenComparing(Enrichment::processorId));
@@ -414,10 +414,10 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         try {
             IndexSearcher searcher = searchers.acquire();
             try {
-                TopDocs top = searcher.search(new TermQuery(new Term(DOCUMENT_PAGE, page(key))), Integer.MAX_VALUE);
+                ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(new Term(DOCUMENT_PAGE, page(key))));
                 StoredFields stored = searcher.storedFields();
-                List<Enrichment> found = new ArrayList<>(top.scoreDocs.length);
-                for (ScoreDoc hit : top.scoreDocs) {
+                List<Enrichment> found = new ArrayList<>(hits.length);
+                for (ScoreDoc hit : hits) {
                     found.add(enrichment(stored.document(hit.doc)));
                 }
                 return found;

@@ -39,6 +39,17 @@ public interface SyncBaselineStore {
     }
 
     /**
+     * Bestand des Space ({@link SpaceCatalog}): Kopf der bestätigten Generation, Seiten im Katalog und davon Seiten mit
+     * Inhalt. Standard: aus {@link #confirmed}, {@link #catalogedPages} und {@link #knownPages}. Eine Ablage, die das
+     * zählen kann, ohne Seiten und Generationseinträge zu lesen, überschreibt es: Die Abdeckung der Suche fragt den
+     * Bestand je Suchstapel für jeden bestätigten Space (Angelo 01.12.2026).
+     */
+    default SpaceCatalog catalog(String sourceId, String spaceKey) {
+        return SpaceCatalog.of(sourceId, spaceKey, confirmed(sourceId, spaceKey).orElse(null),
+                catalogedPages(sourceId, spaceKey), knownPages(sourceId, spaceKey).size());
+    }
+
+    /**
      * Alle Spaces mit bestätigter Generation, je {@code {sourceId, spaceKey}}; Ausgangspunkt für das Nachholen beim Start
      * (ADR 0014). Standard: keine.
      */

@@ -16,6 +16,7 @@ import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingIn
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingIndexContract;
 import com.aresstack.spaceharvester.application.terms.TermIndex;
 import com.aresstack.spaceharvester.application.terms.TermIndexContract;
+import com.aresstack.spaceharvester.application.terms.TermPayload;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -257,6 +258,49 @@ class LuceneEnrichmentStoreTest extends EnrichmentStoreContract {
         doc.add(new StoredField("payloadJson", payload));
         doc.add(new StoredField("computedAt", "2026-10-16T22:00:00Z"));
         return doc;
+    }
+
+    /**
+     * Angelo 01.12.2026 (die Chat-Suche belegt 4–5 GB und viel CPU): Die Analysen der Anhänge einer Seite zu lesen
+     * kostet so viel wie ihre Treffer, nicht so viel wie der ganze Index. Gemessen lief jede Abfrage mit
+     * {@code Integer.MAX_VALUE} Treffern; Lucene legte dafür einen Heap über alle Dokumente des Index an, bei 1,66 Mio.
+     * Dokumenten 13 MB je Seite und Suche.
+     */
+    @Test
+    void readingTheAttachmentResultsOfAPageCostsItsHitsNotTheWholeIndex() {
+        int pages = 20;
+        int termsPerPage = 10_000;
+        int documents = pages * termsPerPage;
+        // Ein Begriff je Dokument: so wächst der Index mit wenigen Speichervorgängen.
+        for (int p = 0; p < pages; p++) {
+            StringBuilder terms = new StringBuilder("{\"terms\":[");
+            for (int i = 0; i < termsPerPage; i++) {
+                terms.append(i == 0 ? "" : ",").append("{\"term\":\"Begriff").append(i)
+                        .append("\",\"normalized\":\"begriff").append(i).append("\",\"kind\":\"noun\",\"count\":1,"
+                                + "\"expansion\":null,\"section\":null,\"occurrences\":[0,5]}");
+            }
+            store.save(new Enrichment(new PageKey("wiki", "viele-" + p), TermPayload.PROCESSOR, "1", "sha256:1", "1",
+                    Enrichment.Status.OK, terms.append("]}").toString(), List.of(), null, Instant.EPOCH));
+        }
+        PageKey page = new PageKey("wiki", "101");
+        var attachment = com.aresstack.spaceharvester.application.assets.DocumentKey.attachment(page, "a1");
+        store.save(new Enrichment(page, "outline", "1", "hash", "revision", Enrichment.Status.OK, "{}", List.of(),
+                null, Instant.EPOCH, attachment, 0, "basis"));
+        assertThat(store.findDocuments(page)).hasSize(1);
+        assertThat(store.find(attachment)).hasSize(1);
+
+        long before = allocated();
+        int found = store.findDocuments(page).size() + store.find(attachment).size();
+        long used = allocated() - before;
+
+        assertThat(found).isEqualTo(2);
+        // Vorher mindestens acht Byte je Dokument des Index und Abfrage, hier also über 3 MB.
+        assertThat(used).isLessThan(documents);
+    }
+
+    private static long allocated() {
+        return ((com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean())
+                .getCurrentThreadAllocatedBytes();
     }
 
     @Test
