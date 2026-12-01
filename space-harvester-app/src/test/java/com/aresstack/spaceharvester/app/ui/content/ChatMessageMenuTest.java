@@ -60,6 +60,9 @@ class ChatMessageMenuTest {
         Path config = home.resolve("app.yml");
         Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
         context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         ChatStore store = new ChatStore(() -> home.resolve("data").resolve(ChatStore.FOLDER));
         Path folder = Path.of("_alle");
         ChatRecord chat = ChatRecord.fresh(1_000)
