@@ -413,8 +413,7 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
             for (int i = 0; i < asked.size(); i++) {
                 float[] vector = vectors.get(i);
                 if (vector == null || vector.length != provider.dimensions()) {
-                    throw new EmbeddingUnavailableException("Modell lieferte keinen Vektor der Dimension "
-                            + provider.dimensions());
+                    throw wrongDimension(vector, provider);
                 }
                 for (float v : vector) {
                     if (!Float.isFinite(v)) {
@@ -453,13 +452,23 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         return embedQuery(provider(), text);
     }
 
+    /**
+     * Die Vektorlänge des Modells passt nicht zur eingestellten Dimension: Die Meldung nennt beide Zahlen und wo man es
+     * ändert (Angelo 01.12.2026: jede Seite scheiterte ohne Grund im Log). Nie Text.
+     */
+    private static EmbeddingUnavailableException wrongDimension(float[] vector, EmbeddingProvider provider) {
+        return new EmbeddingUnavailableException(vector == null
+                ? "Modell lieferte keinen Vektor"
+                : "Modell lieferte Vektoren der Länge " + vector.length + ", eingestellt ist die Dimension "
+                        + provider.dimensions() + " (Einstellungen › KI › Dimension)");
+    }
+
     private float[] embedQuery(EmbeddingProvider provider, String text) {
         Objects.requireNonNull(text, "text");
         List<float[]> vectors = provider.embedQueries(List.of(shortened(text)));
         float[] vector = vectors == null || vectors.size() != 1 ? null : vectors.get(0);
         if (vector == null || vector.length != provider.dimensions()) {
-            throw new EmbeddingUnavailableException("Modell lieferte keinen Vektor der Dimension "
-                    + provider.dimensions());
+            throw wrongDimension(vector, provider);
         }
         for (float v : vector) {
             if (!Float.isFinite(v)) {
