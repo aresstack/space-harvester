@@ -3569,6 +3569,10 @@ public final class ChatPanel extends JPanel {
                 return;
             }
             var cloud = addActivity(title, "");
+            // Jedes Werkzeug hat sein festes Symbol statt des Zahnrads (Angelo 01.12.2026, über einen Hashwert).
+            var symbols = com.aresstack.spaceharvester.app.ui.ToolSymbols.shared();
+            symbols.remember(name, what);
+            cloud.setActivitySymbol(symbols.activitySymbol(name));
             clouds.put(key, cloud);
             shownClouds.add(cloud);
         }
