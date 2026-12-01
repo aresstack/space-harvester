@@ -1209,4 +1209,25 @@ class ChatPanelTest {
         assertThat(ChatPanel.enterSends(false)).isTrue();
         assertThat(ChatPanel.enterSends(true)).isFalse();
     }
+
+    @Test
+    void modelChoicesListServiceTextModelsWithCurrentFirst() {
+        List<com.aresstack.spaceharvester.ai.AiModel> loaded = List.of(
+                new com.aresstack.spaceharvester.ai.AiModel("openai/gpt-oss-120b", null,
+                        java.util.Set.of(com.aresstack.spaceharvester.ai.AiModel.CHAT)),
+                new com.aresstack.spaceharvester.ai.AiModel("qwen3-coder", null,
+                        java.util.Set.of(com.aresstack.spaceharvester.ai.AiModel.CHAT)),
+                new com.aresstack.spaceharvester.ai.AiModel("bge-m3", null,
+                        java.util.Set.of(com.aresstack.spaceharvester.ai.AiModel.EMBEDDING)));
+
+        assertThat(ChatPanel.modelChoices(loaded, "openai/gpt-oss-120b"))
+                .contains("openai/gpt-oss-120b", "qwen3-coder")
+                .doesNotContain("bge-m3")
+                .doesNotHaveDuplicates()
+                .startsWith("openai/gpt-oss-120b");
+        assertThat(ChatPanel.modelChoices(loaded, "eigenes-modell")).startsWith("eigenes-modell")
+                .contains("qwen3-coder");
+        assertThat(ChatPanel.modelChoices(null, "openai/gpt-oss-120b")).containsExactly("openai/gpt-oss-120b");
+        assertThat(ChatPanel.modelChoices(null, null)).isEmpty();
+    }
 }
