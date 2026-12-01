@@ -180,6 +180,33 @@ public abstract class TermIndexContract {
                 .containsOnly("x1");
     }
 
+    /** Der Stand der Synonymerkennung liest so alle Schlüssel einer Quelle (Angelo 01.12.2026). */
+    @Test
+    void eachKeyReadsAllKeysInOrderAsTheBatchesOfKeysDo() {
+        store().save(terms(B1, "7", payload(term("Beleg", "noun", null, 0, 5), term("API", "acronym", null, 6, 9))));
+        store().save(terms(A1, "1", payload(term("Beleg", "noun", null, 0, 5), term("Zins", "noun", null, 6, 10))));
+        // Neu berechnet: Die alten Einträge der Seite zählen nicht mehr.
+        store().save(terms(A1, "2", payload(term("Beleg", "noun", null, 0, 5), term("Konto", "noun", null, 6, 11))));
+        store().save(new Enrichment(A1, TermPayload.PROCESSOR, "1", "sha256:doc", "sha256:rev", Enrichment.Status.OK,
+                payload(term("Beleg", "noun", null, 0, 5)), List.of(), null, Instant.parse("2026-10-19T00:00:00Z"),
+                DocumentKey.attachment(A1, "att-1"), 2, "x1"));
+        TermIndex.Filter everything = new TermIndex.Filter(BOTH, null, null, null, "1", null, TermOrigin.ALL);
+        List<TermIndex.TermKey> each = new java.util.ArrayList<>();
+
+        index().eachKey(everything, each::add);
+
+        assertThat(each).extracting(key -> key.normalized() + "/" + key.page().sourceId())
+                .containsExactly("api/wiki-b", "beleg/wiki-a", "beleg/wiki-a", "beleg/wiki-b", "konto/wiki-a");
+        assertThat(each).containsExactlyElementsOf(index().keys(everything, null, TermIndex.MAX_KEY_BATCH));
+        List<TermIndex.TermKey> pages = new java.util.ArrayList<>();
+        index().eachKey(new TermIndex.Filter(Set.of("wiki-a"), null, null, null, "1"), pages::add);
+        assertThat(pages).extracting(TermIndex.TermKey::normalized).containsExactly("beleg", "konto");
+        List<TermIndex.TermKey> none = new java.util.ArrayList<>();
+        index().eachKey(new TermIndex.Filter(Set.of(), null, null, null, "1"), none::add);
+        index().eachKey(new TermIndex.Filter(BOTH, null, null, null, "2"), none::add);
+        assertThat(none).isEmpty();
+    }
+
     @Test
     void anyOfKeepsOnlyTheNamedTermsInOneQuery() {
         store().save(terms(B1, "1", payload(term("Beleg", "noun", null, 0, 5), term("API", "acronym", null, 6, 9))));

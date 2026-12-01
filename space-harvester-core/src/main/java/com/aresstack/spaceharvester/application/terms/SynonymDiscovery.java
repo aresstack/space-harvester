@@ -15,6 +15,8 @@ import com.aresstack.spaceharvester.application.jobs.JobStatus;
 import com.aresstack.spaceharvester.application.jobs.JobTask;
 import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.jobs.Jobs;
+import com.aresstack.spaceharvester.application.observe.Coalescer;
+import com.aresstack.spaceharvester.application.release.PageReleases;
 import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import com.aresstack.spaceharvester.application.sources.HarvestSource;
 import com.aresstack.spaceharvester.application.sources.InvalidQueryException;
@@ -24,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -37,6 +40,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import tools.jackson.databind.JsonNode;
@@ -66,7 +70,7 @@ import tools.jackson.databind.node.ObjectNode;
  * Anzahlen, nie Begriffe, Fundstellen oder Seiten. Ein unveränderter Kandidat (gleiche Fundstellen, gleiches Modell)
  * geht über den {@link ResolutionCache} nicht noch einmal an das Modell.
  */
-public class SynonymDiscovery {
+public class SynonymDiscovery implements AutoCloseable {
 
     /** Kennungen der Läufe in Protokoll und {@code createdBy}. */
     public static final String ACTOR_AI = "ai:synonyms";
@@ -124,6 +128,13 @@ public class SynonymDiscovery {
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
     /** Ob eine Seite auf der Liste freigegebener Seiten steht (ADR 0028); ohne Liste keine. */
     private volatile Predicate<PageKey> pageReleases = key -> false;
+    /**
+     * Neue oder entfernte KI-Freigaben je Quelle, verarbeitet auf einem eigenen Thread ({@link #releasesChanged}): Der
+     * Melder ist etwa der Werkzeuglauf des Chats, den das nie aufhalten darf (Angelo 30.11.2026).
+     */
+    private volatile Coalescer<String, Object> releases = releases(Coalescer.INTERVAL);
+    /** Quellen mit gemeldeter, noch nicht verarbeiteter Freigabeänderung; {@link #close} holt sie nach. */
+    private final Set<String> unprocessed = ConcurrentHashMap.newKeySet();
     /**
      * Hintergrundaufträge (ADR 0025 Nachtrag) für den automatischen Lauf; ohne sie (Dienst) bleibt es beim eigenen
      * Auftrag {@code ENRICHMENT} des Eigentümers aus {@link #owner}.
@@ -321,6 +332,11 @@ public class SynonymDiscovery {
         if (state.equals(candidates.vectors().state(sourceId).orElse(null))) {
             return Optional.empty();
         }
+        return schedule(sourceId, chosen);
+    }
+
+    /** Plant den automatischen Lauf einer Quelle, wenn für sie noch keiner wartet. */
+    private Optional<JobStatus> schedule(String sourceId, SynonymBudget chosen) {
         BackgroundJobs hosted = background;
         if (hosted != null) {
             // Ein wartender Teil der Quelle nimmt die Änderung mit; ein laufender nicht, dann folgt ein neuer.
@@ -373,27 +389,85 @@ public class SynonymDiscovery {
     public Optional<JobStatus> released(String sourceId) {
         Objects.requireNonNull(sourceId, "sourceId");
         candidates.vectors().state(sourceId, null);
-        return automatic(sourceId);
+        SynonymBudget chosen = budget.get();
+        if (!chosen.automatic() || catalog.find(sourceId).isEmpty()) {
+            return Optional.empty();
+        }
+        // Ohne gemerkten Stand plant automatic() in jedem Fall; den Stand der Quelle dafür zu rechnen änderte nichts.
+        return schedule(sourceId, chosen);
     }
 
     /**
      * Beobachter der Liste freigegebener Seiten: Für jede Quelle mit neu eingetragenen oder entfernten Seiten
-     * {@link #released}. Mit einer entfernten Seite fallen zuerst alle Vektoren weg, deren Eingabe aus ihr stammt
-     * (SY2, ADR 0028); der Lauf zieht danach nicht mehr gestützte KI-Vorschläge zurück.
+     * {@link #released}, gebündelt auf einem eigenen Thread; der meldende Thread (etwa der Werkzeuglauf des Chats,
+     * wenn {@code seite_lesen} eine Seite freigibt) rechnet keinen Stand und plant nichts. Mit einer entfernten Seite
+     * fallen vorher, noch im meldenden Thread, alle Vektoren weg, deren Eingabe aus ihr stammt (SY2, ADR 0028); der
+     * Lauf zieht danach nicht mehr gestützte KI-Vorschläge zurück.
      */
-    public void releasesChanged(com.aresstack.spaceharvester.application.release.PageReleases.Change change) {
+    public void releasesChanged(PageReleases.Change change) {
         if (!change.removed().isEmpty()) {
             candidates.vectors().withdraw(change.removed().stream().map(entry -> entry.key()).toList());
         }
+        Coalescer<String, Object> pending = releases;
         java.util.stream.Stream.concat(change.added().stream(), change.removed().stream())
                 .map(entry -> entry.key().sourceId()).distinct().forEach(sourceId -> {
-            try {
-                released(sourceId);
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, "Synonymerkennung für {0} nicht eingeplant: {1}", sourceId,
-                        e.getClass().getSimpleName());
+            unprocessed.add(sourceId);
+            pending.mark(sourceId);
+        });
+    }
+
+    private Coalescer<String, Object> releases(Duration interval) {
+        return new Coalescer<>("synonym-releases", interval, (sourceId, ignored) -> {
+            if (unprocessed.remove(sourceId)) {
+                releasedLogged(sourceId);
             }
         });
+    }
+
+    private void releasedLogged(String sourceId) {
+        try {
+            released(sourceId);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Synonymerkennung für {0} nicht eingeplant: {1}", sourceId,
+                    e.getClass().getSimpleName());
+        }
+    }
+
+    /** Bündelt Freigabeänderungen in diesem Abstand statt {@link Coalescer#INTERVAL}; für Tests. */
+    void releaseInterval(Duration interval) {
+        Coalescer<String, Object> previous = releases;
+        releases = releases(interval);
+        previous.close();
+    }
+
+    /**
+     * Wartet, bis alle bis jetzt gemeldeten Freigabeänderungen verarbeitet sind; für Tests mit
+     * {@link #releaseInterval} null, sonst liegt die Zustellung noch hinter dem Abstand.
+     */
+    void awaitReleases() throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(1);
+        releases.execute(done::countDown);
+        done.await();
+    }
+
+    /**
+     * Verarbeitet gemeldete, noch nicht verarbeitete Freigabeänderungen sofort im aufrufenden Thread, wie vorher gleich
+     * beim Melden. Beim Beenden aufzurufen, solange Hintergrundaufträge noch angenommen werden: Ein jetzt geplanter
+     * Teil gilt dann als unterbrochen und setzt nach dem Neustart fort.
+     */
+    public void flushReleases() {
+        for (String sourceId : List.copyOf(unprocessed)) {
+            if (unprocessed.remove(sourceId)) {
+                releasedLogged(sourceId);
+            }
+        }
+    }
+
+    /** Beendet die Verarbeitung von Freigabeänderungen; was bis dahin noch offen ist, {@link #flushReleases}. */
+    @Override
+    public void close() {
+        releases.close();
+        flushReleases();
     }
 
     /**

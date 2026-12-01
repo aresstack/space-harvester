@@ -381,7 +381,7 @@ class SynonymAutomaticTest {
     }
 
     @Test
-    void aWithdrawnPageReleaseRemovesItsVectors() {
+    void aWithdrawnPageReleaseRemovesItsVectors() throws InterruptedException {
         released.clear();
         PageReleases releases = PageReleases.inMemory();
         SynonymVectorCache vectors = SynonymVectorCache.inMemory();
@@ -392,14 +392,18 @@ class SynonymAutomaticTest {
                 new AccessGuard((context, scope, kind) -> AccessDecision.ALLOW), relations, model,
                 ResolutionCache.inMemory(), jobs, () -> budget, Clock.fixed(T0, ZoneOffset.UTC));
         withCache.pageReleases(releases::contains);
+        withCache.releaseInterval(Duration.ZERO);
         releases.subscribe(withCache::releasesChanged);
         releases.add(List.of(new PageReleases.Entry(new PageKey("wiki", "1"), "DEV", null, PageReleases.CHAT, T0),
                 new PageReleases.Entry(new PageKey("wiki", "2"), "DEV", null, PageReleases.CHAT, T0)));
+        withCache.awaitReleases();
         assertThat(synonyms()).hasSize(1);
 
         releases.remove(List.of(new PageKey("wiki", "1")));
+        withCache.awaitReleases();
 
         assertThat(synonyms()).as("ohne Vektor kein gestützter KI-Vorschlag").isEmpty();
+        withCache.close();
     }
 
     @Test
@@ -471,16 +475,90 @@ class SynonymAutomaticTest {
     }
 
     @Test
-    void aNewPageReleaseStartsTheRunOfItsSourceAgain() {
+    void aNewPageReleaseStartsTheRunOfItsSourceAgain() throws InterruptedException {
         discovery.automatic("wiki");
         assertThat(discovery.automatic("wiki")).isEmpty();
 
+        PageReleases releases = PageReleases.inMemory();
+        discovery.releaseInterval(Duration.ZERO);
+        releases.subscribe(discovery::releasesChanged);
+        int before = jobs.list(null, JobType.ENRICHMENT).size();
+        releases.add(List.of(new PageReleases.Entry(new PageKey("wiki", "1"), "DEV", null, PageReleases.CHAT, T0)));
+        discovery.awaitReleases();
+
+        assertThat(jobs.list(null, JobType.ENRICHMENT)).hasSize(before + 1);
+    }
+
+    /**
+     * Angelo 30.11.2026: Hintergrundarbeit darf Nutzeraktionen nie aufhalten. Gibt etwa {@code seite_lesen} im
+     * Werkzeuglauf des Chats eine Seite frei, kehrt die Meldung sofort zurück; Stand, Planung und Lauf folgen auf dem
+     * Thread der Synonymerkennung, gebündelt je Quelle.
+     */
+    @Test
+    void theNotifyingThreadNeitherComputesTheStateNorPlansTheRun() throws InterruptedException {
+        java.util.Queue<Thread> planning = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        Jobs recording = new Jobs(new InMemoryJobStore(), task -> {
+            planning.add(Thread.currentThread());
+            task.run();
+        }, new JobLimits(2, 10, Duration.ofHours(1)), Clock.fixed(T0, ZoneOffset.UTC));
+        SynonymDiscovery observed = discovery(recording);
+        observed.automatic("wiki");
+        assertThat(observed.automatic("wiki")).isEmpty();
+        planning.clear();
+        observed.releaseInterval(Duration.ZERO);
+        PageReleases releases = PageReleases.inMemory();
+        releases.subscribe(observed::releasesChanged);
+
+        releases.add(List.of(new PageReleases.Entry(new PageKey("wiki", "1"), "DEV", null, PageReleases.CHAT, T0),
+                new PageReleases.Entry(new PageKey("wiki", "2"), "DEV", null, PageReleases.CHAT, T0)));
+        observed.awaitReleases();
+
+        assertThat(planning).as("ein Lauf für die Quelle, nicht im meldenden Thread").hasSize(1)
+                .noneMatch(Thread.currentThread()::equals);
+        assertThat(recording.list(null, JobType.ENRICHMENT)).hasSize(2);
+        observed.close();
+    }
+
+    /** Beim Beenden geht keine gemeldete Freigabe verloren: Was noch nicht verarbeitet war, plant {@code close}. */
+    @Test
+    void closingPlansTheRunsOfReleasesNotYetHandled() {
+        discovery.automatic("wiki");
+        assertThat(discovery.automatic("wiki")).isEmpty();
         PageReleases releases = PageReleases.inMemory();
         releases.subscribe(discovery::releasesChanged);
         int before = jobs.list(null, JobType.ENRICHMENT).size();
         releases.add(List.of(new PageReleases.Entry(new PageKey("wiki", "1"), "DEV", null, PageReleases.CHAT, T0)));
 
+        discovery.close();
+
         assertThat(jobs.list(null, JobType.ENRICHMENT)).hasSize(before + 1);
+    }
+
+    /**
+     * Beim Beenden der App (wie {@code Harvester.close}): Erst planen noch nicht verarbeitete Freigaben ihren Lauf, dann
+     * nimmt der Hintergrund nichts mehr an. Der Teil gilt als unterbrochen und setzt nach dem Neustart fort.
+     */
+    @Test
+    void releasesNotYetHandledArePlannedWhileTheBackgroundStillTakesParts() {
+        // Ein einziger Platz: der Teil wartet (QUEUED), bis die App endet.
+        Jobs hosting = new Jobs(new InMemoryJobStore(), Runnable::run, new JobLimits(1, 10, Duration.ofHours(1)),
+                Clock.fixed(T0, ZoneOffset.UTC));
+        SynonymDiscovery hosted = discovery(hosting);
+        hosted.background(new BackgroundJobs(hosting, "app"));
+        PageReleases releases = PageReleases.inMemory();
+        releases.subscribe(hosted::releasesChanged);
+        releases.add(List.of(new PageReleases.Entry(new PageKey("wiki", "1"), "DEV", null, PageReleases.CHAT, T0)));
+
+        hosted.flushReleases();
+        hosting.interruptBackground();
+        hosted.close();
+        hosting.close();
+
+        assertThat(hosting.list("app", JobType.BACKGROUND)).singleElement().satisfies(part -> {
+            assertThat(part.sourceId()).isEqualTo("wiki");
+            assertThat(part.state()).isEqualTo(JobState.FAILED);
+            assertThat(part.error().code()).as("unterbrochen, setzt nach dem Neustart fort").isEqualTo("INTERRUPTED");
+        });
     }
 
     private static EmbeddingProvider vectorsByWord(Map<String, Integer> groups) {
