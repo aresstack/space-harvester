@@ -29,6 +29,12 @@ dependencies {
     // (die JUnit-Engine lädt Schritte nur mit ihrem eigenen Class-Loader); die Schritte sind gewöhnliche
     // Step-Definitionen von cucumber-java.
     api libs.cucumber.java
+    constraints {
+        // Feste Fassung statt des Bereichs aus cucumber-core: Gradle braucht dann keine Versionsliste aus Maven Central.
+        api(libs.cucumber.query) {
+            version { strictly libs.versions.cucumber.query.get() }
+        }
+    }
 
     testImplementation platform(libs.spring.boot.dependencies)
     testImplementation 'org.junit.jupiter:junit-jupiter'
