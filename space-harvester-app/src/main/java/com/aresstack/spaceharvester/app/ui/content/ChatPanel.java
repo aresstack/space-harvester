@@ -153,6 +153,16 @@ public final class ChatPanel extends JPanel {
     /** Wie in AskAI: solange Ollama das Modell lädt, steht das in der gelben Blase. */
     static final String MODEL_LOADING = "Modell wird geladen …";
     static final String CANCELLED = "Abgebrochen";
+    /** Das „…“-Menü an jeder Nachricht (Angelo 01.12.2026, wie in ChatGPT). */
+    static final String MESSAGE_MORE = "Weitere Aktionen";
+    static final String CONTINUE_HERE = "Ab hier in neuem Chat fortsetzen";
+    static final String DELETE_MESSAGE = "Nachricht löschen…";
+    static final String DELETE_MESSAGE_TITLE = "Nachricht löschen";
+    static final String DELETE_MESSAGE_QUESTION =
+            "Diese Nachricht wirklich löschen? Das lässt sich nicht rückgängig machen.";
+    static final String WAIT_FOR_ANSWER = "Geht erst, wenn die Antwort fertig ist.";
+    static final String MESSAGE_DELETED = "Nachricht gelöscht";
+    static final String CONTINUED = "Neuer Chat mit dem Verlauf bis hier";
     static final String DOWNLOAD_DONE = "abgeschlossen";
     static final String DOWNLOAD_FAILED = "fehlgeschlagen";
     static final String ATTACH = "Dateien anhängen";
@@ -3089,13 +3099,14 @@ public final class ChatPanel extends JPanel {
         String scopeKey = custom != null ? custom.scopeKey() : scopeKey(node, scope != resolved);
         addAreaMark(lastQuestion(chat), area, scopeKey);
         long now = System.currentTimeMillis();
-        addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du", question, now);
+        ChatRecord.Message askedNow = ChatRecord.Message.user(question, now, area, scopeKey,
+                attached.stream().map(Path::toString).toList());
+        addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du", askedNow);
         bottom.jump(); // die eigene Frage steht unten, die Antwort darunter rollt wieder mit
         if (home == null) {
             home = store.folder(stored());
         }
-        chat = chat.plus(ChatRecord.Message.user(question, now, area, scopeKey,
-                attached.stream().map(Path::toString).toList()), now);
+        chat = chat.plus(askedNow, now);
         List<ChatRecord.Message> history = chat.messages().subList(0, chat.messages().size() - 1);
         store.save(home, chat);
         showChatName();
@@ -3121,6 +3132,7 @@ public final class ChatPanel extends JPanel {
         Path targetNode = home;
         TurnListener listener = new TurnListener(target, targetNode, answering, answeringSources);
         listening = listener;
+        pending.add(listener);
         // Die gelbe Blase gleich mit dem Senden (Angelo 24.11.2026): Bereichssuche und interne Suche gleich, mit
         // Wissenszeile; die Antwortblase wartet unsichtbar dahinter, bis Text kommt.
         boolean withKnowledge = custom == null && (scope != null || appSearchOn);
@@ -3831,6 +3843,7 @@ public final class ChatPanel extends JPanel {
         }
 
         private void finish(ChatRecord.Message answer, String note) {
+            pending.remove(this);
             // Nach dem letzten Layout-Durchgang den Mitroll-Hörer lösen, damit die Blase den Zug nicht festhält
             // (Codex-Befund zu #967).
             SwingUtilities.invokeLater(() -> bubble.removeComponentListener(follow));
@@ -3847,6 +3860,9 @@ public final class ChatPanel extends JPanel {
             }
             if (detached) {
                 return;
+            }
+            if (answer == null) {
+                unsavedAnswerActions(bubble);
             }
             chat = next;
             ChatPanel.this.turn = null;
@@ -3942,13 +3958,19 @@ public final class ChatPanel extends JPanel {
      * QR- und Kopierknopf.
      */
     private SpeechBubblePanel addBubble(BubbleSide side, Color background, Color foreground, String header,
-                                        String text, long at) {
+                                        ChatRecord.Message message) {
+        String text = message.text();
         SpeechBubblePanel bubble = new SpeechBubblePanel(side, background, foreground, header, text);
         bubble.setMaximumBubbleWidth(640);
         bubble.setHeaderAccessory(copyAction(foreground, () -> text,
                 com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.HEADER_HEIGHT));
-        bubble.setHeaderTrailingAccessory(userMessageActions(foreground, header, () -> text, at));
         BubbleMessageRow row = new BubbleMessageRow(bubble, side);
+        JComponent controls = userMessageActions(foreground, header, () -> text, message.at());
+        // Das „…“-Menü als letzter Knopf der Reihe, immer sichtbar wie die anderen (UX-Strang 01.12.2026).
+        controls.add(messageMenuButton(messageInk(foreground), row,
+                com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.HEADER_HEIGHT));
+        bubble.setHeaderTrailingAccessory(controls);
+        messageRows.put(row, message);
         row.setAlignmentX(LEFT_ALIGNMENT);
         emptyNote.setVisible(false);
         transcript.add(row);
@@ -4101,7 +4123,193 @@ public final class ChatPanel extends JPanel {
         buttons.setOpaque(false);
         addExportButton(buttons, Glyph.EXPORT, "Antwort exportieren", snapshot, answer,
                 com.aresstack.spaceharvester.app.chat.ChatExport.Scope.ANSWER);
+        buttons.add(messageMenuButton(MarkdownTheme.forSurface(transcriptScroll.getViewport().getBackground())
+                .getMutedForeground(), message, com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.SIZE));
         message.setActions(buttons);
+        messageRows.put(message, answer);
+    }
+
+    /**
+     * Eine gescheiterte oder leer abgebrochene Antwort wird nicht gespeichert; ihr „…“-Menü kann sie nur aus der Ansicht
+     * löschen (Angelo 01.12.2026: auch Fehlermeldungen).
+     */
+    private void unsavedAnswerActions(AssistantMarkdownMessage message) {
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 3, 0));
+        buttons.setOpaque(false);
+        buttons.add(messageMenuButton(MarkdownTheme.forSurface(transcriptScroll.getViewport().getBackground())
+                .getMutedForeground(), message, com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.SIZE));
+        message.setActions(buttons);
+        messageRows.put(message, null);
+    }
+
+    /**
+     * Die Zeilen der Nachrichten im Verlauf (Blasenzeile einer Frage, Antwort) mit ihrer gespeicherten Nachricht;
+     * {@code null} bei einer Antwort, die nicht gespeichert wurde (Fehler). Wer zwischen zwei solchen Zeilen steht
+     * (Bereichsmarke, Werkzeug- und Denkblasen), gehört zur Nachricht darunter und geht mit ihr.
+     */
+    private final java.util.Map<Component, ChatRecord.Message> messageRows = new java.util.IdentityHashMap<>();
+
+    /** Der flache „…“-Knopf einer Nachricht; das Menü wird beim Klick gebaut, damit es den Stand der Antwort kennt. */
+    private javax.swing.JButton messageMenuButton(Color ink, Component row, int height) {
+        // Ein schlichter Knopf im flachen Stil (wie der QR-Knopf), damit er in der Kopfzeile einer Frage nur so hoch
+        // wird wie ihre Beschriftung; FlatIconButton bestünde auf 20 Pixeln.
+        javax.swing.JButton more = new javax.swing.JButton(Glyph.MORE);
+        more.setToolTipText(MESSAGE_MORE);
+        more.getAccessibleContext().setAccessibleName(MESSAGE_MORE);
+        com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.style(more, height);
+        more.setForeground(ink);
+        more.setName("transcript.messageMenu");
+        more.addActionListener(e -> {
+            JPopupMenu menu = PopupHover.clearOnClose(messageMenu(row), more);
+            // Bei der Frage (rechts) klappt das Menü nach links auf, damit es nicht über den Rand ragt.
+            int x = row instanceof AssistantMarkdownMessage ? 0 : more.getWidth() - menu.getPreferredSize().width;
+            menu.show(more, x, more.getHeight());
+        });
+        return more;
+    }
+
+    /**
+     * Das „…“-Menü einer Nachricht: „Ab hier in neuem Chat fortsetzen“ (nur gespeicherte Nachrichten) und „Nachricht
+     * löschen…“. Beides ist aus, solange die Frage noch beantwortet wird.
+     */
+    JPopupMenu messageMenu(Component row) {
+        ChatRecord.Message message = messageRows.get(row);
+        boolean busy = message != null && beingAnswered(message);
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem continueHere = new JMenuItem(CONTINUE_HERE);
+        continueHere.setEnabled(message != null && !busy);
+        continueHere.addActionListener(e -> continueFrom(row));
+        JMenuItem delete = new JMenuItem(DELETE_MESSAGE);
+        delete.setEnabled(!busy);
+        delete.addActionListener(e -> deleteMessage(row));
+        if (busy) {
+            continueHere.setToolTipText(WAIT_FOR_ANSWER);
+            delete.setToolTipText(WAIT_FOR_ANSWER);
+        }
+        menu.add(continueHere);
+        menu.addSeparator();
+        menu.add(delete);
+        return menu;
+    }
+
+    /**
+     * Die Turns, deren Antwort noch aussteht, auch die von der Ansicht gelösten (anderer Chat geöffnet und wieder
+     * zurück): Ihre Frage darf nicht gelöscht werden, sonst schriebe die fertige Antwort sie wieder in die Datei.
+     */
+    private final java.util.Set<TurnListener> pending = new java.util.HashSet<>();
+
+    /** Ob {@code message} im offenen Chat eine Frage ist, die gerade beantwortet wird. */
+    private boolean beingAnswered(ChatRecord.Message message) {
+        for (TurnListener running : pending) {
+            if (running.discarded || running.started.isEmpty() || !running.started.id().equals(chat.id())) {
+                continue;
+            }
+            List<ChatRecord.Message> asked = running.started.messages();
+            ChatRecord.Message question = asked.get(asked.size() - 1);
+            if (question.role().equals(message.role()) && question.at() == message.at()
+                    && question.text().equals(message.text())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Löscht eine Nachricht nach Rückfrage aus dem Verlauf (Angelo 01.12.2026): nur diese eine, nicht die Antwort
+     * darunter. Gespeichert fällt sie aus der Chat-Datei und geht damit nicht mehr an die KI; in der Ansicht gehen
+     * mit ihr die Zeilen davor, die zu ihr gehören (Bereichsmarke einer Frage, Werkzeug- und Denkblasen einer Antwort).
+     */
+    void deleteMessage(Component row) {
+        if (!messageRows.containsKey(row)) {
+            return;
+        }
+        ChatRecord.Message message = messageRows.get(row);
+        if (message != null && beingAnswered(message)) {
+            status.setText(WAIT_FOR_ANSWER);
+            return;
+        }
+        if (!confirm.test(DELETE_MESSAGE_TITLE, DELETE_MESSAGE_QUESTION)) {
+            return;
+        }
+        if (message != null) {
+            ChatRecord current = latestChat();
+            int index = current.indexOf(message);
+            if (index >= 0) {
+                chat = current.without(index);
+                if (home != null) {
+                    store.save(home, chat);
+                }
+            }
+        }
+        dropMessageRows(row);
+        showChatName();
+        status.setText(MESSAGE_DELETED);
+    }
+
+    /** Der offene Chat, wie er gespeichert ist (eine fertig gewordene Antwort steht schon darin). */
+    private ChatRecord latestChat() {
+        ChatRecord latest = home == null ? null : store.load(home, chat.id());
+        return latest == null ? chat : latest;
+    }
+
+    /** Nimmt die Zeile einer Nachricht samt den Zeilen davor, die zu ihr gehören, aus dem Verlauf. */
+    private void dropMessageRows(Component row) {
+        int index = -1;
+        for (int i = 0; i < transcript.getComponentCount(); i++) {
+            if (transcript.getComponent(i) == row) {
+                index = i;
+                break;
+            }
+        }
+        messageRows.remove(row);
+        if (row instanceof AssistantMarkdownMessage answer) {
+            readAloud.forget(answer);
+        }
+        if (index < 0) {
+            return;
+        }
+        int from = index;
+        while (from > 0) {
+            Component before = transcript.getComponent(from - 1);
+            if (before == emptyNote || messageRows.containsKey(before) || before == answeringRow) {
+                break;
+            }
+            from--;
+        }
+        for (int i = index; i >= from; i--) {
+            transcript.remove(i);
+        }
+        boolean anyMessage = false;
+        for (Component left : transcript.getComponents()) {
+            anyMessage |= messageRows.containsKey(left) || left == answeringRow && answering != null;
+        }
+        emptyNote.setVisible(!anyMessage && chat.isEmpty());
+        transcript.revalidate();
+        transcript.repaint();
+    }
+
+    /**
+     * „Ab hier in neuem Chat fortsetzen“ (Angelo 01.12.2026, wie in ChatGPT): ein neuer Chat im selben Bereich, Projekt
+     * und in derselben Gruppe mit dem Verlauf bis einschließlich dieser Nachricht; er öffnet sich mit der Schreibmarke
+     * im Eingabefeld (UX-Strang). Der alte Chat bleibt unverändert.
+     */
+    void continueFrom(Component row) {
+        ChatRecord.Message message = messageRows.get(row);
+        if (message == null || beingAnswered(message)) {
+            return;
+        }
+        ChatRecord current = latestChat();
+        int index = current.indexOf(message);
+        if (index < 0) {
+            return;
+        }
+        Path folder = home == null ? store.folder(stored()) : home;
+        ChatRecord next = current.continueFrom(index,
+                com.aresstack.spaceharvester.app.chat.ChatExport.displayTitle(current), System.currentTimeMillis());
+        store.save(folder, next);
+        open(next, folder);
+        status.setText(CONTINUED);
+        editor.requestFocusInWindow();
     }
 
     private void addExportButton(JPanel buttons, javax.swing.Icon icon, String label, ChatRecord snapshot,
@@ -4241,7 +4449,7 @@ public final class ChatPanel extends JPanel {
     }
 
     /** Zeigt einen Chat aus seinem Ordner: Verlauf als Blasen samt Marken beim Bereichswechsel, Name in der Kopfzeile. */
-    private void open(ChatRecord record, Path folder) {
+    void open(ChatRecord record, Path folder) {
         if (turn != null) {
             // Die Antwort läuft weiter und wird gespeichert, sobald sie fertig ist; die Ansicht lässt sie los.
             detachTurn();
@@ -4250,6 +4458,7 @@ public final class ChatPanel extends JPanel {
         home = folder;
         ChatRecord.Message asked = null;
         readAloud.clear();
+        messageRows.clear();
         transcript.removeAll();
         transcript.add(emptyNote);
         emptyNote.setVisible(true);
@@ -4258,7 +4467,7 @@ public final class ChatPanel extends JPanel {
                 addAreaMark(asked, message.area(), message.scope());
                 asked = message.area() == null ? asked : message;
                 addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du",
-                        message.text(), message.at());
+                        message);
             } else {
                 AssistantMarkdownMessage answer = addAnswer(message.cancelled()
                         ? message.text() + "\n\n" + CANCELLED : message.text(), message.at());
@@ -5450,6 +5659,17 @@ public final class ChatPanel extends JPanel {
     /** Reserve space inside the scrollable surface without moving the scrollbar. */
     static int transcriptInset(int width, int orbX, int scrollbarWidth, boolean orbVisible) {
         return orbVisible ? Math.max(0, width - scrollbarWidth - orbX + 6) : 0;
+    }
+
+    /** Die Zeilen der Nachrichten im Verlauf, von oben nach unten (für Tests). */
+    List<Component> messageRows() {
+        List<Component> rows = new ArrayList<>();
+        for (Component row : transcript.getComponents()) {
+            if (messageRows.containsKey(row)) {
+                rows.add(row);
+            }
+        }
+        return rows;
     }
 
     int bubbles() {
