@@ -167,48 +167,71 @@ public class NavigationTree extends JTree implements FindBar.Own {
     }
 
     /**
-     * Stern ganz rechts in jeder Zeile, die {@link Stars#starrable} ist: Jede Zeile ist dann so breit wie der sichtbare
-     * Bereich, ein zu langer Titel wird davor mit „…“ gekürzt; bei neuer Breite vermisst der Baum neu.
+     * Stern ganz rechts in jeder Zeile, die {@link Stars#starrable} ist: Jede Zeile reicht dann bis an den rechten Rand
+     * des sichtbaren Bereichs ({@link #rowEnd}), ein zu langer Titel wird davor mit „…“ gekürzt.
+     *
+     * <p>Angelo 01.12.2026: Beim Ziehen des Trenners hingen Sterne und Bestandszeichen hinterher, weil die Zeilen für
+     * die alte Breite vermessen waren und erst nach dem Zeichnen neu vermessen wurden. Die Zeilen hängen deshalb nicht
+     * mehr von der Breite ab: Vermessen reichen sie bis {@link #ROW_REACH}, der Baum ist so breit wie der sichtbare
+     * Bereich, und der Renderer legt sich beim Zeichnen auf dessen aktuelle Breite
+     * ({@link NavigationTreeRenderer#setBounds}). Eine neue Breite kostet so kein Vermessen.
      */
     public NavigationTree stars(Stars value) {
         stars = Objects.requireNonNull(value, "stars");
-        addHierarchyBoundsListener(new java.awt.event.HierarchyBoundsAdapter() {
-            @Override
-            public void ancestorResized(java.awt.event.HierarchyEvent event) {
-                widthChanged();
-            }
-        });
+        remeasure();
         return this;
     }
 
-    /** Die Breite, für die die Zeilen zuletzt vermessen wurden; -1 vor dem ersten Vermessen. */
-    private int measuredWidth = -1;
-    /** Ein Vermessen für die neue Breite steht schon in der Warteschlange der Oberfläche. */
-    private boolean remeasurePending;
-
     /**
-     * Ein Vorfahr hat seine Größe geändert. Beim Ziehen eines Trenners meldet das jeder Vorfahr einzeln und bei jedem
-     * Mausschritt (AWT verteilt {@code ANCESTOR_RESIZED} sofort an alle Nachfahren), während das Vermessen jede
-     * aufgeklappte Zeile durch den Renderer schickt: Vermessen wird nur, wenn sich die sichtbare Breite wirklich
-     * geändert hat, und für alle Meldungen eines Schritts zusammen einmal, sobald die anstehenden Ereignisse
-     * (etwa die weiteren Mausschritte) verarbeitet sind.
+     * So weit reicht eine Zeile mit Spalten rechts beim Vermessen: weiter als jeder sichtbare Bereich, damit das
+     * Zeichnen sie nie vor dessen rechtem Rand abschneidet. Zu sehen ist sie nur bis {@link #rowEnd}.
      */
-    private void widthChanged() {
-        if (remeasurePending || visibleWidth() == measuredWidth) {
-            return;
-        }
-        remeasurePending = true;
-        SwingUtilities.invokeLater(() -> {
-            remeasurePending = false;
-            if (visibleWidth() != measuredWidth) {
-                remeasure();
-            }
-        });
-    }
+    public static final int ROW_REACH = Short.MAX_VALUE;
+    /** Luft zwischen Zeile und rechtem Rand des sichtbaren Bereichs. */
+    static final int RIGHT_GAP = 4;
 
     /** Die Breite, über die eine Zeile reicht: die des sichtbaren Bereichs im Bildlauf, sonst die eigene. */
     private int visibleWidth() {
         return getParent() instanceof javax.swing.JViewport viewport ? viewport.getWidth() : getWidth();
+    }
+
+    /** Wo eine Zeile mit Spalten rechts endet, in Koordinaten des Baums: kurz vor dem rechten Rand des Sichtbaren. */
+    public int rowEnd() {
+        return visibleWidth() - RIGHT_GAP;
+    }
+
+    /**
+     * Wo die Zeile {@code path} beim Zeichnen endet: am rechten Rand des Sichtbaren, aber nie vor der Mindestbreite für
+     * Titel und Spalten (tief eingerückt in schmaler Leiste). Treffer auf die Spalten rechnen mit demselben Rand wie
+     * das Zeichnen ({@link NavigationTreeRenderer#setBounds}).
+     */
+    public int rowEnd(TreePath path) {
+        Rectangle bounds = path == null ? null : getPathBounds(path);
+        if (bounds == null || !(getCellRenderer() instanceof NavigationTreeRenderer renderer)) {
+            return rowEnd();
+        }
+        int columns = renderer.columns(path.getLastPathComponent(), stars != null);
+        return bounds.x + NavigationTreeRenderer.rowWidth(bounds.x, columns, rowEnd());
+    }
+
+    /** Mit Sternen ist der Baum so breit wie der sichtbare Bereich; die Zeilen enden an seinem Rand. */
+    @Override
+    public boolean getScrollableTracksViewportWidth() {
+        return stars != null || super.getScrollableTracksViewportWidth();
+    }
+
+    /**
+     * Mit Sternen ist die gewünschte Breite die des sichtbaren Bereichs (wie zuvor, als jede Zeile so breit war), nicht
+     * die vermessene Reichweite der Zeilen.
+     */
+    @Override
+    public java.awt.Dimension getPreferredScrollableViewportSize() {
+        java.awt.Dimension size = super.getPreferredScrollableViewportSize();
+        if (stars != null) {
+            size.width = Math.max(visibleWidth(),
+                    indent(1) + STAR_WIDTH + NavigationTreeRenderer.MIN_TITLE_WIDTH + RIGHT_GAP);
+        }
+        return size;
     }
 
     /** Die Sterne des Baums, {@code null} ohne. */
@@ -220,7 +243,7 @@ public class NavigationTree extends JTree implements FindBar.Own {
     public boolean onStar(TreePath path, Point point) {
         Rectangle bounds = path == null || stars == null ? null : getPathBounds(path);
         return bounds != null && point != null && stars.starrable(path.getLastPathComponent())
-                && point.x >= bounds.x + bounds.width - STAR_WIDTH;
+                && point.x >= rowEnd(path) - STAR_WIDTH && point.x < rowEnd(path);
     }
 
     /** Zeile, über deren Stern die Maus gerade steht, sonst -1. */
@@ -228,9 +251,8 @@ public class NavigationTree extends JTree implements FindBar.Own {
         return hoverStarRow;
     }
 
-    /** Vermisst alle Zeilen neu, etwa nach einer neuen Breite des sichtbaren Bereichs. */
+    /** Vermisst alle Zeilen neu, etwa nachdem sich ihre Spalten geändert haben. */
     public void remeasure() {
-        measuredWidth = visibleWidth();
         // Die Oberfläche des Baums vermisst bei einem neuen Renderer alle Zeilen; dieselbe Meldung mit demselben
         // Renderer vermisst einmal, statt über einen Zwischen-Renderer zweimal.
         firePropertyChange(CELL_RENDERER_PROPERTY, null, getCellRenderer());
