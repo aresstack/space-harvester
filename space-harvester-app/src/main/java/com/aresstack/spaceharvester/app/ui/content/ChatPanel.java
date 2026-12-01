@@ -61,7 +61,6 @@ import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
-import javax.swing.JProgressBar;
 import javax.swing.Timer;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
@@ -158,6 +157,7 @@ public final class ChatPanel extends JPanel {
     static final String DOWNLOAD_FAILED = "fehlgeschlagen";
     static final String ATTACH = "Dateien anhängen";
     static final String DICTATE = "Spracheingabe mit Whisper";
+    static final String DISCARD = "Aufnahme verwerfen";
     /** Wie im Enterprise AI Client: die Erkennung nach dem Stopp ist orange in der Statuszeile zu sehen. */
     static final String RECOGNIZING_STATUS = "Erkenne Sprache …";
     /** Die beiden Arten der Spracheingabe, umgeschaltet per Klick auf die Wellen (Angelo 26.11.2026). */
@@ -227,6 +227,11 @@ public final class ChatPanel extends JPanel {
     static final String SWITCH_WRITE = "chat.switch.write";
     static final String SWITCH_APP_SEARCH = "chat.switch.appSearch";
     static final String SWITCH_WEB = "chat.switch.web";
+    /**
+     * Die zuletzt gewählte Denkstufe im Eingabefeld (Angelo 30.11.2026): einmal global im Bedienzustand, gilt für alle
+     * Chats und bleibt nach einem Neustart erhalten. Gespeichert als {@code low}/{@code medium}/{@code high}.
+     */
+    static final String EFFORT_KEY = "chat.effort";
     /** Wie eine Rückfrage endet, die ohne Klick schließt (Stopp, Chat verlassen). */
     static final String CONSENT_ENDED = "abgebrochen, nicht ausgeführt";
     static final String APPROVE_TEXT = "Bestätigen";
@@ -257,6 +262,8 @@ public final class ChatPanel extends JPanel {
     static final String SUMMARIZE_AREA_TIP = "Alle Seiten des links gewählten Bereichs";
     static final String WHATS_NEW_TIP = "Seit dem letzten Abgleich geänderte Seiten der Auswahl";
     static final List<String> EFFORTS = List.of("Niedrig", "Mittel", "Hoch");
+    /** Die Werte zu {@link #EFFORTS} in derselben Reihenfolge, so wie sie an das Modell und in den Bedienzustand gehen. */
+    private static final List<String> EFFORT_VALUES = List.of("low", "medium", "high");
     private static final int ARC = 18;
 
     private final AppContext context;
@@ -412,11 +419,14 @@ public final class ChatPanel extends JPanel {
     private WebSearchPopup lastWebPopup;
     private final ComposerButton attach = ComposerButton.iconButton(ComposerIcons.paperclip(), ATTACH);
     private final ComposerButton mic = ComposerButton.iconButton(ComposerIcons.microphone(), DICTATE);
-    private final ComposerButton discardButton = ComposerButton.iconButton(
-            ComposerIcons.close(), "Aufnahme verwerfen oder Erkennung abbrechen");
+    /**
+     * Verwerfen während der Aufnahme (Angelo 30.11.2026): sitzt direkt links am Stopp-Knopf, als Paar „✕ ■“ wie in
+     * ChatGPT, mit Glyphe in der Aufnahmefarbe. Während der Erkennung bricht der Mikrofon-Knopf selbst ab (✕).
+     */
+    private final ComposerButton discardButton = ComposerButton.iconButton(ComposerIcons.close(), DISCARD);
+    private final java.awt.Component discardGap = Box.createHorizontalStrut(4);
     private final ComposerButton retryButton = new ComposerButton(
             ComposerIcons.refresh(), "Erneut", false, "Letzte Aufnahme erneut erkennen");
-    private final JProgressBar levelBar = new JProgressBar(0, 100);
     private final ComposerWaveformOverlay waveform = new ComposerWaveformOverlay();
     private final Timer levelTimer = new Timer(100, event -> sampleDictationLevel());
     private final Dictation dictation = new Dictation();
@@ -748,15 +758,13 @@ public final class ChatPanel extends JPanel {
         restoreSwitches();
         mic.setAccent(ResearchUiPalette.RECORDING_ORANGE);
         mic.addActionListener(e -> toggleDictation());
+        discardButton.setGlyphTint(ResearchUiPalette.RECORDING_ORANGE);
+        discardButton.getAccessibleContext().setAccessibleName(DISCARD);
         discardButton.addActionListener(e -> discardDictation());
         retryButton.addActionListener(e -> retryDictation());
         discardButton.setVisible(false);
+        discardGap.setVisible(false);
         retryButton.setVisible(false);
-        levelBar.setOpaque(false);
-        levelBar.setBorderPainted(false);
-        levelBar.setPreferredSize(new Dimension(64, 6));
-        levelBar.setMaximumSize(new Dimension(64, 6));
-        levelBar.setVisible(false);
         attach.addActionListener(e -> chooseAttachments());
         // Dateien aus dem Explorer hineinziehen oder Bilder per Strg+V einfügen: derselbe Weg wie die Büroklammer.
         com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach), editor,
@@ -767,14 +775,11 @@ public final class ChatPanel extends JPanel {
         west.setOpaque(false);
         west.add(model);
         west.add(effort);
-        west.add(discardButton);
         west.add(retryButton);
         JPanel east = new JPanel();
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.X_AXIS));
         east.add(Box.createHorizontalGlue());
-        east.add(levelBar);
-        east.add(Box.createHorizontalStrut(4));
         east.add(write);
         east.add(writeGap);
         east.add(appSearch);
@@ -784,6 +789,8 @@ public final class ChatPanel extends JPanel {
         east.add(Box.createHorizontalStrut(4));
         east.add(attach);
         east.add(Box.createHorizontalStrut(4));
+        east.add(discardButton);
+        east.add(discardGap);
         east.add(mic);
         east.add(Box.createHorizontalStrut(4));
         east.add(send);
@@ -1100,21 +1107,18 @@ public final class ChatPanel extends JPanel {
                 "Aufnahme beenden und erkennen" :
                 dictationPhase == DictationPhase.RECOGNIZING ?
                         "Spracherkennung abbrechen" : DICTATE + " (" + dictation.description() + ")");
-        discardButton.setVisible(active);
+        boolean recording = dictationPhase == DictationPhase.RECORDING;
+        discardButton.setVisible(recording);
+        discardGap.setVisible(recording);
         retryButton.setVisible(!active && dictation.canRetry());
         fitFooter();
-        levelBar.setVisible(active);
-        if (!active) {
-            levelBar.setValue(0);
-        }
         composer.revalidate();
         composer.repaint();
     }
 
-    /** Start the original EAC 100-ms live waveform and decibel level feedback. */
+    /** Start the original EAC 100-ms live waveform (the old level bar is gone, Angelo 30.11.2026). */
     private void startDictationLevelMeter() {
         recordingStartedMillis = System.currentTimeMillis();
-        levelBar.setValue(0);
         waveform.setActive(true);
         levelTimer.restart();
     }
@@ -1122,7 +1126,6 @@ public final class ChatPanel extends JPanel {
     private void stopDictationLevelMeter() {
         levelTimer.stop();
         waveform.setActive(false);
-        levelBar.setValue(0);
     }
 
     private void sampleDictationLevel() {
@@ -1130,9 +1133,7 @@ public final class ChatPanel extends JPanel {
             levelTimer.stop();
             return;
         }
-        int level = dictation.level();
-        levelBar.setValue(level);
-        waveform.pushLevel(level);
+        waveform.pushLevel(dictation.level());
         showRecordingStatus();
     }
 
@@ -1824,12 +1825,19 @@ public final class ChatPanel extends JPanel {
         return writeOn;
     }
 
-    /** Stellt die Schalter so her, wie sie zuletzt per Klick standen; ohne gemerkten Wert bleiben sie aus. */
+    /**
+     * Stellt die Schalter und die Denkstufe so her, wie sie zuletzt per Klick standen; ohne gemerkten Wert bleiben die
+     * Schalter aus und die Denkstufe auf „Mittel“.
+     */
     private void restoreSwitches() {
         com.aresstack.spaceharvester.app.ui.AppState state = com.aresstack.spaceharvester.app.ui.AppState.shared();
         writing(state.getBoolean(SWITCH_WRITE, false));
         appSearch(state.getBoolean(SWITCH_APP_SEARCH, false));
         webSearch(state.getBoolean(SWITCH_WEB, false));
+        String saved = state.get(EFFORT_KEY);
+        // List.of(...).indexOf(null) wirft, darum zuerst prüfen, ob überhaupt etwas gemerkt ist.
+        int stored = saved == null ? -1 : EFFORT_VALUES.indexOf(saved);
+        effort(EFFORTS.get(stored < 0 ? 1 : stored));
     }
 
     /** Merkt einen per Klick gesetzten Schalter (nur Klicks, nicht das Setzen aus Code oder Tests). */
@@ -2422,10 +2430,7 @@ public final class ChatPanel extends JPanel {
         for (String level : EFFORTS) {
             JMenuItem item = new JMenuItem(level,
                     com.aresstack.spaceharvester.app.ui.controls.CheckMark.of(level.equals(effortLevel)));
-            item.addActionListener(e -> {
-                effortLevel = level;
-                fitFooter();
-            });
+            item.addActionListener(e -> chooseEffort(level));
             menu.add(item);
         }
         PopupHover.clearOnClose(menu, effort).show(effort, 0, effort.getHeight());
@@ -3066,11 +3071,24 @@ public final class ChatPanel extends JPanel {
 
     /** {@code low}, {@code medium}, {@code high} aus der Wahl im Composer. */
     private String effortValue() {
-        return switch (EFFORTS.indexOf(effortLevel)) {
-            case 0 -> "low";
-            case 2 -> "high";
-            default -> "medium";
-        };
+        int index = EFFORTS.indexOf(effortLevel);
+        return EFFORT_VALUES.get(index < 0 ? 1 : index);
+    }
+
+    /** Wählt eine Denkstufe per Klick und merkt sie global im Bedienzustand. */
+    void chooseEffort(String level) {
+        effort(level);
+        com.aresstack.spaceharvester.app.ui.AppState.shared().put(EFFORT_KEY, effortValue());
+    }
+
+    /** Zeigt eine Denkstufe an, ohne sie zu merken; Unbekanntes bleibt bei „Mittel“. */
+    private void effort(String level) {
+        effortLevel = EFFORTS.contains(level) ? level : EFFORTS.get(1);
+        fitFooter();
+    }
+
+    String effortLevel() {
+        return effortLevel;
     }
 
     /**
