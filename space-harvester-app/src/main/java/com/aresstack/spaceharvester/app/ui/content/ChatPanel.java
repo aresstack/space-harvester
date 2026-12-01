@@ -180,12 +180,9 @@ public final class ChatPanel extends JPanel {
     static final String WRITE_OFF = "Schreiben einschalten: Der Assistent legt Dokumente dieses Chats an und "
             + "überarbeitet sie Abschnitt für Abschnitt; sie erscheinen in der Mitte";
     static final String WRITE_ON = "Schreiben ist an: Der Assistent arbeitet an den Dokumenten dieses Chats (Klick: aus)";
-    static final String PAGE_LABEL = "Aktuelle Seite mitsenden";
-    static final String PAGE_ON = "Aktuelle Seite wird mitgesendet: Die Seite der Leseansicht geht im Volltext mit, "
-            + "wenn sie nicht zu groß ist (Klick: aus)";
     static final String PAGE_OFF = "Aktuelle Seite mitsenden einschalten: Die Seite der Leseansicht geht im Volltext "
             + "mit; aus liest der Assistent sie nur bei Bedarf per Werkzeug";
-    static final String PAGE_CHIP_TIP = "Geht automatisch mit (Schalter \u201EAktuelle Seite mitsenden\u201C)";
+    static final String PAGE_CHIP_TIP = "Geht im Volltext mit, wenn sie nicht zu groß ist (Regler: aus)";
     static final String WEB_LABEL = "Websuche";
     static final String WEB = "Websuche für diesen Chat einschalten: Der Assistent sucht mit einem eigenen Browser im "
             + "Web und im Intranet";
@@ -415,15 +412,14 @@ public final class ChatPanel extends JPanel {
     private final java.awt.Component writeGap = Box.createHorizontalStrut(4);
     private boolean writeOn;
     /**
-     * Schalter „Aktuelle Seite mitsenden“ (Angelo 30.11.2026, wie in Copilot): an steht die Seite der Leseansicht als
-     * gestrichelte Pille über der Eingabe und geht im Volltext mit; aus verschwindet die Pille.
+     * Der besondere Anhang „Aktuelle Seite“ (Angelo 30.11. und 01.12.2026): immer ganz links über der Eingabe,
+     * gestrichelt und blass, mit kleinem Schieberegler; an geht die Seite der Leseansicht im Volltext mit, aus schrumpft
+     * die Pille auf den Regler.
      */
-    private final ComposerButton pageSwitch = ComposerButton.iconButton(ComposerIcons.document(), PAGE_OFF);
+    private final com.aresstack.spaceharvester.app.ui.controls.PagePill pagePill =
+            new com.aresstack.spaceharvester.app.ui.controls.PagePill(PAGE_CHIP_TIP, PAGE_OFF,
+                    on -> remember(SWITCH_PAGE, sendingPage(on)));
     private boolean pageOn = true;
-    /** Die gestrichelte Pille der aktuellen Seite; {@code null}, solange keine steht. */
-    private com.aresstack.spaceharvester.app.ui.controls.QuoteChip pageChip;
-    /** Für welche Seite die Pille steht (ihre Beschriftung). */
-    private String pageChipFor;
     private final ComposerButton appSearch = ComposerButton.iconButton(
             com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.openBook(), APP_SEARCH_OFF);
     /** Ob die interne Suche an ist; gilt für die nächsten Fragen, bis man sie ausschaltet. */
@@ -481,9 +477,12 @@ public final class ChatPanel extends JPanel {
      */
     private String view;
     private static final java.util.concurrent.atomic.AtomicLong VIEWS = new java.util.concurrent.atomic.AtomicLong();
-    /** Die Schnellaktionen für die untere Leiste; sichtbar nur im Reiter Chat. */
-    private final JPanel quickActions = new JPanel(
-            new com.aresstack.spaceharvester.app.ui.controls.WrapLayout(FlowLayout.LEFT, 6, 4));
+    /**
+     * Die Vorschläge (Schnellaktionen); sie stehen in der Zeile über der Eingabe direkt rechts neben der Seiten-Pille,
+     * nur im Ausgangszustand (Angelo 01.12.2026).
+     */
+    private final List<JComponent> quickActions = new ArrayList<>();
+    private boolean quickActionsShown;
     /** Anmeldung bei den Bestandsmeldungen des Core für Quelle und Space der Auswahl. */
     /** Anmeldungen bei den Bestandsmeldungen: eine je Quelle und Space der Auswahl, global eine je Quelle. */
     private final List<Subscription> subscriptions = new ArrayList<>();
@@ -644,7 +643,7 @@ public final class ChatPanel extends JPanel {
         JPanel above = new JPanel(new BorderLayout(0, 4));
         above.setOpaque(false);
         above.add(feedback, BorderLayout.NORTH);
-        above.add(quickActions, BorderLayout.CENTER);
+        above.add(chips, BorderLayout.CENTER);
         JPanel south = new JPanel(new BorderLayout(0, 4));
         south.setOpaque(false);
         south.add(above, BorderLayout.NORTH);
@@ -755,13 +754,10 @@ public final class ChatPanel extends JPanel {
         });
 
         chips.setOpaque(false);
-        // Der Schalter „Aktuelle Seite mitsenden“ steht immer vorn in der Zeile über der Eingabe, gleich neben der
-        // gestrichelten Pille, die er ein- und ausblendet (Angelo 01.12.2026: in der Fußleiste wich er bei schmalem
-        // Chat zusammen mit „Schreiben“ und „Websuche“ aus und war nicht zu sehen).
-        chips.add(pageSwitch);
+        // Angelo 01.12.2026: Eine Zeile über der Eingabefläche, ganz links immer die Seiten-Pille, rechts daneben die
+        // Vorschläge (nur im Ausgangszustand) und die Anhänge.
+        chips.add(pagePill);
         chips.setVisible(true);
-        quickActions.setOpaque(false);
-        quickActions.setVisible(false);
         updateQuickActions();
 
         model.addActionListener(e -> showModelMenu());
@@ -770,8 +766,6 @@ public final class ChatPanel extends JPanel {
         appSearch.addActionListener(e -> remember(SWITCH_APP_SEARCH, appSearch(!appSearchOn)));
         write.getAccessibleContext().setAccessibleName(WRITE_LABEL);
         write.addActionListener(e -> remember(SWITCH_WRITE, writing(!writeOn)));
-        pageSwitch.getAccessibleContext().setAccessibleName(PAGE_LABEL);
-        pageSwitch.addActionListener(e -> remember(SWITCH_PAGE, sendingPage(!pageOn)));
         web.getAccessibleContext().setAccessibleName(WEB_LABEL);
         web.addActionListener(e -> remember(SWITCH_WEB, webSearch(!webOn)));
         webBudget.setPreferredSize(new Dimension(14, 28));
@@ -841,7 +835,6 @@ public final class ChatPanel extends JPanel {
         gripRow.setOpaque(false);
         gripRow.add(resizeGrip);
         top.add(gripRow, BorderLayout.NORTH);
-        top.add(chips, BorderLayout.CENTER);
         body.add(top, BorderLayout.NORTH);
         final JScrollPane scroll = editorScroll;
         JLayeredPane editorLayers = new JLayeredPane() {
@@ -1541,17 +1534,13 @@ public final class ChatPanel extends JPanel {
     // ------------------------------------------------------------------ Schnellaktionen
 
     /**
-     * Die Schnellaktionen für die untere Leiste des Hauptfensters, mittig (Angelo 17.11.2026): bei einer Seite
-     * „Seite zusammenfassen“ und „Seite samt Unterseiten zusammenfassen“, sonst „Bereich zusammenfassen“, dazu
-     * „Was ist neu?“. Sie wirken immer auf den gewählten Knoten samt Unterknoten, nie auf Eltern.
+     * Baut die Vorschläge zur Auswahl neu (Angelo 17.11.2026): bei einer Seite „Seite zusammenfassen“ und „Seite samt
+     * Unterseiten zusammenfassen“, sonst „Bereich zusammenfassen“, dazu „Was ist neu?“. Sie wirken immer auf den
+     * gewählten Knoten samt Unterknoten, nie auf Eltern; gesperrt ohne aufgelöste Auswahl oder während einer Antwort.
      */
-    public JComponent quickActions() {
-        return quickActions;
-    }
-
-    /** Baut die Chips zur Auswahl neu; gesperrt ohne aufgelöste Auswahl oder während einer Antwort. */
     private void updateQuickActions() {
-        quickActions.removeAll();
+        quickActions.forEach(chips::remove);
+        quickActions.clear();
         Selection current = selection;
         if (toolScope != null) {
             // Command Deck: die Vorschläge des gewählten Bereichs; die Werkzeuge kommen beim Klick frisch.
@@ -1585,15 +1574,45 @@ public final class ChatPanel extends JPanel {
                     ChatTurn.Kind.WHATS_NEW, null, summaryUse())));
         }
         // Ohne Auswahl gibt es keine Chips, also auch keine leere Zeile über der Eingabe.
-        quickActions.setVisible(quickActions.getComponentCount() > 0);
-        quickActions.revalidate();
-        quickActions.repaint();
+        showQuickActions();
+    }
+
+    /**
+     * Die Vorschläge sind nur der Ausgangszustand: Hängt eine Datei an, passen „Bereich zusammenfassen“ und „Was ist
+     * neu?“ nicht mehr, sie verschwinden (Angelo 01.12.2026).
+     */
+    private void showQuickActions() {
+        quickActions.forEach(chips::remove);
+        quickActionsShown = !quickActions.isEmpty() && attachments.isEmpty();
+        if (quickActionsShown) {
+            int at = chips.getComponentZOrder(pagePill) + 1;
+            for (JComponent action : quickActions) {
+                chips.add(action, at++);
+            }
+        }
+        chips.revalidate();
+        chips.repaint();
+    }
+
+    /** Ob es Vorschläge gibt und alle klickbar sind, für Tests. */
+    boolean quickActionsEnabled() {
+        return !quickActions.isEmpty() && quickActions.stream().allMatch(Component::isEnabled);
+    }
+
+    /** Ob die Vorschläge über der Eingabe zu sehen sind, für Tests. */
+    boolean quickActionsShown() {
+        return quickActionsShown;
+    }
+
+    /** Die abgerundete Eingabefläche, für Tests. */
+    JComponent composerSurface() {
+        return composer;
     }
 
     /** Die Beschriftungen der Vorschläge über der Eingabe, für Tests. */
     List<String> quickActionLabels() {
         List<String> labels = new ArrayList<>();
-        for (java.awt.Component component : quickActions.getComponents()) {
+        for (java.awt.Component component : quickActions) {
             if (component instanceof javax.swing.AbstractButton button) {
                 labels.add(button.getText());
             }
@@ -1916,8 +1935,6 @@ public final class ChatPanel extends JPanel {
      */
     boolean sendingPage(boolean on) {
         pageOn = on;
-        pageSwitch.setEmphasized(on);
-        pageSwitch.setToolTipText(on ? PAGE_ON : PAGE_OFF);
         showPageChip();
         return pageOn;
     }
@@ -1928,13 +1945,10 @@ public final class ChatPanel extends JPanel {
 
     /**
      * Was automatisch mitginge, als Beschriftung der Pille: im Space Harvester die offene Seite der Leseansicht, in
-     * einer Perspektive mit eigenen Werkzeugen (Command Deck) die offene Datei bzw. Ansicht, soweit sie mitgeht;
-     * {@code null}, wenn nichts mitginge oder der Schalter aus ist.
+     * einer Perspektive mit eigenen Werkzeugen (Command Deck) die offene Datei bzw. Ansicht; {@code null}, wenn nichts
+     * offen ist. Ob es mitgeht, entscheidet der Schieberegler der Pille.
      */
-    private String sentPage() {
-        if (!pageOn) {
-            return null;
-        }
+    private String openPage() {
         if (toolScope != null) {
             ToolHints hints = toolHints == null ? null : toolHints.get();
             return hints == null ? null : hints.open();
@@ -1946,27 +1960,10 @@ public final class ChatPanel extends JPanel {
         return current.title() == null || current.title().isBlank() ? current.pageId() : current.title();
     }
 
-    /** Stellt die gestrichelte Pille der aktuellen Seite her, nimmt sie weg oder benennt sie neu. */
+    /** Stellt die Seiten-Pille auf Regler und offene Seite: an mit Titel, aus oder ohne Seite nur der Regler. */
     private void showPageChip() {
-        String page = sentPage();
-        if (Objects.equals(page, pageChipFor) && (page == null) == (pageChip == null)) {
-            return;
-        }
-        if (pageChip != null) {
-            chips.remove(pageChip);
-            pageChip = null;
-        }
-        pageChipFor = page;
-        if (page != null) {
-            String title = page;
-            pageChip = new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.pageChip",
-                    ComposerIcons.document(), ellipsize(title, PAGE_CHIP_CHARS), title + " \u00B7 " + PAGE_CHIP_TIP,
-                    "Aktuelle Seite nicht mitsenden");
-            pageChip.setDashed(true);
-            // Das ✕ der Pille schaltet „Aktuelle Seite mitsenden“ aus, wie der Knopf.
-            pageChip.removeButton().addActionListener(e -> remember(SWITCH_PAGE, sendingPage(false)));
-            chips.add(pageChip, 1);
-        }
+        String page = openPage();
+        pagePill.show(pageOn, page == null ? null : ellipsize(page, PAGE_CHIP_CHARS), page);
         showChips();
     }
 
@@ -1975,6 +1972,7 @@ public final class ChatPanel extends JPanel {
     /** Die Zeile über der Eingabe ist nur zu sehen, wenn darin etwas steht. */
     private void showChips() {
         chips.setVisible(chips.getComponentCount() > 0);
+        showQuickActions();
         chips.revalidate();
         chips.repaint();
         if (composer != null) {
@@ -2687,6 +2685,7 @@ public final class ChatPanel extends JPanel {
             earlyImages.remove(file);
         });
         attach.setToolTipText(ATTACH + " (" + attachments.size() + " vorgemerkt)");
+        showQuickActions();
     }
 
     /**
@@ -3104,18 +3103,16 @@ public final class ChatPanel extends JPanel {
         hideQuoteOverlay();
         earlyImages.clear();
         chips.removeAll();
-        chips.add(pageSwitch);
+        chips.add(pagePill);
         if (sendingQuotes) {
             quotes.clear();
             quoteChips.clear();
         }
         sendingQuotes = false;
-        if (pageChip != null) {
-            chips.add(pageChip);
-        }
         quoteChips.values().forEach(chips::add);
         chips.setVisible(chips.getComponentCount() > 0);
         attach.setToolTipText(ATTACH);
+        showQuickActions();
         composer.revalidate();
         composer.repaint();
         answering = addAnswer("…", now);

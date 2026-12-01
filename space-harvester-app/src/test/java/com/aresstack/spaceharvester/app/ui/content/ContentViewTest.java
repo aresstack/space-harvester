@@ -727,14 +727,11 @@ class ContentViewTest {
     }
 
     private static List<String> chipLabels(ChatPanel chat) {
-        return find((java.awt.Container) chat.quickActions(), javax.swing.AbstractButton.class).stream()
-                .map(javax.swing.AbstractButton::getText).toList();
+        return chat.quickActionLabels();
     }
 
     private static boolean chipsEnabled(ChatPanel chat) {
-        List<javax.swing.AbstractButton> chips = find((java.awt.Container) chat.quickActions(),
-                javax.swing.AbstractButton.class);
-        return !chips.isEmpty() && chips.stream().allMatch(javax.swing.AbstractButton::isEnabled);
+        return chat.quickActionsEnabled();
     }
 
     /** Die Grenzen des Podcasts im Menü am Dreieck beider Reiter (Angelo 24.11.2026), mit ihren Standards. */
@@ -803,10 +800,7 @@ class ContentViewTest {
         await(() -> chat.knowledge().startsWith("Wissen: handbuch · alle Spaces") && chat.sendButton().isEnabled());
         // Schnellaktionen über der Eingabe der Leiste, umbrechend; bei einer Quelle „Bereich zusammenfassen“ und
         // „Was ist neu?“.
-        assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(chat.quickActions(), chat)
-                && chat.quickActions().isVisible()
-                && ((javax.swing.JComponent) chat.quickActions()).getLayout()
-                        instanceof com.aresstack.spaceharvester.app.ui.controls.WrapLayout)).isTrue();
+        assertThat(onEdt(() -> chat.quickActionsShown())).isTrue();
         assertThat(onEdt(() -> chipLabels(chat))).containsExactly(ChatPanel.SUMMARIZE_AREA, ChatPanel.WHATS_NEW);
         await(() -> chipsEnabled(chat));
         // Bei einer Seite: nur die Seite, die Seite samt Unterseiten, Was ist neu – nie die Eltern.
@@ -853,7 +847,7 @@ class ContentViewTest {
         assertThat(onEdt(() -> detail.tabs().selected())).isEqualTo("Podcast-Ansicht");
         assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isSelected())).isTrue();
         // Ohne Auswahl gibt es keine Chips; die Seitenüberschrift der Ansicht hat mit dem Chat nichts mehr zu tun.
-        assertThat(onEdt(() -> detail.titleLabel().isVisible() && !chat.quickActions().isVisible())).isTrue();
+        assertThat(onEdt(() -> detail.titleLabel().isVisible() && !chat.quickActionsShown())).isTrue();
         onEdt(() -> {
             detail.tabs().select("Leseansicht");
             return null;
