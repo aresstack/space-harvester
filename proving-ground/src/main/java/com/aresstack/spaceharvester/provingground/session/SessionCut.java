@@ -42,6 +42,11 @@ public final class SessionCut {
     /** Steps that open or load a page by themselves. */
     private static final java.util.Set<String> OPENING = java.util.Set.of("openPage", "navigate");
 
+    /** Whether {@code step} opens or loads a page by itself. */
+    static boolean opens(TestStep step) {
+        return OPENING.contains(step.name());
+    }
+
     /** The address the page {@code pageGuid} showed before entry {@code from}: of its last report, or null. */
     private static String before(List<SessionEntry> entries, int from, String pageGuid) {
         for (int i = Math.min(from, entries.size()) - 1; i >= 0; i--) {

@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.provingground.gherkin;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -22,6 +23,8 @@ public final class StepWriter {
     /** What a step method starts with: the page of the test case's user, logged in, and its context. */
     public static final String PREAMBLE = "Page page = Browser.page();\nBrowserContext context = page.context();\n";
     /** The body of a step that has no code yet. */
+    /** A number written as Java writes an {@code int} (no leading zero, fits): only such becomes {@code {int}}. */
+    private static final Pattern INT = Pattern.compile("0|[1-9]\\d{0,8}");
     static final String PENDING = "throw new PendingException(\"Noch nicht umgesetzt\");\n";
 
     private static final Pattern METHOD = Pattern.compile("\\bvoid\\s+(\\w+)\\s*\\(");
@@ -41,6 +44,7 @@ public final class StepWriter {
                 import com.aresstack.spaceharvester.provingground.gherkin.Browser;
                 import com.microsoft.playwright.BrowserContext;
                 import com.microsoft.playwright.Page;
+                import com.microsoft.playwright.options.*;
                 import io.cucumber.java.PendingException;
                 import io.cucumber.java.de.Angenommen;
                 import io.cucumber.java.de.Dann;
@@ -60,14 +64,66 @@ public final class StepWriter {
      * brace, with {@code code} as its body after {@link #PREAMBLE} (null = not done yet).
      */
     public static Written add(String source, String keyword, String text, String code) {
+        return insert(source, keyword, expression(text), text, List.of(), code);
+    }
+
+    /** A quoted value or a whole number in a line's text: what the tester named, a candidate for a parameter. */
+    private static final Pattern VALUE = Pattern.compile("\"([^\"]*)\"|(?<![\\w.,])(\\d+)(?![\\w.,])");
+
+    /**
+     * As {@link #add}, but a value the line names that the recorded {@code code} uses as a literal becomes a parameter
+     * (Angelo 01.12.2026, „Gegeben sei ein Kunde 42“): a quoted value {@code {string}}, a whole number {@code {int}};
+     * in the code the literal is replaced by the parameter, so the step serves every line that says the same with
+     * other values. A value the code does not use stays text of the expression.
+     */
+    public static Written addWithValues(String source, String keyword, String text, String code) {
+        if (code == null || code.isBlank()) {
+            return add(source, keyword, text, null);
+        }
+        Matcher value = VALUE.matcher(text);
+        StringBuilder expression = new StringBuilder();
+        List<String> parameters = new java.util.ArrayList<>();
+        String body = code;
+        int last = 0;
+        while (value.find()) {
+            String quoted = value.group(1);
+            String literal = com.aresstack.spaceharvester.provingground.model.TestStep.javaString(
+                    quoted != null ? quoted : value.group(2));
+            // nur, was der Code wörtlich nutzt; eine Zahl nur, wenn sie als Zahl gleich geschrieben wird (0042 bleibt Text)
+            if (!body.contains(literal) || quoted == null && !INT.matcher(value.group(2)).matches()) {
+                continue;
+            }
+            expression.append(expression(text.substring(last, value.start())));
+            int number = parameters.size() + 1;
+            if (quoted != null) {
+                expression.append("{string}");
+                parameters.add("String text" + number);
+                body = body.replace(literal, "text" + number);
+            } else {
+                expression.append("{int}");
+                parameters.add("int zahl" + number);
+                body = body.replace(literal, "String.valueOf(zahl" + number + ")");
+            }
+            last = value.end();
+        }
+        if (parameters.isEmpty()) {
+            return add(source, keyword, text, code);
+        }
+        expression.append(expression(text.substring(last)));
+        return insert(source, keyword, expression.toString(), text, parameters, body);
+    }
+
+    private static Written insert(String source, String keyword, String expression, String text,
+                                  List<String> parameters, String code) {
         int end = source.lastIndexOf('}');
         if (end < 0) {
             throw new IllegalArgumentException("Schritt-Klasse ohne schließende Klammer");
         }
         String body = code == null || code.isBlank() ? PENDING : PREAMBLE + code.strip() + "\n";
         StringBuilder method = new StringBuilder("\n    @").append(annotation(keyword)).append("(\"")
-                .append(literal(expression(text))).append("\")\n    public void ")
-                .append(name(text, methods(source))).append("() {\n");
+                .append(literal(expression)).append("\")\n    public void ")
+                .append(name(text, methods(source))).append('(').append(String.join(", ", parameters))
+                .append(") {\n");
         body.lines().forEach(line -> method.append(line.isEmpty() ? "" : "        " + line).append('\n'));
         method.append("    }\n");
         String before = source.substring(0, end).stripTrailing() + "\n";
@@ -220,6 +276,7 @@ public final class StepWriter {
     private static String withImports(String source) {
         String[] needed = {"com.aresstack.spaceharvester.provingground.gherkin.Browser",
                 "com.microsoft.playwright.BrowserContext", "com.microsoft.playwright.Page",
+                "com.microsoft.playwright.options.*",
                 "io.cucumber.java.PendingException", "io.cucumber.java.de.Angenommen", "io.cucumber.java.de.Dann",
                 "io.cucumber.java.de.Wenn", "static com.aresstack.spaceharvester.provingground.gherkin.Browser.v",
                 "static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat"};

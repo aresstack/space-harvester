@@ -701,6 +701,17 @@ public final class Dialogs {
     }
 
     /**
+     * Eine Ansicht, die offen bleibt, während man im Hauptfenster weiterarbeitet (etwa im Chat): gleicher Rahmen und
+     * gemerkte Größe wie {@link #formOverlaySized}, aber ohne Sperre; ✕ schließt sie. Kehrt sofort zurück.
+     */
+    public static JDialog openView(Component parent, String title, JComponent body, String sizeKey, double share) {
+        JDialog dialog = dialog(parent, title);
+        dialog.setModalityType(Dialog.ModalityType.MODELESS);
+        presentSized(dialog, title, body, sizeKey, share, false, null);
+        return dialog;
+    }
+
+    /**
      * {@code wire} bekommt das Schließen, das die gezogene Größe merkt, bevor das Fenster erscheint; {@code esc}: ein
      * Formular bricht mit dem Esc-Kreis ab wie {@link #formOverlay}, eine Ansicht schließt mit ✕.
      */
