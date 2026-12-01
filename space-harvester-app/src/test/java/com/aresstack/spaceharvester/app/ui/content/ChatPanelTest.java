@@ -168,7 +168,10 @@ class ChatPanelTest {
                 boolean question = javax.swing.SwingUtilities.getAncestorOfClass(
                         com.aresstack.enterpriseai.ui.comic.bubble.SpeechBubblePanel.class, controls) != null;
                 if (question) {
-                    assertThat(index).isEqualTo(controls.getComponentCount() - 1);
+                    // Hinter dem QR-Knopf nur noch das „…“-Menü (Angelo 01.12.2026).
+                    assertThat(index).isEqualTo(controls.getComponentCount() - 2);
+                    assertThat(((javax.swing.JComponent) controls.getComponent(index + 1)).getToolTipText())
+                            .isEqualTo(ChatPanel.MESSAGE_MORE);
                     java.awt.Container header = copies.get(i).getParent();
                     assertThat(header).isNotSameAs(controls);
                     int copyIndex = header.getComponentZOrder(copies.get(i));

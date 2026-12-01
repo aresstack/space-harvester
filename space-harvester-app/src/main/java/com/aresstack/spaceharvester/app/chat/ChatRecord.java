@@ -106,6 +106,94 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
     }
 
     /**
+     * Derselbe Chat ohne die Nachricht an {@code index} (Angelo 01.12.2026: einzelne Fragen, Antworten oder
+     * Fehlermeldungen aus dem Verlauf löschen). Nur diese eine Nachricht fällt weg, die Antwort darunter bleibt. Da der
+     * Verlauf bei jeder Frage aus den gespeicherten Nachrichten neu gebaut wird ({@code ChatTurn#conversation}), geht
+     * sie danach auch nicht mehr an das Modell; Werkzeugaufrufe einer Antwort werden nie gespeichert und fallen
+     * deshalb mit ihr weg. Die Änderungszeit bleibt, damit der Chat in den Listen nicht nach oben springt.
+     */
+    public ChatRecord without(int index) {
+        Objects.checkIndex(index, messages.size());
+        List<Message> next = new ArrayList<>(messages);
+        Message removed = next.remove(index);
+        if (removed.user() && !removed.attachments().isEmpty()) {
+            // Spätere Fragen nennen ihre Anhänge mit Nummern über alle Anhänge des Chats („bericht.pdf (2)“,
+            // AttachmentChatTools.labels). Damit diese Nummern stimmen, wandern die Anhänge der gelöschten Frage an den
+            // Anfang der nächsten Frage; die Reihenfolge aller Anhänge bleibt so gleich.
+            for (int i = index; i < next.size(); i++) {
+                Message later = next.get(i);
+                if (later.user()) {
+                    List<String> carried = new ArrayList<>(removed.attachments());
+                    carried.addAll(later.attachments());
+                    next.set(i, new Message(later.role(), later.text(), later.cancelled(), later.at(), later.area(),
+                            later.scope(), later.sources(), carried));
+                    break;
+                }
+            }
+        }
+        return new ChatRecord(id, title, createdAt, modifiedAt, next, projectId, groupId);
+    }
+
+    /**
+     * Die Stelle von {@code message} im Verlauf: zuerst dieselbe Nachricht, sonst die erste gleiche (ein Chat wird
+     * zwischendurch neu von der Platte gelesen); {@code -1}, wenn es sie nicht mehr gibt.
+     */
+    public int indexOf(Message message) {
+        for (int i = 0; i < messages.size(); i++) {
+            if (messages.get(i) == message) {
+                return i;
+            }
+        }
+        if (message == null) {
+            return -1;
+        }
+        int equal = messages.indexOf(message);
+        if (equal >= 0) {
+            return equal;
+        }
+        // Eine Frage, an die beim Löschen davor Anhänge gewandert sind ({@link #without}): Rolle, Zeit und Text.
+        for (int i = 0; i < messages.size(); i++) {
+            Message candidate = messages.get(i);
+            if (candidate.role().equals(message.role()) && candidate.at() == message.at()
+                    && candidate.text().equals(message.text())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * „Ab hier in neuem Chat fortsetzen“ (Angelo 01.12.2026, wie in ChatGPT): ein neuer Chat mit frischer Kennung im
+     * selben Projekt und derselben Gruppe, der den Verlauf bis einschließlich der Nachricht an {@code index} übernimmt.
+     * Dieser Chat bleibt unverändert.
+     *
+     * @param name der Anzeigename dieses Chats; der neue heißt {@link #continuationTitle} davon
+     */
+    public ChatRecord continueFrom(int index, String name, long now) {
+        Objects.checkIndex(index, messages.size());
+        String newId = UUID.randomUUID().toString();
+        return new ChatRecord(newId, continuationTitle(name), now, now, messages.subList(0, index + 1), projectId,
+                groupId);
+    }
+
+    private static final java.util.regex.Pattern CONTINUATION =
+            java.util.regex.Pattern.compile("^(.*) \\(Fortsetzung(?: (\\d{1,6}))?\\)$", java.util.regex.Pattern.DOTALL);
+
+    /**
+     * „Name (Fortsetzung)“; ist der Name schon eine Fortsetzung, zählt er weiter: „(Fortsetzung 2)“, „(Fortsetzung 3)“
+     * (UX-Strang 01.12.2026), nie „(Fortsetzung) (Fortsetzung)“.
+     */
+    public static String continuationTitle(String name) {
+        String base = name == null || name.isBlank() ? "Chat" : name.strip();
+        java.util.regex.Matcher matcher = CONTINUATION.matcher(base);
+        if (!matcher.matches()) {
+            return base + " (Fortsetzung)";
+        }
+        int number = matcher.group(2) == null ? 1 : Integer.parseInt(matcher.group(2));
+        return matcher.group(1) + " (Fortsetzung " + (number + 1) + ")";
+    }
+
+    /**
      * Eine Nachricht.
      *
      * @param role      {@code user} oder {@code assistant}

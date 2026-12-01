@@ -121,6 +121,33 @@ class ChatTurnTest {
     }
 
     @Test
+    void aDeletedMessageNoLongerGoesToTheModel() throws Exception {
+        // Angelo 01.12.2026: Jede Frage schickt den gespeicherten Verlauf neu; was gelöscht ist, geht nicht mehr mit.
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: " + home.resolve("data") + "\n");
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+        Workspace workspace = context.runtime().workspace();
+        ChatRecord chat = ChatRecord.fresh(1)
+                .plus(ChatRecord.Message.user("Erste Frage", 1), 1)
+                .plus(ChatRecord.Message.assistant("Komische Antwort", false, 2), 2)
+                .plus(ChatRecord.Message.user("Zweite Frage", 3), 3)
+                .plus(ChatRecord.Message.assistant("Gute Antwort", false, 4), 4);
+        chat = chat.without(chat.indexOf(ChatRecord.Message.assistant("Komische Antwort", false, 2)));
+
+        FakeAiChat port = new FakeAiChat(List.of("Ja."), null);
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, chat.messages(), "Dritte Frage", null, null, events,
+                Runnable::run).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(port.lastRequest.messages()).extracting(AiChat.Message::text)
+                .containsSubsequence("Erste Frage", "Zweite Frage", "Gute Antwort", "Dritte Frage")
+                .doesNotContain("Komische Antwort");
+    }
+
+    @Test
     void aTurnOfTheOpenViewHoldsBackOrdinaryJobsUntilItsAnswerIsThere() throws Exception {
         // Angelo 24.11.2026: Das Fenster, auf das ich warte, hat immer Vorrang.
         Path config = home.resolve("app.yml");
