@@ -115,7 +115,22 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
     public ChatRecord without(int index) {
         Objects.checkIndex(index, messages.size());
         List<Message> next = new ArrayList<>(messages);
-        next.remove(index);
+        Message removed = next.remove(index);
+        if (removed.user() && !removed.attachments().isEmpty()) {
+            // Spätere Fragen nennen ihre Anhänge mit Nummern über alle Anhänge des Chats („bericht.pdf (2)“,
+            // AttachmentChatTools.labels). Damit diese Nummern stimmen, wandern die Anhänge der gelöschten Frage an den
+            // Anfang der nächsten Frage; die Reihenfolge aller Anhänge bleibt so gleich.
+            for (int i = index; i < next.size(); i++) {
+                Message later = next.get(i);
+                if (later.user()) {
+                    List<String> carried = new ArrayList<>(removed.attachments());
+                    carried.addAll(later.attachments());
+                    next.set(i, new Message(later.role(), later.text(), later.cancelled(), later.at(), later.area(),
+                            later.scope(), later.sources(), carried));
+                    break;
+                }
+            }
+        }
         return new ChatRecord(id, title, createdAt, modifiedAt, next, projectId, groupId);
     }
 
@@ -129,7 +144,22 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
                 return i;
             }
         }
-        return message == null ? -1 : messages.indexOf(message);
+        if (message == null) {
+            return -1;
+        }
+        int equal = messages.indexOf(message);
+        if (equal >= 0) {
+            return equal;
+        }
+        // Eine Frage, an die beim Löschen davor Anhänge gewandert sind ({@link #without}): Rolle, Zeit und Text.
+        for (int i = 0; i < messages.size(); i++) {
+            Message candidate = messages.get(i);
+            if (candidate.role().equals(message.role()) && candidate.at() == message.at()
+                    && candidate.text().equals(message.text())) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**

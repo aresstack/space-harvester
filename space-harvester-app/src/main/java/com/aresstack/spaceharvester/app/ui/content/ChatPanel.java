@@ -3117,6 +3117,7 @@ public final class ChatPanel extends JPanel {
         Path targetNode = home;
         TurnListener listener = new TurnListener(target, targetNode, answering, answeringSources);
         listening = listener;
+        pending.add(listener);
         // Die gelbe Blase gleich mit dem Senden (Angelo 24.11.2026): Bereichssuche und interne Suche gleich, mit
         // Wissenszeile; die Antwortblase wartet unsichtbar dahinter, bis Text kommt.
         boolean withKnowledge = custom == null && (scope != null || appSearchOn);
@@ -3822,6 +3823,7 @@ public final class ChatPanel extends JPanel {
         }
 
         private void finish(ChatRecord.Message answer, String note) {
+            pending.remove(this);
             // Nach dem letzten Layout-Durchgang den Mitroll-Hörer lösen, damit die Blase den Zug nicht festhält
             // (Codex-Befund zu #967).
             SwingUtilities.invokeLater(() -> bubble.removeComponentListener(follow));
@@ -4165,14 +4167,26 @@ public final class ChatPanel extends JPanel {
         return menu;
     }
 
-    /** Ob {@code message} die Frage ist, die gerade beantwortet wird. */
+    /**
+     * Die Turns, deren Antwort noch aussteht, auch die von der Ansicht gelösten (anderer Chat geöffnet und wieder
+     * zurück): Ihre Frage darf nicht gelöscht werden, sonst schriebe die fertige Antwort sie wieder in die Datei.
+     */
+    private final java.util.Set<TurnListener> pending = new java.util.HashSet<>();
+
+    /** Ob {@code message} im offenen Chat eine Frage ist, die gerade beantwortet wird. */
     private boolean beingAnswered(ChatRecord.Message message) {
-        TurnListener running = listening;
-        if (turn == null || running == null || running.started.isEmpty()) {
-            return false;
+        for (TurnListener running : pending) {
+            if (running.discarded || running.started.isEmpty() || !running.started.id().equals(chat.id())) {
+                continue;
+            }
+            List<ChatRecord.Message> asked = running.started.messages();
+            ChatRecord.Message question = asked.get(asked.size() - 1);
+            if (question.role().equals(message.role()) && question.at() == message.at()
+                    && question.text().equals(message.text())) {
+                return true;
+            }
         }
-        List<ChatRecord.Message> asked = running.started.messages();
-        return message.equals(asked.get(asked.size() - 1));
+        return false;
     }
 
     /**

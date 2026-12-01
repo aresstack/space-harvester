@@ -30,6 +30,23 @@ class ChatRecordContinueTest {
     }
 
     @Test
+    void attachmentsOfADeletedQuestionMoveToTheNextQuestionSoTheirNumbersStay() {
+        ChatRecord chat = ChatRecord.fresh(1)
+                .plus(ChatRecord.Message.user("F1", 1, null, null, java.util.List.of("/a/bericht.pdf")), 1)
+                .plus(ChatRecord.Message.user("F2", 2, null, null, java.util.List.of("/b/bericht.pdf")), 2)
+                .plus(ChatRecord.Message.user("F3 bericht.pdf (2)", 3, null, null,
+                        java.util.List.of("/c/bericht.pdf")), 3);
+        ChatRecord less = chat.without(0);
+        assertThat(less.messages()).extracting(ChatRecord.Message::text).containsExactly("F2", "F3 bericht.pdf (2)");
+        assertThat(less.messages().get(0).attachments()).containsExactly("/a/bericht.pdf", "/b/bericht.pdf");
+        assertThat(AttachmentChatTools.labels(java.util.List.of(java.nio.file.Path.of("/a/bericht.pdf"),
+                java.nio.file.Path.of("/b/bericht.pdf"), java.nio.file.Path.of("/c/bericht.pdf"))))
+                .containsValue("bericht.pdf (2)");
+        // Die Zeile der zweiten Frage findet ihre Nachricht trotz der gewanderten Anhänge.
+        assertThat(less.indexOf(chat.messages().get(1))).isZero();
+    }
+
+    @Test
     void indexOfFindsTheSameOrAnEqualMessage() {
         ChatRecord chat = chat();
         assertThat(chat.indexOf(chat.messages().get(3))).isEqualTo(3);
