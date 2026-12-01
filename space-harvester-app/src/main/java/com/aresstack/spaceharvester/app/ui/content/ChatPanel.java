@@ -400,6 +400,7 @@ public final class ChatPanel extends JPanel {
             EFFORT_TIP);
     /** Name des Chat-Modells und gewählter Denkaufwand; die Knöpfe zeigen sie nur, solange der Platz reicht. */
     private String modelName = NO_MODEL;
+    static final String MODELS_LOADING = "Modelle werden geladen …";
     private String effortLevel = EFFORTS.get(1);
     /**
      * Wie knapp die Fußzeile der Eingabe ist: 0 alles mit Text, 1 Modell nur als Symbol, 2 auch der Denkaufwand,
@@ -2502,16 +2503,89 @@ public final class ChatPanel extends JPanel {
         return footerStage;
     }
 
+    /**
+     * Die Modellwahl am Chat (Angelo 01.12.2026): alle Text-Modelle des KI-Dienstes, das eingestellte mit Haken; ein
+     * Klick schreibt es als Text-Modell in die Einstellungen (wie Einstellungen › KI-Dienst › Modelle). Bis dahin
+     * zeigte das Menü seit dem Click-Dummy (#762) nur das eingestellte Modell, ausgegraut, und den Verweis auf die
+     * Einstellungen. Die Liste kommt aus demselben {@link com.aresstack.spaceharvester.app.ui.ModelChoice.Catalog} wie
+     * die Modellwahl am Dreieck: sofort die zuletzt geladenen, beim Öffnen im Hintergrund neu gefragt.
+     */
     private void showModelMenu() {
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem current = new JMenuItem(modelName);
-        current.setEnabled(false);
-        menu.add(current);
+        fillModelMenu(menu);
+        PopupHover.clearOnClose(menu, model).show(model, 0, model.getHeight());
+        chatModels.load(() -> {
+            if (menu.isVisible()) {
+                fillModelMenu(menu);
+                menu.pack();
+            }
+        });
+    }
+
+    /** Baut die Einträge der Modellwahl aus dem Katalog und dem eingestellten Text-Modell. */
+    void fillModelMenu(JPopupMenu menu) {
+        menu.removeAll();
+        String current = NO_MODEL.equals(modelName) ? null : modelName;
+        for (String id : modelChoices(chatModels.models(), current)) {
+            JMenuItem item = new JMenuItem(id,
+                    com.aresstack.spaceharvester.app.ui.controls.CheckMark.of(id.equals(current)));
+            item.addActionListener(e -> chooseModel(id));
+            menu.add(item);
+        }
+        List<com.aresstack.spaceharvester.ai.AiModel> loaded = chatModels.models();
+        if (loaded == null || loaded.isEmpty()) {
+            JMenuItem note = new JMenuItem(chatModels.failure() != null
+                    ? "Modelle nicht abrufbar: " + chatModels.failure()
+                    : loaded == null ? MODELS_LOADING : "Keine Modelle gemeldet");
+            note.setEnabled(false);
+            menu.add(note);
+        }
         menu.addSeparator();
         JMenuItem settings = new JMenuItem("Modelle unter Einstellungen › KI …");
         settings.addActionListener(e -> context.navigator().showGeneralSettings());
         menu.add(settings);
-        PopupHover.clearOnClose(menu, model).show(model, 0, model.getHeight());
+    }
+
+    /**
+     * Die wählbaren Modelle: die Text-Modelle des Dienstes in seiner Reihenfolge ({@code AiSettingsPanel#choices}),
+     * das eingestellte vorn, falls der Dienst es (noch) nicht meldet.
+     */
+    static List<String> modelChoices(List<com.aresstack.spaceharvester.ai.AiModel> loaded, String current) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        if (current != null && !current.isBlank()) {
+            ids.add(current);
+        }
+        if (loaded != null) {
+            for (com.aresstack.spaceharvester.ai.AiModel listed
+                    : com.aresstack.spaceharvester.app.ui.AiSettingsPanel.choices(loaded,
+                    com.aresstack.spaceharvester.ai.AiModel.CHAT)) {
+                ids.add(listed.id());
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    /** Schreibt das gewählte Modell als Text-Modell in die Einstellungen; die Anzeige folgt nach dem Neuladen. */
+    void chooseModel(String id) {
+        if (id.equals(modelName)) {
+            return;
+        }
+        context.changeAi(read -> {
+            com.aresstack.spaceharvester.app.settings.AiDraft draft =
+                    com.aresstack.spaceharvester.app.settings.AiDraft.of(read.ai());
+            return draft.withModels(id, draft.embeddingModel(), draft.embeddingDimensions(), draft.rerankModel(),
+                    draft.chunkTokens(), draft.chunkOverlapSentences());
+        }, () -> feedback.success("Text-Modell: " + id),
+                error -> feedback.warning("Text-Modell nicht übernommen", error.getMessage()));
+    }
+
+    /** Die Modelle des KI-Dienstes für die Modellwahl; einmal je Ansicht, beim Öffnen neu gefragt. */
+    private final com.aresstack.spaceharvester.app.ui.ModelChoice.Catalog chatModels =
+            new com.aresstack.spaceharvester.app.ui.ModelChoice.Catalog(this::aiModels);
+
+    private List<com.aresstack.spaceharvester.ai.AiModel> aiModels() {
+        AppRuntime runtime = context.runtime();
+        return runtime == null ? List.of() : runtime.workspace().aiModels();
     }
 
     private void showEffortMenu() {
