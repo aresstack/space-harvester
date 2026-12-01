@@ -70,6 +70,8 @@ final class ThoughtLine extends JComponent
     private int paintedCometWidth;
     /** Die zugeklappte Zeile für {@link #headLength}/{@link #headWidth}. */
     private String head = "";
+    /** Ob {@link #head} gekürzt ist; ein „…“ im Gedankentext selbst zählt nicht. */
+    private boolean headCut;
     private int headLength = -1;
     private int headWidth = -1;
     /** Das gemeinsame Auf-/Zuklapp-Dreieck (UX 30.11.2026), vor der Zeile, sobald es Gedanken gibt. */
@@ -111,7 +113,7 @@ final class ThoughtLine extends JComponent
         if (first || expanded) {
             revalidate();
             repaint();
-        } else if (headLength < 0 || !head.endsWith(ELLIPSIS)) {
+        } else if (headLength < 0 || !headCut) {
             // Nur solange der Anfang noch nicht voll ist, ändert sich die sichtbare Zeile.
             repaint(0, 0, getWidth(), textBottom());
         }
@@ -250,7 +252,10 @@ final class ThoughtLine extends JComponent
 
     /** Unterkante der Textzeile(n). */
     private int textBottom() {
-        return text.isEmpty() ? VERTICAL_MARGIN : barY() - (thinking ? BAR_GAP : 0);
+        if (text.isEmpty()) {
+            return VERTICAL_MARGIN;
+        }
+        return thinking ? barY() - BAR_GAP : getHeight() - VERTICAL_MARGIN;
     }
 
     private int barY() {
@@ -312,18 +317,48 @@ final class ThoughtLine extends JComponent
         g.fillRoundRect(span[0], y, span[1], BAR_HEIGHT, BAR_HEIGHT, BAR_HEIGHT);
     }
 
-    /** Die zugeklappte Zeile, nur bei neuem Text oder neuer Breite neu bestimmt. */
-    private String head(FontMetrics metrics, int width) {
+    /**
+     * Die zugeklappte Zeile, nur bei neuem Text oder neuer Breite neu bestimmt. Ist sie bei gleicher Breite schon
+     * gekürzt, ändert weiterer Text nichts mehr an ihr.
+     */
+    String head(FontMetrics metrics, int width) {
         if (headLength != text.length() || headWidth != width) {
-            if (!(headWidth == width && head.endsWith(ELLIPSIS) && headLength >= 0)) {
-                int limit = Math.min(text.length(), Math.max(1, width / MIN_CHAR_PIXELS) + 1);
-                String start = text.substring(0, limit).replaceAll("\\s+", " ").strip();
-                head = head(start, metrics, width, limit < text.length());
+            if (!(headWidth == width && headCut && headLength >= 0)) {
+                int limit = Math.max(1, width / MIN_CHAR_PIXELS) + 1;
+                StringBuilder start = new StringBuilder();
+                boolean more = normalizedPrefix(text, limit, start);
+                String shown = head(start.toString(), metrics, width, more);
+                headCut = more || !shown.equals(start.toString());
+                head = shown;
             }
             headLength = text.length();
             headWidth = width;
         }
         return head;
+    }
+
+    /**
+     * Schreibt höchstens {@code limit} Zeichen vom Anfang des Textes nach {@code out}, Leerraum dabei zu einem
+     * Leerzeichen zusammengefasst und vorn weggelassen; liefert, ob danach noch Text folgt.
+     */
+    static boolean normalizedPrefix(CharSequence text, int limit, StringBuilder out) {
+        boolean space = false;
+        for (int index = 0; index < text.length(); index++) {
+            char c = text.charAt(index);
+            if (Character.isWhitespace(c)) {
+                space = out.length() > 0;
+                continue;
+            }
+            if (out.length() + (space ? 1 : 0) >= limit) {
+                return true;
+            }
+            if (space) {
+                out.append(' ');
+                space = false;
+            }
+            out.append(c);
+        }
+        return false;
     }
 
     /** Einzug des Textes hinter dem Dreieck. */

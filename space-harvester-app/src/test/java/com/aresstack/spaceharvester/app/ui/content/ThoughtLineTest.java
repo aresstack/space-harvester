@@ -139,6 +139,24 @@ class ThoughtLineTest {
         });
     }
 
+    /** Ein „…“ im Gedankentext ist keine Kürzung; Leerraum vorn kostet keinen Platz (Review #1927). */
+    @Test
+    void theCollapsedLineFollowsTextEndingInAnEllipsisAndSkipsLeadingWhitespace() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FontMetrics metrics = new ThoughtLine().getFontMetrics(javax.swing.UIManager.getFont("Label.font"));
+            ThoughtLine line = new ThoughtLine();
+            line.append("Hmm…");
+            assertThat(line.head(metrics, 300)).isEqualTo("Hmm…");
+            line.append(" weiter.");
+            assertThat(line.head(metrics, 300)).isEqualTo("Hmm… weiter.");
+            ThoughtLine spaced = new ThoughtLine();
+            spaced.append(" ".repeat(150) + "Ich prüfe   die\nDoku.");
+            assertThat(spaced.head(metrics, 300)).isEqualTo("Ich prüfe die Doku.");
+            spaced.stop();
+            line.stop();
+        });
+    }
+
     @Test
     void picturesOfTheThreeStates() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
