@@ -418,12 +418,11 @@ public final class ChatPanel extends JPanel {
      * gestrichelte Pille über der Eingabe und geht im Volltext mit; aus verschwindet die Pille.
      */
     private final ComposerButton pageSwitch = ComposerButton.iconButton(ComposerIcons.document(), PAGE_OFF);
-    private final java.awt.Component pageGap = Box.createHorizontalStrut(4);
     private boolean pageOn = true;
     /** Die gestrichelte Pille der aktuellen Seite; {@code null}, solange keine steht. */
     private com.aresstack.spaceharvester.app.ui.controls.QuoteChip pageChip;
-    /** Für welche Seite die Pille steht. */
-    private Selection pageChipFor;
+    /** Für welche Seite die Pille steht (ihre Beschriftung). */
+    private String pageChipFor;
     private final ComposerButton appSearch = ComposerButton.iconButton(
             com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.openBook(), APP_SEARCH_OFF);
     /** Ob die interne Suche an ist; gilt für die nächsten Fragen, bis man sie ausschaltet. */
@@ -755,7 +754,11 @@ public final class ChatPanel extends JPanel {
         });
 
         chips.setOpaque(false);
-        chips.setVisible(false);
+        // Der Schalter „Aktuelle Seite mitsenden“ steht immer vorn in der Zeile über der Eingabe, gleich neben der
+        // gestrichelten Pille, die er ein- und ausblendet (Angelo 01.12.2026: in der Fußleiste wich er bei schmalem
+        // Chat zusammen mit „Schreiben“ und „Websuche“ aus und war nicht zu sehen).
+        chips.add(pageSwitch);
+        chips.setVisible(true);
         quickActions.setOpaque(false);
         quickActions.setVisible(false);
         updateQuickActions();
@@ -801,8 +804,6 @@ public final class ChatPanel extends JPanel {
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.X_AXIS));
         east.add(Box.createHorizontalGlue());
-        east.add(pageSwitch);
-        east.add(pageGap);
         east.add(write);
         east.add(writeGap);
         east.add(appSearch);
@@ -1176,14 +1177,40 @@ public final class ChatPanel extends JPanel {
      * Systemnachricht. Der Chat selbst, sein Verlauf und sein Ablageort bleiben dieselben.
      */
     public record ToolScope(String area, String scopeKey,
-                            com.aresstack.spaceharvester.app.chat.ChatToolset tools, String system) {
+                            com.aresstack.spaceharvester.app.chat.ChatToolset tools, String system,
+                            String systemWithoutView) {
+
+        /** Ohne eigene Fassung ohne Ansicht: Die Systemnachricht trägt keine Ansicht, der Schalter ändert nichts. */
+        public ToolScope(String area, String scopeKey, com.aresstack.spaceharvester.app.chat.ChatToolset tools,
+                         String system) {
+            this(area, scopeKey, tools, system, system);
+        }
+
+        /** Die Systemnachricht mit oder ohne die aktuelle Ansicht (Schalter „Aktuelle Seite mitsenden“). */
+        public String system(boolean withView) {
+            return withView || systemWithoutView == null ? system : systemWithoutView;
+        }
     }
 
     /** Hinweis über dem Eingabefeld und Vorschläge (Chips) einer Perspektive, je nach gewähltem Bereich. */
-    public record ToolHints(String hint, List<QuickAction> actions) {
+    public record ToolHints(String hint, List<QuickAction> actions, String open) {
 
         public ToolHints {
             actions = actions == null ? List.of() : List.copyOf(actions);
+            open = open == null || open.isBlank() ? null : open;
+        }
+
+        /** Ohne Ansicht, die automatisch mitgeht. */
+        public ToolHints(String hint, List<QuickAction> actions) {
+            this(hint, actions, null);
+        }
+
+        /**
+         * Dieselben Hinweise mit {@code open}: was als Ansicht automatisch mitgeht (etwa die offene Datei), als
+         * gestrichelte Pille über der Eingabe.
+         */
+        public ToolHints withOpen(String open) {
+            return new ToolHints(hint, actions, open);
         }
     }
 
@@ -1841,8 +1868,7 @@ public final class ChatPanel extends JPanel {
         appSearchGap.setVisible(stage < 3);
         write.setVisible(stage < 3);
         writeGap.setVisible(stage < 3);
-        pageSwitch.setVisible(stage < 3);
-        pageGap.setVisible(stage < 3);
+        // „Aktuelle Seite mitsenden“ bleibt in jeder Stufe sichtbar (Angelo 01.12.2026): Er bestimmt, was mitgeht.
     }
 
     /** Schaltet die Schreibumgebung (ADR 0045): an ist der Knopf eingerastet; gilt ab der nächsten Frage. */
@@ -1885,16 +1911,29 @@ public final class ChatPanel extends JPanel {
         return pageOn;
     }
 
-    /** Die Seite, die mitgehen würde: die offene Seite des Bereichs, nicht in einer Perspektive mit eigenen Werkzeugen. */
-    private Selection sentPage() {
+    /**
+     * Was automatisch mitginge, als Beschriftung der Pille: im Space Harvester die offene Seite der Leseansicht, in
+     * einer Perspektive mit eigenen Werkzeugen (Command Deck) die offene Datei bzw. Ansicht, soweit sie mitgeht;
+     * {@code null}, wenn nichts mitginge oder der Schalter aus ist.
+     */
+    private String sentPage() {
+        if (!pageOn) {
+            return null;
+        }
+        if (toolScope != null) {
+            ToolHints hints = toolHints == null ? null : toolHints.get();
+            return hints == null ? null : hints.open();
+        }
         Selection current = selection;
-        return pageOn && toolScope == null && current != null && !current.global() && current.pageId() != null
-                ? current : null;
+        if (current == null || current.global() || current.pageId() == null) {
+            return null;
+        }
+        return current.title() == null || current.title().isBlank() ? current.pageId() : current.title();
     }
 
     /** Stellt die gestrichelte Pille der aktuellen Seite her, nimmt sie weg oder benennt sie neu. */
     private void showPageChip() {
-        Selection page = sentPage();
+        String page = sentPage();
         if (Objects.equals(page, pageChipFor) && (page == null) == (pageChip == null)) {
             return;
         }
@@ -1904,14 +1943,14 @@ public final class ChatPanel extends JPanel {
         }
         pageChipFor = page;
         if (page != null) {
-            String title = page.title() == null || page.title().isBlank() ? page.pageId() : page.title();
+            String title = page;
             pageChip = new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.pageChip",
                     ComposerIcons.document(), ellipsize(title, PAGE_CHIP_CHARS), title + " \u00B7 " + PAGE_CHIP_TIP,
                     "Aktuelle Seite nicht mitsenden");
             pageChip.setDashed(true);
             // Das ✕ der Pille schaltet „Aktuelle Seite mitsenden“ aus, wie der Knopf.
             pageChip.removeButton().addActionListener(e -> remember(SWITCH_PAGE, sendingPage(false)));
-            chips.add(pageChip, 0);
+            chips.add(pageChip, 1);
         }
         showChips();
     }
@@ -2969,6 +3008,7 @@ public final class ChatPanel extends JPanel {
         hideQuoteOverlay();
         earlyImages.clear();
         chips.removeAll();
+        chips.add(pageSwitch);
         if (sendingQuotes) {
             quotes.clear();
             quoteChips.clear();
@@ -3036,7 +3076,8 @@ public final class ChatPanel extends JPanel {
                         (spaceKey, key) -> runtime.workspace().releasePageForChat(spaceKey, key));
                 perspectiveTools = programs.attach(perspectiveTools, () -> context.runtime() == runtime);
             }
-            turn.withToolset(perspectiveTools, custom.system());
+            // Schalter „Aktuelle Seite mitsenden“: aus geht die Ansicht nicht in der Systemnachricht mit.
+            turn.withToolset(perspectiveTools, custom.system(pageOn));
         } else {
             // ADR 0033: Was offen ist, sieht das Modell; den Rest des Bereichs holt es sich per Werkzeug.
             Selection open = selection;
