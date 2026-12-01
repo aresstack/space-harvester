@@ -122,7 +122,7 @@ public final class RemoteAi {
         int dimensions = settings.embeddingDimensions();
         // Angelo 01.12.2026: zu lange Texte (HTTP 400 context_length_exceeded) teilen statt scheitern.
         ContextFit fit = new ContextFit();
-        EmbeddingPool pool = new EmbeddingPool(settings.parallel(), (form, slot) -> {
+        EmbeddingPool pool = new EmbeddingPool(settings.parallel(), settings.embeddingBatch(), (form, slot) -> {
             OpenAiCompatibleEmbeddingAdapter port = adapter(settings.embeddingModel(),
                     settings.embeddingDimensions(), form);
             return port::embed;
@@ -1167,13 +1167,13 @@ public final class RemoteAi {
         return adapter(model, dimension, com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode.SINGLE_STRING);
     }
 
-    /** Wie {@link #adapter(String, int)}, mit {@code form}; gebündelt bis {@link EmbeddingPool#BATCH} Texte. */
+    /** Wie {@link #adapter(String, int)}, mit {@code form}; gebündelt bis {@code ai.embedding-batch} Texte. */
     private OpenAiCompatibleEmbeddingAdapter adapter(String model, int dimension,
                                                      com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode form) {
         OpenAiCompatibleEmbeddingConfiguration.Builder config = OpenAiCompatibleEmbeddingConfiguration
                 .builder(settings.apiBaseUrl().toString(), model, dimension)
                 .inputMode(form)
-                .maxBatchSize(EmbeddingPool.BATCH)
+                .maxBatchSize(settings.embeddingBatch())
                 .routes(routes)
                 .userAgent(userAgent)
                 .connectTimeoutMillis(timeoutMillis())
