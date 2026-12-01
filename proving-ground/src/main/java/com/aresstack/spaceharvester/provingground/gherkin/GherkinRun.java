@@ -90,12 +90,21 @@ public final class GherkinRun {
      * and the built-in steps; {@code session} gives the steps their pages and values ({@link Browser}).
      */
     public static Outcome run(Path feature, List<String> sources, Browser.Session session) {
+        return run(feature, List.of(), sources, session);
+    }
+
+    /**
+     * Runs only the scenarios at {@code lines} (from 1) of {@code feature}, as Cucumber's {@code file:line} does; all
+     * of them when {@code lines} is empty. A suite's feature holds the scenarios of all its Gherkin test cases, a test
+     * case runs its own (Angelo 01.12.2026).
+     */
+    public static Outcome run(Path feature, List<Integer> lines, List<String> sources, Browser.Session session) {
         InMemoryCompiler.Batch compiled = compile(sources);
         if (!compiled.compiled()) {
             return new Outcome(List.of(), compiled.errors(), compiled.failure());
         }
         RuntimeOptionsBuilder options = new RuntimeOptionsBuilder()
-                .addFeature(FeatureWithLines.create(feature.toUri(), List.of()))
+                .addFeature(FeatureWithLines.create(feature.toUri(), lines))
                 .addGlueClass(Testfaelle.class.getName())
                 .setMonochrome()
                 .setNoSummary()

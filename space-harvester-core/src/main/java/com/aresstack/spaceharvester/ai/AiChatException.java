@@ -14,7 +14,13 @@ public class AiChatException extends RuntimeException {
         INVALID_REQUEST,
         PROVIDER_ERROR,
         TRANSPORT,
-        PROTOCOL
+        PROTOCOL,
+        /**
+         * Die Antwort endete regulär, aber ohne Antworttext und ohne Werkzeugaufruf, höchstens mit Gedanken des Modells
+         * (Angelo 01.12.2026, gpt-oss: nur Denktext, dann {@code finish_reason=STOP}). Endet sie am Ausgabelimit,
+         * bleibt es {@link #PROTOCOL}.
+         */
+        EMPTY
     }
 
     private final Kind kind;

@@ -26,7 +26,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProvingGroundWorkspaceTest {
 
     @TempDir
+    Path temp;
+    /** Der Ordner des Testprojekts, allein im Ordner der Testprojekte (die Projekte daneben gehören zum Baum). */
     Path directory;
+
+    @org.junit.jupiter.api.BeforeEach
+    void projectFolder() throws java.io.IOException {
+        directory = Files.createDirectories(temp.resolve("projekt"));
+    }
 
     @Test
     void theProjectTreeAndTheStepsOfTheChosenTestCaseAreShown() throws Exception {
@@ -106,9 +113,11 @@ class ProvingGroundWorkspaceTest {
         workspace.get().flush();
 
         // Neue Suite und ein neuer Testfall bekommen lesbare IDs und eine eigene Datei.
+        // Angelo 01.12.2026: von Anfang an ein Ordner mit Feature-Datei, darunter der Glue-Ordner
         SwingUtilities.invokeAndWait(() -> workspace.get().createSuite("Konto & Daten"));
         workspace.get().flush();
-        await(() -> tree.getRowCount() == 4);
+        await(() -> tree.getRowCount() == 5);
+        assertThat(directory.resolve("konto-daten/konto-daten.feature")).exists();
         assertThat(ProjectFile.read(directory).suite("konto-daten")).isNotNull();
         TestCaseEntry fresh = ProvingGroundWorkspace.newCase(ProjectFile.read(directory).suite("anmeldung"),
                 "Login");
@@ -133,10 +142,12 @@ class ProvingGroundWorkspaceTest {
         assertThat(ProjectFile.read(directory).suites()).isEmpty();
         assertThat(workspace.get().offer().offered()).isTrue();
 
+        // die neue Suite zeigt ihre Feature-Datei (Angelo 01.12.2026), aufgenommen wird mit dem roten Knopf
         SwingUtilities.invokeAndWait(() -> workspace.get().createSuite("Anmeldung"));
         workspace.get().flush();
-        await(() -> ProvingGroundWorkspace.OFFER_RECORD.equals(workspace.get().offer().button().getText()));
-        assertThat(workspace.get().offer().offered()).isTrue();
+        await(() -> workspace.get().gherkin().shown()
+                && "anmeldung/anmeldung.feature".equals(workspace.get().gherkin().featureLocation()));
+        assertThat(workspace.get().offer().offered()).isFalse();
         assertThat(ProjectFile.read(directory).suite("anmeldung")).isNotNull();
     }
 
@@ -285,13 +296,27 @@ class ProvingGroundWorkspaceTest {
                     workspace.get().findBar().helpArea())).isTrue();
             tree.setSelectionRow(1);
         });
+        // Angelo 01.12.2026: die leere Hooks-Tabelle nur noch, wo Hooks sind oder „Hooks bearbeiten“ gewählt ist
+        await(() -> ProvingGroundWorkspace.PRECONDITIONS.equals(workspace.get().shownCard()));
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(workspace.get().viewTabs().tabs().names()).doesNotContain(ProvingGroundWorkspace.HOOKS);
+            javax.swing.JPopupMenu menu = workspace.get().menu((ProvingGroundWorkspace.Node)
+                    ((javax.swing.tree.DefaultMutableTreeNode) tree.getPathForRow(1).getLastPathComponent())
+                            .getUserObject());
+            for (java.awt.Component item : menu.getComponents()) {
+                if (item instanceof javax.swing.JMenuItem entry
+                        && ProvingGroundWorkspace.EDIT_HOOKS.equals(entry.getText())) {
+                    entry.doClick();
+                }
+            }
+        });
         await(() -> ProvingGroundWorkspace.HOOKS.equals(workspace.get().shownCard()));
         SwingUtilities.invokeAndWait(() -> {
             assertThat(workspace.get().shownHelp().isVisible()).isTrue();
             assertThat(workspace.get().shownHelp().popup().bodyText()).contains("beforeAll");
             tree.setSelectionRow(0);
         });
-        await(() -> ProvingGroundWorkspace.HOOKS.equals(workspace.get().shownCard()));
+        await(() -> ProvingGroundWorkspace.PRECONDITIONS.equals(workspace.get().shownCard()));
         SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
         await(() -> ProvingGroundWorkspace.STEPS.equals(workspace.get().shownCard()));
         SwingUtilities.invokeAndWait(() -> {
@@ -302,7 +327,7 @@ class ProvingGroundWorkspaceTest {
         // Reiter der Analysen; der Name steht im Tooltip. Oben bleiben nur die Aktionen (Aufnehmen, Starten …).
         SwingUtilities.invokeAndWait(() -> {
             com.aresstack.spaceharvester.app.ui.PillTabs tabs = workspace.get().viewTabs().tabs();
-            assertThat(tabs.names()).containsExactly(ProvingGroundWorkspace.STEPS, ProvingGroundWorkspace.HOOKS,
+            assertThat(tabs.names()).containsExactly(ProvingGroundWorkspace.STEPS,
                     ProvingGroundWorkspace.PRECONDITIONS);
             for (String name : tabs.names()) {
                 assertThat(SwingUtilities.isDescendingFrom(tabs.button(name), workspace.get().findBar())).isTrue();
@@ -315,7 +340,7 @@ class ProvingGroundWorkspaceTest {
         });
         await(() -> workspace.get().viewTabs().tabs().names().contains(ProvingGroundWorkspace.WEBSITE));
         SwingUtilities.invokeAndWait(() -> assertThat(workspace.get().viewTabs().tabs().names()).containsExactly(
-                ProvingGroundWorkspace.HOOKS, ProvingGroundWorkspace.PRECONDITIONS, ProvingGroundWorkspace.WEBSITE));
+                ProvingGroundWorkspace.PRECONDITIONS, ProvingGroundWorkspace.WEBSITE));
         assertThat(ProvingGroundWorkspace.HELP_WEBSITE).contains("Zusatzfeld „otp“").contains("„PIN“");
         assertThat(ProvingGroundWorkspace.HELP_PRECONDITIONS).contains("Vorbedingungen");
     }
@@ -347,7 +372,7 @@ class ProvingGroundWorkspaceTest {
 
         // Die Anzeige folgt der Auswahl: ohne Testfall kein Code, mit Testfall sein JUnit-Export.
         SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(1));
-        await(() -> ProvingGroundWorkspace.HOOKS.equals(workspace.get().shownCard()));
+        await(() -> workspace.get().gherkin().shown()); // die Suite zeigt ihre Feature-Datei
         assertThat(code.shown()).isFalse();
         SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
         await(() -> code.shown() && code.text().contains("public class AnmeldenTest"));
@@ -458,9 +483,11 @@ class ProvingGroundWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> workspace.get().createGherkinCase("Apfel kaufen"));
         workspace.get().flush();
         GherkinCode gherkin = workspace.get().gherkin();
-        await(() -> gherkin.shown() && gherkin.featureText().contains("Funktionalität: Apfel kaufen"));
+        // Angelo 01.12.2026: die Suite ist das Feature, der Testfall ein Szenario darin
+        await(() -> gherkin.shown() && gherkin.featureText().contains("Funktionalität: Bestellung")
+                && gherkin.featureText().contains("Szenario: Apfel kaufen"));
         TestCaseEntry made = ProjectFile.read(directory).suite("bestellung").testCase("apfel-kaufen");
-        assertThat(made.featureFile()).isEqualTo("bestellung/apfel-kaufen.feature");
+        assertThat(made.featureFile()).isEqualTo("bestellung/bestellung.feature");
         assertThat(Files.readString(directory.resolve(made.featureFile()))).startsWith("# language: de");
 
         // Zwei Zeilen ohne Schritt: beide unterstrichen, ohne dass die Schreibmarke springt.
@@ -515,7 +542,7 @@ class ProvingGroundWorkspaceTest {
         Path target = directory.resolve("export");
         SwingUtilities.invokeAndWait(() -> workspace.get().writeCucumberExport(target));
         await(() -> Files.exists(target.resolve("src/test/java/CucumberTest.java")));
-        assertThat(Files.readString(target.resolve("src/test/resources/features/bestellung/apfel-kaufen.feature")))
+        assertThat(Files.readString(target.resolve("src/test/resources/features/bestellung/bestellung.feature")))
                 .contains("Dann steht 1 Artikel im Korb");
         assertThat(target.resolve("src/test/java/schritte/Schritte.java")).exists();
         assertThat(target.resolve("build.gradle")).exists();

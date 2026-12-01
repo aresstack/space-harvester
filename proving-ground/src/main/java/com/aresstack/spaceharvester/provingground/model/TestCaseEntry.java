@@ -113,6 +113,11 @@ public record TestCaseEntry(String id, String name, String file, String user, Sc
         return new TestCaseEntry(id, name, file, user, scope, preconditions, copy, description, javaFile, featureFile);
     }
 
+    /** This test case under another shown name (its id and files stay). */
+    public TestCaseEntry withName(String value) {
+        return new TestCaseEntry(id, value, file, user, scope, preconditions, steps, description, javaFile, featureFile);
+    }
+
     public TestCaseEntry withUser(String value) {
         return new TestCaseEntry(id, name, file, value, scope, preconditions, steps, description, javaFile, featureFile);
     }
