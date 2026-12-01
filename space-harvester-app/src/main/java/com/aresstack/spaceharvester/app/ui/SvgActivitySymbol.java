@@ -25,7 +25,10 @@ final class SvgActivitySymbol implements ActivitySymbol {
 
     @Override
     public void paint(Graphics2D graphics, int size, Color color) {
-        double scale = Math.max(1d, graphics.getTransform().getScaleX());
+        // Pixeldichte aus der Länge der x-Achse, nicht aus scaleX: Das Schwingen dreht die Grafik, scaleX wäre dann
+        // Bildschirmmaßstab mal cos(Winkel), und das Bild würde bei jedem Schritt neu aus dem SVG gerechnet.
+        var transform = graphics.getTransform();
+        double scale = Math.max(1d, Math.hypot(transform.getScaleX(), transform.getShearY()));
         int pixels = (int) Math.ceil(size * scale);
         if (image == null || imagePixels != pixels || imageColor != color.getRGB()) {
             image = com.aresstack.spaceharvester.mermaid.SvgRenderer.renderToBufferedImageForced(

@@ -57,6 +57,8 @@ public final class ToolSymbolsPanel {
     private final JPanel panel = new JPanel();
     private final Map<String, ModelRetry> running = new HashMap<>();
     private final Map<String, String> status = new HashMap<>();
+    /** Die laufende KI-Anfrage je Werkzeug, damit „Abbrechen“ sie wirklich beendet. */
+    private final Map<String, AiChat.Task> requests = new HashMap<>();
 
     public ToolSymbolsPanel(ToolSymbols symbols, Supplier<Target> target) {
         this.symbols = symbols;
@@ -176,12 +178,17 @@ public final class ToolSymbolsPanel {
                 avoid.add(symbol.id());
             }
         }
-        ModelRetry retry = new ModelRetry(ModelRetry.SWING, outcome -> attempt(current, tool, avoid, outcome),
+        ModelRetry[] self = new ModelRetry[1];
+        ModelRetry retry = new ModelRetry(ModelRetry.SWING, outcome -> attempt(current, tool, avoid, self[0], outcome),
                 (attempt, next) -> {
+                    if (running.get(tool.name()) != self[0]) {
+                        return;
+                    }
                     status.put(tool.name(), "Versuch " + attempt + " gescheitert, nächster in "
                             + next.toSeconds() + " s" + reason(tool.name()));
                     rebuild();
                 });
+        self[0] = retry;
         running.put(tool.name(), retry);
         status.put(tool.name(), "Die KI zeichnet ein Symbol …");
         retry.start();
@@ -195,19 +202,31 @@ public final class ToolSymbolsPanel {
         return reason == null ? "" : " (" + reason + ")";
     }
 
-    private void stop(String tool) {
+    void stop(String tool) {
         ModelRetry retry = running.remove(tool);
         if (retry != null) {
             retry.stop();
+        }
+        AiChat.Task request = requests.remove(tool);
+        if (request != null) {
+            request.cancel();
         }
         status.remove(tool);
         rebuild();
     }
 
-    private void attempt(Target current, ToolSymbols.Tool tool, List<String> avoid, ModelRetry.Outcome outcome) {
+    /**
+     * Ein Versuch. Jede Rückmeldung prüft, ob {@code operation} noch die laufende Erzeugung dieses Werkzeugs ist: Eine
+     * abgebrochene oder durch eine neue ersetzte Erzeugung darf nichts mehr zuordnen und nichts speichern.
+     */
+    private void attempt(Target current, ToolSymbols.Tool tool, List<String> avoid, ModelRetry operation,
+            ModelRetry.Outcome outcome) {
+        if (running.get(tool.name()) != operation) {
+            return;
+        }
         AiChat.Request request = new AiChat.Request(List.of(AiChat.Message.system(ToolSymbolSvg.SYSTEM),
                 AiChat.Message.user(ToolSymbolSvg.prompt(tool.name(), tool.label(), avoid))), current.model(), null);
-        current.chat().stream(request, new AiChat.Listener() {
+        AiChat.Task task = current.chat().stream(request, new AiChat.Listener() {
             @Override
             public void delta(String text) {
             }
@@ -215,14 +234,18 @@ public final class ToolSymbolsPanel {
             @Override
             public void completed(String text) {
                 // Prüfen, probehalber zeichnen und speichern abseits des Event-Threads.
+                if (!operation.active()) {
+                    return;
+                }
                 try {
                     byte[] svg = ToolSymbolSvg.check(ToolSymbolSvg.extract(text));
                     ToolSymbols.Symbol symbol = symbols.add(svg);
                     SwingUtilities.invokeLater(() -> {
-                        if (running.get(tool.name()) == null) {
+                        if (running.get(tool.name()) != operation) {
                             return;
                         }
                         running.remove(tool.name());
+                        requests.remove(tool.name());
                         status.remove(tool.name());
                         reasons.remove(tool.name());
                         symbols.choose(tool.name(), symbol.id());
@@ -251,11 +274,18 @@ public final class ToolSymbolsPanel {
 
             private void failed(String why) {
                 SwingUtilities.invokeLater(() -> {
+                    if (running.get(tool.name()) != operation) {
+                        return;
+                    }
+                    requests.remove(tool.name());
                     reasons.put(tool.name(), why);
                     outcome.failed(true);
                 });
             }
         });
+        if (task != null) {
+            requests.put(tool.name(), task);
+        }
     }
 
     /** Ein Werkzeug-Symbol als Swing-Icon, in der Schriftfarbe der Komponente. */
