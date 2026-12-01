@@ -14,4 +14,9 @@ public final class AgentActivityBubblePanel extends AnimatedThoughtBubblePanel {
     public AgentActivityBubblePanel(BubbleSide side, BubblePalette palette, String title, String explanation) {
         super(side, ThoughtBubbleTheme.activity(palette), title, explanation);
     }
+
+    /** With an explicit theme, e.g. {@code ThoughtBubbleTheme.activity(palette).plain()} for the plain card. */
+    public AgentActivityBubblePanel(BubbleSide side, ThoughtBubbleTheme theme, String title, String explanation) {
+        super(side, theme, title, explanation);
+    }
 }

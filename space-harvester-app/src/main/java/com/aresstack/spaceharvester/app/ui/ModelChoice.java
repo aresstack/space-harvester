@@ -75,6 +75,11 @@ public final class ModelChoice {
         }
     }
 
+    /** Die zur Modellart passenden Modelle in der Reihenfolge der Einstellungen (für Menüs außerhalb dieses Pakets). */
+    public static List<AiModel> choices(List<AiModel> loaded, String category) {
+        return AiSettingsPanel.choices(loaded, category);
+    }
+
     /**
      * @param title    die Zeile der Einstellungen, etwa „Podcast“; der geltende Wert steht dahinter
      * @param tip      was das Modell tut
