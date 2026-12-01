@@ -1057,8 +1057,10 @@ public final class Harvester implements AutoCloseable {
                     : new SemanticPreparation(keywordSearch, key -> reader.page(key).map(CachedPage::snapshot),
                     enrichments, embedding.id(), SemanticPreparation.DEFAULT_WAIT, jobs,
                     (snapshot, processorId, deadline) -> {
+                        // Nur eine aktuelle Analyse des lokalen Originals zählt; die Suche plant keine und wartet
+                        // auf keine, eine fehlende macht sie unvollständig (Angelo 01.12.2026).
                         DocumentEnrichments sections = sectionTexts.get();
-                        return sections != null && sections.awaitLocal(snapshot, processorId, deadline);
+                        return sections != null && sections.localPrepared(snapshot, processorId);
                     });
             // Angelo 24.11.2026: Aufträge „Suchtreffer vorbereiten“ entstehen nicht mehr; unterbrochene alte entfallen.
             SemanticPreparation.forgetInterrupted(jobs);
