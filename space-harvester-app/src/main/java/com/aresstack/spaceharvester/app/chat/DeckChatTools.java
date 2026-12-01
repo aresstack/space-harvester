@@ -70,6 +70,11 @@ public final class DeckChatTools implements ChatToolset {
      * @param rules     weitere Regeln des Bereichs, je eine Zeile, oder leer
      * @param shownView die Ansicht beim Senden ({@link #snapshot()})
      */
+    /** Statt der Ansicht, wenn „Aktuelle Seite mitsenden“ aus ist. */
+    public static final String VIEW_WITHHELD = "(Der Benutzer hat \u201EAktuelle Seite mitsenden\u201C ausgeschaltet: "
+            + "Die Ansicht geht nicht von selbst mit. Lies sie mit " + VIEW + " oder " + TEXT + " nur, wenn die Frage "
+            + "sie braucht.)";
+
     public static String systemMessage(String area, String about, List<String> rules, String shownView) {
         StringBuilder b = new StringBuilder();
         b.append("Du bist der Assistent im Command Deck von Space Harvester. Der Benutzer arbeitet gerade im ")

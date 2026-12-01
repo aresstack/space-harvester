@@ -1204,6 +1204,34 @@ class ChatPanelTest {
         assertThat(after).isEmpty();
     }
 
+    /** Angelo 01.12.2026: Auch im Command Deck steht die offene Datei als gestrichelte Pille über der Eingabe. */
+    @Test
+    void theOpenFileOfAPerspectiveShowsAsDashedPill() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        List<String> shown = new ArrayList<>();
+        List<java.awt.Component> after = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            panel.sendingPage(true);
+            panel.toolScope(() -> new ChatPanel.ToolScope("Command Deck › Dateien", "command-deck/files", null,
+                    "mit Ansicht", "ohne Ansicht"), () -> new ChatPanel.ToolHints("Hinweis", List.of(), "bericht.pdf"));
+            List<java.awt.Component> found = new ArrayList<>();
+            collectNamed(panel, "chat.pageChip", found);
+            for (java.awt.Component chip : found) {
+                shown.add(((javax.swing.JLabel) ((java.awt.Container) chip).getComponent(0)).getText());
+            }
+            panel.sendingPage(false);
+            collectNamed(panel, "chat.pageChip", after);
+        });
+        assertThat(shown).containsExactly("bericht.pdf");
+        assertThat(after).isEmpty();
+        ChatPanel.ToolScope scope = new ChatPanel.ToolScope("a", "k", null, "mit Ansicht", "ohne Ansicht");
+        assertThat(scope.system(true)).isEqualTo("mit Ansicht");
+        assertThat(scope.system(false)).isEqualTo("ohne Ansicht");
+    }
+
     @Test
     void enterDoesNotStopARunningAnswer() {
         assertThat(ChatPanel.enterSends(false)).isTrue();

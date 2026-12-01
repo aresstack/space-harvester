@@ -454,14 +454,36 @@ public final class CommandDeck {
         JComponent activeView = shown;
         com.aresstack.spaceharvester.app.chat.DeckChatTools tools =
                 new com.aresstack.spaceharvester.app.chat.DeckChatTools(() -> activeView, stillShown, extra);
+        String folderListing = listing.isEmpty() ? "" : "\n\nInhalt des offenen Ordners:\n" + listing;
         return new com.aresstack.spaceharvester.app.ui.content.ChatPanel.ToolScope(where, key, tools,
                 com.aresstack.spaceharvester.app.chat.DeckChatTools.systemMessage(where, about(sent), rules,
-                        tools.snapshot() + (listing.isEmpty() ? ""
-                                : "\n\nInhalt des offenen Ordners:\n" + listing)));
+                        tools.snapshot() + folderListing),
+                // Schalter „Aktuelle Seite mitsenden“ aus (Angelo 30.11.2026): Die Ansicht geht nicht von selbst mit.
+                com.aresstack.spaceharvester.app.chat.DeckChatTools.systemMessage(where, about(sent), rules,
+                        com.aresstack.spaceharvester.app.chat.DeckChatTools.VIEW_WITHHELD + folderListing));
+    }
+
+    /**
+     * Was als Ansicht automatisch an den Chat geht, für die gestrichelte Pille über der Eingabe: die offene Datei des
+     * gezeigten Editors, sonst der Bereich; {@code null} im Terminal (dort geht die Maske nicht von selbst mit).
+     */
+    String chatOpen() {
+        if (area == DeckArea.TERMINAL) {
+            return null;
+        }
+        String editor = shownEditor().map(shown -> shown.session().name()).orElse(null);
+        if (editor != null && !editor.isBlank()) {
+            return editor;
+        }
+        return area == DeckArea.HOME ? "Übersicht" : area.title();
     }
 
     /** Hinweis über dem Eingabefeld und Vorschläge (Chips) für den gewählten Bereich. */
     public com.aresstack.spaceharvester.app.ui.content.ChatPanel.ToolHints chatHints() {
+        return areaHints().withOpen(chatOpen());
+    }
+
+    private com.aresstack.spaceharvester.app.ui.content.ChatPanel.ToolHints areaHints() {
         if (area == DeckArea.FTP && ftp.activeSessionView() != null
                 && FtpSessionView.JOBS.equals(ftp.activeSessionView().view())) {
             return new com.aresstack.spaceharvester.app.ui.content.ChatPanel.ToolHints(
