@@ -4139,7 +4139,12 @@ public final class ChatPanel extends JPanel {
         com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.style(more, height);
         more.setForeground(ink);
         more.setName("transcript.messageMenu");
-        more.addActionListener(e -> PopupHover.clearOnClose(messageMenu(row), more).show(more, 0, more.getHeight()));
+        more.addActionListener(e -> {
+            JPopupMenu menu = PopupHover.clearOnClose(messageMenu(row), more);
+            // Bei der Frage (rechts) klappt das Menü nach links auf, damit es nicht über den Rand ragt.
+            int x = row instanceof AssistantMarkdownMessage ? 0 : more.getWidth() - menu.getPreferredSize().width;
+            menu.show(more, x, more.getHeight());
+        });
         return more;
     }
 
