@@ -41,7 +41,7 @@ final class ThoughtLine extends JComponent
     static final int PAUSE_MILLIS = 700;
     /** Länge des Kometen samt Schweif, in Pixeln, höchstens ein Viertel der Leiste. */
     private static final int COMET_LENGTH = 90;
-    private static final float COMET_MAX_SHARE = 0.25f;
+    private static final float COMET_LENGTH_SHARE = 0.25f;
     /** Deckkraft der Leiste unter dem Kometen. */
     private static final float TRACK_ALPHA = 0.18f;
     /** Deckkraft der gedämpften Schrift. */
@@ -247,7 +247,7 @@ final class ThoughtLine extends JComponent
     }
 
     private static int cometLength(int trackWidth) {
-        return Math.max(BAR_HEIGHT * 2, Math.min(COMET_LENGTH, Math.round(trackWidth * COMET_MAX_SHARE)));
+        return Math.max(BAR_HEIGHT * 2, Math.min(COMET_LENGTH, Math.round(trackWidth * COMET_LENGTH_SHARE)));
     }
 
     /** Unterkante der Textzeile(n). */
