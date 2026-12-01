@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.aresstack.spaceharvester.application.access.AccessContext;
+import com.aresstack.spaceharvester.application.enrichment.Enrichment;
 import com.aresstack.spaceharvester.application.enrichment.Enrichments;
 import com.aresstack.spaceharvester.application.jobs.InMemoryJobStore;
 import com.aresstack.spaceharvester.application.jobs.JobLimits;
@@ -19,6 +20,7 @@ import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.jobs.Jobs;
 import com.aresstack.spaceharvester.application.query.KeywordSearch;
 import com.aresstack.spaceharvester.application.query.PageSearchQuery;
+import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import com.aresstack.spaceharvester.application.snapshot.PageSnapshot;
 import java.time.Clock;
 import java.time.Duration;
@@ -63,12 +65,25 @@ class SemanticPreparationTest {
     }
 
     @Test
-    void afterTheDeadlineWhatHasNotStartedGoesToTheEnrichmentQueueAndNoJobIsCreated() throws Exception {
-        // Angelo 24.11.2026: keine Aufträge „Suchtreffer vorbereiten“ mehr, die Plätze belegen und alles aufhalten;
-        // der Rest geht an die KI-Anreicherung (eine Seite einmal, mit Wiederholung und Grund).
+    void aFailedEmbeddingOfTheCurrentVersionIsNotRecomputedByEverySearch() {
+        // Angelo 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde.
+        found(new KeywordSearch.Results(null, List.of(HIT), List.of(searched()), null, true, 0));
+        Enrichment failed = new Enrichment(new PageKey("wiki", "1"), "embedding", "1", "in", "1",
+                Enrichment.Status.FAILED, "{}", List.of(), Enrichments.PROCESSOR_ERROR, java.time.Instant.EPOCH);
+        when(enrichments.view(snapshot)).thenReturn(List.of(new Enrichments.View(failed,
+                Enrichment.Freshness.CURRENT)));
+
+        preparation().prepare(APP, query, "Nachtlauf");
+
+        verify(enrichments, never()).recompute(any(), any());
+    }
+
+    @Test
+    void afterTheDeadlineWhatHasNotStartedStartsNoBackgroundWorkAndNoJob() throws Exception {
+        // Angelo 24.11.2026: keine Aufträge „Suchtreffer vorbereiten“; Angelo 01.12.2026: die Suche startet auch keine
+        // KI-Anreicherung im Hintergrund.
         found(new KeywordSearch.Results(null, List.of(HIT, HIT), List.of(searched()), null, true, 0));
         when(enrichments.view(snapshot)).thenReturn(List.of());
-        when(enrichments.recomputeInBackground(any(), any())).thenReturn(1);
         java.util.Queue<Runnable> held = new java.util.concurrent.ConcurrentLinkedQueue<>();
         Jobs jobs = new Jobs(new InMemoryJobStore(), held::add, new JobLimits(2, 10, Duration.ofHours(1)),
                 Clock.systemUTC());
@@ -78,7 +93,7 @@ class SemanticPreparationTest {
 
         assertThat(pending).as("diese Suche ist unvollständig").isEqualTo(1);
         verify(enrichments, never()).recompute(snapshot, "embedding");
-        verify(enrichments, times(1)).recomputeInBackground(snapshot, List.of("embedding"));
+        verify(enrichments, never()).recomputeInBackground(any(), any());
         assertThat(jobs.listAll(JobType.ENRICHMENT)).as("kein Auftrag je Suche").isEmpty();
         assertThat(held).isEmpty();
     }

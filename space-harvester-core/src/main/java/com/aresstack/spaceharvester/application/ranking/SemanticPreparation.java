@@ -28,11 +28,9 @@ import java.util.function.Function;
  * Vorbereitung der semantischen Suche (ADR 0013, Punkt 3): Dieselbe Schlagwortsuche wie ohne Haken findet die Seiten
  * und lädt sie mit den Rechten des Aufrufers in den Cache ({@link KeywordSearch}). Für ihre Treffer, also nur Seiten,
  * die der Aufrufer lesen darf, berechnet die Vorbereitung fehlende oder veraltete Embeddings im Aufruf, begrenzt
- * parallel und höchstens {@link #DEFAULT_WAIT} lang. Was nach der Frist noch nicht angefangen hat, geht an die
- * Warteschlange der KI-Anreicherung ({@link Enrichments#recomputeInBackground}), statt wie früher (Fundstelle 11,
- * Abnahme #1078) je Suche einen eigenen Auftrag „Suchtreffer vorbereiten“ anzulegen, der einen Platz belegte und
- * andere Aufträge warten ließ (Angelo 24.11.2026). Nur die höchstens vier schon laufenden Berechnungen enden im
- * Aufruf. Seiten aus Quellen ohne Freigabe für externe Verarbeitung lässt der Embedding-Prozessor selbst aus.
+ * parallel und höchstens {@link #DEFAULT_WAIT} lang. Was nach der Frist noch nicht angefangen hat, bleibt liegen:
+ * Die Suche startet keine KI-Aufbereitung im Hintergrund (Angelo 01.12.2026), früher ging es an die Warteschlange der
+ * KI-Anreicherung. Nur die höchstens vier schon laufenden Berechnungen enden im Aufruf. Seiten aus Quellen ohne Freigabe für externe Verarbeitung lässt der Embedding-Prozessor selbst aus.
  */
 public final class SemanticPreparation implements RelevanceSearch.Preparation {
 
@@ -207,17 +205,8 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
             // Nicht unterbrechen: Ein Abbruch mitten im Schreiben schlösse die Dateikanäle des Lucene-Index.
             runner.shutdown();
         }
-        if (jobs != null) {
-            java.util.Map<PageKey, PageSnapshot> left = new java.util.LinkedHashMap<>();
-            unique.forEach((key, page) -> {
-                if (claimed.add(key)) {
-                    left.put(key, page);
-                }
-            });
-            if (!left.isEmpty()) {
-                handOver(left);
-            }
-        }
+        // Angelo 01.12.2026: Die Suche startet keine KI-Aufbereitung im Hintergrund; was nach der Frist fehlt, rechnet
+        // nur ein Klick (Analysieren, ↻) oder eine spätere Suche in ihrer eigenen Frist.
         flush();
         return pending;
     }
@@ -228,31 +217,6 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
         } catch (RuntimeException e) {
             LOG.log(System.Logger.Level.INFO, "Embeddings nicht dauerhaft gemacht ({0})", e.getClass().getName());
         }
-    }
-
-    /**
-     * Gibt den Rest nach der Frist an die Warteschlange der KI-Anreicherung (Angelo 24.11.2026: „scheiß Aufträge
-     * Suchtreffer vorbereiten … die blockieren alles“): kein eigener Auftrag je Suche und Suchvariante mehr, der einen
-     * Platz belegt, sondern je Quelle der eine Teil „KI-Anreicherung“ im Hintergrund. Er nimmt jede Seite höchstens
-     * einmal, rechnet nach {@code ai.parallel}, lässt der offenen Ansicht den Vortritt, wartet ohne Netz und wiederholt
-     * eine gescheiterte Berechnung mit Grund in der Diagnose. Ein gescheitertes oder veraltetes Embedding wird neu
-     * gerechnet, darum erzwungen.
-     */
-    private void handOver(java.util.Map<PageKey, PageSnapshot> left) {
-        int handed = 0;
-        for (PageSnapshot snapshot : left.values()) {
-            try {
-                handed += enrichments.recomputeInBackground(snapshot, List.of(processorId)) > 0 ? 1 : 0;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.INFO, "Suchtreffer nicht an die KI-Anreicherung übergeben ({0}); die "
-                        + "nächste Suche versucht es wieder", e.getClass().getName());
-            }
-        }
-        LOG.log(System.Logger.Level.DEBUG, "{0} von {1} Suchtreffern an die KI-Anreicherung übergeben", handed,
-                left.size());
     }
 
     /**
@@ -303,11 +267,15 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
     }
 
     /** Nur ein aktuelles, gelungenes Embedding gilt als vorbereitet; ein gescheitertes wird neu versucht. */
+    /**
+     * Ob die Seite noch kein Embedding zu ihrer aktuellen Fassung hat. Ein gescheitertes zählt als vorhanden (Angelo
+     * 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde, weil jede Suche sie neu rechnete); neu
+     * versucht wird es im Hintergrundauftrag mit gemeinsamem Backoff oder auf Klick (↻).
+     */
     private boolean withoutCurrentEmbedding(PageSnapshot snapshot) {
         return enrichments.view(snapshot).stream()
                 .noneMatch(view -> processorId.equals(view.enrichment().processorId())
-                        && view.freshness() == Enrichment.Freshness.CURRENT
-                        && view.enrichment().status() == Enrichment.Status.OK);
+                        && view.freshness() == Enrichment.Freshness.CURRENT);
     }
 
     /**
