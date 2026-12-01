@@ -117,7 +117,9 @@ final class EmbeddingPool {
         try {
             batch = port(EmbeddingInputMode.ARRAY_UNVERIFIED, slot).embed(texts);
         } catch (EmbeddingException e) {
-            if (e.kind() != EmbeddingFailureKind.REJECTED && e.kind() != EmbeddingFailureKind.INVALID_RESPONSE) {
+            // Ein zu langer Text sagt nichts über Listen (Angelo 01.12.2026); der nächste Aufruf prüft erneut.
+            if (e.kind() != EmbeddingFailureKind.REJECTED && e.kind() != EmbeddingFailureKind.INVALID_RESPONSE
+                    || ContextFit.tooLong(e)) {
                 throw e;
             }
             return single(slot, texts, e.kind().name());

@@ -120,6 +120,8 @@ public final class RemoteAi {
         String modelId = settings.embeddingModel() + "@"
                 + ChatNavigationLabeler.fingerprint(String.valueOf(settings.baseUrl()));
         int dimensions = settings.embeddingDimensions();
+        // Angelo 01.12.2026: zu lange Texte (HTTP 400 context_length_exceeded) teilen statt scheitern.
+        ContextFit fit = new ContextFit();
         EmbeddingPool pool = new EmbeddingPool(settings.parallel(), (form, slot) -> {
             OpenAiCompatibleEmbeddingAdapter port = adapter(settings.embeddingModel(),
                     settings.embeddingDimensions(), form);
@@ -140,12 +142,12 @@ public final class RemoteAi {
             public List<float[]> embed(List<String> texts) {
                 // Angelo 30.11.2026: Aufbereitung gebündelt und so breit wie ai.parallel (EmbeddingPool); Suchanfragen
                 // bleiben auf ihrem eigenen Adapter und warten nie dahinter.
-                return vectors(() -> pool.embed(texts));
+                return fit.embed(texts, part -> vectors(() -> pool.embed(part)));
             }
 
             @Override
             public List<float[]> embedQueries(List<String> texts) {
-                return vectors(() -> adapter.embedQueries(texts));
+                return fit.embed(texts, part -> vectors(() -> adapter.embedQueries(part)));
             }
         };
     }
