@@ -370,7 +370,7 @@ public final class ChatPanel extends JPanel {
     private final ComposerButton load = Comic.button(LOAD, "Die gewählten Seiten jetzt laden; der Auftrag läuft "
             + "unter Aufträge");
     private final Feedback feedback = new Feedback();
-    private final JPanel chips = new JPanel(new com.aresstack.spaceharvester.app.ui.controls.WrapLayout(FlowLayout.LEFT, 4, 2));
+    private final JPanel chips = new JPanel(new com.aresstack.spaceharvester.app.ui.controls.PillRowLayout(4, 2));
     private final List<Path> attachments = new ArrayList<>();
     /**
      * Vorgemerkte Zitate (Angelo 27.11.2026, wie bei ChatGPT): markierte Ausschnitte aus Antworten, der Seitenansicht
@@ -756,7 +756,7 @@ public final class ChatPanel extends JPanel {
         chips.setOpaque(false);
         // Angelo 01.12.2026: Eine Zeile über der Eingabefläche, ganz links immer die Seiten-Pille, rechts daneben die
         // Vorschläge (nur im Ausgangszustand) und die Anhänge.
-        chips.add(pagePill);
+        chips.add(com.aresstack.spaceharvester.app.ui.controls.PillRowLayout.shrinkable(pagePill));
         chips.setVisible(true);
         updateQuickActions();
 
@@ -2761,7 +2761,8 @@ public final class ChatPanel extends JPanel {
             chips.remove(chip);
             showChips();
         });
-        chips.add(chip);
+        // Angelo 01.12.2026: Mehrere Anhänge teilen sich die Breite, ihr Text wird mit „…“ gekürzt.
+        chips.add(com.aresstack.spaceharvester.app.ui.controls.PillRowLayout.shrinkable(chip));
         chips.setVisible(true);
         chips.revalidate();
         composer.repaint();
