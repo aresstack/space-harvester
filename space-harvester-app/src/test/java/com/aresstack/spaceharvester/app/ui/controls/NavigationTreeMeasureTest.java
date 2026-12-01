@@ -9,14 +9,14 @@ import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import org.junit.jupiter.api.Test;
 
 /**
- * Angelo 30.11.2026: Beim Verschieben des Trenners neben den Wissensquellen hing die Oberfläche. Jeder Vorfahr des
- * Baums meldete seine neue Größe einzeln, und jede Meldung ließ den Baum alle aufgeklappten Zeilen zweimal neu
- * vermessen. Der Baum vermisst jetzt einmal je neuer Breite.
+ * Angelo 30.11.2026: Beim Verschieben des Trenners neben den Wissensquellen hing die Oberfläche, weil jeder Vorfahr
+ * des Baums seine neue Größe einzeln meldete und jede Meldung alle Zeilen neu vermessen ließ. Angelo 01.12.2026: Danach
+ * hingen Sterne und Bestandszeichen noch hinterher, weil das Vermessen erst nach dem Zeichnen kam. Eine neue Breite
+ * vermisst jetzt gar nichts mehr; die Zeile endet beim Zeichnen am aktuellen Rand.
  */
 class NavigationTreeMeasureTest {
 
@@ -45,7 +45,7 @@ class NavigationTreeMeasureTest {
     }
 
     @Test
-    void manyResizedAncestorsMeasureTheRowsOnceForTheNewWidth() throws Exception {
+    void aNewWidthMeasuresNoRowAndEachRowEndsAtTheNewEdge() throws Exception {
         AtomicInteger rendered = new AtomicInteger();
         JPanel[] outer = new JPanel[1];
         SwingUtilities.invokeAndWait(() -> {
@@ -54,7 +54,7 @@ class NavigationTreeMeasureTest {
                 root.add(new DefaultMutableTreeNode("Seite " + i));
             }
             NavigationTree tree = new NavigationTree(new DefaultTreeModel(root), "Baum");
-            tree.setCellRenderer(new DefaultTreeCellRenderer() {
+            tree.setCellRenderer(new NavigationTreeRenderer() {
                 @Override
                 public Component getTreeCellRendererComponent(JTree t, Object value, boolean selected,
                         boolean expanded, boolean leaf, int row, boolean focus) {
@@ -90,23 +90,33 @@ class NavigationTreeMeasureTest {
         });
         // Was das erste Legen angestoßen hat, ist durch.
         settle();
+        NavigationTree tree = (NavigationTree) ((JScrollPane) firstScroll(outer[0])).getViewport().getView();
         SwingUtilities.invokeAndWait(() -> {
             rendered.set(0);
             // Ein Mausschritt am Trenner: alle Vorfahren werden breiter, jeder meldet es dem Baum.
             outer[0].setSize(340, 400);
             layoutAll(outer[0]);
-        });
-        settle();
-        int once = rendered.get();
-        assertThat(once).as("die neue Breite wird vermessen").isPositive();
-        assertThat(once).as("einmal je Zeile, nicht einmal je Vorfahr").isLessThan(3 * (PAGES + 1));
-
-        SwingUtilities.invokeAndWait(() -> {
+            assertThat(tree.getWidth()).as("der Baum ist so breit wie der sichtbare Bereich")
+                    .isEqualTo(tree.getParent().getWidth());
+            // So legt der Baum eine Zeile zum Zeichnen, noch im selben Schritt: Sie endet am neuen Rand, und dort
+            // steht der Stern.
+            int row = 3;
+            Component cell = tree.getCellRenderer().getTreeCellRendererComponent(tree,
+                    tree.getPathForRow(row).getLastPathComponent(), false, false, true, row, false);
+            cell.setBounds(tree.getRowBounds(row));
+            assertThat(cell.getX() + cell.getWidth()).as("die Zeile endet am neuen Rand").isEqualTo(tree.rowEnd());
             rendered.set(0);
-            // Dieselbe Breite noch einmal gelegt: nichts neu zu vermessen.
-            layoutAll(outer[0]);
         });
         settle();
-        assertThat(rendered.get()).as("ohne neue Breite kein Vermessen").isLessThan(PAGES);
+        assertThat(rendered.get()).as("eine neue Breite vermisst keine Zeile").isZero();
+        assertThat(tree.getPreferredScrollableViewportSize().width).as("gewünschte Breite: die sichtbare")
+                .isEqualTo(tree.getParent().getWidth());
+    }
+
+    private static Component firstScroll(Component component) {
+        if (component instanceof JScrollPane) {
+            return component;
+        }
+        return firstScroll(((java.awt.Container) component).getComponent(0));
     }
 }

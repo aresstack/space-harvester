@@ -20,9 +20,7 @@ import java.awt.RenderingHints;
 public class NavigationTreeRenderer extends ComicTreeRenderer {
 
     /** Mindestbreite für den Titel vor den Spalten rechts, damit auch bei sehr schmalem Baum wenigstens „…“ bleibt. */
-    private static final int MIN_TITLE_WIDTH = 40;
-    /** Luft zwischen Zeile und rechtem Rand des sichtbaren Bereichs. */
-    private static final int RIGHT_GAP = 4;
+    static final int MIN_TITLE_WIDTH = 40;
 
     /** Trägt die Farbe des Sterns; die Symbole malen in der Vordergrundfarbe ihres Wirts. */
     private final javax.swing.JLabel starHost = new javax.swing.JLabel();
@@ -33,7 +31,8 @@ public class NavigationTreeRenderer extends ComicTreeRenderer {
     private boolean starHover;
     /** Breite der Spalten rechts; 0 = die Zeile ist nur so breit wie Symbol und Titel. */
     private int columns;
-    private int width;
+    /** Der Baum der Zeile, solange er Spalten rechts hat; sein sichtbarer Rand bestimmt, wo die Zeile endet. */
+    private NavigationTree reach;
 
     /** Ob die Lupe diese Zeile markiert, und ob sie ihr aktueller Treffer ist. */
     private boolean found;
@@ -64,19 +63,21 @@ public class NavigationTreeRenderer extends ComicTreeRenderer {
         // Die Spalten rechts liegen im rechten Rand des Labels: der Titel endet davor und wird nötigenfalls mit „…“
         // gekürzt, statt die Symbole aus dem sichtbaren Bereich zu schieben.
         setBorder(javax.swing.BorderFactory.createEmptyBorder(0, leftInset(value), 0, columns));
-        int depth = value instanceof javax.swing.tree.TreeNode treeNode ? depth(treeNode) : 1;
-        int visible = tree.getParent() == null || !(tree instanceof NavigationTree navigation) ? 0
-                : tree.getParent().getWidth() - navigation.indent(depth) - RIGHT_GAP;
-        width = columns == 0 ? 0 : Math.max(visible, columns + MIN_TITLE_WIDTH);
+        reach = columns != 0 && tree instanceof NavigationTree navigation ? navigation : null;
         return this;
     }
 
-    private static int depth(javax.swing.tree.TreeNode treeNode) {
-        int depth = 0;
-        for (javax.swing.tree.TreeNode parent = treeNode.getParent(); parent != null; parent = parent.getParent()) {
-            depth++;
+    /**
+     * Der Baum legt die Zeile zum Zeichnen auf ihre vermessene Breite ({@link NavigationTree#ROW_REACH}); sie endet aber
+     * am rechten Rand des sichtbaren Bereichs, wie er jetzt ist. Stern, Bestandszeichen und Kürzen mit „…“ richten sich
+     * nach {@code getWidth()} und stehen so im selben Bild wie der Rand an ihrem Platz.
+     */
+    @Override
+    public void setBounds(int x, int y, int width, int height) {
+        if (reach != null) {
+            width = Math.min(width, Math.max(columns + MIN_TITLE_WIDTH, reach.rowEnd() - x));
         }
-        return depth;
+        super.setBounds(x, y, width, height);
     }
 
     /**
@@ -101,7 +102,7 @@ public class NavigationTreeRenderer extends ComicTreeRenderer {
     @Override
     public java.awt.Dimension getPreferredSize() {
         java.awt.Dimension size = super.getPreferredSize();
-        return width == 0 ? size : new java.awt.Dimension(width, size.height);
+        return reach == null ? size : new java.awt.Dimension(NavigationTree.ROW_REACH, size.height);
     }
 
     /** Der Titel der Zeile; {@code null} lässt den Text des Baums ({@code toString()}). */
