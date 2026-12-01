@@ -86,6 +86,25 @@ public interface TermIndex {
     }
 
     /**
+     * Alle Schlüssel der Auswahl in {@link #sortKey}-Reihenfolge, wie {@link #keys} Stapel für Stapel, aber ohne
+     * Weiterlesen ab einem Schlüssel: Eine Ablage mit eigenem Index liest dafür einen Stand von Anfang bis Ende, statt
+     * je Stapel eine Bereichsabfrage zu stellen. Der Empfänger läuft im aufrufenden Thread und schreibt nicht in die
+     * Ablage.
+     */
+    default void eachKey(Filter filter, java.util.function.Consumer<TermKey> consumer) {
+        Objects.requireNonNull(consumer, "consumer");
+        String after = null;
+        while (true) {
+            List<TermKey> batch = keys(filter, after, MAX_KEY_BATCH);
+            batch.forEach(consumer);
+            if (batch.size() < MAX_KEY_BATCH) {
+                return;
+            }
+            after = batch.get(batch.size() - 1).sortKey();
+        }
+    }
+
+    /**
      * Ein Eintrag ohne Inhalt: wozu er gehört und auf welchem Stand er ist.
      *
      * @param revision    wie {@link TermPosting#revision()}
