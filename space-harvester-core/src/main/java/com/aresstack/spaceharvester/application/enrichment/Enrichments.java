@@ -449,7 +449,16 @@ public class Enrichments {
      * nicht wiederholt; dafür gibt es {@link #recompute}. Prozessoren im Hintergrund zählen nicht in {@link Run}.
      */
     public Run refresh(PageSnapshot snapshot) {
-        return run(snapshot, null, false);
+        return run(snapshot, null, false, false);
+    }
+
+    /**
+     * Wie {@link #refresh(PageSnapshot)}, aber nur Prozessoren, die für die Seite ohne Netz rechnen. Für Seiten, die
+     * Suche oder Abruf nur in den Cache legen: KI-Anreicherung (Embedding, Bildbeschreibung …) startet nie ohne Klick
+     * (Angelo 01.12.2026, „Warum läuft da überhaupt sowas?“).
+     */
+    public Run refreshLocal(PageSnapshot snapshot) {
+        return run(snapshot, null, false, true);
     }
 
     /**
@@ -462,7 +471,7 @@ public class Enrichments {
         if (!processors.containsKey(processorId)) {
             throw new IllegalArgumentException("Unbekannter Prozessor: " + processorId);
         }
-        return run(snapshot, processorId, false);
+        return run(snapshot, processorId, false, false);
     }
 
     /**
@@ -477,7 +486,7 @@ public class Enrichments {
         if (processorId != null && !processors.containsKey(processorId)) {
             throw new IllegalArgumentException("Unbekannter Prozessor: " + processorId);
         }
-        return run(snapshot, processorId, true);
+        return run(snapshot, processorId, true, false);
     }
 
     /**
@@ -702,11 +711,12 @@ public class Enrichments {
                 .recognizes(snapshot.payload());
     }
 
-    private Run run(PageSnapshot snapshot, String only, boolean force) {
+    private Run run(PageSnapshot snapshot, String only, boolean force, boolean localOnly) {
         var local = com.aresstack.spaceharvester.application.snapshot.LocalOriginalReference.read(snapshot.payload());
         if (local.isPresent() && processors.values().stream().noneMatch(processor ->
                 (only == null || only.equals(processor.id())) && !sectionOwned(snapshot, processor)
-                        && processor.appliesTo(snapshot.key()))) {
+                        && processor.appliesTo(snapshot.key())
+                        && !(localOnly && processor.background(snapshot.key())))) {
             return new Run(local.get().extractionKey() != null, 0, 0, 0);
         }
         Optional<PageText> projected = projection(snapshot);
@@ -724,7 +734,7 @@ public class Enrichments {
         int failed = 0;
         for (EnrichmentProcessor processor : processors.values()) {
             if (only != null && !only.equals(processor.id()) || sectionOwned(snapshot, processor)
-                    || !processor.appliesTo(snapshot.key())) {
+                    || !processor.appliesTo(snapshot.key()) || localOnly && processor.background(snapshot.key())) {
                 continue;
             }
             Enrichment previous = stored.get(processor.id());
@@ -1993,7 +2003,23 @@ public class Enrichments {
         com.aresstack.spaceharvester.application.network.NetworkState net = network;
         com.aresstack.spaceharvester.application.network.NetworkWait wait = net == null ? null
                 : new com.aresstack.spaceharvester.application.network.NetworkWait(net, context, COMPONENT);
+        ServiceBackoff gate = backoff(next.processorId());
         while (true) {
+            // Gemeinsamer Backoff des Dienstes (Angelo 01.12.2026): Ist er ausgefallen, wartet diese Berechnung mit
+            // allen anderen, bis eine einzige Probe ihn wieder erreicht, statt selbst anzufragen.
+            ServiceBackoff.Entry entry = gate.enter(RETRY_WAIT_STEP);
+            if (!entry.allowed()) {
+                try {
+                    awaitRetry(entry.pause(), context);
+                    if (closed) {
+                        throw new JobCancelledException(context.jobId());
+                    }
+                } catch (RuntimeException e) {
+                    backToFront(groupId, mine, next);
+                    throw e;
+                }
+                continue;
+            }
             tries++;
             try {
                 if (wait != null) {
@@ -2002,13 +2028,14 @@ public class Enrichments {
                 queued = computeWork(attempt);
             } catch (JobCancelledException e) {
                 // Angehalten, abgebrochen oder beim Beenden unterbrochen: Die Berechnung kommt wieder vorn an.
+                gate.released(entry);
                 backToFront(groupId, mine, next);
                 throw e;
             } catch (RuntimeException e) {
                 // Abnahme #1077: Sonst scheiterte der Teil, und jeder Ersatzteil verlöre die nächste Berechnung. Im Log
-                // nur Quelle und Exception-Klasse, die Meldung könnte Text der Seite enthalten.
+                // nur Quelle, Exception-Klasse und Befund, die Meldung könnte Text der Seite enthalten.
                 LOG.log(System.Logger.Level.WARNING, "KI-Anreicherung {0} in Quelle {1} gescheitert ({2})",
-                        next.processorId(), mine.sourceId, e.getClass().getName());
+                        next.processorId(), mine.sourceId, reason(e));
                 queued = new Queued(Outcome.FAILED, e);
             }
             if (wait != null && !closed) {
@@ -2017,10 +2044,12 @@ public class Enrichments {
                     // Wartet ohne Netz, bis es zurück ist (Beobachter, kein Abfragen); dann dieselbe Seite erneut.
                     offline = queued.outcome() == Outcome.FAILED && wait.failed(queued.cause());
                 } catch (RuntimeException e) {
+                    gate.released(entry);
                     backToFront(groupId, mine, next);
                     throw e;
                 }
                 if (offline) {
+                    gate.released(entry);
                     tries--;
                     attempt = new Work(next.processorId(), next.key(), true);
                     continue;
@@ -2029,9 +2058,25 @@ public class Enrichments {
                     wait.answered();
                 }
             }
+            boolean service = queued.outcome() == Outcome.FAILED && serviceFailure(queued.cause());
+            if (queued.outcome() == Outcome.WRITTEN) {
+                gate.answered(entry);
+            } else if (!service) {
+                gate.released(entry);
+            }
             if (queued.outcome() != Outcome.FAILED || closed || !retryable(queued.cause())
-                    || !serviceFailure(queued.cause()) && tries >= LOCAL_ATTEMPTS) {
+                    || !service && tries >= LOCAL_ATTEMPTS) {
+                if (service) {
+                    gate.released(entry);
+                }
                 break;
+            }
+            if (service) {
+                // Gebündelt: Die Pause gehört dem Dienst, nicht der Seite; gewartet wird oben am gemeinsamen Tor.
+                ServiceBackoff.Failure shared = gate.failed(entry, retryFirst, retryMax);
+                context.record(failure(next, mine.sourceId, queued.cause(), shared.tries(), shared.delay()));
+                attempt = new Work(next.processorId(), next.key(), true);
+                continue;
             }
             Duration delay = retryDelay(tries, retryFirst, retryMax);
             context.record(failure(next, mine.sourceId, queued.cause(), tries, delay));
@@ -2080,6 +2125,14 @@ public class Enrichments {
             sinceSaved.set(0);
             persist(groupId);
         }
+    }
+
+    /** Je Prozessor ein gemeinsamer Backoff seines Dienstes, für alle Seiten und Teile zugleich. */
+    private final java.util.concurrent.ConcurrentMap<String, ServiceBackoff> backoffs =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private ServiceBackoff backoff(String processorId) {
+        return backoffs.computeIfAbsent(processorId, ignored -> new ServiceBackoff());
     }
 
     /**
@@ -2141,6 +2194,36 @@ public class Enrichments {
      * TLS, Stelle im Space Harvester), nie Meldungstexte, denn die könnten Seiteninhalt oder eine Modellantwort
      * enthalten.
      */
+    /**
+     * Der Grund eines Fehlschlags ohne Meldungstexte, die Seitentext enthalten könnten: Klasse, Ursache, Fehlerart des
+     * KI-Dienstes, HTTP-Status und Bauteil, etwa „EmbeddingUnavailableException ← ConnectException, UNREACHABLE“.
+     */
+    static String reason(Throwable cause) {
+        return reason(cause, com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.of(cause, WORK_FAILED));
+    }
+
+    private static String reason(Throwable cause,
+                                 com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.Findings findings) {
+        Throwable root = cause;
+        com.aresstack.spaceharvester.ai.AiServiceException.Reason service = null;
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
+            root = each;
+            if (service == null && each instanceof com.aresstack.spaceharvester.ai.AiServiceException ai) {
+                service = ai.reason();
+            }
+        }
+        // Nur die Meldung der EmbeddingUnavailableException: Sie nennt nie eingebettete Texte (etwa die gelieferte und
+        // die eingestellte Vektorlänge); alle anderen Meldungen könnten Text der Seite enthalten.
+        String said = cause instanceof com.aresstack.spaceharvester.application.enrichment.embedding
+                .EmbeddingUnavailableException && cause.getMessage() != null ? ": " + cause.getMessage() : "";
+        return cause.getClass().getSimpleName() + said
+                + (root == cause ? "" : " ← " + root.getClass().getSimpleName())
+                + (service == null ? "" : ", " + service.name())
+                + (findings.httpStatus() == null ? "" : ", HTTP " + findings.httpStatus())
+                + (findings.component() == null ? "" : ", in " + findings.component());
+    }
+
     static JobEvent.Draft failure(Work work, String sourceId, Throwable cause) {
         return failure(work, sourceId, cause, 0, Duration.ZERO);
     }
@@ -2162,15 +2245,7 @@ public class Enrichments {
         }
         com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.Findings findings =
                 com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.of(cause, WORK_FAILED);
-        Throwable root = cause;
-        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        while (root.getCause() != null && seen.add(root)) {
-            root = root.getCause();
-        }
-        String reason = cause.getClass().getSimpleName()
-                + (root == cause ? "" : " ← " + root.getClass().getSimpleName())
-                + (findings.httpStatus() == null ? "" : ", HTTP " + findings.httpStatus())
-                + (findings.component() == null ? "" : ", in " + findings.component());
+        String reason = reason(cause, findings);
         // Der TLS-Befund trägt sonst die Meldung der Ausnahme (Codex #1103): nur ihre Klasse.
         String tls = findings.tlsFinding();
         if (tls != null && tls.indexOf(": ") >= 0) {
@@ -2266,10 +2341,32 @@ public class Enrichments {
     private record Computed(Enrichment result, RuntimeException cause) {
     }
 
+    /** Alle so viele gelungenen Berechnungen eines Netz-Prozessors steht eine Zeile im Log (nicht je Seite). */
+    static final int SUCCESS_LOG_EVERY = 25;
+    private final java.util.concurrent.ConcurrentMap<String, java.util.concurrent.atomic.AtomicInteger> successes =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Fortschritt ohne Fluten (Angelo 01.12.2026: „Sind auch welche gelungen?“): die erste gelungene Berechnung eines
+     * Netz-Prozessors seit dem Start und danach jede {@value #SUCCESS_LOG_EVERY}-te.
+     */
+    private void succeeded(EnrichmentProcessor processor) {
+        if (!processor.background()) {
+            return;
+        }
+        int count = successes.computeIfAbsent(processor.id(),
+                ignored -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+        if (count == 1 || count % SUCCESS_LOG_EVERY == 0) {
+            LOG.log(System.Logger.Level.INFO, "Prozessor {0}: {1} Seiten seit dem Start berechnet", processor.id(),
+                    count);
+        }
+    }
+
     /** Wie {@link #compute}, mit der Ausnahme eines gescheiterten Prozessors für die Diagnose des Teils. */
     private Computed attempt(EnrichmentProcessor processor, PageSnapshot snapshot, PageText text, String input) {
         try {
             EnrichmentOutput output = processor.process(snapshot, text);
+            succeeded(processor);
             String version = output.version() != null ? output.version() : processor.version();
             return new Computed(new Enrichment(snapshot.key(), processor.id(), version, input, snapshot.revision(),
                     Enrichment.Status.OK, output.payloadJson(), output.warnings(), null, clock.instant()), null);
@@ -2282,7 +2379,7 @@ public class Enrichments {
             // Keine Meldung in Ergebnis oder Log: sie könnte Text der Seite enthalten.
             LOG.log(System.Logger.Level.WARNING, "Prozessor {0} {1} scheiterte an Seite {2}/{3} ({4})",
                     processor.id(), processor.version(), snapshot.key().sourceId(), snapshot.key().pageId(),
-                    e.getClass().getName());
+                    reason(e));
             return new Computed(new Enrichment(snapshot.key(), processor.id(), processor.version(), input,
                     snapshot.revision(), Enrichment.Status.FAILED, "{}", List.of(), PROCESSOR_ERROR, clock.instant()), e);
         }
