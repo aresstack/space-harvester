@@ -79,6 +79,66 @@ class ThoughtLineTest {
         });
     }
 
+    /**
+     * Angelo 01.12.2026: ein einzelner Komet wie bei den klassischen Fortschrittsleisten, sanft anfahren, in der Mitte
+     * schneller, am Ende abbremsen, kurz am Rand verweilen; ruhig, höchstens etwa einmal je Sekunde.
+     */
+    @Test
+    void theCometStartsGentlyRunsFasterInTheMiddleSlowsDownAndPausesAtTheEdge() {
+        int step = ThoughtLine.SWEEP_MILLIS / 10;
+        float start = ThoughtLine.cometPosition(step) - ThoughtLine.cometPosition(0);
+        float middle = ThoughtLine.cometPosition(ThoughtLine.SWEEP_MILLIS / 2 + step / 2)
+                - ThoughtLine.cometPosition(ThoughtLine.SWEEP_MILLIS / 2 - step / 2);
+        float end = ThoughtLine.cometPosition(ThoughtLine.SWEEP_MILLIS - 1)
+                - ThoughtLine.cometPosition(ThoughtLine.SWEEP_MILLIS - 1 - step);
+        assertThat(middle).as("in der Mitte schneller als am Anfang").isGreaterThan(2 * start);
+        assertThat(middle).as("in der Mitte schneller als am Ende").isGreaterThan(2 * end);
+        assertThat(ThoughtLine.cometPosition(0)).isEqualTo(0f);
+        assertThat(ThoughtLine.cometPosition(ThoughtLine.SWEEP_MILLIS + 1)).as("Pause am Rand").isEqualTo(-1f);
+        assertThat(ThoughtLine.cometPosition(ThoughtLine.SWEEP_MILLIS + ThoughtLine.PAUSE_MILLIS))
+                .as("danach fährt er wieder von vorne an").isEqualTo(0f);
+        assertThat(ThoughtLine.SWEEP_MILLIS + ThoughtLine.PAUSE_MILLIS).as("ruhig: höchstens ein Lauf je Sekunde")
+                .isGreaterThanOrEqualTo(1000);
+    }
+
+    /**
+     * JFR 01.12.2026: Jedes Gedanken-Stück vermaß über {@code revalidate()} den ganzen Verlauf neu. Zugeklappt bleibt
+     * die Zeile einzeilig, also bleibt das Layout gültig; die Leiste verschwindet mit dem Ende.
+     */
+    @Test
+    void furtherThoughtsKeepTheLayoutValidWhileCollapsed() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ThoughtLine line = new ThoughtLine();
+            int[] requests = {0};
+            javax.swing.RepaintManager previous = javax.swing.RepaintManager.currentManager(line);
+            javax.swing.RepaintManager.setCurrentManager(new javax.swing.RepaintManager() {
+                @Override
+                public void addInvalidComponent(javax.swing.JComponent component) {
+                    if (component == line) {
+                        requests[0]++;
+                    }
+                }
+            });
+            JPanel parent = new JPanel(null);
+            parent.add(line);
+            try {
+                line.append("Erster Gedanke.");
+                line.setSize(400, line.preferredHeightForWidth(400));
+                int first = requests[0];
+                for (int i = 0; i < 200; i++) {
+                    line.append(" Noch ein Gedanke " + i + ".");
+                }
+                assertThat(requests[0]).as("kein Neuvermessen je Stück").isEqualTo(first);
+            } finally {
+                javax.swing.RepaintManager.setCurrentManager(previous);
+            }
+            int height = line.preferredHeightForWidth(400);
+            assertThat(line.preferredHeightForWidth(400)).isEqualTo(height);
+            line.stop();
+            assertThat(line.preferredHeightForWidth(400)).as("ohne Leiste niedriger").isLessThan(height);
+        });
+    }
+
     @Test
     void picturesOfTheThreeStates() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

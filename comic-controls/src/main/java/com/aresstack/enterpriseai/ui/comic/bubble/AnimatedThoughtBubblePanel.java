@@ -21,22 +21,23 @@ import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.font.FontRenderContext;
-import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
 /**
- * A reusable comic thought bubble with a rising-circle trail, a burst and a floating result summary. It
- * is theme-driven ({@link ThoughtBubbleTheme}) so the same drawing/animation renders as an amber
- * tool-activity bubble ({@link AgentActivityBubblePanel}) or a green assistant-thinking bubble
+ * A reusable activity card: a plain rounded card in the shape of the speech bubbles, with a small turning
+ * gear before the title while the activity runs, a short fade when it completes and a floating result
+ * summary. It is theme-driven ({@link ThoughtBubbleTheme}) so the same drawing renders as an amber
+ * tool-activity card ({@link AgentActivityBubblePanel}) or a green assistant-thinking card
  * ({@link AssistantThinkingBubblePanel}) without duplicating any logic.
  *
- * <p>Direction rule: the rising circles always point toward the centre of the transcript — a left-side
- * bubble's circles rise to the right, a right-side bubble's to the left — and grow as they rise.</p>
+ * <p>Space Harvester, 01.12.2026: the former comic cloud with its rising-circle trail repainted the whole
+ * bubble 30 times a second and rebuilt the cloud from four area unions twice per frame (JFR: with the
+ * thought line 28 % of the event thread). While running, only the gear repaints now, a few times a second,
+ * in its own small rectangle; the card itself paints only when its content changes.</p>
  */
 public class AnimatedThoughtBubblePanel extends JPanel {
 
@@ -62,14 +63,23 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         void floatSummary(AnimatedThoughtBubblePanel source, String text, Color accent, Font font);
     }
 
-    private static final int CONNECTOR_SPACE = 58;
-    private static final int ARC = 24;
-    private static final int CONTENT_PADDING = 17;
+    /** Free strip on the transcript-centre side, as wide as a speech bubble's tail: the cards line up. */
+    private static final int CONNECTOR_SPACE = 16;
+    /** Same corner as the speech bubbles. */
+    private static final int ARC = 22;
+    private static final int CONTENT_PADDING = 12;
     /** Vertical gap of the BorderLayout between title, text and the south stack. */
     private static final int ROW_GAP = 5;
-    private static final int MINIMUM_HEIGHT = 104;
+    private static final int MINIMUM_HEIGHT = 0;
+    /** Whole pixels of room behind the title: anti-aliased glyphs can end a fraction past their advance. */
+    private static final int TITLE_SLACK = 2;
     private static final int DEFAULT_MAXIMUM_WIDTH = 600;
+    /** Frame interval of the short completion fade and the floating summary. */
     private static final int TIMER_DELAY_MILLIS = 33;
+    /** Frame interval of the turning gear while the activity runs: a calm step, never a full repaint. */
+    static final int GEAR_STEP_MILLIS = 120;
+    /** Degrees the gear turns per step; with eight teeth a step of 15 degrees reads as smooth turning. */
+    private static final double GEAR_STEP_DEGREES = 15.0d;
     private static final long BURST_DURATION_MILLIS = 320L;
     private static final long FLOAT_DURATION_MILLIS = 1250L;
     private static final int FLOAT_DISTANCE = 54;
@@ -79,7 +89,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     private final JLabel titleLabel;
     private final JTextArea explanationArea;
     private final Timer animationTimer;
-    private final List<BurstParticle> burstParticles;
+    private final GearIcon gear;
 
     private VisualState visualState;
     private long animationStartedAt;
@@ -103,7 +113,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         this.maximumBubbleWidth = DEFAULT_MAXIMUM_WIDTH;
         this.titleLabel = createTitleLabel(title);
         this.explanationArea = createExplanationArea(explanation);
-        this.burstParticles = createBurstParticles();
+        this.gear = new GearIcon();
         this.visualState = VisualState.RUNNING;
         this.animationStartedAt = System.currentTimeMillis();
         this.phaseStartedAt = animationStartedAt;
@@ -320,7 +330,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // Exactly as BorderLayout lays out: a VISIBLE south stack costs its gap even while its bar is hidden
         // (height 0). Leaving that gap out once clipped the last text line by those pixels.
         int south = southStack.isVisible() ? southStack.getPreferredSize().height + ROW_GAP : 0;
-        int width = Math.max(reportedContentWidth, titleSize.width + scaledTitleReserve())
+        int width = Math.max(reportedContentWidth, titleSize.width + scaledTitleReserve() + TITLE_SLACK)
                 + (CONTENT_PADDING * 2)
                 + CONNECTOR_SPACE;
         int height = CONTENT_PADDING * 2 + titleSize.height + ROW_GAP + explanationSize.height + south;
@@ -356,6 +366,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // glyphs come out a few pixels wider and the last letter was clipped. CENTER gives it the whole
         // header width, which the preferred size keeps wider than the title.
         headerRow.setLayout(new BorderLayout(6, 0));
+        headerRow.add(gear, BorderLayout.WEST);
         headerRow.add(titleLabel, BorderLayout.CENTER);
         add(headerRow, BorderLayout.NORTH);
         add(explanationArea, BorderLayout.CENTER);
@@ -366,10 +377,19 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // The transcript may lay this bubble out NARROWER than the width the preferred size was
         // computed for; re-measuring on the real width is what keeps the bar/link rows BELOW the
         // wrapped text instead of over it.
+        // Only a WIDTH change re-measures: the row measures this bubble with setSize(width, Short.MAX_VALUE)
+        // and then lays it out at its real height, so every layout pass resizes it twice. Revalidating on
+        // those height changes started the next layout pass, which resized it again: an endless layout and
+        // repaint loop on the event thread for as long as the bubble was shown (Space Harvester, 01.12.2026).
         addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int measuredWidth = -1;
+
             @Override
             public void componentResized(java.awt.event.ComponentEvent event) {
-                revalidate();
+                if (getWidth() != measuredWidth) {
+                    measuredWidth = getWidth();
+                    revalidate();
+                }
             }
         });
         applyExplanation(explanationArea.getText());
@@ -511,7 +531,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     }
 
     private Timer createAnimationTimer() {
-        return new Timer(TIMER_DELAY_MILLIS, new ActionListener() {
+        return new Timer(GEAR_STEP_MILLIS, new ActionListener() {
             public void actionPerformed(ActionEvent event) {
                 advanceAnimation(System.currentTimeMillis());
             }
@@ -530,6 +550,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         headerRow.setVisible(false);
         explanationArea.setVisible(false);
         southStack.setVisible(false);
+        animationTimer.setDelay(TIMER_DELAY_MILLIS);
         if (!animationTimer.isRunning()) {
             animationTimer.start();
         }
@@ -538,7 +559,8 @@ public class AnimatedThoughtBubblePanel extends JPanel {
 
     private void advanceAnimation(long now) {
         if (visualState == VisualState.RUNNING) {
-            repaint();
+            // Only the gear moves: repaint its own small rectangle, not the card with its text.
+            gear.step();
             return;
         }
         if (visualState == VisualState.BURSTING
@@ -576,27 +598,26 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     }
 
     private void paintRunningActivity(Graphics2D graphics) {
+        RoundRectangle2D card = createCardShape();
         graphics.setColor(theme.getBackground());
-        graphics.fill(createCloudShape(1.0d));
-        paintActivityOutline(graphics, 1.0f);
-        paintConnectorBubbles(graphics);
+        graphics.fill(card);
+        paintActivityOutline(graphics, card, 1.0f);
     }
 
+    /** The completion: the card fades out in the colour of the result, then the summary floats. */
     private void paintBurst(Graphics2D graphics) {
         double progress = phaseProgress(BURST_DURATION_MILLIS);
-        double scale = 1.0d + (0.18d * easeOut(progress));
-        float alpha = (float) Math.max(0.0d, 1.0d - progress);
-
-        Graphics2D bubbleGraphics = (Graphics2D) graphics.create();
+        float alpha = (float) Math.max(0.0d, 1.0d - easeOut(progress));
+        RoundRectangle2D card = createCardShape();
+        Graphics2D cardGraphics = (Graphics2D) graphics.create();
         try {
-            bubbleGraphics.setComposite(AlphaComposite.SrcOver.derive(alpha));
-            bubbleGraphics.setColor(resolveResultAccent());
-            bubbleGraphics.fill(createCloudShape(scale));
-            paintActivityOutline(bubbleGraphics, alpha);
+            cardGraphics.setComposite(AlphaComposite.SrcOver.derive(alpha));
+            cardGraphics.setColor(resolveResultAccent());
+            cardGraphics.fill(card);
+            paintActivityOutline(cardGraphics, card, alpha);
         } finally {
-            bubbleGraphics.dispose();
+            cardGraphics.dispose();
         }
-        paintBurstParticles(graphics, progress);
     }
 
     private void paintFloatingResult(Graphics2D graphics) {
@@ -618,89 +639,102 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         }
     }
 
-    private void paintConnectorBubbles(Graphics2D graphics) {
-        long elapsed = System.currentTimeMillis() - animationStartedAt;
-        double cycle = (elapsed % 1200L) / 1200.0d;
-        // The trail lives entirely inside the free connector strip beside the cloud (never over it) and flows
-        // back toward the thinker: for a left-side (assistant) bubble that strip is on the right, so the dots
-        // start at its outer bottom corner and rise up-and-inward toward the cloud edge — up and to the left,
-        // higher on the bubble side. A right-side bubble mirrors it.
-        int cloudEdge = side.pointsRight() ? getWidth() - CONNECTOR_SPACE : CONNECTOR_SPACE;
-        int outward = side.pointsRight() ? 1 : -1;
-        int baseY = Math.max(30, getHeight() - 22);
-
-        for (int index = 0; index < 4; index++) {
-            double progress = (cycle + (index * 0.24d)) % 1.0d;
-            double eased = easeOut(progress);
-            double radius = 3.0d + (5.0d * eased);
-            // Offset shrinks as the dot rises: large near the outer edge at the bottom, small near the cloud
-            // edge at the top — a diagonal up-and-inward (up-left for a left bubble), peaking at the cloud.
-            double offset = 8.0d + (40.0d * (1.0d - eased));
-            double x = cloudEdge + outward * offset;
-            double y = baseY - (26.0d * eased) + Math.sin(progress * Math.PI) * 2.0d;
-            float alpha = (float) (0.38d + (0.62d * (1.0d - progress)));
-
-            graphics.setComposite(AlphaComposite.SrcOver.derive(alpha));
-            graphics.setColor(theme.getAccent());
-            graphics.fill(new Ellipse2D.Double(x - radius, y - radius, radius * 2.0d, radius * 2.0d));
-        }
-        graphics.setComposite(AlphaComposite.SrcOver);
-    }
-
-    private void paintBurstParticles(Graphics2D graphics, double progress) {
-        int centerX = getBodyCenterX();
-        int centerY = getHeight() / 2;
-        float alpha = (float) Math.max(0.0d, 1.0d - progress);
-        Color accent = resolveResultAccent();
-
-        graphics.setComposite(AlphaComposite.SrcOver.derive(alpha));
-        graphics.setColor(accent);
-        for (int index = 0; index < burstParticles.size(); index++) {
-            BurstParticle particle = burstParticles.get(index);
-            double distance = particle.speed * easeOut(progress);
-            double x = centerX + Math.cos(particle.angle) * distance;
-            double y = centerY + Math.sin(particle.angle) * distance;
-            double size = particle.size * (1.0d - (progress * 0.45d));
-            graphics.fill(new Ellipse2D.Double(x - size, y - size, size * 2.0d, size * 2.0d));
-        }
-        graphics.setComposite(AlphaComposite.SrcOver);
-    }
-
-    private void paintActivityOutline(Graphics2D graphics, float alpha) {
+    private void paintActivityOutline(Graphics2D graphics, RoundRectangle2D card, float alpha) {
         graphics.setComposite(AlphaComposite.SrcOver.derive(Math.min(alpha, 0.72f)));
-        graphics.setStroke(new BasicStroke(1.2f));
+        graphics.setStroke(new BasicStroke(1.0f));
         graphics.setColor(withAlpha(theme.getAccent(), 150));
-        graphics.draw(createCloudShape(1.0d));
+        graphics.draw(card);
         graphics.setComposite(AlphaComposite.SrcOver);
     }
 
-    private Area createCloudShape(double scale) {
+    /** The card body: a plain rounded rectangle beside the free strip on the transcript-centre side. */
+    private RoundRectangle2D createCardShape() {
         int bodyX = side.pointsLeft() ? CONNECTOR_SPACE : 0;
         int bodyWidth = Math.max(1, getWidth() - CONNECTOR_SPACE);
-        int bodyHeight = Math.max(1, getHeight());
-        double centerX = bodyX + (bodyWidth / 2.0d);
-        double centerY = bodyHeight / 2.0d;
+        return new RoundRectangle2D.Double(bodyX + 0.5d, 0.5d, Math.max(1, bodyWidth - 1),
+                Math.max(1, getHeight() - 1), ARC, ARC);
+    }
 
-        Area cloud = new Area(new RoundRectangle2D.Double(
-                bodyX + 3,
-                8,
-                Math.max(1, bodyWidth - 6),
-                Math.max(1, bodyHeight - 16),
-                ARC,
-                ARC));
-        cloud.add(new Area(new Ellipse2D.Double(bodyX + bodyWidth * 0.08d, 1, bodyWidth * 0.30d, 36)));
-        cloud.add(new Area(new Ellipse2D.Double(bodyX + bodyWidth * 0.34d, -3, bodyWidth * 0.34d, 42)));
-        cloud.add(new Area(new Ellipse2D.Double(bodyX + bodyWidth * 0.65d, 3, bodyWidth * 0.25d, 34)));
+    /**
+     * The small gear before the title: it turns while the activity runs and shows that a tool is at work.
+     * Each step repaints only this icon's rectangle.
+     */
+    private final class GearIcon extends JComponent {
+        private int steps;
+        private java.awt.Shape shape;
+        private int shapeSize = -1;
 
-        if (Math.abs(scale - 1.0d) < 0.0001d) {
-            return cloud;
+        GearIcon() {
+            setOpaque(false);
+            setName("activity.gear");
         }
-        AffineTransform transform = new AffineTransform();
-        transform.translate(centerX, centerY);
-        transform.scale(scale, scale);
-        transform.translate(-centerX, -centerY);
-        cloud.transform(transform);
-        return cloud;
+
+        void step() {
+            steps++;
+            if (isShowing()) {
+                repaint();
+            }
+        }
+
+        /** Steps turned so far (tests). */
+        int steps() {
+            return steps;
+        }
+
+        private int gearSize() {
+            Font font = titleLabel.getFont();
+            int height = font == null ? 14 : titleLabel.getFontMetrics(font).getAscent();
+            return Math.max(10, height);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int size = gearSize();
+            return new Dimension(size + 2, size);
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            int size = gearSize();
+            if (shape == null || shapeSize != size) {
+                shape = createGear(size);
+                shapeSize = size;
+            }
+            Graphics2D copy = (Graphics2D) graphics.create();
+            try {
+                applyQualityHints(copy);
+                copy.translate(size / 2.0d, getHeight() / 2.0d);
+                copy.rotate(Math.toRadians((steps * GEAR_STEP_DEGREES) % 360.0d));
+                copy.setColor(theme.getForeground());
+                copy.fill(shape);
+            } finally {
+                copy.dispose();
+            }
+        }
+
+        /** A gear with eight teeth and a hole, centred on the origin; built once per size. */
+        private java.awt.Shape createGear(int size) {
+            double outer = size / 2.0d;
+            double inner = outer * 0.72d;
+            int teeth = 8;
+            java.awt.geom.Path2D.Double path = new java.awt.geom.Path2D.Double();
+            for (int index = 0; index < teeth * 4; index++) {
+                double angle = Math.PI * 2.0d * index / (teeth * 4);
+                double radius = (index % 4 == 1 || index % 4 == 2) ? outer : inner;
+                double x = Math.cos(angle) * radius;
+                double y = Math.sin(angle) * radius;
+                if (index == 0) {
+                    path.moveTo(x, y);
+                } else {
+                    path.lineTo(x, y);
+                }
+            }
+            path.closePath();
+            Area gearArea = new Area(path);
+            double hole = outer * 0.32d;
+            gearArea.subtract(new Area(new Ellipse2D.Double(-hole, -hole, hole * 2.0d, hole * 2.0d)));
+            return gearArea;
+        }
     }
 
     private void paintCenteredMultilineText(Graphics2D graphics, String text, int rise) {
@@ -775,18 +809,6 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         return maximum;
     }
 
-    private List<BurstParticle> createBurstParticles() {
-        Random random = new Random(0xA55A17L);
-        List<BurstParticle> particles = new ArrayList<BurstParticle>();
-        for (int index = 0; index < 18; index++) {
-            double angle = (Math.PI * 2.0d * index / 18.0d) + ((random.nextDouble() - 0.5d) * 0.22d);
-            double speed = 24.0d + (random.nextDouble() * 42.0d);
-            double size = 2.5d + (random.nextDouble() * 4.5d);
-            particles.add(new BurstParticle(angle, speed, size));
-        }
-        return particles;
-    }
-
     private Font resolveResultFont() {
         Font font = UIManager.getFont("Label.font");
         if (font == null) {
@@ -808,12 +830,6 @@ public class AnimatedThoughtBubblePanel extends JPanel {
             return "Abgebrochen: " + summary;
         }
         return summary;
-    }
-
-    private int getBodyCenterX() {
-        int bodyX = side.pointsLeft() ? CONNECTOR_SPACE : 0;
-        int bodyWidth = getWidth() - CONNECTOR_SPACE;
-        return bodyX + (bodyWidth / 2);
     }
 
     private double phaseProgress(long durationMillis) {
@@ -844,17 +860,5 @@ public class AnimatedThoughtBubblePanel extends JPanel {
 
     private static String normalize(String value) {
         return value == null ? "" : value;
-    }
-
-    private static final class BurstParticle {
-        private final double angle;
-        private final double speed;
-        private final double size;
-
-        private BurstParticle(double angle, double speed, double size) {
-            this.angle = angle;
-            this.speed = speed;
-            this.size = size;
-        }
     }
 }
