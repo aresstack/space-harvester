@@ -297,7 +297,7 @@ public final class ToolSymbolsPanel {
                 try {
                     copy.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                     copy.translate(x + ICON_SIZE / 2.0, y + ICON_SIZE / 2.0);
-                    symbol.paint(copy, ICON_SIZE, c == null ? java.awt.Color.DARK_GRAY : c.getForeground());
+                    symbol.paint(copy, ICON_SIZE, c == null ? Comic.TEXT : c.getForeground());
                 } finally {
                     copy.dispose();
                 }
