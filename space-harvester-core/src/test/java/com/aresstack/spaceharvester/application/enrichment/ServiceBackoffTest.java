@@ -73,4 +73,14 @@ class ServiceBackoffTest {
         assertThat(backoff.enter(STEP).allowed()).isTrue();
         assertThat(backoff.enter(STEP).probe()).isFalse();
     }
+
+    @Test
+    void aLateAnswerFromBeforeTheFailureDoesNotOpenTheGate() {
+        ServiceBackoff.Entry early = backoff.enter(STEP);
+        backoff.failed(backoff.enter(STEP), FIRST, MAX);
+
+        backoff.answered(early);
+
+        assertThat(backoff.enter(STEP).allowed()).isFalse();
+    }
 }

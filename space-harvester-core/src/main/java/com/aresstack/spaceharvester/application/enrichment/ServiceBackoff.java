@@ -55,8 +55,14 @@ final class ServiceBackoff {
         return new Entry(null, generation, true);
     }
 
-    /** Der Dienst hat geantwortet: alle Wartenden fragen sofort an. */
+    /**
+     * Der Dienst hat geantwortet: alle Wartenden fragen sofort an. Eine verspätete Antwort aus der Zeit vor dem
+     * letzten Fehlschlag öffnet das Tor nicht (Copilot #1924); nur die Probe oder eine Anfrage des jetzigen Stands.
+     */
     synchronized void answered(Entry entry) {
+        if (!entry.probe() && entry.generation() != generation) {
+            return;
+        }
         failures = 0;
         probing = false;
         generation++;
