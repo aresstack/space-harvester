@@ -30,9 +30,11 @@ public class ActivityBubbleTitleTest {
             public void run() {
                 for (String title : new String[]{"Internes Wissen durchsuchen", "Werkzeugaufrufe",
                         "Antwort wird vorbereitet"}) {
-                    for (boolean stamp : new boolean[]{false, true}) {
+                    for (int variant = 0; variant < 4; variant++) {
+                        boolean stamp = variant % 2 == 1;
+                        ThoughtBubbleTheme theme = ThoughtBubbleTheme.activity(BubblePalette.windowsPhoneInspired());
                         AgentActivityBubblePanel bubble = new AgentActivityBubblePanel(BubbleSide.LEFT,
-                                BubblePalette.windowsPhoneInspired(), title, "Liest ‚a‘");
+                                variant < 2 ? theme : theme.plain(), title, "Liest ‚a‘");
                         try {
                             if (stamp) {
                                 bubble.setHeaderTimestamp(0L);

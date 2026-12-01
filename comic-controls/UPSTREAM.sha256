@@ -1,8 +1,8 @@
-# upstream https://github.com/aresstack/enterprise-ai-client.git eae50fd61323c890cbb65671ec06981c4feaf1f1
+# upstream https://github.com/aresstack/enterprise-ai-client.git 14bf024fa36beedc0ed7a1cd04d55ce9e981cec0
 51b332c97f18977459a53e680970e822e6ea8cfbb12b5fd63ea88ad65eb9c2d4  LICENSE
 765d09baf95be1883d2d4adf2dd0ae431c8570ef29bb0d39a67252d3c5ce66c1  src/main/java/com/aresstack/enterpriseai/ui/comic/border/ComicBorder.java
-27f9434d0a518aa63b3f45f610ff949d996d240ee98001a792f68402161abbd2  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/AgentActivityBubblePanel.java
-43a49905052565b835cfb7cbece460953bfeae88bebaa87193e43db9cb995c45  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/AnimatedThoughtBubblePanel.java
+cb452d9cea0b9e06760d5954a29573adf52d31fa91c028da04afd24da6debc25  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/AgentActivityBubblePanel.java
+2aa259a3be3d930ab1bf8e94be765668a645983a0de55a97bed310cde6c1a7dc  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/AnimatedThoughtBubblePanel.java
 b52cf5f32f4fe9cfc8208c91838299defab181250705a4ad3e2c942ac1b997e9  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/AssistantThinkingBubblePanel.java
 15154758fc96a97e88e15553d49ad11015598c06331f580db91d224bc7f973bc  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/BubbleMessageRow.java
 de721f3271c912205ea8ade8fba097dd4281633e31d0743718e72427ebb37dd4  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/BubblePalette.java
@@ -13,7 +13,7 @@ e8557c24b45ef529f0786f03ebc3bf9f040d61e0e5b67384d779037ee62a175c  src/main/java/
 4f5d21d6b9c335135d74883bffee865baaca8f9d3612097aa162ce2dac33c74f  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/MessageQrButton.java
 46795e17c89e34c5e9e49206f68d45dcbe950a339b87cb5a6322460804165d51  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/SpeechBubblePanel.java
 a5c4d6d51e47371ed65080ecc4f5f83c96fc8c14bb67873b9e2fb698350d3a29  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/StreamingTextMeasure.java
-89badfe4795d9ed1e836a88bcb0cff2db7f2d0a17b74c0809ac93c591b7ea4bb  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/ThoughtBubbleTheme.java
+2b75986d436269ea147803ae3f4fe2a44e1c503c7077f1d15746eb0380000997  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/ThoughtBubbleTheme.java
 68fde064d8edbba2302a060521202b6c1384b027410ee2667fbf558560dcbfae  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/TranscriptBubble.java
 0c16fda464ff6bc7364773910661344b66033b4b96191cde70fd9d4ece33acd6  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/WidthAwareHeight.java
 1dc55b5a4dd9557b98014a93dbc22cda51e222504b78bf9adf39c311c2e8ff2e  src/main/java/com/aresstack/enterpriseai/ui/comic/bubble/WidthBoundedBubble.java
@@ -61,7 +61,8 @@ f206053445eb35269b4ffd88c14f876314653393cc4e39bdf2d133c1f427b459  src/main/java/
 5ba23507f753928400aaecaad25fed70281a431e0fed7d6a4ee943511dbcca85  src/main/java/com/aresstack/enterpriseai/ui/comic/theme/ResearchUiTypography.java
 c594ae853b7cf531935d3c4adc463bdf56c93e0a9b8deaaacb67d0665a53cb66  src/main/java/com/aresstack/enterpriseai/ui/comic/theme/ThemeColor.java
 db27be82ba96c7b6d5f27284d8115e8757596239d00f627e7c66602ba839b6af  src/test/java/com/aresstack/enterpriseai/ui/comic/bubble/ActivityBubbleHeightTest.java
-472a25f24546aaff7c9eea72b201aac2fe78571ad34344ff62530d4088c80105  src/test/java/com/aresstack/enterpriseai/ui/comic/bubble/ActivityBubbleTitleTest.java
+d8c626fcefdfb2ac804fb8902d468e6e78817bafaf914294a99703286decc260  src/test/java/com/aresstack/enterpriseai/ui/comic/bubble/ActivityBubbleLayoutLoopTest.java
+fb7ad41099438de5fecff87f1849762923bb9f0468be0844ce32c2a1a56e534a  src/test/java/com/aresstack/enterpriseai/ui/comic/bubble/ActivityBubbleTitleTest.java
 ba25fd4d61ad5267dd2acc3273206d051700ff84c2cd0266a40256d55bac18a3  src/test/java/com/aresstack/enterpriseai/ui/comic/bubble/BubbleLayoutTest.java
 d0fe85c973c8a7aa4f41400daa2807686759399d688a1a69344055df1157a29a  src/test/java/com/aresstack/enterpriseai/ui/comic/bubble/BubbleThemeSwitchTest.java
 8aae96c1c0d075df3f5f72738719b7366b53e0022fecc07bb95a5f564da93480  src/test/java/com/aresstack/enterpriseai/ui/comic/bubble/HeaderTrailingAccessoryTest.java

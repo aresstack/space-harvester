@@ -157,7 +157,8 @@ class ThoughtLineTest {
             ThoughtLine thinking = new ThoughtLine();
             thinking.append(THOUGHT);
             tools.add(thinking);
-            AgentActivityBubblePanel bubble = new AgentActivityBubblePanel(BubbleSide.LEFT, palette,
+            AgentActivityBubblePanel bubble = new AgentActivityBubblePanel(BubbleSide.LEFT,
+                    com.aresstack.enterpriseai.ui.comic.bubble.ThoughtBubbleTheme.activity(palette).plain(),
                     KnowledgeCard.KNOWLEDGE_TITLE, "Interne Suche nach ‚Nachtlauf Spool‘\nLiest ‚Betriebsanleitung "
                     + "Nachtlauf‘");
             bubble.setMaximumBubbleWidth(400);
