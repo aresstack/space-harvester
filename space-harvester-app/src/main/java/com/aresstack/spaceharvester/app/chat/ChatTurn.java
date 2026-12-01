@@ -388,6 +388,25 @@ public final class ChatTurn {
 
     /** Schreibumgebung (Schalter „Schreiben“, ADR 0045): die Schreibwerkzeuge; sonst {@code null}. */
     private volatile com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing;
+    /** Die Dateianhänge des Chats als Referenz (Angelo 30.11.2026); {@code null} ohne. */
+    private volatile AttachmentChatTools attachments;
+    /**
+     * Ob die offene Seite im Volltext mitgeht (Composer-Schalter „Aktuelle Seite mitsenden“, Angelo 30.11.2026); aus
+     * bleibt sie Bereich, das Modell liest sie dann nur per Werkzeug.
+     */
+    private boolean sendOpenPage = true;
+
+    /** Die Dateianhänge des Chats: nur ihre Namen gehen mit, lesen kann das Modell sie mit eigenen Werkzeugen. */
+    public ChatTurn attachments(AttachmentChatTools attachments) {
+        this.attachments = attachments == null || attachments.isEmpty() ? null : attachments;
+        return this;
+    }
+
+    /** Ob die offene Seite im Volltext mitgeht (Vorgabe an). */
+    public ChatTurn sendingOpenPage(boolean send) {
+        this.sendOpenPage = send;
+        return this;
+    }
 
     /**
      * Die Schreibwerkzeuge dieses Turns (Composer-Schalter „Schreiben“, ADR 0045): zusätzlich zu den übrigen
@@ -521,6 +540,14 @@ public final class ChatTurn {
     /** Die Meldung, wenn der Dienst Werkzeuge ablehnt, die Websuche aber an ist (sie braucht Werkzeuge). */
     public static final String NO_WEB_TOOLS = "Der KI-Dienst hat die Anfrage mit Werkzeugen abgelehnt; ohne Werkzeuge "
             + "kann der Chat nicht im Web suchen.";
+
+    /**
+     * Die Meldung, wenn der Dienst Werkzeuge ablehnt, der Chat aber Dateianhänge hat: Sie gehen nur als Referenz mit
+     * und sind nur per Werkzeug lesbar (Angelo 30.11.2026); nie still ohne ihren Inhalt antworten.
+     */
+    public static final String NO_ATTACHMENT_TOOLS = "Das gewählte Modell nimmt keine Werkzeuge an; die angehängten "
+            + "Dateien liest der Chat nur per Werkzeug. Bitte unter Einstellungen › KI-Dienst › Modelle ein Modell mit "
+            + "Werkzeugen wählen.";
 
     /** Die Meldung, wenn der Dienst die Anfrage wegen der Kontextlänge des Modells abweist. */
     public static final String TOO_LONG = "Die Anfrage war zu lang für die Kontextlänge des Modells. Bitte die Frage "
@@ -693,6 +720,11 @@ public final class ChatTurn {
 
     /** Ohne Werkzeuge: Wissen aus Suche oder ganzen Seiten im Kontextblock (vor ADR 0033, und als Rückfall). */
     private void runWithSearch() {
+        // Nur wenn Werkzeuge gewollt waren (eine Frage): „Was ist neu?“ läuft absichtlich ohne Werkzeuge.
+        if (attachments != null && toolsAsked) {
+            finish(() -> listener.failed(NO_ATTACHMENT_TOOLS));
+            return;
+        }
         ChatKnowledge.Context context;
         String asked = question;
         if (kind == Kind.WHATS_NEW) {
@@ -713,7 +745,7 @@ public final class ChatTurn {
                 finish(() -> listener.completed(fixed));
                 return;
             }
-            context = ChatKnowledge.assemble(changes.excerpts(), knowledgeRoom());
+            context = ChatKnowledge.assemble(withoutWithheld(changes.excerpts()), knowledgeRoom());
             asked = whatsNewQuestion(question, changes.total(), context.accepted().size(), changes.since());
         } else {
             try {
@@ -881,7 +913,7 @@ public final class ChatTurn {
         ChatKnowledge.Excerpt open = null;
         int shown = 0;
         int total = 0;
-        if (openPage != null && running.allows(openPage)) {
+        if (openPage != null && sendOpenPage && running.allows(openPage)) {
             ChatTools.Page page = running.page(openPage);
             String spaceKey = page == null ? null : running.spaceOf(openPage);
             if (spaceKey == null && page != null) {
@@ -1621,7 +1653,18 @@ public final class ChatTurn {
             // Überblicksfragen („Worum geht es hier?“) treffen kein Schlagwort: dann die Startseiten des Bereichs.
             excerpts = overview();
         }
-        return ChatKnowledge.assemble(excerpts, knowledgeRoom());
+        return ChatKnowledge.assemble(withoutWithheld(excerpts), knowledgeRoom());
+    }
+
+    /**
+     * Ohne Werkzeuge gelten Suche, Überblick und Änderungen als automatisch zusammengestellter Kontext: Ist „Aktuelle
+     * Seite mitsenden“ aus, geht die offene Seite darin nicht mit (und wird damit auch nicht freigegeben).
+     */
+    private List<ChatKnowledge.Excerpt> withoutWithheld(List<ChatKnowledge.Excerpt> excerpts) {
+        if (sendOpenPage || openPage == null) {
+            return excerpts;
+        }
+        return excerpts.stream().filter(excerpt -> !withheld(excerpt.sourceId(), excerpt.pageId())).toList();
     }
 
     /** Höchstens so viele Titel im Überblick über den Bereich. */
@@ -1653,6 +1696,9 @@ public final class ChatTurn {
         StringBuilder titles = new StringBuilder();
         int listed = 0;
         for (Root root : roots) {
+            if (withheld(root.sourceId(), root.pageId())) {
+                continue;
+            }
             ChatKnowledge.Excerpt excerpt = page(root.sourceId(), root.pageId(), null,
                     excerptRoom(sources));
             if (excerpt == null) {
@@ -1681,12 +1727,21 @@ public final class ChatTurn {
     private record Root(String sourceId, String pageId, int size) {
     }
 
+    /** Die offene Seite, solange „Aktuelle Seite mitsenden“ aus ist: Sie geht auch ohne Werkzeuge nicht von selbst mit. */
+    private boolean withheld(String sourceId, String pageId) {
+        return !sendOpenPage && openPage != null && openPage.sourceId().equals(sourceId)
+                && openPage.pageId().equals(pageId);
+    }
+
     private List<ChatKnowledge.Excerpt> wholePages() {
         List<ChatKnowledge.Excerpt> excerpts = new ArrayList<>();
         // Die wenigen ganzen Seiten teilen sich den Platz der Anfrage (früher je höchstens 12.000 Zeichen).
         int each = excerptRoom(Math.max(1, scope.size()));
         for (Map.Entry<String, Set<String>> source : scope.pages().asMap().entrySet()) {
             for (String pageId : source.getValue()) {
+                if (withheld(source.getKey(), pageId)) {
+                    continue;
+                }
                 ChatKnowledge.Excerpt excerpt = page(source.getKey(), pageId, null, each);
                 if (excerpt != null) {
                     excerpts.add(excerpt);
@@ -1965,8 +2020,11 @@ public final class ChatTurn {
      */
     private ChatToolset withModelTools(ChatToolset base) {
         // Leseansicht und Favoriten gehören wie die Spezialmodelle zu jeder Frage, in jeder Perspektive.
-        return ReaderFavoriteChatTools.with(ModelChatTools.with(base, diagrams, appendix::put), readerHost,
+        // Dateianhänge ebenso: in jeder Perspektive und in jedem Modus lesbar, nie nur mit „Schreiben“.
+        ChatToolset all = ReaderFavoriteChatTools.with(ModelChatTools.with(base, diagrams, appendix::put), readerHost,
                 () -> chatId);
+        var attached = attachments;
+        return attached == null ? all : attached.attach(all);
     }
 
     private String drainAppendix() {
@@ -2251,6 +2309,10 @@ public final class ChatTurn {
             if (web.rules() != null && !web.rules().isBlank()) {
                 all = all + "\n\n" + web.rules();
             }
+        }
+        var attached = attachments;
+        if (attached != null) {
+            all = (all == null || all.isBlank() ? "" : all + "\n\n") + attached.rules();
         }
         var tools = writing;
         // Ohne Schreibumgebung kann das Modell kein Artefakt anlegen und soll das auch nicht behaupten (Angelo 27.11.).

@@ -1099,24 +1099,31 @@ class ChatPanelTest {
         }
     }
 
+    /** Angelo 30.11.2026: Ein Anhang geht nur mit seinem Namen in die Frage, nie mit seinem Inhalt. */
+    @Test
+    void attachmentsGoOnlyByNameIntoTheQuestion() throws Exception {
+        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
+
+        String asked = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks("Was steht da?",
+                List.of(notes));
+
+        assertThat(asked).isEqualTo("Was steht da?\n\n(Anhang: notiz.txt)").doesNotContain("Termin Freitag");
+    }
+
     @Test
     void imageAttachmentsAreReadByTheVisionModel() throws Exception {
         Path png = home.resolve("tafel.png");
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
                 "png", png.toFile());
-        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
         List<String> questions = new ArrayList<>();
 
-        String asked = ChatPanel.withAttachments("Was steht auf der Tafel?", List.of(png, notes), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "Was steht auf der Tafel?",
                 new ChatPanel.AttachmentImageReading("gemma4:12b", (bytes, type, instruction) -> {
                     questions.add(instruction);
                     return "Sprint-Ziele: Login fertig";
-                }));
+                }), null);
 
-        assertThat(asked).isEqualTo("Was steht auf der Tafel?"
-                + "\n\n--- Anhang: tafel.png ---\n(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\n"
-                + "Sprint-Ziele: Login fertig"
-                + "\n\n--- Anhang: notiz.txt ---\nTermin Freitag");
+        assertThat(read).isEqualTo("(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\nSprint-Ziele: Login fertig");
         assertThat(questions).singleElement().asString().endsWith("Was steht auf der Tafel?");
     }
 
@@ -1127,12 +1134,12 @@ class ChatPanelTest {
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
                 "png", png.toFile());
 
-        String asked = ChatPanel.withAttachments("?", List.of(png), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "?",
                 new ChatPanel.AttachmentImageReading(null, (bytes, type, instruction) -> {
                     throw new AssertionError("ohne Modell geht nichts hinaus");
-                }));
+                }), null);
 
-        assertThat(asked).endsWith(ChatPanel.NO_VISION_MODEL);
+        assertThat(read).isEqualTo(ChatPanel.NO_VISION_MODEL);
     }
 
     /** Antwortet das Vision-Modell nicht, steht der Grund im Anhang. */
@@ -1142,15 +1149,15 @@ class ChatPanelTest {
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
                 "png", png.toFile());
 
-        String asked = ChatPanel.withAttachments("?", List.of(png), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "?",
                 new ChatPanel.AttachmentImageReading("gemma", (bytes, type, instruction) -> {
                     throw new IllegalStateException("Zeitüberschreitung");
-                }));
+                }), null);
 
-        assertThat(asked).endsWith("(Bild: Das Vision-Modell gemma hat nicht geantwortet: Zeitüberschreitung)");
+        assertThat(read).isEqualTo("(Bild: Das Vision-Modell gemma hat nicht geantwortet: Zeitüberschreitung)");
     }
 
-    /** Angelo 27.11.2026: Das Bild wird schon beim Anhängen gelesen; beim Senden wird nur noch auf diesen Text gewartet. */
+    /** Angelo 27.11.2026: Das Bild wird schon beim Anhängen gelesen; liest das Modell es, wird nur darauf gewartet. */
     @Test
     void anImageReadWhenAttachedIsNotReadAgainWhenSent() throws Exception {
         Path png = home.resolve("tafel.png");
@@ -1163,14 +1170,38 @@ class ChatPanelTest {
                     return "Sprint-Ziele: Login fertig";
                 }), Runnable::run);
 
-        String asked = ChatPanel.withAttachments("Was steht da?", List.of(png), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "Was steht da?",
                 new ChatPanel.AttachmentImageReading("gemma4:12b", (bytes, type, instruction) -> {
-                    throw new AssertionError("beim Senden nicht noch einmal lesen");
-                }), java.util.Map.of(png, early));
+                    throw new AssertionError("nicht noch einmal lesen");
+                }), early);
 
-        assertThat(asked).endsWith("(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\nSprint-Ziele: Login fertig");
+        assertThat(read).endsWith("(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\nSprint-Ziele: Login fertig");
         // Beim Anhängen steht die Frage noch nicht fest: das Modell liest mit der allgemeinen Anweisung.
         assertThat(instructions).containsExactly(com.aresstack.spaceharvester.app.chat.AttachmentImages.PROMPT);
+    }
+
+    /** Angelo 30.11.2026: „Aktuelle Seite mitsenden“ ist ohne gemerkten Wert an; aus verschwindet die Pille. */
+    @Test
+    void theCurrentPageShowsAsDashedPillUntilSwitchedOff() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        List<java.awt.Component> before = new ArrayList<>();
+        List<java.awt.Component> after = new ArrayList<>();
+        List<Boolean> on = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            on.add(panel.sendingPageOn());
+            panel.reading(ExportPanel.Selection.of("src", "SP", "42", "Betriebshandbuch"));
+            panel.readingFront(true);
+            collectNamed(panel, "chat.pageChip", before);
+            panel.sendingPage(false);
+            collectNamed(panel, "chat.pageChip", after);
+        });
+        assertThat(on).containsExactly(true);
+        assertThat(before).singleElement().satisfies(chip -> assertThat(
+                ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) chip).isDashed()).isTrue());
+        assertThat(after).isEmpty();
     }
 
     @Test
