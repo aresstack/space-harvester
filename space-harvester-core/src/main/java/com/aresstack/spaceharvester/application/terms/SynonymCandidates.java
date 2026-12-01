@@ -8,6 +8,7 @@ import com.aresstack.spaceharvester.application.jobs.JobContext;
 import com.aresstack.spaceharvester.application.jobs.JobFailedException;
 import com.aresstack.spaceharvester.application.snapshot.PageHeader;
 import com.aresstack.spaceharvester.application.snapshot.PageKey;
+import com.aresstack.spaceharvester.application.snapshot.PageSet;
 import com.aresstack.spaceharvester.application.sources.HarvestSource;
 import com.aresstack.spaceharvester.application.sources.SourceCatalog;
 import java.text.Normalizer;
@@ -58,6 +59,8 @@ public class SynonymCandidates {
 
     /** Fundstellen je Begriff, von verschiedenen Seiten. */
     static final int MAX_CONTEXTS = 4;
+    /** Diese Arten sammelt ein Lauf, in dieser Reihenfolge: Ein Begriff beider Arten zählt als der ersten. */
+    private static final List<TermKind> GATHERED_KINDS = List.of(TermKind.NOUN, TermKind.IDENTIFIER);
     /** Zeichen Kontext vor und nach einer Fundstelle. */
     static final int SNIPPET_CHARS = 120;
     /** So viele Seitentexte hält das Sammeln höchstens zugleich. */
@@ -111,6 +114,12 @@ public class SynonymCandidates {
     private volatile Function<SynonymScope, Set<String>> glossaryTerms = scope -> Set.of();
     /** Schon berechnete Vektoren je Modell und Eingabe (SY2); ohne Datenverzeichnis nur im Speicher. */
     private volatile SynonymVectorCache vectors = SynonymVectorCache.inMemory();
+    /**
+     * Je Seite, welche ihrer Einträge keine Fundstellen haben, für den zuletzt gelesenen Stand: Ein Lauf liest nur die
+     * gespeicherten Einträge von Seiten, die neu sind oder deren Text sich geändert hat, und die der gewählten
+     * Begriffe.
+     */
+    private final Map<PageKey, PageEntries> pageEntries = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * @param texts      aktueller projizierter Text einer Seite im Cache
@@ -259,6 +268,7 @@ public class SynonymCandidates {
         Run run = new Run(scope, budget, context);
         run.gather();
         List<Term> selected = run.select();
+        run.hydrate(selected);
         run.spelling(selected);
         run.loadContexts(selected);
         run.acronymSiblings();
@@ -293,9 +303,12 @@ public class SynonymCandidates {
     static final class Term {
 
         final String normalized;
-        final String term;
+        /** Wortlaut des ersten Eintrags; erst nach der Auswahl gelesen ({@code Run#hydrate}). */
+        String term;
         final TermKind kind;
         int pages;
+        /** Die ersten Einträge nach Schlüssel, bis zur Auswahl ohne Inhalt. */
+        final List<Held> first = new ArrayList<>();
         final List<Sample> samples = new ArrayList<>();
         List<SynonymCandidate.Context> contexts;
         float[] vector;
@@ -312,6 +325,70 @@ public class SynonymCandidates {
     }
 
     private record Neighbour(int index, double similarity) {
+    }
+
+    /**
+     * Ein Eintrag, wie das Sammeln ihn behält: sein Schlüssel und, sobald gelesen, Wortlaut und erste Fundstelle.
+     * Aus dem Schlüsselverzeichnis kommt er ohne Inhalt; gelesen werden nur die Einträge gewählter Begriffe.
+     */
+    static final class Held {
+
+        final String sortKey;
+        String term;
+        Sample sample;
+
+        Held(String sortKey) {
+            this.sortKey = sortKey;
+        }
+
+        void read(TermPosting posting) {
+            term = posting.term();
+            sample = new Sample(posting.page(), posting.occurrences().get(0), posting.inputSha256());
+        }
+    }
+
+    /**
+     * Ein Begriff einer Art während eines Durchgangs in beliebiger Reihenfolge: wie viele Seiten und die
+     * {@value #MAX_CONTEXTS} Einträge mit den kleinsten Schlüsseln ({@link TermIndex#ORDER}), aufsteigend. Das sind
+     * dieselben, die ein Lesen in Schlüsselreihenfolge zuerst träfe.
+     */
+    static final class Gathered {
+
+        int pages;
+        int held;
+        final Held[] first = new Held[MAX_CONTEXTS];
+
+        /**
+         * Zählt einen Eintrag und behält ihn, wenn er unter den kleinsten ist.
+         *
+         * @param ascending ob die Einträge aufsteigend nach Schlüssel kommen; dann braucht es keinen Vergleich
+         * @return der behaltene Eintrag oder {@code null}
+         */
+        Held add(String sortKey, boolean ascending) {
+            pages++;
+            if (held == MAX_CONTEXTS && (ascending
+                    || TermIndex.ORDER.compare(sortKey, first[held - 1].sortKey) >= 0)) {
+                return null;
+            }
+            int at = held == MAX_CONTEXTS ? held - 1 : held++;
+            while (!ascending && at > 0 && TermIndex.ORDER.compare(sortKey, first[at - 1].sortKey) < 0) {
+                first[at] = first[at - 1];
+                at--;
+            }
+            first[at] = new Held(sortKey);
+            return first[at];
+        }
+    }
+
+    /**
+     * Welche Einträge einer Seite keine Fundstellen haben (der Prozessor {@code terms} schreibt höchstens
+     * {@code TermProcessor.MAX_OCCURRENCES} je Seite), für einen Stand ihres Texts. Nur das steht nicht im
+     * Schlüsselverzeichnis; für Seiten mit bekanntem Stand liest ein Lauf darum keine gespeicherten Einträge.
+     *
+     * @param inputSha256 Stand des Texts, aus dem die Einträge stammen
+     * @param empty       Art und Suchwert ({@link TermIndex#groupKey}) der Einträge ohne Fundstellen
+     */
+    record PageEntries(String inputSha256, Set<String> empty) {
     }
 
     /** Ein Durchgang mit seinem Zustand. */
@@ -348,39 +425,152 @@ public class SynonymCandidates {
             }
         }
 
-        /** Erster Durchgang durch den Index: je Begriff Seitenzahl und wenige Fundstellen, noch ohne Text. */
+        /**
+         * Erster Durchgang durch den Index: je Begriff Seitenzahl und die ersten {@value #MAX_CONTEXTS} Einträge, noch
+         * ohne Text und ohne Inhalt. Gelesen wird das Schlüsselverzeichnis ({@link TermIndex#eachKey}); Einträge
+         * veralteter oder nicht erfasster Seiten scheiden am Schlüssel aus. Gespeicherte Einträge liest der Lauf nur
+         * für Seiten ohne bekannten Stand ({@link #pageEntries}), denn nur dort steht, welche Einträge keine
+         * Fundstellen haben und darum nicht zählen. Ergebnis wie beim Lesen aller Einträge in Schlüsselreihenfolge: Hauptwörter vor
+         * Bezeichnern, je Begriff die Einträge mit den kleinsten Schlüsseln.
+         */
         void gather() {
             if (sourceIds.isEmpty()) {
                 return;
             }
-            for (TermKind kind : List.of(TermKind.NOUN, TermKind.IDENTIFIER)) {
-                TermIndex.Filter filter = new TermIndex.Filter(sourceIds, kind, null, null, processorVersion);
-                String from = null;
-                while (true) {
+            // Kopfdaten einmal je Seite und Lauf: Ein Begriff kommt auf vielen Seiten vor, eine Seite trägt viele.
+            Map<PageKey, Optional<PageHeader>> pageHeaders = new HashMap<>();
+            Predicate<TermIndex.TermKey> current = key -> {
+                Optional<PageHeader> header = pageHeaders.computeIfAbsent(key.page(), headers);
+                return header.isPresent() && Objects.equals(key.revision(), header.get().revision())
+                        && scope.covers(key.page().sourceId(), header.get().metadata().partitionKey());
+            };
+            Map<TermKind, Map<String, Gathered>> kinds = new java.util.EnumMap<>(TermKind.class);
+            GATHERED_KINDS.forEach(kind -> kinds.put(kind, new HashMap<>()));
+            Set<PageKey> seen = new HashSet<>();
+            Set<PageKey> unknown = new HashSet<>();
+            Map<PageKey, Optional<PageEntries>> known = new HashMap<>();
+            int[] read = {0};
+            checkpoint();
+            index.eachKey(new TermIndex.Filter(sourceIds, null, null, null, processorVersion), key -> {
+                if (++read[0] % TermIndex.MAX_BATCH == 0) {
                     checkpoint();
-                    List<TermPosting> batch = index.postings(filter, from, false, TermIndex.MAX_BATCH);
-                    for (TermPosting posting : batch) {
-                        if (posting.occurrences().isEmpty()) {
-                            continue;
-                        }
-                        Optional<PageHeader> header = headers.apply(posting.page());
-                        if (header.isEmpty() || !Objects.equals(posting.revision(), header.get().revision())
-                                || !scope.covers(posting.page().sourceId(),
-                                header.get().metadata().partitionKey())) {
-                            continue;
-                        }
-                        Term term = terms.computeIfAbsent(posting.normalized(),
-                                normalized -> new Term(normalized, posting.term(), kind));
-                        term.pages++;
-                        if (term.samples.size() < MAX_CONTEXTS) {
-                            term.samples.add(new Sample(posting.page(), posting.occurrences().get(0),
-                                    posting.inputSha256()));
-                        }
+                }
+                Map<String, Gathered> kind = kinds.get(key.kind());
+                if (kind == null) {
+                    return;
+                }
+                seen.add(key.page());
+                if (!current.test(key)) {
+                    return;
+                }
+                if (unknown.contains(key.page())) {
+                    return;
+                }
+                // Je Seite einmal je Lauf am ersten Schlüssel entschieden: Ein paralleler Lauf kann den gemerkten
+                // Stand unterdessen füllen, und eine Seite zählt nie teils über Schlüssel, teils über ihre Einträge.
+                PageEntries entries = known.computeIfAbsent(key.page(), page -> Optional.ofNullable(
+                        pageEntries.get(page)).filter(held -> held.inputSha256().equals(key.inputSha256())))
+                        .orElse(null);
+                if (entries == null) {
+                    unknown.add(key.page());
+                } else if (!entries.inputSha256().equals(key.inputSha256())) {
+                    return;
+                } else if (!entries.empty().contains(key.groupKey())) {
+                    // Das Schlüsselverzeichnis kommt in Schlüsselreihenfolge.
+                    kind.computeIfAbsent(key.normalized(), normalized -> new Gathered())
+                            .add(key.sortKey(), true);
+                }
+            });
+            // Seiten, die es in diesen Quellen nicht mehr gibt, braucht niemand mehr.
+            pageEntries.keySet().removeIf(page -> sourceIds.contains(page.sourceId()) && !seen.contains(page));
+            if (!unknown.isEmpty()) {
+                readPages(unknown, current, kinds);
+            }
+            for (TermKind kind : GATHERED_KINDS) {
+                for (Map.Entry<String, Gathered> entry : kinds.get(kind).entrySet()) {
+                    Gathered gathered = entry.getValue();
+                    Term term = terms.computeIfAbsent(entry.getKey(), normalized -> new Term(normalized, null, kind));
+                    term.pages += gathered.pages;
+                    for (int i = 0; i < gathered.held && term.first.size() < MAX_CONTEXTS; i++) {
+                        term.first.add(gathered.first[i]);
                     }
-                    if (batch.size() < TermIndex.MAX_BATCH) {
-                        break;
+                }
+            }
+        }
+
+        /**
+         * Liest die gespeicherten Einträge von Seiten ohne bekannten Stand und merkt sich ihre Einträge ohne
+         * Fundstellen.
+         */
+        private void readPages(Set<PageKey> pages, Predicate<TermIndex.TermKey> current,
+                               Map<TermKind, Map<String, Gathered>> kinds) {
+            Map<PageKey, PageEntries> found = new HashMap<>();
+            Set<PageKey> mixed = new HashSet<>();
+            int[] read = {0};
+            index.eachPosting(new TermIndex.Filter(sourceIds, null, null, null, processorVersion, null,
+                    TermOrigin.PAGES, PageSet.ofKeys(pages)), key -> kinds.containsKey(key.kind())
+                    && pages.contains(key.page()) && current.test(key), posting -> {
+                if (++read[0] % TermIndex.MAX_BATCH == 0) {
+                    checkpoint();
+                }
+                PageEntries entries = found.computeIfAbsent(posting.page(),
+                        page -> new PageEntries(posting.inputSha256(), new HashSet<>()));
+                if (!entries.inputSha256().equals(posting.inputSha256())) {
+                    mixed.add(posting.page());
+                }
+                if (posting.occurrences().isEmpty()) {
+                    entries.empty().add(TermIndex.groupKey(posting.normalized(), posting.kind()));
+                    return;
+                }
+                Held held = kinds.get(posting.kind()).computeIfAbsent(posting.normalized(),
+                        normalized -> new Gathered()).add(posting.sortKey(), false);
+                if (held != null) {
+                    held.read(posting);
+                }
+            });
+            // Ein Stand, der sich während des Lesens änderte, wird beim nächsten Lauf neu gelesen.
+            found.forEach((page, entries) -> {
+                if (!mixed.contains(page)) {
+                    pageEntries.put(page, new PageEntries(entries.inputSha256(), Set.copyOf(entries.empty())));
+                }
+            });
+        }
+
+        /**
+         * Liest für die gewählten Begriffe die Einträge, die bisher nur als Schlüssel bekannt sind: Wortlaut und erste
+         * Fundstelle. Höchstens {@value #MAX_CONTEXTS} je Begriff statt aller Einträge der Quelle.
+         */
+        void hydrate(List<Term> selected) {
+            Map<String, Held> missing = new HashMap<>();
+            for (Term term : selected) {
+                for (Held held : term.first) {
+                    if (held.sample == null) {
+                        missing.put(held.sortKey, held);
                     }
-                    from = batch.get(batch.size() - 1).sortKey();
+                }
+            }
+            if (!missing.isEmpty()) {
+                checkpoint();
+                index.eachPosting(new TermIndex.Filter(sourceIds, null, null, null, processorVersion),
+                        missing.keySet(), posting -> {
+                            Held held = missing.get(posting.sortKey());
+                            if (held != null && !posting.occurrences().isEmpty()) {
+                                held.read(posting);
+                            }
+                        });
+            }
+            for (Term term : selected) {
+                for (Held held : term.first) {
+                    // Ein Eintrag, den es seit dem Sammeln nicht mehr gibt, fehlt bis zum nächsten Lauf.
+                    if (held.sample != null) {
+                        if (term.term == null) {
+                            term.term = held.term;
+                        }
+                        term.samples.add(held.sample);
+                    }
+                }
+                if (term.term == null) {
+                    term.term = term.normalized;
                 }
             }
         }
