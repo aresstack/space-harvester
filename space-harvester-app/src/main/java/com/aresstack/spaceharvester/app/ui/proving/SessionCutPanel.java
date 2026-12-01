@@ -33,7 +33,7 @@ import java.util.stream.Stream;
 final class SessionCutPanel extends JPanel {
 
     /** Ordner der Sitzungsprotokolle im Testprojekt. */
-    static final String FOLDER = "sitzungen";
+    static final String FOLDER = SessionLog.FOLDER;
     static final String ACCEPT = "Als Testfall übernehmen";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
@@ -138,14 +138,7 @@ final class SessionCutPanel extends JPanel {
 
     /** Die Protokolle im Ordner {@code folder}, das neueste zuerst; leer, wenn es keinen gibt. */
     static List<Path> logs(Path folder) throws IOException {
-        if (folder == null || !Files.isDirectory(folder)) {
-            return List.of();
-        }
-        try (Stream<Path> files = Files.list(folder)) {
-            return files.filter(file -> file.getFileName().toString().endsWith(SessionLog.EXTENSION))
-                    .sorted(Comparator.comparing((Path file) -> file.getFileName().toString()).reversed())
-                    .toList();
-        }
+        return SessionLog.logs(folder);
     }
 
     /** Die Datei für eine neue Sitzung, benannt nach ihrem Beginn. */

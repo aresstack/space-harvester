@@ -397,6 +397,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         loginTest.addActionListener(event -> testLogin());
         sessionBar.start.addActionListener(event -> startSession());
         sessionBar.cut.addActionListener(event -> cutSection());
+        sessionBar.proposal.addActionListener(event -> openProposal(null));
         loginTest.setEnabled(false);
         loginTest.setToolTipText(LOGIN_TEST_NO_WEBSITE);
         site.roles().rows().addTableModelListener(event -> updateLoginTest());
@@ -619,6 +620,10 @@ public final class ProvingGroundWorkspace extends JPanel {
             }
             opening = false;
             directory = chosen;
+            chatProject = chosen;
+            if (proposalWindow != null && !chosen.equals(proposalBase)) {
+                proposalWindow.dispose(); // der Vorschlag gehört zum vorigen Projekt
+            }
             TestProject read = null;
             if (openedProject != null) {
                 library = openedProject.library();
@@ -908,6 +913,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         sessionBar.start.setEnabled(sessionWhy == null && directory != null && run.isEnabled());
         sessionBar.start.setToolTipText(sessionWhy == null ? SessionBar.START_TIP : sessionWhy);
         sessionBar.cut.setEnabled(project != null && directory != null);
+        sessionBar.proposal.setEnabled(project != null && directory != null);
         updatePasswordChange();
     }
 
@@ -2211,8 +2217,165 @@ public final class ProvingGroundWorkspace extends JPanel {
         lastSessionLog = file;
         finishedRun();
         selected();
-        status.show(new StatusNote("Testsitzung beendet. Das Protokoll liegt unter " + SessionCutPanel.FOLDER + "/"
-                + file.getFileName() + ".", StatusNote.Tone.PLAIN, SessionBar.CUT_TIP, this::cutSection));
+        // der Chat macht daraus den Gherkin-Vorschlag (ADR 0050, Schritt 8); der Abschnitt bleibt über die Schere
+        status.show(new StatusNote("Testsitzung beendet. Der Chat kann daraus jetzt Gherkin vorschlagen.",
+                StatusNote.Tone.PLAIN, PROPOSAL_ACTION, () -> openProposal(file)));
+    }
+
+    // ---- Gherkin-Vorschlag aus einer Sitzung (ADR 0050, Schritt 8) ----
+
+    static final String OTHER_PROJECT = "Dieser Vorschlag gehört zu einem anderen Testprojekt. Öffne es wieder, dann "
+            + "kannst du ihn ausführen.";
+    /** Text des Knopfs in der Meldung nach der Sitzung. */
+    static final String PROPOSAL_ACTION = "Vorschlag öffnen";
+    /** Wie groß die Ansicht des Vorschlags ohne gemerkte Größe ist (Anteil am Bildschirm). */
+    private static final double PROPOSAL_SHARE = 0.7;
+    static final String PROPOSAL_SIZE_KEY = "provingGround.proposal";
+    /** Stellt dem Chat eine Frage; false, wenn er gerade antwortet. */
+    private java.util.function.Function<String, Boolean> chat = question -> false;
+    /** Das offene Projekt für die Werkzeuge des Chats (die laufen nicht auf dem Swing-Thread). */
+    private volatile Path chatProject;
+    private com.aresstack.spaceharvester.app.chat.ProvingGroundChatTools chatTools;
+    private GherkinProposalPanel proposal;
+    private javax.swing.JDialog proposalWindow;
+
+    /** Wohin „Mit dem Chat erzeugen“ die Frage stellt (der Chat des Fensters). */
+    public void chat(java.util.function.Function<String, Boolean> ask) {
+        chat = ask == null ? question -> false : ask;
+    }
+
+    /**
+     * Die Werkzeuge des Chats für Gherkin aus einer Testsitzung, gebunden an das offene Testprojekt; jede Änderung am
+     * Vorschlag zeigt die Ansicht sofort (und öffnet sie).
+     */
+    public com.aresstack.spaceharvester.app.ui.content.ChatPanel.ExtraTools chatTools() {
+        if (chatTools == null) {
+            chatTools = new com.aresstack.spaceharvester.app.chat.ProvingGroundChatTools(() -> chatProject,
+                    System::currentTimeMillis, log -> SwingUtilities.invokeLater(() -> openProposal(log)));
+        }
+        return new com.aresstack.spaceharvester.app.ui.content.ChatPanel.ExtraTools(chatTools,
+                com.aresstack.spaceharvester.app.chat.ProvingGroundChatTools.RULES);
+    }
+
+    /** Öffnet die Ansicht des Vorschlags für {@code log} (null: die letzte Sitzung) oder zeigt ihn in der offenen. */
+    void openProposal(Path log) {
+        if (project == null || directory == null) {
+            return;
+        }
+        if (proposal != null && proposalWindow != null && proposalWindow.isDisplayable()
+                && directory.equals(proposalBase)) {
+            if (log != null) {
+                proposal.reload(log);
+            }
+            proposalWindow.toFront();
+            return;
+        }
+        Path base = directory;
+        io.execute(() -> {
+            List<Path> files;
+            try {
+                files = SessionCutPanel.logs(base.resolve(SessionCutPanel.FOLDER));
+            } catch (IOException broken) {
+                SwingUtilities.invokeLater(() -> status.show(new StatusNote("Sitzungsprotokolle nicht lesbar: "
+                        + broken.getMessage(), StatusNote.Tone.ERROR, null, null)));
+                return;
+            }
+            SwingUtilities.invokeLater(() -> showProposal(base, files, log != null ? log : lastSessionLog));
+        });
+    }
+
+    private Path proposalBase;
+
+    private void showProposal(Path base, List<Path> files, Path chosen) {
+        if (!base.equals(directory)) {
+            return;
+        }
+        if (files.isEmpty()) {
+            status.show(new StatusNote("Noch kein Sitzungsprotokoll in diesem Projekt. Starte zuerst eine "
+                    + "Testsitzung und erzähl dabei, was du tust.", StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        if (proposalWindow != null) {
+            proposalWindow.dispose();
+        }
+        proposalBase = base;
+        proposal = new GherkinProposalPanel(base, files, chosen, io, System::currentTimeMillis,
+                new GherkinProposalPanel.Actions() {
+                    @Override
+                    public boolean ask(String question) {
+                        return chat.apply(question);
+                    }
+
+                    @Override
+                    public void run(Path log, com.aresstack.spaceharvester.provingground.session.GherkinDraft draft) {
+                        runProposal(log, draft);
+                    }
+                });
+        proposalWindow = com.aresstack.spaceharvester.app.ui.Dialogs.openView(this, GherkinProposalPanel.TITLE,
+                proposal, PROPOSAL_SIZE_KEY, PROPOSAL_SHARE);
+    }
+
+    /**
+     * ▶ im Vorschlag: führt das Feature mit den Schritten der Sitzung aus wie einen Gherkin-Testfall des Projekts (der
+     * Adapter meldet die Rolle der Sitzung an), ohne Feature oder Schritte ins Projekt zu schreiben.
+     */
+    private void runProposal(Path log, com.aresstack.spaceharvester.provingground.session.GherkinDraft draft) {
+        if (project == null || directory == null || runs.busy()) {
+            proposal.result(runs.busy() ? "Es läuft schon ein Test." : NO_PROJECT);
+            return;
+        }
+        if (!directory.equals(proposalBase)) {
+            // nie die Aufnahme eines Projekts mit Rollen und Anmeldung eines anderen ausführen
+            proposal.result(OTHER_PROJECT);
+            return;
+        }
+        TestProject current = project;
+        Path base = directory;
+        Website currentSite = currentSite();
+        Path output = dataDirectory.get().resolve("proving-ground")
+                .resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
+        run.setEnabled(false);
+        record.setEnabled(false);
+        loginTest.setEnabled(false);
+        sessionBar.start.setEnabled(false);
+        stop.setEnabled(true);
+        offer.offer(false);
+        status.show(StatusNote.plain("Gherkin-Vorschlag läuft …"));
+        io.execute(() -> {
+            com.aresstack.spaceharvester.provingground.session.DraftProject runnable;
+            try {
+                var timeline = com.aresstack.spaceharvester.provingground.session.SessionTimeline.of(
+                        com.aresstack.spaceharvester.provingground.session.SessionLog.read(log));
+                runnable = com.aresstack.spaceharvester.provingground.session.DraftProject.of(current, base,
+                        com.aresstack.spaceharvester.provingground.session.SessionLog.name(log), draft, timeline,
+                        com.aresstack.spaceharvester.provingground.session.DraftProject.role(timeline),
+                        output.resolve("vorschlag"));
+            } catch (IOException | RuntimeException broken) {
+                SwingUtilities.invokeLater(() -> {
+                    finishedRun();
+                    proposal.result("Nicht gestartet: " + broken.getMessage());
+                });
+                return;
+            }
+            SwingUtilities.invokeLater(() -> runs.run(runnable.project(), runnable.source(),
+                    List.of(runnable.reference()), this::setup, () -> new KeePassTestCredentials(keePass), output,
+                    null, () -> book.login(currentSite, false),
+                    result -> SwingUtilities.invokeLater(() -> {
+                        finishedRun();
+                        status.show(new StatusNote(result.passed() ? "Gherkin-Vorschlag bestanden"
+                                : "Gherkin-Vorschlag fehlgeschlagen", result.passed() ? StatusNote.Tone.PLAIN
+                                : StatusNote.Tone.ERROR, null, null));
+                        if (proposal != null) {
+                            proposal.result(result.render() + "\nTraces und Bildschirmfotos: " + output);
+                        }
+                    }),
+                    problem -> SwingUtilities.invokeLater(() -> {
+                        finishedRun();
+                        if (proposal != null) {
+                            proposal.result("Nicht gestartet: " + problem);
+                        }
+                    })));
+        });
     }
 
     /**
@@ -2768,6 +2931,7 @@ public final class ProvingGroundWorkspace extends JPanel {
         try {
             TestProject read = ProjectFile.read(base);
             directory = base;
+            chatProject = base;
             show(read, read.name() + ": " + Texts.count(count(read), "Testfall", "Testfälle"), StatusNote.Tone.PLAIN);
             select(suiteId, caseId);
         } catch (IOException broken) {
