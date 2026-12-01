@@ -2547,7 +2547,7 @@ public final class ChatPanel extends JPanel {
     }
 
     /**
-     * Die wählbaren Modelle: die Text-Modelle des Dienstes in seiner Reihenfolge ({@code AiSettingsPanel#choices}),
+     * Die wählbaren Modelle: die Text-Modelle des Dienstes in seiner Reihenfolge ({@code ModelChoice#choices}),
      * das eingestellte vorn, falls der Dienst es (noch) nicht meldet.
      */
     static List<String> modelChoices(List<com.aresstack.spaceharvester.ai.AiModel> loaded, String current) {
@@ -2557,7 +2557,7 @@ public final class ChatPanel extends JPanel {
         }
         if (loaded != null) {
             for (com.aresstack.spaceharvester.ai.AiModel listed
-                    : com.aresstack.spaceharvester.app.ui.AiSettingsPanel.choices(loaded,
+                    : com.aresstack.spaceharvester.app.ui.ModelChoice.choices(loaded,
                     com.aresstack.spaceharvester.ai.AiModel.CHAT)) {
                 ids.add(listed.id());
             }
