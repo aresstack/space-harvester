@@ -2247,8 +2247,8 @@ public final class ChatPanel extends JPanel {
             listening.behindActivity();
         }
         com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel thought =
-                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT, bubbles,
-                        title, description);
+                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT,
+                        activityTheme(), title, description);
         thought.setHeaderTimestamp(System.currentTimeMillis());
         JPanel row = new JPanel();
         row.setName("transcript.approval");
@@ -2326,6 +2326,14 @@ public final class ChatPanel extends JPanel {
         return buttons;
     }
 
+    /**
+     * Werkzeug- und Rückfrage-Anzeigen als schlichte Karte mit drehendem Zahnrad statt Comic-Wolke (Angelo
+     * 01.12.2026: „von dem Comic-Design schon verabschiedet“; laufend wird nur das Zahnrad neu gezeichnet).
+     */
+    private com.aresstack.enterpriseai.ui.comic.bubble.ThoughtBubbleTheme activityTheme() {
+        return com.aresstack.enterpriseai.ui.comic.bubble.ThoughtBubbleTheme.activity(bubbles).plain();
+    }
+
     /** Eine Aktivitätsblase im Verlauf: die Karte „Browserrecherche“, die Gedankenblase oder eine Werkzeugwolke. */
     private com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel addActivity(String title,
                                                                                          String body) {
@@ -2333,8 +2341,8 @@ public final class ChatPanel extends JPanel {
             listening.behindActivity();
         }
         com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel bubble =
-                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT, bubbles,
-                        title, body);
+                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT,
+                        activityTheme(), title, body);
         bubble.setHeaderTimestamp(System.currentTimeMillis());
         bubble.setMaximumBubbleWidth(640);
         BubbleMessageRow bubbleRow = new BubbleMessageRow(bubble, BubbleSide.LEFT);

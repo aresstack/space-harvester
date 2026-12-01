@@ -37,6 +37,12 @@ import java.util.Random;
  *
  * <p>Direction rule: the rising circles always point toward the centre of the transcript — a left-side
  * bubble's circles rise to the right, a right-side bubble's to the left — and grow as they rise.</p>
+ *
+ * <p>With {@link ThoughtBubbleTheme#plain()} it renders instead as a plain card in the shape of the speech
+ * bubbles, with a small turning gear before the title while running and a short fade on completion.</p>
+ *
+ * <p>Cheap to animate: while running, a plain card repaints only its gear (every {@value #GEAR_STEP_MILLIS} ms)
+ * and a comic cloud only its connector strip; the cloud shape is built once per size.</p>
  */
 public class AnimatedThoughtBubblePanel extends JPanel {
 
@@ -62,20 +68,44 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         void floatSummary(AnimatedThoughtBubblePanel source, String text, Color accent, Font font);
     }
 
-    private static final int CONNECTOR_SPACE = 58;
+    private static final int COMIC_CONNECTOR_SPACE = 58;
     private static final int ARC = 24;
-    private static final int CONTENT_PADDING = 17;
+    private static final int COMIC_CONTENT_PADDING = 17;
+    /** Plain card: free strip as wide as a speech bubble's tail, so the card lines up with the bubbles. */
+    private static final int PLAIN_CONNECTOR_SPACE = 16;
+    /** Plain card: the same corner as the speech bubbles. */
+    private static final int PLAIN_ARC = 22;
+    private static final int PLAIN_CONTENT_PADDING = 12;
+    /** Plain card: whole pixels of room behind the title, past the gear and its gap. */
+    private static final int PLAIN_TITLE_SLACK = 2;
     /** Vertical gap of the BorderLayout between title, text and the south stack. */
     private static final int ROW_GAP = 5;
-    private static final int MINIMUM_HEIGHT = 104;
+    private static final int COMIC_MINIMUM_HEIGHT = 104;
     private static final int DEFAULT_MAXIMUM_WIDTH = 600;
     private static final int TIMER_DELAY_MILLIS = 33;
+    /** Plain card: frame interval of the turning gear while running — a calm step, never a full repaint. */
+    static final int GEAR_STEP_MILLIS = 120;
+    /** Plain card: degrees per step; with eight teeth 15 degrees reads as smooth turning. */
+    private static final double GEAR_STEP_DEGREES = 15.0d;
+    /** Comic trail dots reach this far past the connector strip into the cloud (largest radius). */
+    private static final int TRAIL_OVERHANG = 9;
     private static final long BURST_DURATION_MILLIS = 320L;
     private static final long FLOAT_DURATION_MILLIS = 1250L;
     private static final int FLOAT_DISTANCE = 54;
 
     private final BubbleSide side;
     private final ThoughtBubbleTheme theme;
+    /** The plain card style of {@link ThoughtBubbleTheme#plain()} instead of the comic cloud. */
+    private final boolean plain;
+    private final int connectorSpace;
+    private final int contentPadding;
+    private final int minimumHeight;
+    /** Plain card only: the turning gear before the title. */
+    private final GearIcon gear;
+    /** Comic cloud of the last size, so a running bubble does not rebuild four area unions every frame. */
+    private Area cachedCloud;
+    private int cachedCloudWidth = -1;
+    private int cachedCloudHeight = -1;
     private final JLabel titleLabel;
     private final JTextArea explanationArea;
     private final Timer animationTimer;
@@ -100,8 +130,13 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         }
         this.side = side;
         this.theme = theme;
+        this.plain = theme.isPlain();
+        this.connectorSpace = plain ? PLAIN_CONNECTOR_SPACE : COMIC_CONNECTOR_SPACE;
+        this.contentPadding = plain ? PLAIN_CONTENT_PADDING : COMIC_CONTENT_PADDING;
+        this.minimumHeight = plain ? 0 : COMIC_MINIMUM_HEIGHT;
         this.maximumBubbleWidth = DEFAULT_MAXIMUM_WIDTH;
         this.titleLabel = createTitleLabel(title);
+        this.gear = plain ? new GearIcon() : null;
         this.explanationArea = createExplanationArea(explanation);
         this.burstParticles = createBurstParticles();
         this.visualState = VisualState.RUNNING;
@@ -304,7 +339,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // The REPORTED width comes from the natural text width against the configured maximum —
         // NEVER from the current layout width: feeding getWidth() into the reported width once made
         // an initially narrow layout measure narrow, report narrow, and stay narrow forever.
-        int contentMaximumWidth = maximumBubbleWidth - CONNECTOR_SPACE - (CONTENT_PADDING * 2);
+        int contentMaximumWidth = maximumBubbleWidth - connectorSpace - (contentPadding * 2);
         int naturalWidth = calculateNaturalTextWidth();
         int reportedContentWidth = Math.max(180, Math.min(contentMaximumWidth, naturalWidth));
         // The HEIGHT is measured at the width the transcript really laid us out at (when known):
@@ -312,7 +347,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         int measureWidth = reportedContentWidth;
         if (getWidth() > 0) {
             measureWidth = Math.max(180,
-                    Math.min(reportedContentWidth, getWidth() - CONNECTOR_SPACE - (CONTENT_PADDING * 2)));
+                    Math.min(reportedContentWidth, getWidth() - connectorSpace - (contentPadding * 2)));
         }
         explanationArea.setSize(new Dimension(measureWidth, Short.MAX_VALUE));
         Dimension explanationSize = explanationArea.getPreferredSize();
@@ -320,11 +355,12 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // Exactly as BorderLayout lays out: a VISIBLE south stack costs its gap even while its bar is hidden
         // (height 0). Leaving that gap out once clipped the last text line by those pixels.
         int south = southStack.isVisible() ? southStack.getPreferredSize().height + ROW_GAP : 0;
-        int width = Math.max(reportedContentWidth, titleSize.width + scaledTitleReserve())
-                + (CONTENT_PADDING * 2)
-                + CONNECTOR_SPACE;
-        int height = CONTENT_PADDING * 2 + titleSize.height + ROW_GAP + explanationSize.height + south;
-        return new Dimension(Math.min(maximumBubbleWidth, width), Math.max(MINIMUM_HEIGHT, height));
+        int width = Math.max(reportedContentWidth,
+                titleSize.width + scaledTitleReserve() + (plain ? PLAIN_TITLE_SLACK : 0))
+                + (contentPadding * 2)
+                + connectorSpace;
+        int height = contentPadding * 2 + titleSize.height + ROW_GAP + explanationSize.height + south;
+        return new Dimension(Math.min(maximumBubbleWidth, width), Math.max(minimumHeight, height));
     }
 
     @Override
@@ -356,6 +392,9 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // glyphs come out a few pixels wider and the last letter was clipped. CENTER gives it the whole
         // header width, which the preferred size keeps wider than the title.
         headerRow.setLayout(new BorderLayout(6, 0));
+        if (gear != null) {
+            headerRow.add(gear, BorderLayout.WEST);
+        }
         headerRow.add(titleLabel, BorderLayout.CENTER);
         add(headerRow, BorderLayout.NORTH);
         add(explanationArea, BorderLayout.CENTER);
@@ -366,10 +405,20 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // The transcript may lay this bubble out NARROWER than the width the preferred size was
         // computed for; re-measuring on the real width is what keeps the bar/link rows BELOW the
         // wrapped text instead of over it.
+        //
+        // Only a WIDTH change re-measures: the row measures this bubble with setSize(width, Short.MAX_VALUE)
+        // and then lays it out at its real height, so every layout pass resizes it twice. Revalidating on
+        // those height changes started the next layout pass, which resized it again: an endless layout and
+        // repaint loop on the event thread for as long as the bubble was shown.
         addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int measuredWidth = -1;
+
             @Override
             public void componentResized(java.awt.event.ComponentEvent event) {
-                revalidate();
+                if (getWidth() != measuredWidth) {
+                    measuredWidth = getWidth();
+                    revalidate();
+                }
             }
         });
         applyExplanation(explanationArea.getText());
@@ -505,13 +554,13 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     private EmptyBorder createContentBorder() {
         // Reserve the connector margin on the transcript-centre side of the cloud (a left bubble keeps its
         // free strip on the right), so the rising thought-trail lives in that strip beside the cloud.
-        int left = CONTENT_PADDING + (side.pointsLeft() ? CONNECTOR_SPACE : 0);
-        int right = CONTENT_PADDING + (side.pointsRight() ? CONNECTOR_SPACE : 0);
-        return new EmptyBorder(CONTENT_PADDING, left, CONTENT_PADDING, right);
+        int left = contentPadding + (side.pointsLeft() ? connectorSpace : 0);
+        int right = contentPadding + (side.pointsRight() ? connectorSpace : 0);
+        return new EmptyBorder(contentPadding, left, contentPadding, right);
     }
 
     private Timer createAnimationTimer() {
-        return new Timer(TIMER_DELAY_MILLIS, new ActionListener() {
+        return new Timer(plain ? GEAR_STEP_MILLIS : TIMER_DELAY_MILLIS, new ActionListener() {
             public void actionPerformed(ActionEvent event) {
                 advanceAnimation(System.currentTimeMillis());
             }
@@ -530,6 +579,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         headerRow.setVisible(false);
         explanationArea.setVisible(false);
         southStack.setVisible(false);
+        animationTimer.setDelay(TIMER_DELAY_MILLIS);
         if (!animationTimer.isRunning()) {
             animationTimer.start();
         }
@@ -538,7 +588,14 @@ public class AnimatedThoughtBubblePanel extends JPanel {
 
     private void advanceAnimation(long now) {
         if (visualState == VisualState.RUNNING) {
-            repaint();
+            if (plain) {
+                // Only the gear moves: repaint its own small rectangle, not the card with its text.
+                gear.step();
+            } else {
+                // Only the trail moves: repaint the connector strip (plus the dots' overhang), not the cloud.
+                int stripX = side.pointsRight() ? getWidth() - connectorSpace - TRAIL_OVERHANG : 0;
+                repaint(stripX, 0, connectorSpace + TRAIL_OVERHANG, getHeight());
+            }
             return;
         }
         if (visualState == VisualState.BURSTING
@@ -576,6 +633,13 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     }
 
     private void paintRunningActivity(Graphics2D graphics) {
+        if (plain) {
+            RoundRectangle2D card = createCardShape();
+            graphics.setColor(theme.getBackground());
+            graphics.fill(card);
+            paintCardOutline(graphics, card, 1.0f);
+            return;
+        }
         graphics.setColor(theme.getBackground());
         graphics.fill(createCloudShape(1.0d));
         paintActivityOutline(graphics, 1.0f);
@@ -584,6 +648,21 @@ public class AnimatedThoughtBubblePanel extends JPanel {
 
     private void paintBurst(Graphics2D graphics) {
         double progress = phaseProgress(BURST_DURATION_MILLIS);
+        if (plain) {
+            // The plain card just fades out in the colour of the result; the summary floats as usual.
+            float fade = (float) Math.max(0.0d, 1.0d - easeOut(progress));
+            RoundRectangle2D card = createCardShape();
+            Graphics2D cardGraphics = (Graphics2D) graphics.create();
+            try {
+                cardGraphics.setComposite(AlphaComposite.SrcOver.derive(fade));
+                cardGraphics.setColor(resolveResultAccent());
+                cardGraphics.fill(card);
+                paintCardOutline(cardGraphics, card, fade);
+            } finally {
+                cardGraphics.dispose();
+            }
+            return;
+        }
         double scale = 1.0d + (0.18d * easeOut(progress));
         float alpha = (float) Math.max(0.0d, 1.0d - progress);
 
@@ -625,7 +704,7 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         // back toward the thinker: for a left-side (assistant) bubble that strip is on the right, so the dots
         // start at its outer bottom corner and rise up-and-inward toward the cloud edge — up and to the left,
         // higher on the bubble side. A right-side bubble mirrors it.
-        int cloudEdge = side.pointsRight() ? getWidth() - CONNECTOR_SPACE : CONNECTOR_SPACE;
+        int cloudEdge = side.pointsRight() ? getWidth() - connectorSpace : connectorSpace;
         int outward = side.pointsRight() ? 1 : -1;
         int baseY = Math.max(30, getHeight() - 22);
 
@@ -675,8 +754,12 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     }
 
     private Area createCloudShape(double scale) {
-        int bodyX = side.pointsLeft() ? CONNECTOR_SPACE : 0;
-        int bodyWidth = Math.max(1, getWidth() - CONNECTOR_SPACE);
+        boolean unscaled = Math.abs(scale - 1.0d) < 0.0001d;
+        if (unscaled && cachedCloud != null && cachedCloudWidth == getWidth() && cachedCloudHeight == getHeight()) {
+            return cachedCloud;
+        }
+        int bodyX = side.pointsLeft() ? connectorSpace : 0;
+        int bodyWidth = Math.max(1, getWidth() - connectorSpace);
         int bodyHeight = Math.max(1, getHeight());
         double centerX = bodyX + (bodyWidth / 2.0d);
         double centerY = bodyHeight / 2.0d;
@@ -693,6 +776,9 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         cloud.add(new Area(new Ellipse2D.Double(bodyX + bodyWidth * 0.65d, 3, bodyWidth * 0.25d, 34)));
 
         if (Math.abs(scale - 1.0d) < 0.0001d) {
+            cachedCloud = cloud;
+            cachedCloudWidth = getWidth();
+            cachedCloudHeight = getHeight();
             return cloud;
         }
         AffineTransform transform = new AffineTransform();
@@ -703,10 +789,103 @@ public class AnimatedThoughtBubblePanel extends JPanel {
         return cloud;
     }
 
+    private void paintCardOutline(Graphics2D graphics, RoundRectangle2D card, float alpha) {
+        graphics.setComposite(AlphaComposite.SrcOver.derive(Math.min(alpha, 0.72f)));
+        graphics.setStroke(new BasicStroke(1.0f));
+        graphics.setColor(withAlpha(theme.getAccent(), 150));
+        graphics.draw(card);
+        graphics.setComposite(AlphaComposite.SrcOver);
+    }
+
+    /** The plain card body: a rounded rectangle beside the free strip on the transcript-centre side. */
+    private RoundRectangle2D createCardShape() {
+        int bodyX = side.pointsLeft() ? connectorSpace : 0;
+        int bodyWidth = Math.max(1, getWidth() - connectorSpace);
+        return new RoundRectangle2D.Double(bodyX + 0.5d, 0.5d, Math.max(1, bodyWidth - 1),
+                Math.max(1, getHeight() - 1), PLAIN_ARC, PLAIN_ARC);
+    }
+
+    /**
+     * The small gear before the title of a plain card: it turns while the activity runs and shows that a
+     * tool is at work. Each step repaints only this icon's rectangle.
+     */
+    private final class GearIcon extends JComponent {
+        private int steps;
+        private java.awt.Shape shape;
+        private int shapeSize = -1;
+
+        GearIcon() {
+            setOpaque(false);
+            setName("activity.gear");
+        }
+
+        void step() {
+            steps++;
+            if (isShowing()) {
+                repaint();
+            }
+        }
+
+        private int gearSize() {
+            Font font = titleLabel.getFont();
+            int height = font == null ? 14 : titleLabel.getFontMetrics(font).getAscent();
+            return Math.max(10, height);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int size = gearSize();
+            return new Dimension(size + 2, size);
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            int size = gearSize();
+            if (shape == null || shapeSize != size) {
+                shape = createGear(size);
+                shapeSize = size;
+            }
+            Graphics2D copy = (Graphics2D) graphics.create();
+            try {
+                applyQualityHints(copy);
+                copy.translate(size / 2.0d, getHeight() / 2.0d);
+                copy.rotate(Math.toRadians((steps * GEAR_STEP_DEGREES) % 360.0d));
+                copy.setColor(theme.getForeground());
+                copy.fill(shape);
+            } finally {
+                copy.dispose();
+            }
+        }
+
+        /** A gear with eight teeth and a hole, centred on the origin; built once per size. */
+        private java.awt.Shape createGear(int size) {
+            double outer = size / 2.0d;
+            double inner = outer * 0.72d;
+            int teeth = 8;
+            java.awt.geom.Path2D.Double path = new java.awt.geom.Path2D.Double();
+            for (int index = 0; index < teeth * 4; index++) {
+                double angle = Math.PI * 2.0d * index / (teeth * 4);
+                double radius = (index % 4 == 1 || index % 4 == 2) ? outer : inner;
+                double x = Math.cos(angle) * radius;
+                double y = Math.sin(angle) * radius;
+                if (index == 0) {
+                    path.moveTo(x, y);
+                } else {
+                    path.lineTo(x, y);
+                }
+            }
+            path.closePath();
+            Area gearArea = new Area(path);
+            double hole = outer * 0.32d;
+            gearArea.subtract(new Area(new Ellipse2D.Double(-hole, -hole, hole * 2.0d, hole * 2.0d)));
+            return gearArea;
+        }
+    }
+
     private void paintCenteredMultilineText(Graphics2D graphics, String text, int rise) {
         FontMetrics metrics = graphics.getFontMetrics();
-        int bodyX = side.pointsLeft() ? CONNECTOR_SPACE : 0;
-        int bodyWidth = getWidth() - CONNECTOR_SPACE;
+        int bodyX = side.pointsLeft() ? connectorSpace : 0;
+        int bodyWidth = getWidth() - connectorSpace;
         int maximumLineWidth = Math.max(80, bodyWidth - 24);
         List<String> lines = wrapText(text, metrics, maximumLineWidth);
         int lineHeight = metrics.getHeight();
@@ -811,8 +990,8 @@ public class AnimatedThoughtBubblePanel extends JPanel {
     }
 
     private int getBodyCenterX() {
-        int bodyX = side.pointsLeft() ? CONNECTOR_SPACE : 0;
-        int bodyWidth = getWidth() - CONNECTOR_SPACE;
+        int bodyX = side.pointsLeft() ? connectorSpace : 0;
+        int bodyWidth = getWidth() - connectorSpace;
         return bodyX + (bodyWidth / 2);
     }
 
