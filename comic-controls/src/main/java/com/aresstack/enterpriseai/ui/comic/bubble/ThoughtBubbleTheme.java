@@ -12,12 +12,32 @@ public final class ThoughtBubbleTheme {
     private final Color foreground;
     private final Color accent;
     private final Color failureAccent;
+    private final boolean plain;
 
     public ThoughtBubbleTheme(Color background, Color foreground, Color accent, Color failureAccent) {
+        this(background, foreground, accent, failureAccent, false);
+    }
+
+    private ThoughtBubbleTheme(Color background, Color foreground, Color accent, Color failureAccent,
+                               boolean plain) {
         this.background = require(background, "background");
         this.foreground = require(foreground, "foreground");
         this.accent = require(accent, "accent");
         this.failureAccent = require(failureAccent, "failureAccent");
+        this.plain = plain;
+    }
+
+    /**
+     * The same colours, drawn as a plain card in the shape of the speech bubbles with a turning gear
+     * before the title, instead of the comic cloud with its rising trail and burst.
+     */
+    public ThoughtBubbleTheme plain() {
+        return new ThoughtBubbleTheme(background, foreground, accent, failureAccent, true);
+    }
+
+    /** Whether this theme draws the plain card instead of the comic cloud. */
+    public boolean isPlain() {
+        return plain;
     }
 
     /** Amber tool-/agent-activity colours. */
