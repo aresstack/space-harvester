@@ -666,14 +666,35 @@ public final class LucenePageCache implements SnapshotRepository, ChangeLogStore
         return read(searcher -> searcher.count(query));
     }
 
+    /**
+     * Bestand eines Space wie {@link LuceneSyncBaselineStore#catalog}: Kopf der bestätigten Generation und zwei
+     * Zählungen. Liest weder Seitendokumente noch Generationseinträge; {@link #knownPages} entpackte dafür jede Seite
+     * samt Inhalt (Angelo 01.12.2026, {@link OutOfMemoryError} in der Abdeckung der Chat-Suche).
+     */
+    public com.aresstack.spaceharvester.application.sync.SpaceCatalog spaceCatalog(String sourceId, String spaceKey) {
+        Query space = pages(sourceId).add(exact(PageCacheSchema.SPACE_KEY, spaceKey), BooleanClause.Occur.FILTER)
+                .build();
+        // Seiten mit gespeichertem Snapshot, wie PageCacheSchema.known sie erkennt.
+        Query withContent = pages(sourceId)
+                .add(exact(PageCacheSchema.SPACE_KEY, spaceKey), BooleanClause.Occur.FILTER)
+                .add(new FieldExistsQuery(PageCacheSchema.RAW_SHA256), BooleanClause.Occur.FILTER).build();
+        return read(searcher -> {
+            TopDocs top = searcher.search(new TermQuery(PageCacheSchema.spaceTerm(sourceId, spaceKey)), 1);
+            com.aresstack.spaceharvester.application.sync.SpaceCatalog.Head head = top.scoreDocs.length == 0 ? null
+                    : PageCacheSchema.head(searcher.storedFields().document(top.scoreDocs[0].doc));
+            return com.aresstack.spaceharvester.application.sync.SpaceCatalog.of(sourceId, spaceKey, head,
+                    searcher.count(space), searcher.count(withContent));
+        });
+    }
+
     /** Gespeicherte Revisionen einer Seite, nach Abrufzeit aufsteigend; ohne Payload. */
     public List<CachedRevision> revisions(PageKey key) {
         Objects.requireNonNull(key, "key");
         List<CachedRevision> revisions = read(searcher -> {
-            TopDocs top = searcher.search(new TermQuery(PageCacheSchema.revisionsOfPage(key)), Integer.MAX_VALUE);
+            ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(PageCacheSchema.revisionsOfPage(key)));
             StoredFields stored = searcher.storedFields();
             List<CachedRevision> found = new ArrayList<>();
-            for (ScoreDoc hit : top.scoreDocs) {
+            for (ScoreDoc hit : hits) {
                 found.add(PageCacheSchema.cachedRevision(stored.document(hit.doc)));
             }
             return found;
@@ -757,10 +778,10 @@ public final class LucenePageCache implements SnapshotRepository, ChangeLogStore
             Query query = new BooleanQuery.Builder().add(ChangeLogSchema.all(), BooleanClause.Occur.FILTER)
                     .add(new TermQuery(new Term(ChangeLogSchema.SOURCE_ID, sourceId)), BooleanClause.Occur.FILTER)
                     .build();
-            TopDocs top = searcher.search(query, Integer.MAX_VALUE);
+            ScoreDoc[] hits = LuceneHits.all(searcher, query);
             StoredFields stored = searcher.storedFields();
-            List<ChangeEntry> found = new ArrayList<>(top.scoreDocs.length);
-            for (ScoreDoc hit : top.scoreDocs) {
+            List<ChangeEntry> found = new ArrayList<>(hits.length);
+            for (ScoreDoc hit : hits) {
                 found.add(ChangeLogSchema.entry(stored.document(hit.doc)));
             }
             return found;
@@ -859,10 +880,10 @@ public final class LucenePageCache implements SnapshotRepository, ChangeLogStore
     public List<UpdateMark> marks(String sourceId) {
         Objects.requireNonNull(sourceId, "sourceId");
         List<UpdateMark> marks = read(searcher -> {
-            TopDocs top = searcher.search(ChangeLogSchema.marksOf(sourceId), Integer.MAX_VALUE);
+            ScoreDoc[] hits = LuceneHits.all(searcher, ChangeLogSchema.marksOf(sourceId));
             StoredFields stored = searcher.storedFields();
-            List<UpdateMark> found = new ArrayList<>(top.scoreDocs.length);
-            for (ScoreDoc hit : top.scoreDocs) {
+            List<UpdateMark> found = new ArrayList<>(hits.length);
+            for (ScoreDoc hit : hits) {
                 found.add(ChangeLogSchema.mark(stored.document(hit.doc)));
             }
             return found;
@@ -900,10 +921,10 @@ public final class LucenePageCache implements SnapshotRepository, ChangeLogStore
     public Set<String> summarizedUpdates(String sourceId, String spaceKey) {
         Objects.requireNonNull(sourceId, "sourceId");
         return read(searcher -> {
-            TopDocs top = searcher.search(ChangeLogSchema.summariesOf(sourceId), Integer.MAX_VALUE);
+            ScoreDoc[] hits = LuceneHits.all(searcher, ChangeLogSchema.summariesOf(sourceId));
             StoredFields stored = searcher.storedFields();
             Set<String> found = new HashSet<>();
-            for (ScoreDoc hit : top.scoreDocs) {
+            for (ScoreDoc hit : hits) {
                 org.apache.lucene.document.Document doc = stored.document(hit.doc);
                 if (Objects.equals(ChangeLogSchema.summarySpace(doc), spaceKey)) {
                     found.add(ChangeLogSchema.summaryUpdate(doc));
@@ -917,10 +938,10 @@ public final class LucenePageCache implements SnapshotRepository, ChangeLogStore
     public List<StoredSummary> summaries(String sourceId) {
         Objects.requireNonNull(sourceId, "sourceId");
         return read(searcher -> {
-            TopDocs top = searcher.search(ChangeLogSchema.summariesOf(sourceId), Integer.MAX_VALUE);
+            ScoreDoc[] hits = LuceneHits.all(searcher, ChangeLogSchema.summariesOf(sourceId));
             StoredFields stored = searcher.storedFields();
-            List<StoredSummary> found = new ArrayList<>(top.scoreDocs.length);
-            for (ScoreDoc hit : top.scoreDocs) {
+            List<StoredSummary> found = new ArrayList<>(hits.length);
+            for (ScoreDoc hit : hits) {
                 found.add(ChangeLogSchema.summary(stored.document(hit.doc)));
             }
             return found;
@@ -970,10 +991,10 @@ public final class LucenePageCache implements SnapshotRepository, ChangeLogStore
                 .add(ChangeLogSchema.summariesBefore(cutoff), BooleanClause.Occur.SHOULD)
                 .add(ChangeLogSchema.diffsBefore(cutoff), BooleanClause.Occur.SHOULD).build();
         List<UpdateMark> expiredMarks = read(searcher -> {
-            TopDocs top = searcher.search(ChangeLogSchema.marksBefore(cutoff), Integer.MAX_VALUE);
+            ScoreDoc[] hits = LuceneHits.all(searcher, ChangeLogSchema.marksBefore(cutoff));
             StoredFields stored = searcher.storedFields();
-            List<UpdateMark> found = new ArrayList<>(top.scoreDocs.length);
-            for (ScoreDoc hit : top.scoreDocs) {
+            List<UpdateMark> found = new ArrayList<>(hits.length);
+            for (ScoreDoc hit : hits) {
                 found.add(ChangeLogSchema.mark(stored.document(hit.doc)));
             }
             return found;
