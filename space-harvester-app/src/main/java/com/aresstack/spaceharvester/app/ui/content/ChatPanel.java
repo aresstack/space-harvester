@@ -373,7 +373,7 @@ public final class ChatPanel extends JPanel {
     private final ComposerButton load = Comic.button(LOAD, "Die gewählten Seiten jetzt laden; der Auftrag läuft "
             + "unter Aufträge");
     private final Feedback feedback = new Feedback();
-    private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+    private final JPanel chips = new JPanel(new com.aresstack.spaceharvester.app.ui.controls.WrapLayout(FlowLayout.LEFT, 4, 2));
     private final List<Path> attachments = new ArrayList<>();
     /**
      * Vorgemerkte Zitate (Angelo 27.11.2026, wie bei ChatGPT): markierte Ausschnitte aus Antworten, der Seitenansicht
