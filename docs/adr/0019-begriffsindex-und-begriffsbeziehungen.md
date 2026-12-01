@@ -181,7 +181,12 @@ und Sperrlisten überleben einen Neuaufbau des Caches.
      A `SynonymCandidates` sammelt deterministisch aus dem Begriffsindex Kandidatenpaare (Schreibvarianten über
      Faltung ä→ae, ß→ss, Bindestriche, Groß/Klein → `VARIANT`; Textmuster „X, auch Y genannt“, „X (auch: Y)“ →
      `SYNONYM`; Begriffe mit derselben bestätigten Ausschreibung oder derselben bestätigten Synonymbeziehung in einem
-     anderen Umfang → nur Kandidat). B optional, nur mit Embedding-Modell und nur für Fundstellen freigegebener
+     anderen Umfang → nur Kandidat). Gesammelt wird über das Schlüsselverzeichnis des Index (`TermIndex.eachKey`,
+     in Lucene das Begriffsverzeichnis des Sortierfelds je Segment, zusammengeführt); gespeicherte Einträge liest ein
+     Lauf nur für Seiten, deren Text er noch nicht kennt (welche Einträge keine Fundstellen haben, merkt er je Seite
+     und Eingabe-Hash), und für die ersten vier Einträge der gewählten Begriffe (Angelo 2026-12-01: Hintergrundarbeit
+     lastet die CPU nicht aus). Das Ergebnis ist dasselbe wie beim Lesen aller Einträge. B optional, nur mit
+     Embedding-Modell und nur für Fundstellen freigegebener
      Quellen: die häufigsten Begriffe (`max-embedded-terms`) werden mit je einem Kontext eingebettet und per
      Zufallshyperebenen-LSH in Eimer sortiert; verglichen wird nur innerhalb eines Eimers (höchstens 200), keine
      vollständige paarweise Prüfung; ab Kosinus 0,80, höchstens drei Nachbarn. Ein solches Paar wird direkt ein

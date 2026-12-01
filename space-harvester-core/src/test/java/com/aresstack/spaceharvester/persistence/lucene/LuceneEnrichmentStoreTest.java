@@ -302,11 +302,11 @@ class LuceneEnrichmentStoreTest extends EnrichmentStoreContract {
     }
 
     /**
-     * Der Stand der Synonymerkennung liest alle Schlüssel einer Quelle (Angelo 01.12.2026): auf einem Stand, Stapel für
-     * Stapel hinter dem letzten Treffer statt über eine Bereichsabfrage, über Segmente und ersetzte Einträge hinweg.
+     * Der Stand der Synonymerkennung liest alle Schlüssel einer Quelle (Angelo 01.12.2026): auf einem Stand, in einem
+     * Durchgang über das Begriffsverzeichnis, über Segmente und ersetzte Einträge hinweg in Schlüsselreihenfolge.
      */
     @Test
-    void eachKeyContinuesBehindTheLastHitOverSegmentsAndReplacedEntries() {
+    void eachKeyMergesTheSegmentsInKeyOrderWithoutReplacedEntries() {
         for (int p = 0; p < 3; p++) {
             store.save(new Enrichment(new PageKey("wiki", "p" + p), TermPayload.PROCESSOR, "1", "sha256:" + p, "1",
                     Enrichment.Status.OK, manyTerms("begriff", 5), List.of(), null, Instant.EPOCH));
@@ -318,15 +318,55 @@ class LuceneEnrichmentStoreTest extends EnrichmentStoreContract {
         // Neu berechnet: Die alten Einträge der Seite liegen gelöscht im alten Segment.
         store.save(new Enrichment(new PageKey("wiki", "p1"), TermPayload.PROCESSOR, "1", "sha256:neu", "2",
                 Enrichment.Status.OK, manyTerms("wort", 4), List.of(), null, Instant.EPOCH));
+        store.close();
+        store = LuceneEnrichmentStore.open(directory);
+        // Ein drittes Segment mit Schlüsseln zwischen denen der anderen.
+        store.save(new Enrichment(new PageKey("wiki", "p3"), TermPayload.PROCESSOR, "1", "sha256:3", "1",
+                Enrichment.Status.OK, manyTerms("begriff", 3), List.of(), null, Instant.EPOCH));
         TermIndex.Filter wiki = new TermIndex.Filter(Set.of("wiki"), null, null, null, "1");
         List<TermIndex.TermKey> expected = store.keys(wiki, null, TermIndex.MAX_KEY_BATCH);
-        assertThat(expected).hasSize(14).extracting(key -> key.page().pageId()).containsOnly("p0", "p1", "p2");
+        assertThat(expected).hasSize(17).extracting(key -> key.page().pageId())
+                .containsOnly("p0", "p1", "p2", "p3");
 
-        for (int batch : new int[] {1, 2, 4, 13, 14, 15}) {
-            List<TermIndex.TermKey> each = new ArrayList<>();
-            store.eachKey(wiki, batch, each::add);
-            assertThat(each).as("Stapel %d", batch).containsExactlyElementsOf(expected);
+        List<TermIndex.TermKey> each = new ArrayList<>();
+        store.eachKey(wiki, each::add);
+
+        assertThat(each).containsExactlyElementsOf(expected);
+        assertThat(each).extracting(TermIndex.TermKey::sortKey).isSortedAccordingTo(TermIndex.ORDER);
+        assertThat(each).filteredOn(key -> key.page().pageId().equals("p1"))
+                .extracting(TermIndex.TermKey::inputSha256).containsOnly("sha256:neu");
+    }
+
+    /** Alle gewollten Einträge in einem Durchgang, gespeicherte Dokumente nur für die gewollten. */
+    @Test
+    void eachPostingReadsTheWantedEntriesOfTheSelection() {
+        for (int p = 0; p < 3; p++) {
+            store.save(new Enrichment(new PageKey("wiki", "p" + p), TermPayload.PROCESSOR, "1", "sha256:" + p, "1",
+                    Enrichment.Status.OK, manyTerms("begriff", 5), List.of(), null, Instant.EPOCH));
         }
+        store.close();
+        store = LuceneEnrichmentStore.open(directory);
+        store.save(new Enrichment(new PageKey("wiki", "p1"), TermPayload.PROCESSOR, "1", "sha256:neu", "2",
+                Enrichment.Status.OK, manyTerms("wort", 4), List.of(), null, Instant.EPOCH));
+        TermIndex.Filter wiki = new TermIndex.Filter(Set.of("wiki"), null, null, null, "1");
+        List<TermPosting> all = new ArrayList<>();
+        store.eachPosting(wiki, key -> true, all::add);
+        List<TermPosting> sorted = new ArrayList<>();
+        String from = null;
+        while (true) {
+            List<TermPosting> batch = store.postings(wiki, from, false, TermIndex.MAX_BATCH);
+            sorted.addAll(batch);
+            if (batch.size() < TermIndex.MAX_BATCH) {
+                break;
+            }
+            from = batch.get(batch.size() - 1).sortKey();
+        }
+        assertThat(all).containsExactlyInAnyOrderElementsOf(sorted).hasSize(14);
+
+        List<TermPosting> wanted = new ArrayList<>();
+        store.eachPosting(wiki, key -> key.page().pageId().equals("p1"), wanted::add);
+        assertThat(wanted).hasSize(4).allSatisfy(posting -> assertThat(posting.inputSha256())
+                .isEqualTo("sha256:neu"));
     }
 
     /** Vorher je Eintrag das ganze gespeicherte Dokument und je Stapel eine Bereichsabfrage über das Sortierfeld. */
