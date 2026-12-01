@@ -137,8 +137,8 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiQueryExpansion.MAX_VARIANT_CHARS` | `200` | fest | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_DEADLINE_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
+| `AiServiceSettings.DEFAULT_EMBEDDING_BATCH` | `32` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
-| `EmbeddingPool.BATCH` | `32` | fest; Texte je gebündelter Embedding-Anfrage, nur wenn der Dienst Listen annimmt | Stapel-/Seitengröße | einstellbar |
 | `FlowLabels.Layout.DEFAULT` | `140` / `600` / `44` Zeichen | Vorgabe | Lesbarkeit der Diagrammknoten | Einstellungen › Diagramme |
 | `AiServiceSettings.DEFAULT_IMAGE_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_IMAGE_PLAN_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
@@ -152,6 +152,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiServiceSettings.DEFAULT_TIMEOUT` | `Duration.ofSeconds(30)` | Vorgabe | Timeout | einstellbar |
 | `AiServiceSettings.MAX_CHAT_MAX_TOKENS` | `1_000_000` | fest | Obergrenze einer Einstellung | prüfen: entfallen oder einstellbar |
 | `AiServiceSettings.MAX_CONTEXT_TOKENS` | `1_048_576` | fest | Obergrenze einer Einstellung | prüfen: entfallen oder einstellbar |
+| `AiServiceSettings.MAX_EMBEDDING_BATCH` | `2048` | fest | Protokollgrenze | bleibt: OpenAI-kompatible Dienste nehmen höchstens 2048 Eingaben je Anfrage |
 | `AiServiceSettings.MAX_LOAD_TIMEOUT` | `Duration.ofHours(1)` | fest | Timeout | einstellbar |
 | `AiServiceSettings.MAX_TASK_TIMEOUT` | `Duration.ofMillis(Integer.MAX_VALUE)` | fest | Protokollgrenze | bleibt: Socket-Timeouts sind `int`-Millisekunden (etwa 24 Tage) |
 | `AiServiceSettings.MAX_PARALLEL` | `32` | fest | Parallelität | einstellbar |

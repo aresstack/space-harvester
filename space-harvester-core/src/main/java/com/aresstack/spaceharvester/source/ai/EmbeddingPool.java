@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.function.BiFunction;
+import com.aresstack.spaceharvester.ai.AiServiceSettings;
 
 /**
  * Die Embedding-Anfragen der Aufbereitung (Angelo 30.11.2026: „Warum dauert das so lange?“). Der unveränderte
@@ -25,7 +26,7 @@ import java.util.function.BiFunction;
  *       Aufbereitung sind nie unterwegs.</li>
  *   <li><b>Gebündelt:</b> Ein OpenAI-kompatibler Endpunkt nimmt {@code "input": [...]}. Ob dieser es tut, prüft der
  *       erste Aufruf mit mindestens zwei verschiedenen Texten, allein und vor allen anderen: Liefert der Dienst je Text
- *       einen eigenen Vektor, gehen ab dann bis zu {@link #BATCH} Texte je Anfrage hinaus. Lehnt er die Liste ab
+ *       einen eigenen Vektor, gehen ab dann bis zu {@code ai.embedding-batch} Texte je Anfrage hinaus. Lehnt er die Liste ab
  *       ({@code REJECTED}), liefert die falsche Anzahl oder für alle Texte denselben Vektor, bleibt es bei einem Text je
  *       Anfrage wie bisher; der Aufruf wird dann sofort einzeln wiederholt. Ein Netz- oder Dienstfehler entscheidet
  *       nichts: Der nächste Aufruf prüft erneut.</li>
@@ -37,9 +38,6 @@ import java.util.function.BiFunction;
  * offene Ansicht behält ihren Vorrang über {@code Foreground} beim Aufrufer.
  */
 final class EmbeddingPool {
-
-    /** Höchstens so viele Texte je gebündelter Anfrage. */
-    static final int BATCH = 32;
 
     private static final System.Logger LOG = System.getLogger(EmbeddingPool.class.getName());
 
@@ -54,6 +52,7 @@ final class EmbeddingPool {
     private final Runnable beforeSend;
     private final Object probing = new Object();
     private volatile Mode mode = Mode.UNKNOWN;
+    private final int batch;
 
     /** Was der Pool von einem Adapter braucht. */
     interface Port {
@@ -61,11 +60,20 @@ final class EmbeddingPool {
     }
 
     EmbeddingPool(int parallel, BiFunction<EmbeddingInputMode, Integer, Port> ports) {
-        this(parallel, ports, () -> { });
+        this(parallel, AiServiceSettings.DEFAULT_EMBEDDING_BATCH, ports, () -> { });
     }
 
     /** Wie oben; {@code beforeSend} läuft unmittelbar vor jeder Anfrage und verhindert sie, wenn es wirft. */
     EmbeddingPool(int parallel, BiFunction<EmbeddingInputMode, Integer, Port> ports, Runnable beforeSend) {
+        this(parallel, AiServiceSettings.DEFAULT_EMBEDDING_BATCH, ports, beforeSend);
+    }
+
+    /**
+     * Wie oben; {@code batch} Texte je gebündelter Anfrage ({@code ai.embedding-batch}), {@code beforeSend} läuft
+     * unmittelbar vor jeder Anfrage und verhindert sie, wenn es wirft.
+     */
+    EmbeddingPool(int parallel, int batch, BiFunction<EmbeddingInputMode, Integer, Port> ports, Runnable beforeSend) {
+        this.batch = batch;
         this.beforeSend = Objects.requireNonNull(beforeSend, "beforeSend");
         if (parallel < 1) {
             throw new IllegalArgumentException("parallel muss mindestens 1 sein");
@@ -117,7 +125,9 @@ final class EmbeddingPool {
         try {
             batch = port(EmbeddingInputMode.ARRAY_UNVERIFIED, slot).embed(texts);
         } catch (EmbeddingException e) {
-            if (e.kind() != EmbeddingFailureKind.REJECTED && e.kind() != EmbeddingFailureKind.INVALID_RESPONSE) {
+            // Ein zu langer Text sagt nichts über Listen (Angelo 01.12.2026); der nächste Aufruf prüft erneut.
+            if (e.kind() != EmbeddingFailureKind.REJECTED && e.kind() != EmbeddingFailureKind.INVALID_RESPONSE
+                    || ContextFit.tooLong(e)) {
                 throw e;
             }
             return single(slot, texts, e.kind().name());
@@ -127,7 +137,7 @@ final class EmbeddingPool {
         }
         mode = Mode.ARRAY;
         LOG.log(System.Logger.Level.INFO, "Embedding-Dienst nimmt Listen an: bis zu {0} Texte je Anfrage, {1} "
-                + "Anfragen zugleich", BATCH, singles.length);
+                + "Anfragen zugleich", batch, singles.length);
         return batch;
     }
 

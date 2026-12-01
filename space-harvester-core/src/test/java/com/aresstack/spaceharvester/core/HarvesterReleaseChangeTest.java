@@ -157,8 +157,8 @@ class HarvesterReleaseChangeTest {
 
     @Test
     void aRevocationWhileStoppedTakesEffectAtTheNextStartWithoutTheModel() throws InterruptedException {
+        enrichedWithModel();
         try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of("wiki"))))) {
-            load(harvester);
             awaitTrue(() -> PAGES.stream().allMatch(id -> withModel(harvester, id)), "Anreicherung mit Modell");
         }
         calls.set(0);
@@ -187,8 +187,8 @@ class HarvesterReleaseChangeTest {
 
     @Test
     void atTheStartOnlyPagesThatDoNotFitTheReleaseCallTheModel() throws InterruptedException {
+        enrichedWithModel();
         try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of("wiki"))))) {
-            load(harvester);
             awaitTrue(() -> PAGES.stream().allMatch(id -> withModel(harvester, id)), "Anreicherung mit Modell");
             // Wie ein abgebrochener Lauf: einer Seite fehlt das Embedding.
             harvester.enrichments().store().remove(new PageKey("wiki", PAGES.getLast()), "embedding");
@@ -203,6 +203,22 @@ class HarvesterReleaseChangeTest {
             assertThat(calledPages).isNotEmpty().containsOnly(PAGES.getLast());
             assertThat(PAGES).allMatch(id -> withModel(harvester, id));
         }
+    }
+
+    /**
+     * Seiten mit Modell angereichert: Laden legt sie nur in den Cache (Angelo 01.12.2026: Suche und Abruf starten keine
+     * KI-Anreicherung), die Freigabe beim nächsten Start rechnet sie mit dem Modell.
+     */
+    private void enrichedWithModel() throws InterruptedException {
+        try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of())))) {
+            load(harvester);
+            awaitTrue(() -> PAGES.stream().allMatch(id -> notApproved(harvester, id)), "Absätze nach Struktur");
+        }
+        try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of("wiki"))))) {
+            awaitTrue(() -> PAGES.stream().allMatch(id -> withModel(harvester, id)), "Anreicherung beim Start");
+        }
+        calls.set(0);
+        calledPages.clear();
     }
 
     private Harvester harvester(ConfigurationManager manager) {

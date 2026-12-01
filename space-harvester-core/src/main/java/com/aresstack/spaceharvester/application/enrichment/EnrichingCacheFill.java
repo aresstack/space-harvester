@@ -7,9 +7,10 @@ import com.aresstack.spaceharvester.application.snapshot.PageSnapshot;
 import java.util.Objects;
 
 /**
- * Legt eine nachgeladene Seite ab und berechnet danach ihre Anreicherungen, wie es ein Abgleich nach dem Bestätigen
- * täte ({@link EnrichmentsAfterSync}), samt Volltextindex (#180). Scheitert die Anreicherung, bleibt die Seite
- * trotzdem abgelegt.
+ * Legt eine nachgeladene Seite ab und berechnet danach ihre Anreicherungen ohne Netz, samt Volltextindex (#180).
+ * KI-Anreicherungen (Embedding, Bildbeschreibung …) startet das Ablegen nie: Suche und Abruf legen Seiten nur in den
+ * Cache, KI-Arbeit gibt es nur auf Klick (Angelo 01.12.2026). Scheitert die Anreicherung, bleibt die Seite trotzdem
+ * abgelegt.
  */
 public final class EnrichingCacheFill implements PageCacheFill {
 
@@ -52,13 +53,13 @@ public final class EnrichingCacheFill implements PageCacheFill {
         return store.storeWaiting(snapshot, expectedState) && enrich(snapshot);
     }
 
-    /** Volltextindex und Anreicherungen der eben abgelegten Seite; meldet immer {@code true}. */
+    /** Volltextindex und Anreicherungen ohne Netz der eben abgelegten Seite; meldet immer {@code true}. */
     private boolean enrich(PageSnapshot snapshot) {
         if (texts != null && texts.index(snapshot)) {
             texts.flush();
         }
         try {
-            enrichments.refresh(snapshot);
+            enrichments.refreshLocal(snapshot);
             enrichments.flush();
             indexed.accept(snapshot);
         } catch (RuntimeException e) {

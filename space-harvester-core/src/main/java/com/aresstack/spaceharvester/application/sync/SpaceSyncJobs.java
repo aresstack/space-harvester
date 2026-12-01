@@ -609,10 +609,9 @@ public class SpaceSyncJobs implements SpaceProvisioning {
      */
     public SpaceCatalog catalog(String sourceId, String spaceKey) {
         if (store == null) {
-            return SpaceCatalog.of(sourceId, spaceKey, null, 0, 0);
+            return SpaceCatalog.of(sourceId, spaceKey, (SpaceCatalog.Head) null, 0, 0);
         }
-        return SpaceCatalog.of(sourceId, spaceKey, store.confirmed(sourceId, spaceKey).orElse(null),
-                store.catalogedPages(sourceId, spaceKey), store.knownPages(sourceId, spaceKey).size());
+        return store.catalog(sourceId, spaceKey);
     }
 
     /** Alle Spaces mit bestätigter Generation ({@link SyncBaselineStore#confirmedSpaces()}). */
