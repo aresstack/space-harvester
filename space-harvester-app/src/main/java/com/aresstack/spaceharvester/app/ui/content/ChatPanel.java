@@ -61,7 +61,6 @@ import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
-import javax.swing.JProgressBar;
 import javax.swing.Timer;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
@@ -158,6 +157,7 @@ public final class ChatPanel extends JPanel {
     static final String DOWNLOAD_FAILED = "fehlgeschlagen";
     static final String ATTACH = "Dateien anhängen";
     static final String DICTATE = "Spracheingabe mit Whisper";
+    static final String DISCARD = "Aufnahme verwerfen";
     /** Wie im Enterprise AI Client: die Erkennung nach dem Stopp ist orange in der Statuszeile zu sehen. */
     static final String RECOGNIZING_STATUS = "Erkenne Sprache …";
     /** Die beiden Arten der Spracheingabe, umgeschaltet per Klick auf die Wellen (Angelo 26.11.2026). */
@@ -438,11 +438,14 @@ public final class ChatPanel extends JPanel {
     private WebSearchPopup lastWebPopup;
     private final ComposerButton attach = ComposerButton.iconButton(ComposerIcons.paperclip(), ATTACH);
     private final ComposerButton mic = ComposerButton.iconButton(ComposerIcons.microphone(), DICTATE);
-    private final ComposerButton discardButton = ComposerButton.iconButton(
-            ComposerIcons.close(), "Aufnahme verwerfen oder Erkennung abbrechen");
+    /**
+     * Verwerfen während der Aufnahme (Angelo 30.11.2026): sitzt direkt links am Stopp-Knopf, als Paar „✕ ■“ wie in
+     * ChatGPT, mit Glyphe in der Aufnahmefarbe. Während der Erkennung bricht der Mikrofon-Knopf selbst ab (✕).
+     */
+    private final ComposerButton discardButton = ComposerButton.iconButton(ComposerIcons.close(), DISCARD);
+    private final java.awt.Component discardGap = Box.createHorizontalStrut(4);
     private final ComposerButton retryButton = new ComposerButton(
             ComposerIcons.refresh(), "Erneut", false, "Letzte Aufnahme erneut erkennen");
-    private final JProgressBar levelBar = new JProgressBar(0, 100);
     private final ComposerWaveformOverlay waveform = new ComposerWaveformOverlay();
     private final Timer levelTimer = new Timer(100, event -> sampleDictationLevel());
     private final Dictation dictation = new Dictation();
@@ -776,15 +779,13 @@ public final class ChatPanel extends JPanel {
         restoreSwitches();
         mic.setAccent(ResearchUiPalette.RECORDING_ORANGE);
         mic.addActionListener(e -> toggleDictation());
+        discardButton.setGlyphTint(ResearchUiPalette.RECORDING_ORANGE);
+        discardButton.getAccessibleContext().setAccessibleName(DISCARD);
         discardButton.addActionListener(e -> discardDictation());
         retryButton.addActionListener(e -> retryDictation());
         discardButton.setVisible(false);
+        discardGap.setVisible(false);
         retryButton.setVisible(false);
-        levelBar.setOpaque(false);
-        levelBar.setBorderPainted(false);
-        levelBar.setPreferredSize(new Dimension(64, 6));
-        levelBar.setMaximumSize(new Dimension(64, 6));
-        levelBar.setVisible(false);
         attach.addActionListener(e -> chooseAttachments());
         // Dateien aus dem Explorer hineinziehen oder Bilder per Strg+V einfügen: derselbe Weg wie die Büroklammer.
         com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach), editor,
@@ -795,14 +796,11 @@ public final class ChatPanel extends JPanel {
         west.setOpaque(false);
         west.add(model);
         west.add(effort);
-        west.add(discardButton);
         west.add(retryButton);
         JPanel east = new JPanel();
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.X_AXIS));
         east.add(Box.createHorizontalGlue());
-        east.add(levelBar);
-        east.add(Box.createHorizontalStrut(4));
         east.add(pageSwitch);
         east.add(pageGap);
         east.add(write);
@@ -814,6 +812,8 @@ public final class ChatPanel extends JPanel {
         east.add(Box.createHorizontalStrut(4));
         east.add(attach);
         east.add(Box.createHorizontalStrut(4));
+        east.add(discardButton);
+        east.add(discardGap);
         east.add(mic);
         east.add(Box.createHorizontalStrut(4));
         east.add(send);
@@ -1130,21 +1130,18 @@ public final class ChatPanel extends JPanel {
                 "Aufnahme beenden und erkennen" :
                 dictationPhase == DictationPhase.RECOGNIZING ?
                         "Spracherkennung abbrechen" : DICTATE + " (" + dictation.description() + ")");
-        discardButton.setVisible(active);
+        boolean recording = dictationPhase == DictationPhase.RECORDING;
+        discardButton.setVisible(recording);
+        discardGap.setVisible(recording);
         retryButton.setVisible(!active && dictation.canRetry());
         fitFooter();
-        levelBar.setVisible(active);
-        if (!active) {
-            levelBar.setValue(0);
-        }
         composer.revalidate();
         composer.repaint();
     }
 
-    /** Start the original EAC 100-ms live waveform and decibel level feedback. */
+    /** Start the original EAC 100-ms live waveform (the old level bar is gone, Angelo 30.11.2026). */
     private void startDictationLevelMeter() {
         recordingStartedMillis = System.currentTimeMillis();
-        levelBar.setValue(0);
         waveform.setActive(true);
         levelTimer.restart();
     }
@@ -1152,7 +1149,6 @@ public final class ChatPanel extends JPanel {
     private void stopDictationLevelMeter() {
         levelTimer.stop();
         waveform.setActive(false);
-        levelBar.setValue(0);
     }
 
     private void sampleDictationLevel() {
@@ -1160,9 +1156,7 @@ public final class ChatPanel extends JPanel {
             levelTimer.stop();
             return;
         }
-        int level = dictation.level();
-        levelBar.setValue(level);
-        waveform.pushLevel(level);
+        waveform.pushLevel(dictation.level());
         showRecordingStatus();
     }
 
