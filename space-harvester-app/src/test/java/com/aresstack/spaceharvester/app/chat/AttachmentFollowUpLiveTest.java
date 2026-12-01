@@ -5,20 +5,12 @@ import com.aresstack.spaceharvester.app.runtime.Workspace;
 import com.aresstack.spaceharvester.app.settings.AppSettingsLoader;
 import com.aresstack.spaceharvester.app.settings.Placeholders;
 import com.aresstack.spaceharvester.app.ui.AppContext;
-import org.apache.poi.xslf.usermodel.XMLSlideShow;
-import org.apache.poi.xslf.usermodel.XSLFSlide;
-import org.apache.poi.xslf.usermodel.XSLFTextBox;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -30,8 +22,8 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Echttest zu Angelos Fall vom 01.12.2026 (leere Antwort mit finish_reason=STOP bei einer Frage mit PowerPoint- und
- * Bildanhang, danach scheitert jede Nachfrage): Frage mit erfundener Broschüre (.pptx) und Bild über den
+ * Echttest zu Angelos Fall vom 01.12.2026 (leere Antwort mit finish_reason=STOP, wenn eine frühere KI-Antwort samt
+ * zwei Mail-Anhängen erneut gesendet wird; danach scheitert jede Nachfrage), über den
  * OpenAI-kompatiblen Weg, dann eine Nachfrage „?“ im selben Chat. Läuft nur mit
  * {@code -PchatLiveOpenAi=http://localhost:11434/v1 -PchatLiveModel=…}; in der CI übersprungen.
  */
@@ -51,56 +43,92 @@ class AttachmentFollowUpLiveTest {
     }
 
     @Test
-    void aQuestionWithBrochureAndImageAndItsFollowUpBothGetAnAnswer() throws Exception {
+    void aPastedAnswerWithTwoMailAttachmentsAndItsFollowUpBothGetAnAnswer() throws Exception {
         Workspace workspace = start();
-        Path pptx = home.resolve("Broschuere_Nordlicht_v8.pptx");
-        try (XMLSlideShow show = new XMLSlideShow(); OutputStream out = Files.newOutputStream(pptx)) {
-            String[] lines = {"Die Plattform Nordlicht besteht aus den Umgebungen Alpha, Beta und Produktion.",
-                    "Alpha läuft als einzelne Instanz im Labor und dient Entwicklertests.",
-                    "Beta wird in der Fabrik mit zwei Knoten betrieben und spiegelt die Produktion.",
-                    "Die Produktion verteilt sich auf vier Knoten in zwei Rechenzentren.",
-                    "Betriebsmodell, Verantwortlichkeiten und Freigabeprozess der Versionen.",
-                    "Die Broschüre beschreibt Version 8.0 des Werkzeugkastens für Fachverfahren."};
-            for (int i = 0; i < Integer.getInteger("chat.live.slides", 60); i++) {
-                XSLFSlide slide = show.createSlide();
-                XSLFTextBox box = slide.createTextBox();
-                box.setAnchor(new java.awt.Rectangle(40, 40, 600, 400));
-                box.setText("Folie " + (i + 1) + "\n" + lines[i % lines.length] + "\n" + lines[(i + 3) % lines.length]);
-            }
-            show.write(out);
-        }
-        Path png = home.resolve("Labor und Fabrik Folie.png");
-        BufferedImage image = new BufferedImage(320, 120, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = image.createGraphics();
-        g.setColor(Color.WHITE);
-        g.fillRect(0, 0, 320, 120);
-        g.setColor(Color.BLACK);
-        g.drawString("Labor: Alpha (1 Instanz)   Fabrik: Beta (2 Knoten)", 10, 60);
-        g.dispose();
-        ImageIO.write(image, "png", png.toFile());
-        List<Path> attached = List.of(pptx, png);
-        String question = AttachmentChatTools.withMarks("Man sieht hier das alpha nur eine Instanz ist", attached);
-
-        Events first = ask(workspace, List.of(), question, attached);
-        assertThat(first.failed).as("erste Frage").isNull();
-        // Angelos Befund: die Antwort samt beiden Anhängen erneut in einen neuen Chat geben.
-        StringBuilder quoted = new StringBuilder();
-        for (String line : first.completed.split("\\R", -1)) {
-            quoted.append(line.isBlank() ? ">" : "> " + line).append('\n');
-        }
-        String again = AttachmentChatTools.withMarks(quoted + "\nMan sieht hier das alpha nur eine Instanz ist",
-                attached);
-        Events second = ask(workspace, List.of(), again, attached);
+        Path first = home.resolve("AW_ TICK-4711 Rollenaenderung- Erika Muster.eml");
+        Path second = home.resolve("WG_ TICK-4711 Rollenaenderung- Erika Muster.eml");
+        Files.writeString(first, mail("AW: TICK-4711 Rollenänderung", "Hallo Frau Muster,\n\ndie Azure-Kennung "
+                + "erika@beispiel.onmicrosoft.com ist angelegt, aber noch nicht getestet. HCV-Zugriff ist vorhanden. "
+                + "Der Datenhaus-Zugriff ist noch zu prüfen. Die Azure-Gruppenzuweisung folgt in den nächsten Tagen."));
+        Files.writeString(second, mail("WG: TICK-4711 Rollenänderung", "Zugriff auf das Test-Cluster ist "
+                + "eingerichtet, Konsole unter <https://konsole.beispiel.invalid/>. Vault unter "
+                + "<https://vault.beispiel.invalid:8200/ui/>. Mails mit Zugangsdaten kommen teils nicht an."));
+        List<Path> attached = List.of(first, second);
+        String pasted = PASTED_ANSWER + "\n\n(Anhang: " + first.getFileName() + ")\n(Anhang: "
+                + second.getFileName() + ")";
+        String question = AttachmentChatTools.withMarks(pasted, attached);
+        Events asked = ask(workspace, List.of(), question, attached);
         List<ChatRecord.Message> history = new ArrayList<>();
-        history.add(ChatRecord.Message.user(again, System.currentTimeMillis(), null, null,
+        history.add(ChatRecord.Message.user(question, System.currentTimeMillis(), null, null,
                 attached.stream().map(Path::toString).toList()));
-        if (second.completed != null) {
-            history.add(ChatRecord.Message.assistant(second.completed, false, System.currentTimeMillis()));
+        if (asked.completed != null) {
+            history.add(ChatRecord.Message.assistant(asked.completed, false, System.currentTimeMillis()));
         }
-        Events third = ask(workspace, history, "?", attached);
-        assertThat(second.failed).as("Antwort samt Anhängen erneut").isNull();
-        assertThat(third.failed).as("Nachfrage").isNull();
+        Events followUp = ask(workspace, history, "?", attached);
+        assertThat(asked.failed).as("eingefügte Antwort samt Anhängen").isNull();
+        assertThat(followUp.failed).as("Nachfrage").isNull();
     }
+
+    private static String mail(String subject, String body) {
+        return "From: Service Desk <servicedesk@beispiel.invalid>\r\nTo: Erika Muster <erika@beispiel.invalid>\r\n"
+                + "Subject: " + subject + "\r\nDate: Mon, 30 Nov 2026 10:00:00 +0100\r\nMIME-Version: 1.0\r\n"
+                + "Content-Type: text/plain; charset=UTF-8\r\n\r\n" + body + "\r\n";
+    }
+
+    /** Angelos auslösende Nachricht vom 01.12.2026 im Aufbau, alle Namen und Adressen erfunden. */
+    static final String PASTED_ANSWER = """
+            **Zusammenfassung** \s
+            Die beiden E‑Mails (WG_ TICK‑4711 Rollenänderung – Erika Muster und AW_ TICK‑4711 Rollenänderung – Erika Muster) dokumentieren den aktuellen Stand der Rollen‑/Zugriffsänderung (Ticket TICK‑4711). \s
+
+            | Punkt | Status laut Mail | Quelle |
+            |-------|------------------|--------|
+            | **Azure‑Kennung** | Erika hat bereits eine Azure‑Kennung erhalten (z. B. *erika@beispiel.onmicrosoft.com*), die jedoch noch nicht getestet wurde. | [2] |
+            | **HCV‑Zugriff** | Der Fachbereich bestätigt, dass HCV‑Zugriff bereits vorhanden ist. | [2] |
+            | **Openshift‑Zugriff (Cluster XXX)** | Zugriff auf das Test‑Cluster *XXX* ist eingerichtet; URL zum OpenShift‑Console wird bereitgestellt. | [1] & [2] |
+            | **Kafka‑Zugriff** | Links zu BS MONI+PROT (Elastic + Kibana) und damit zu Kafka‑UIs sind enthalten. | [1] & [2] |
+            | **HashiCorp Vault** | Zugang über <https://XXX.net:XXX/ui/XXX/XXX> ist vorhanden. | [1] & [2] |
+            | **Datenhaus‑Zugriff (XXX/FOKUS)** | Noch nicht explizit bestätigt; wird im Ticket als noch zu prüfen angegeben. | [2] |
+            | **Azure‑Repos / Git‑Links** | Links zu Azure‑DevOps (Git‑Repos) und Azure‑Client‑Portal sind bereitgestellt. | [1] & [2] |
+            | **Allgemeine Hinweis** | Es gibt wiederkehrende Probleme mit der Zustellung von Mails, die Zugangsdaten enthalten. Der Empfänger soll ggf. im Ticket melden, wenn die Mail nicht ankommt. | [1] |
+
+            ---
+
+            ### 1. Aktueller Stand der Rollenänderung (Ticket TICK‑4711)
+
+            1. **Zugänge sind größtenteils eingerichtet** \s
+               * HCV, Openshift (Cluster k000t) und Kafka‑UIs sind bereits aktiv. \s
+               * Azure‑Kennung liegt vor, muss aber noch getestet werden. \s
+               * HashiCorp Vault ist erreichbar.
+
+            2. **Offene Punkte** \s
+               * **Datenhaus‑Zugriff** (XXX/FOKUS) ist noch nicht bestätigt. \s
+               * **Azure‑Gruppenzuweisung** soll in den nächsten Tagen erfolgen (laut Kommentar von Max Beispiel). \s
+               * Der **Kafka‑Zugriff** ist über die BS MONI+PROT‑Instanz verfügbar, aber ein direkter Kafka‑Client‑Zugang wird nicht explizit erwähnt.
+
+            3. **Kommunikations‑Hinweis** \s
+               * Wiederholte Probleme mit der Zustellung von Mails, die Zugangsdaten enthalten, wurden erwähnt. Erika soll im Ticket vermerken, wenn sie die Zugangsdaten‑Mail nicht erhalten hat. \s
+
+            ---
+
+            ### 2. Empfohlene nächste Schritte für Erika
+
+            | Schritt | Beschreibung | Hinweis |
+            |--------|--------------|---------|
+            | **Azure‑Kennung testen** | Mit der erhaltenen Kennung (*erika@beispiel.onmicrosoft.com*) in das Azure‑Portal (<https:/XXX.de/>) einloggen und prüfen, ob die zugewiesenen Gruppen sichtbar sind. | Siehe Mail [2] |
+            | **Datenhaus‑Zugriff prüfen** | Im Ticket nachfragen, welche konkreten URLs/Endpunkte für XXXbenötigt werden. | Noch nicht bestätigt (Mail [2]) |
+            | **Azure‑Gruppenzuweisung abwarten** | In den nächsten Tagen sollte die Azure‑Gruppenzuweisung automatisch erfolgen; ggf. im Ticket nachhaken, falls sie nicht sichtbar ist. | Hinweis in Mail [2] |
+            | **Kafka‑Zugriff verifizieren** | Über die BS MONI+PROT‑URL (<https://XXX.net:XXX>) prüfen, ob Kafka‑Themen erreichbar sind. | Links in Mail [1] & [2] |
+            | **Mail‑Zustellung prüfen** | Falls die ursprüngliche Mail mit den Zugangsdaten nicht im Postfach zu finden ist, im Ticket vermerken, dass die Zustellung fehlgeschlagen ist (vgl. Hinweis von Max Beispiel). | Mail [1] |
+
+            ---
+
+            ### 3. Fazit \s
+
+            - **Ja, die Rollenänderung ist weitgehend umgesetzt.** Die wichtigsten Zugänge (HCV, Openshift, Kafka, Vault) sind bereits aktiv, und die Azure‑Kennung liegt vor. \s
+            - **Noch zu erledigen** sind die abschließende Azure‑Gruppenzuweisung und die Klärung des Datenhaus‑Zugriffs. \s
+            - **Empfohlen** wird, die bereits erhaltenen Zugangsdaten zu testen und bei fehlenden Komponenten im Ticket nachzufragen.
+
+            *Alle Angaben basieren ausschließlich auf den beiden angehängten E‑Mails (WG_ TICK‑4711 Rollenänderung – Erika Muster [1] und AW_ TICK‑4711 Rollenänderung – Erika Muster [2]).*""";
 
     private Events ask(Workspace workspace, List<ChatRecord.Message> history, String question, List<Path> attached)
             throws Exception {
@@ -142,6 +170,7 @@ class AttachmentFollowUpLiveTest {
                     api-key: test
                     chat-model: %s
                     context-tokens: %s
+                    timeout: 10m
                   sources:
                     - id: handbuch
                       type: files
