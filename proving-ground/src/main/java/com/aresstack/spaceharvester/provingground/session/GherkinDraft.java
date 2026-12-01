@@ -469,6 +469,18 @@ public record GherkinDraft(String feature, Status stepsStatus, Status featureSta
                 recorded.add(action.step());
             }
         }
-        return recorded.isEmpty() ? null : JUnitExport.snippet(recorded, StepWriter.PREAMBLE);
+        if (recorded.isEmpty()) {
+            return null;
+        }
+        String code = JUnitExport.snippet(recorded, StepWriter.PREAMBLE);
+        // eine Aktion ohne Java-Code (etwa eine Prüfung, die wegen eines Geheimnisses leer blieb) darf nie still als
+        // bestanden durchgehen: der Schritt endet „noch nicht umgesetzt“ und nennt sie
+        List<String> missing = code.lines().map(String::strip).filter(line -> line.startsWith(JUnitExport.NOT_EXPORTED))
+                .map(line -> line.substring(JUnitExport.NOT_EXPORTED.length())).toList();
+        if (!missing.isEmpty()) {
+            code = code.stripTrailing() + "\nthrow new PendingException("
+                    + TestStep.javaString("Ohne Java-Code: " + String.join("; ", missing)) + ");\n";
+        }
+        return code;
     }
 }

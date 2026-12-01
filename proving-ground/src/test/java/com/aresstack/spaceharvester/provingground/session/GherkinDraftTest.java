@@ -231,4 +231,20 @@ class GherkinDraftTest {
                         new GherkinDraft.Line("Angenommen", "ich bin als Ausleihe angemeldet")))), feature.scenarios());
         assertEquals(feature, feature.withFeatureText(feature.featureText(), "Benutzer", 4));
     }
+
+    @Test
+    void anActionWithoutCodeNeverPassesSilently() {
+        JsonObject check = new JsonObject();
+        check.addProperty("name", "assertSnapshot");
+        TestStep withoutCode = TestStep.action("page@1", check);
+        SessionTimeline timeline = SessionTimeline.of(List.of(new SessionEntry.Started(1_000, "Bücherei", "ausleihe"),
+                new SessionEntry.Action(2_000, open, "http://127.0.0.1/buecherei"),
+                new SessionEntry.Action(3_000, withoutCode, "http://127.0.0.1/buecherei")));
+        GherkinDraft draft = GherkinDraft.ofSteps(List.of(
+                new GherkinDraft.Step("Angenommen", "ich sehe die Bücherei", List.of(1, 2))), "test", 0);
+        String code = GherkinDraft.code(draft.steps().get(0), timeline);
+        assertTrue(code.contains("page.navigate("), code);
+        assertTrue(code.strip().endsWith(");") && code.contains("throw new PendingException(\"Ohne Java-Code: "), code);
+        assertEquals(List.of(), GherkinRun.check(List.of(draft.steps("Sitzung", timeline, List.of()))));
+    }
 }

@@ -621,6 +621,9 @@ public final class ProvingGroundWorkspace extends JPanel {
             opening = false;
             directory = chosen;
             chatProject = chosen;
+            if (proposalWindow != null && !chosen.equals(proposalBase)) {
+                proposalWindow.dispose(); // der Vorschlag gehört zum vorigen Projekt
+            }
             TestProject read = null;
             if (openedProject != null) {
                 library = openedProject.library();
@@ -2221,6 +2224,8 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     // ---- Gherkin-Vorschlag aus einer Sitzung (ADR 0050, Schritt 8) ----
 
+    static final String OTHER_PROJECT = "Dieser Vorschlag gehört zu einem anderen Testprojekt. Öffne es wieder, dann "
+            + "kannst du ihn ausführen.";
     /** Text des Knopfs in der Meldung nach der Sitzung. */
     static final String PROPOSAL_ACTION = "Vorschlag öffnen";
     /** Wie groß die Ansicht des Vorschlags ohne gemerkte Größe ist (Anteil am Bildschirm). */
@@ -2317,6 +2322,11 @@ public final class ProvingGroundWorkspace extends JPanel {
     private void runProposal(Path log, com.aresstack.spaceharvester.provingground.session.GherkinDraft draft) {
         if (project == null || directory == null || runs.busy()) {
             proposal.result(runs.busy() ? "Es läuft schon ein Test." : NO_PROJECT);
+            return;
+        }
+        if (!directory.equals(proposalBase)) {
+            // nie die Aufnahme eines Projekts mit Rollen und Anmeldung eines anderen ausführen
+            proposal.result(OTHER_PROJECT);
             return;
         }
         TestProject current = project;

@@ -103,6 +103,8 @@ final class GherkinProposalPanel extends JPanel {
     /** Das Protokoll, das zuletzt zu lesen begonnen wurde; ein älteres Ergebnis kommt nicht mehr an. */
     private Path loading;
     private boolean filling;
+    /** Ob eine Änderung gespeichert wird: bis sie neu gelesen ist, nimmt keine Stufe eine weitere an. */
+    private boolean saving;
 
     GherkinProposalPanel(Path base, List<Path> files, Path chosen, Executor io, LongSupplier clock, Actions actions) {
         super(new BorderLayout(0, 8));
@@ -315,6 +317,7 @@ final class GherkinProposalPanel extends JPanel {
                     : draft.featureStatus()));
         } finally {
             filling = false;
+            saving = false;
         }
         buttons();
     }
@@ -340,13 +343,15 @@ final class GherkinProposalPanel extends JPanel {
         boolean hasFeature = draft != null && !draft.scenarios().isEmpty();
         boolean stepsDirty = stepsChanged();
         boolean featureDirty = featureChanged();
-        keepSteps.setEnabled(stepsDirty);
-        acceptSteps.setEnabled(stepsDirty || hasSteps && draft.stepsStatus() != GherkinDraft.Status.ACCEPTED);
-        keepFeature.setEnabled(featureDirty);
-        acceptFeature.setEnabled(featureDirty || hasFeature && draft.featureStatus() != GherkinDraft.Status.ACCEPTED);
+        keepSteps.setEnabled(!saving && stepsDirty);
+        acceptSteps.setEnabled(!saving && (stepsDirty || hasSteps
+                && draft.stepsStatus() != GherkinDraft.Status.ACCEPTED));
+        keepFeature.setEnabled(!saving && featureDirty);
+        acceptFeature.setEnabled(!saving && (featureDirty || hasFeature
+                && draft.featureStatus() != GherkinDraft.Status.ACCEPTED));
         askSteps.setEnabled(selected() != null);
         askFeature.setEnabled(selected() != null);
-        run.setEnabled(hasFeature);
+        run.setEnabled(!saving && hasFeature);
     }
 
     /** „Annehmen“ ({@code status} angenommen) oder „Änderung merken“ (null) für Stufe 1, mit dem bearbeiteten Text. */
@@ -379,15 +384,23 @@ final class GherkinProposalPanel extends JPanel {
 
     private void save(GherkinDraft now) {
         Path log = shown;
-        if (log == null) {
+        if (log == null || saving) {
             return;
         }
+        // der neue Stand gilt sofort: eine folgende Änderung baut auf ihm auf, nicht auf dem alten
+        draft = now;
+        saving = true;
+        buttons();
         io.execute(() -> {
             try {
                 now.write(log);
                 SwingUtilities.invokeLater(() -> reload(log));
             } catch (IOException broken) {
-                SwingUtilities.invokeLater(() -> stepsCheck.setText("Nicht gespeichert: " + broken.getMessage()));
+                SwingUtilities.invokeLater(() -> {
+                    saving = false;
+                    buttons();
+                    stepsCheck.setText("Nicht gespeichert: " + broken.getMessage());
+                });
             }
         });
     }

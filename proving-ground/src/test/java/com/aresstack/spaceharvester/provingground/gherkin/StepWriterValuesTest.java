@@ -50,4 +50,13 @@ class StepWriterValuesTest {
         assertTrue(source.contains("@Dann(\"ist der Kunde gelöscht\")"), source);
         assertEquals(List.of(), GherkinRun.check(List.of(source)));
     }
+
+    @Test
+    void aNumberWithLeadingZerosStaysTextSoTheRecordingIsUnchanged() {
+        String source = StepWriter.addWithValues(StepWriter.emptyClass("Kunden"), "Wenn",
+                "ich den Kunden 0042 aufrufe", "page.getByLabel(\"Kundennummer\").fill(\"0042\");").source();
+        assertTrue(source.contains("@Wenn(\"ich den Kunden 0042 aufrufe\")"), source);
+        assertTrue(source.contains("fill(\"0042\")"), source);
+        assertEquals(List.of(), GherkinRun.check(List.of(source)));
+    }
 }

@@ -23,6 +23,8 @@ public final class StepWriter {
     /** What a step method starts with: the page of the test case's user, logged in, and its context. */
     public static final String PREAMBLE = "Page page = Browser.page();\nBrowserContext context = page.context();\n";
     /** The body of a step that has no code yet. */
+    /** A number written as Java writes an {@code int} (no leading zero, fits): only such becomes {@code {int}}. */
+    private static final Pattern INT = Pattern.compile("0|[1-9]\\d{0,8}");
     static final String PENDING = "throw new PendingException(\"Noch nicht umgesetzt\");\n";
 
     private static final Pattern METHOD = Pattern.compile("\\bvoid\\s+(\\w+)\\s*\\(");
@@ -87,7 +89,8 @@ public final class StepWriter {
             String quoted = value.group(1);
             String literal = com.aresstack.spaceharvester.provingground.model.TestStep.javaString(
                     quoted != null ? quoted : value.group(2));
-            if (!body.contains(literal)) {
+            // nur, was der Code wörtlich nutzt; eine Zahl nur, wenn sie als Zahl gleich geschrieben wird (0042 bleibt Text)
+            if (!body.contains(literal) || quoted == null && !INT.matcher(value.group(2)).matches()) {
                 continue;
             }
             expression.append(expression(text.substring(last, value.start())));
