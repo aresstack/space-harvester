@@ -396,6 +396,21 @@ public final class ChatTurn {
      */
     private boolean sendOpenPage = true;
 
+    /** Werkzeuge der gezeigten Perspektive zusätzlich zu allen anderen (Proving Ground: Gherkin aus einer Sitzung). */
+    private ChatToolset extraTools;
+    private String extraRules;
+
+    /**
+     * Gibt der Frage zusätzlich die Werkzeuge {@code tools} der gezeigten Perspektive samt ihren Regeln für die
+     * Systemnachricht (Angelo 01.12.2026: Gherkin aus einer Testsitzung, zusammen mit Wissenssuche und Anhängen).
+     * Anders als {@link #withToolset} bleiben Wissenswerkzeuge, Anhänge und Websuche, wie sie sind.
+     */
+    public ChatTurn extraTools(ChatToolset tools, String rules) {
+        this.extraTools = tools;
+        this.extraRules = rules;
+        return this;
+    }
+
     /** Die Dateianhänge des Chats: nur ihre Namen gehen mit, lesen kann das Modell sie mit eigenen Werkzeugen. */
     public ChatTurn attachments(AttachmentChatTools attachments) {
         this.attachments = attachments == null || attachments.isEmpty() ? null : attachments;
@@ -711,7 +726,8 @@ public final class ChatTurn {
             toolset = withWriting(withModelTools(withWebSearch(custom)));
             onUi(() -> listener.context(ChatKnowledge.Context.EMPTY));
             round(conversation(withWebSearchRules(customSystem), question), 0);
-        } else if (byTools || toolsAsked && web != null) {
+        } else if (byTools || toolsAsked && web != null || extraTools != null) {
+            // die Werkzeuge der Perspektive (Proving Ground) brauchen den Weg mit Werkzeugen, auch ohne Bereich
             runWithTools();
         } else {
             runWithSearch();
@@ -2024,7 +2040,57 @@ public final class ChatTurn {
         ChatToolset all = ReaderFavoriteChatTools.with(ModelChatTools.with(base, diagrams, appendix::put), readerHost,
                 () -> chatId);
         var attached = attachments;
-        return attached == null ? all : attached.attach(all);
+        ChatToolset withAttached = attached == null ? all : attached.attach(all);
+        ChatToolset extra = extraTools;
+        return extra == null ? withAttached : combined(withAttached, extra);
+    }
+
+    /** {@code base} und {@code extra} zusammen: ein Aufruf geht an den, der das Werkzeug anbietet. */
+    static ChatToolset combined(ChatToolset base, ChatToolset extra) {
+        return new ChatToolset() {
+            private boolean extras(AiChat.ToolCall call) {
+                return extra.definitions().stream().anyMatch(tool -> tool.name().equals(call.name()));
+            }
+
+            @Override
+            public List<AiChat.Tool> definitions() {
+                List<AiChat.Tool> all = new ArrayList<>(base.definitions());
+                all.addAll(extra.definitions());
+                return all;
+            }
+
+            @Override
+            public String run(AiChat.ToolCall call) {
+                return extras(call) ? extra.run(call) : base.run(call);
+            }
+
+            @Override
+            public String describe(AiChat.ToolCall call) {
+                return extras(call) ? extra.describe(call) : base.describe(call);
+            }
+
+            @Override
+            public String viewContext() {
+                return base.viewContext();
+            }
+
+            @Override
+            public String viewIdentity() {
+                return base.viewIdentity();
+            }
+
+            @Override
+            public void modelSelected(String model) {
+                base.modelSelected(model);
+                extra.modelSelected(model);
+            }
+
+            @Override
+            public void cancel() {
+                base.cancel();
+                extra.cancel();
+            }
+        };
     }
 
     private String drainAppendix() {
@@ -2313,6 +2379,9 @@ public final class ChatTurn {
         var attached = attachments;
         if (attached != null) {
             all = (all == null || all.isBlank() ? "" : all + "\n\n") + attached.rules();
+        }
+        if (extraTools != null && extraRules != null && !extraRules.isBlank()) {
+            all = (all == null || all.isBlank() ? "" : all + "\n\n") + extraRules;
         }
         var tools = writing;
         // Ohne Schreibumgebung kann das Modell kein Artefakt anlegen und soll das auch nicht behaupten (Angelo 27.11.).

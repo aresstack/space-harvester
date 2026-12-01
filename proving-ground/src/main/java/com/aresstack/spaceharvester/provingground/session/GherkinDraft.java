@@ -361,6 +361,87 @@ public record GherkinDraft(String feature, Status stepsStatus, Status featureSta
         return text.toString();
     }
 
+    /** Stage 1 as the tester edits it: one step a line, its sentence and its actions, e.g. {@code Wenn ich suche   [A3, A4]}. */
+    public String stepsText() {
+        StringBuilder text = new StringBuilder();
+        for (Step step : steps) {
+            text.append(step.sentence()).append("   [").append(String.join(", ", step.actions().stream()
+                    .map(number -> "A" + number).toList())).append("]\n");
+        }
+        return text.toString();
+    }
+
+    private static final java.util.regex.Pattern STEP_LINE = java.util.regex.Pattern.compile(
+            "(\\S+)\\s+(.*?)\\s*\\[([^\\]]*)]\\s*");
+    private static final java.util.regex.Pattern ACTION = java.util.regex.Pattern.compile("A?\\s*(\\d+)");
+
+    /**
+     * Stage 1 from {@link #stepsText()} as the tester changed it (proposed again, by {@code by}).
+     *
+     * @throws IllegalArgumentException naming the first line that is no step
+     */
+    public GherkinDraft withStepsText(String text, String by, long at) {
+        List<Step> now = new ArrayList<>();
+        String[] lines = text.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].strip();
+            if (line.isEmpty()) {
+                continue;
+            }
+            java.util.regex.Matcher step = STEP_LINE.matcher(line);
+            if (!step.matches() || !KEYWORDS.contains(step.group(1)) || step.group(2).isBlank()) {
+                throw new IllegalArgumentException("Zeile " + (i + 1) + " ist kein Schritt. So sieht einer aus: "
+                        + "Wenn ich suche   [A3, A4]");
+            }
+            List<Integer> actions = new ArrayList<>();
+            java.util.regex.Matcher action = ACTION.matcher(step.group(3));
+            while (action.find()) {
+                actions.add(Integer.parseInt(action.group(1)));
+            }
+            now.add(new Step(step.group(1), step.group(2), actions));
+        }
+        return withSteps(now, by, at);
+    }
+
+    /**
+     * Stage 2 from {@link #featureText()} as the tester changed it (proposed again, by {@code by}): the name after
+     * „Funktionalität:“, each „Szenario:“ with its step lines.
+     *
+     * @throws IllegalArgumentException naming the first step line outside a scenario
+     */
+    public GherkinDraft withFeatureText(String text, String by, long at) {
+        String name = feature;
+        List<Scenario> now = new ArrayList<>();
+        String scenario = null;
+        List<Line> lines = new ArrayList<>();
+        String[] all = text.split("\n", -1);
+        for (int i = 0; i < all.length; i++) {
+            String line = all[i].strip();
+            if (line.startsWith("Funktionalität:")) {
+                name = line.substring("Funktionalität:".length()).strip();
+            } else if (line.startsWith("Szenario:") || line.startsWith("Beispiel:")) {
+                if (scenario != null) {
+                    now.add(new Scenario(scenario, lines));
+                }
+                scenario = line.substring(line.indexOf(':') + 1).strip();
+                lines = new ArrayList<>();
+            } else {
+                StepIndex.FeatureLine step = StepIndex.lineAt(line, 1);
+                if (step != null) {
+                    if (scenario == null) {
+                        throw new IllegalArgumentException("Zeile " + (i + 1) + " steht vor dem ersten Szenario.");
+                    }
+                    lines.add(new Line(step.keyword().startsWith("Gegeben") ? "Angenommen" : step.keyword(),
+                            step.text()));
+                }
+            }
+        }
+        if (scenario != null) {
+            now.add(new Scenario(scenario, lines));
+        }
+        return withFeature(name, now, by, at);
+    }
+
     /**
      * The steps (stage 1) as one Java class {@code simpleName} in the package of the project's steps: for every section
      * whose sentence no step of {@code existing} says yet, a step definition annotated with the sentence, its body the

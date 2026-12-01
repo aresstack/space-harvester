@@ -196,4 +196,39 @@ class GherkinDraftTest {
         assertTrue(new com.aresstack.spaceharvester.provingground.gherkin.StepIndex(steps).undefined(
                 draft.featureText()).isEmpty());
     }
+
+    @Test
+    void theTesterChangesBothStagesAsText() {
+        GherkinDraft draft = GherkinDraft.ofSteps(List.of(
+                new GherkinDraft.Step("Angenommen", "ich bin angemeldet", List.of(1, 2)),
+                new GherkinDraft.Step("Wenn", "ich nach \"Märchen\" suche", List.of(3))), "gpt", 0)
+                .withStepsStatus(GherkinDraft.Status.ACCEPTED, 1);
+        assertEquals("Angenommen ich bin angemeldet   [A1, A2]\nWenn ich nach \"Märchen\" suche   [A3]\n",
+                draft.stepsText());
+        GherkinDraft changed = draft.withStepsText("Angenommen ich bin als Ausleihe angemeldet [A1,A2]\n\n"
+                + "Wenn ich nach \"Märchen\" suche   [3, A4]\n", "Benutzer", 2);
+        assertEquals(List.of(new GherkinDraft.Step("Angenommen", "ich bin als Ausleihe angemeldet", List.of(1, 2)),
+                new GherkinDraft.Step("Wenn", "ich nach \"Märchen\" suche", List.of(3, 4))), changed.steps());
+        assertEquals(GherkinDraft.Status.PROPOSED, changed.stepsStatus());
+        IllegalArgumentException broken = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> draft.withStepsText("Wenn ich suche\n", "Benutzer", 3));
+        assertTrue(broken.getMessage().startsWith("Zeile 1 "), broken.getMessage());
+
+        GherkinDraft feature = changed.withFeatureText("""
+                # language: de
+                Funktionalität: Bücherei
+                  Szenario: Suchen
+                    Gegeben sei ich bin als Ausleihe angemeldet
+                    Wenn ich nach "Krimis" suche
+                  Szenario: Nochmal
+                    Angenommen ich bin als Ausleihe angemeldet
+                """, "Benutzer", 4);
+        assertEquals("Bücherei", feature.feature());
+        assertEquals(List.of(new GherkinDraft.Scenario("Suchen", List.of(
+                        new GherkinDraft.Line("Angenommen", "ich bin als Ausleihe angemeldet"),
+                        new GherkinDraft.Line("Wenn", "ich nach \"Krimis\" suche"))),
+                new GherkinDraft.Scenario("Nochmal", List.of(
+                        new GherkinDraft.Line("Angenommen", "ich bin als Ausleihe angemeldet")))), feature.scenarios());
+        assertEquals(feature, feature.withFeatureText(feature.featureText(), "Benutzer", 4));
+    }
 }

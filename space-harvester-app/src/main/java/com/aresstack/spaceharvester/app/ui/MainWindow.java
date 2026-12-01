@@ -349,6 +349,8 @@ public final class MainWindow implements AppContext.Navigator {
     private boolean harvesterDrawerCollapsed;
     /** Das Command Deck (#1142); seine Sitzungen leben so lange wie das Fenster, über jeden Wechsel hinweg. */
     private final com.aresstack.spaceharvester.app.ui.deck.CommandDeck commandDeck;
+    /** Proving Ground: gibt dem Chat die Werkzeuge für Gherkin aus einer Testsitzung. */
+    private com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace provingGround;
     private final StatusView statusView;
     private final SourcesView sources;
     private final ContentView content;
@@ -853,8 +855,14 @@ public final class MainWindow implements AppContext.Navigator {
         perspectives.add(new Perspective(Perspectives.HARVESTER, "Space Harvester",
                 "Quellen sammeln, suchen, lesen, chatten und analysieren", true, icons, work, side, null, null, null));
         perspectives.add(commandDeck.perspective());
-        perspectives.add(new com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace(context::keePass,
-                context::dataDirectory).perspective());
+        provingGround = new com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace(context::keePass,
+                context::dataDirectory);
+        perspectives.add(provingGround.perspective());
+        // „Mit dem Chat erzeugen“ im Gherkin-Vorschlag einer Testsitzung: die Frage geht in diesen Chat
+        provingGround.chat(question -> {
+            sideOpen(true, SIDE_CHAT);
+            return chatSidebar.chat().askAbout(question, null, null);
+        });
         perspectives.add(Perspectives.missionControl());
         for (Perspective perspective : perspectives.all()) {
             stage.add(withTimeline(perspective), perspective.id());
@@ -2088,6 +2096,9 @@ public final class MainWindow implements AppContext.Navigator {
         if (chatSidebar != null) {
             boolean deck = Perspectives.COMMAND_DECK.equals(next.id());
             chatSidebar.chat().toolScope(deck ? commandDeck::chatScope : null, deck ? commandDeck::chatHints : null);
+            // Proving Ground: Gherkin aus einer Testsitzung, zusätzlich zu Wissen und Anhängen (Angelo 01.12.2026)
+            chatSidebar.chat().extraTools(Perspectives.PROVING_GROUND.equals(next.id()) && provingGround != null
+                    ? provingGround::chatTools : null);
         }
         stageCards.show(stage, next.id());
         if (analysesSidebar != null) {
