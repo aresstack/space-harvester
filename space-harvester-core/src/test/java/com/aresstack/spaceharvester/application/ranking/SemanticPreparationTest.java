@@ -73,8 +73,7 @@ class SemanticPreparationTest {
         when(enrichments.view(snapshot)).thenReturn(List.of(new Enrichments.View(failed,
                 Enrichment.Freshness.CURRENT)));
 
-        preparation().prepare(APP, query, "Nachtlauf");
-
+        assertThat(preparation().prepare(APP, query, "Nachtlauf")).as("ohne Vektoren unvollständig").isEqualTo(1);
         verify(enrichments, never()).recompute(any(), any());
     }
 

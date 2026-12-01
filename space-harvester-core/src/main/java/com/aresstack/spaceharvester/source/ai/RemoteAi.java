@@ -119,10 +119,7 @@ public final class RemoteAi {
         // Modellnamen kann andere Vektoren liefern; der Wechsel macht die Embeddings veraltet. Nie der Schlüssel.
         String modelId = settings.embeddingModel() + "@"
                 + ChatNavigationLabeler.fingerprint(String.valueOf(settings.baseUrl()));
-        // Angelo 01.12.2026: Die Länge der gelieferten Vektoren gilt wie im Adapter; ein abweichender eingestellter
-        // Wert wird einmal gemeldet, statt jede Seite scheitern zu lassen.
-        EmbeddingDimension dimensions = new EmbeddingDimension(settings.embeddingModel(),
-                settings.embeddingDimensions());
+        int dimensions = settings.embeddingDimensions();
         EmbeddingPool pool = new EmbeddingPool(settings.parallel(), (form, slot) -> {
             OpenAiCompatibleEmbeddingAdapter port = adapter(settings.embeddingModel(),
                     settings.embeddingDimensions(), form);
@@ -136,19 +133,19 @@ public final class RemoteAi {
 
             @Override
             public int dimensions() {
-                return dimensions.get();
+                return dimensions;
             }
 
             @Override
             public List<float[]> embed(List<String> texts) {
                 // Angelo 30.11.2026: Aufbereitung gebündelt und so breit wie ai.parallel (EmbeddingPool); Suchanfragen
                 // bleiben auf ihrem eigenen Adapter und warten nie dahinter.
-                return dimensions.adopt(vectors(() -> pool.embed(texts)));
+                return vectors(() -> pool.embed(texts));
             }
 
             @Override
             public List<float[]> embedQueries(List<String> texts) {
-                return dimensions.adopt(vectors(() -> adapter.embedQueries(texts)));
+                return vectors(() -> adapter.embedQueries(texts));
             }
         };
     }

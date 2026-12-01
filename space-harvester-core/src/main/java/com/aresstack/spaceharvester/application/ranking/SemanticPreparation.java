@@ -150,7 +150,12 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
                     pending++;
                 }
             } else {
-                page.filter(this::withoutCurrentEmbedding).ifPresent(snapshot -> unique.put(key, snapshot));
+                if (page.isPresent() && failedCurrentEmbedding(page.get())) {
+                    // Nicht neu rechnen, aber die Suche bleibt unvollständig: Die Seite hat keine Vektoren.
+                    pending++;
+                } else {
+                    page.filter(this::withoutCurrentEmbedding).ifPresent(snapshot -> unique.put(key, snapshot));
+                }
             }
         }
         if (unique.isEmpty()) {
@@ -267,6 +272,14 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
     }
 
     /** Nur ein aktuelles, gelungenes Embedding gilt als vorbereitet; ein gescheitertes wird neu versucht. */
+    /** Ob das Embedding der aktuellen Fassung gescheitert ist (Codex #1924: zählt als ausstehend, nicht als fertig). */
+    private boolean failedCurrentEmbedding(PageSnapshot snapshot) {
+        return enrichments.view(snapshot).stream()
+                .anyMatch(view -> processorId.equals(view.enrichment().processorId())
+                        && view.freshness() == Enrichment.Freshness.CURRENT
+                        && view.enrichment().status() == Enrichment.Status.FAILED);
+    }
+
     /**
      * Ob die Seite noch kein Embedding zu ihrer aktuellen Fassung hat. Ein gescheitertes zählt als vorhanden (Angelo
      * 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde, weil jede Suche sie neu rechnete); neu
