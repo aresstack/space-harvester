@@ -157,6 +157,30 @@ class ExportSubtreeCatchUpTest {
     }
 
     @Test
+    void aPageThatFailedInTheChangeSearchButLoadsNowMakesTheExportComplete() {
+        confirmed(Set.of("4"));
+        PageSnapshot four = page("confluence", "DEV", "4", "2");
+        caughtUp = new SpaceProvisioning.Provisioned(true, false, List.of(four.header()));
+
+        JobStatus status = run(refreshFrom("2"));
+
+        assertThat(calls).containsExactly("änderungssuche", "laden [4]");
+        assertThat(writer.published.get(status.id()).summary().complete()).isTrue();
+    }
+
+    @Test
+    void aMissingPageWithoutKnownParentFallsBackToTheInventory() {
+        confirmed(Set.of());
+        List<HoldingsCatalog.CatalogPage> pages = new ArrayList<>(stock.pages());
+        pages.add(new HoldingsCatalog.CatalogPage("5", null, false, null, null));
+        stock = new HoldingsCatalog.Stock(stock.generation(), pages, Set.of(), List.of());
+
+        run(refreshFrom("2"));
+
+        assertThat(calls).containsExactly("änderungssuche", "inventur");
+    }
+
+    @Test
     void withoutAChangeSearchTheExportInventoriesTheSpaceAsBefore() {
         confirmed(Set.of());
         catchesUp = false;

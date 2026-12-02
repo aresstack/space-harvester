@@ -958,6 +958,9 @@ public class Exports {
             if (!loaded.done()) {
                 return Optional.empty();
             }
+            // Was das gezielte Laden erneut versucht hat, zählt nach seinem Ausgang, nicht nach der Änderungssuche.
+            Set<String> retried = unheld.get();
+            failed.removeIf(header -> retried.contains(header.key().pageId()));
             failed.addAll(loaded.failedPages());
             unchecked = loaded.unchecked();
             dropped = loaded.dropped();
@@ -1211,6 +1214,12 @@ public class Exports {
         Map<String, String> parents = new HashMap<>();
         Map<String, HoldingsCatalog.CatalogPage> pages = new HashMap<>();
         for (HoldingsCatalog.CatalogPage page : stock.pages()) {
+            if (!page.loaded() && page.version() == null && page.parentPageId() == null
+                    && !page.pageId().equals(request.rootPageId())) {
+                // Eine fehlende Seite ohne Kopfdaten: Wo sie hängt, weiß der Bestand nicht; sie könnte im Teilbaum
+                // liegen, also kennt er ihn nicht sicher.
+                return Optional.empty();
+            }
             parents.put(page.pageId(), page.parentPageId());
             pages.put(page.pageId(), page);
         }
