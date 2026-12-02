@@ -260,6 +260,8 @@ public final class SearchView implements View {
     final JCheckBox wordDocuments = checkBox(WORD_DOCUMENTS, "Begriffe der Anhänge und enthaltenen Dateien durchsuchen");
     /** Die Wörter der Wortsuche in der Mitte statt der Seiten. */
     final WordHitsPanel wordsPanel;
+    /** Der Bereich der zuletzt gezeigten Wortsuche, für ihren Reiter. */
+    private List<Explorer.Scope> wordScopes = List.of();
     /** Der zuletzt in der Wortsuche gesuchte Text; wechselt der Bereich links, sucht sie damit neu. */
     private String searchedWords;
     /** Zählt Wortsuchen; Antworten einer überholten verfallen. */
@@ -436,7 +438,9 @@ public final class SearchView implements View {
         top.add(tabs.component(), BorderLayout.SOUTH);
         frame.add(top, BorderLayout.NORTH);
         frame.add(root, BorderLayout.CENTER);
-        model.addTableModelListener(e -> shownChanged());
+        // Erst nachdem die Tabelle (und ihr Sortierer) die Änderung verarbeitet hat; sonst läse chatHits() die alte
+        // Zeilenzuordnung gegen die neuen Zeilen.
+        model.addTableModelListener(e -> SwingUtilities.invokeLater(this::shownChanged));
         backVisit = new com.aresstack.spaceharvester.app.ui.controls.BackButton("Zurück zur vorigen Suche bzw. zum vorigen Filter")
                 .navigator(new com.aresstack.spaceharvester.app.ui.controls.BackButton.Navigator() {
                     @Override
@@ -1882,13 +1886,14 @@ public final class SearchView implements View {
                   String progress, boolean progressVisible, String end, boolean endVisible,
                   KeywordSearch.Query lastQuery, String nextCursor, String shownCursor,
                   Map<String, KeywordSearch.SourceState> states, boolean incomplete, int batchStart,
-                  List<java.awt.Component> tags, int scroll, boolean halted) {
+                  List<java.awt.Component> tags, int scroll, boolean halted, SearchLocation location) {
 
-        /** Ob dieser Reiter die Suche {@code location} aus dem Verlauf zeigt (Begriff, Bereich, Art). */
-        boolean shows(SearchLocation location) {
-            String text = words ? searchedWords : searchedText;
-            return location.words() == words && location.text().equals(text)
-                    && (words || location.area().equals(searchedScopes));
+        /**
+         * Ob dieser Reiter die Suche {@code wanted} aus dem Verlauf zeigt: Begriff, Bereich, Art und alle Optionen, die
+         * das Ergebnis bestimmen (Dateitypen, semantisch, nur Überschriften, …).
+         */
+        boolean shows(SearchLocation wanted) {
+            return location != null && location.equals(wanted);
         }
     }
 
@@ -1902,12 +1907,13 @@ public final class SearchView implements View {
         // Das Suchfeld trägt beim Parken oft schon den nächsten Begriff; der Reiter merkt sich den gesuchten.
         String shownText = words ? searchedWords : searchedText;
         return new Parked(shownText == null ? query.getText() : shownText, words, searchedText, searchedWords,
-                searchedScopes == null ? null : List.copyOf(searchedScopes), Set.copyOf(covered),
+                words ? List.copyOf(wordScopes) : searchedScopes == null ? null : List.copyOf(searchedScopes),
+                Set.copyOf(covered),
                 List.copyOf(model.rows), pinned.caption(), pinned.hits(), heading.titleText(), repeat.isEnabled(),
                 status.getText(), status.getForeground(), progressText.getText(), progressText.isVisible(),
                 endState.getText(), endState.isVisible(), lastQuery, nextCursor, shownCursor,
                 new LinkedHashMap<>(states), incomplete, batchStart, List.of(tags.getComponents()),
-                port == null ? 0 : port.getViewPosition().y, busy);
+                port == null ? 0 : port.getViewPosition().y, busy, shownLocation);
     }
 
     /**
@@ -1925,6 +1931,10 @@ public final class SearchView implements View {
             } else if (parked.words()) {
                 if (!words) {
                     switchMode(true);
+                }
+                // Im Bereich, in dem diese Wortsuche lief, nicht in dem, der gerade links gewählt ist.
+                if (parked.searchedScopes() != null) {
+                    use(parked.searchedScopes());
                 }
                 query.setText(parked.searchedWords());
                 searchWords();
@@ -1964,6 +1974,8 @@ public final class SearchView implements View {
     /** Ein leerer Reiter: keine Suche, keine Treffer, leere Überschrift und leeres Suchfeld. */
     private void clearShown() {
         query.setText("");
+        shownLocation = null;
+        wordScopes = List.of();
         searchedText = null;
         searchedWords = null;
         searchedScopes = null;
@@ -1993,6 +2005,7 @@ public final class SearchView implements View {
     /** Zeigt eine gemerkte Seitensuche wieder: Treffer, Überschrift, Statuszeilen und wo die Liste stand. */
     private void restorePage(Parked parked) {
         query.setText(parked.query());
+        shownLocation = parked.location();
         searchedText = parked.searchedText();
         searchedWords = null;
         searchedScopes = parked.searchedScopes();
@@ -2065,7 +2078,10 @@ public final class SearchView implements View {
         Set<String> seen = new LinkedHashSet<>();
         List<Hit> shown = new ArrayList<>(pinned.hits());
         for (int row = 0; row < table.getRowCount(); row++) {
-            shown.add(model.rows.get(table.convertRowIndexToModel(row)));
+            int at = table.convertRowIndexToModel(row);
+            if (at >= 0 && at < model.rows.size()) {
+                shown.add(model.rows.get(at));
+            }
         }
         for (Hit hit : shown) {
             if (hit.sourceId() == null || hit.pageId() == null || !seen.add(hit.sourceId() + "/" + hit.pageId())) {
@@ -2095,17 +2111,23 @@ public final class SearchView implements View {
     }
 
     private void publishSearchLocation(String text, List<Explorer.Scope> area) {
+        Set<DocumentKind> selectedKinds = kindBoxes.entrySet().stream()
+                .filter(entry -> entry.getValue().isSelected()).map(Map.Entry::getKey)
+                .collect(java.util.stream.Collectors.toSet());
+        SearchLocation location = new SearchLocation(text, area, words, technicalTerms.isSelected(),
+                semantic.isSelected(), neighbors.isSelected(), glossarySynonyms.isSelected(), termPages.isSelected(),
+                selectedKinds, "Suche: " + visitName(new Visit(text, area)), chosenWordKinds(),
+                wordSynonyms.isSelected(), headingsOnly.isSelected(),
+                wordPages.isSelected(), wordDocuments.isSelected());
+        // Der Reiter merkt sich Begriff, Bereich und alle Optionen seiner Suche (für den Abgleich mit dem Verlauf).
+        shownLocation = location;
         if (!restoringHistory) {
-            Set<DocumentKind> selectedKinds = kindBoxes.entrySet().stream()
-                    .filter(entry -> entry.getValue().isSelected()).map(Map.Entry::getKey)
-                    .collect(java.util.stream.Collectors.toSet());
-            searchLocationListener.accept(new SearchLocation(text, area, words, technicalTerms.isSelected(),
-                    semantic.isSelected(), neighbors.isSelected(), glossarySynonyms.isSelected(), termPages.isSelected(),
-                    selectedKinds, "Suche: " + visitName(new Visit(text, area)), chosenWordKinds(),
-                    wordSynonyms.isSelected(), headingsOnly.isSelected(),
-                    wordPages.isSelected(), wordDocuments.isSelected()));
+            searchLocationListener.accept(location);
         }
     }
+
+    /** Die gezeigte Suche mit Bereich und Optionen, wie sie zuletzt startete; {@code null} ohne. */
+    private SearchLocation shownLocation;
 
     void restoreSearchLocation(SearchLocation location) {
         // Steht die Suche noch in einem Reiter, kommt er nach vorn, ohne neu zu suchen; sonst ein eigener Reiter.
@@ -2634,6 +2656,7 @@ public final class SearchView implements View {
             return;
         }
         feedback.clear();
+        wordScopes = List.copyOf(scopes);
         remember(text, scopes);
         heading.title(HEADING_PREFIX + areaTitle(scopes));
         if (kinds.contains(WordSearch.Kind.VERBS)) {
