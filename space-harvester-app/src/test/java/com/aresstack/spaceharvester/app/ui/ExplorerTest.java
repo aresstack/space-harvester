@@ -247,6 +247,45 @@ class ExplorerTest {
     }
 
     @Test
+    void aPageWithoutChildrenLosesItsExpandHandleInsteadOfShowingNoPages() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: "
+                + home.resolve("data").toString().replace('\\', '/') + "\n");
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+
+        SwingUtilities.invokeAndWait(() -> {
+            Explorer explorer = new Explorer(context);
+            Explorer.Node root = (Explorer.Node) explorer.tree().getModel().getRoot();
+            Explorer.Node page = new Explorer.Node(Explorer.PageItem.of("source", "space", "april",
+                    "April 2025", true, HarvestSource.PageNode.Kind.PAGE));
+            page.add(new Explorer.Node(new Explorer.Note(Explorer.LOADING)));
+            root.add(page);
+            ((javax.swing.tree.DefaultTreeModel) explorer.tree().getModel()).reload();
+            explorer.tree().expandPath(new javax.swing.tree.TreePath(page.getPath()));
+
+            explorer.merge(page, new Explorer.Batch(List.of(), null), true);
+
+            assertThat(page.getChildCount()).isZero();
+            assertThat(explorer.tree().getModel().isLeaf(page)).isTrue();
+            assertThat(((Explorer.PageItem) page.item()).leaf()).isTrue();
+            assertThat(((Explorer.PageItem) page.item()).title()).isEqualTo("April 2025");
+
+            // Nachholen findet doch eine Unterseite: wieder ein Teilbaum mit Pfeil.
+            Explorer.Node child = new Explorer.Node(Explorer.PageItem.of("source", "space", "mai",
+                    "Mai 2025", false, HarvestSource.PageNode.Kind.PAGE));
+            child.loaded = true;
+            explorer.merge(page, new Explorer.Batch(List.of(child), null), true);
+
+            assertThat(page.getChildCount()).isEqualTo(1);
+            assertThat(explorer.tree().getModel().isLeaf(page)).isFalse();
+            assertThat(((Explorer.PageItem) page.item()).leaf()).isFalse();
+        });
+    }
+
+    @Test
     void sharePointExplorerLoadsMoreWithoutReadingAllServerPages() throws Exception {
         try (com.aresstack.enterpriseai.proasteion.emporion.holkas.sharepoint.ParitySharePoint site =
                      com.aresstack.enterpriseai.proasteion.emporion.holkas.sharepoint.ParitySharePoint.paginated(251, 100)) {

@@ -63,7 +63,10 @@ final class NavigationOrder {
         if (next != null) {
             order.addAll(known);
         }
-        if (Objects.equals(batch.partitionKey(), request.spaceKey) && new ArrayList<>(order).equals(known)) {
+        boolean newlyEmpty = order.isEmpty() && next == null && request.parentId != null
+                && request.snapshot.revision() == null;
+        if (!newlyEmpty && Objects.equals(batch.partitionKey(), request.spaceKey)
+                && new ArrayList<>(order).equals(known)) {
             // Unchanged order: keep the stored revision instead of committing the same hint again.
             return new NavigationContinuation.State(next, confirmed, request.snapshot.revision());
         }
@@ -77,6 +80,18 @@ final class NavigationOrder {
             // Keep live navigation independent of the optional display hint.
         }
         return new NavigationContinuation.State(next, 0, null);
+    }
+
+    /**
+     * Ob die Quelle zuletzt ausdrücklich keine Kinder unter dieser Seite lieferte: eine gespeicherte, leere Reihenfolge
+     * (mit Revision). Ohne gespeicherte Reihenfolge ist das unbekannt.
+     */
+    boolean knownWithoutChildren(String sourceId, String spaceKey, String pageId) {
+        if (cache == null || pageId == null) {
+            return false;
+        }
+        ChildOrderState state = readOrder(sourceId, spaceKey, pageId);
+        return state != null && state.revision() != null && state.pageIds().isEmpty();
     }
 
     private static String node(String spaceKey, String parentId) {
