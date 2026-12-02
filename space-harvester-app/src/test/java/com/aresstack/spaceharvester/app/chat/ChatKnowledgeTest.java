@@ -43,4 +43,29 @@ class ChatKnowledgeTest {
         assertThat(ChatKnowledge.excerpt("x".repeat(30), 10)).isEqualTo("x".repeat(10) + " …");
         assertThat(ChatKnowledge.excerpt(null, 10)).isEmpty();
     }
+
+    /** Angelo 02.12.2026: Eine Seite geht nie gekürzt mit, entweder ganz oder nur als Bezug. */
+    @Test
+    void anOpenPageGoesWholeOrOnlyAsReferenceNeverCut() {
+        String body = "Erster Absatz der Seite. " + "Mittelteil. ".repeat(50) + "Letzter Satz.";
+        ChatKnowledge.Excerpt open = new ChatKnowledge.Excerpt("Handbuch", "wiki", null, body);
+
+        String whole = ChatKnowledge.toolSystemMessage(null, open, body.length(), body.length(), "wiki:1");
+        assertThat(whole).contains("Erster Absatz", "Letzter Satz.").doesNotContain("Nur als Bezug");
+
+        ChatKnowledge.Excerpt reference = new ChatKnowledge.Excerpt("Handbuch", "wiki", null, "");
+        String referenced = ChatKnowledge.toolSystemMessage(null, reference, 0, body.length(), "wiki:1");
+        assertThat(referenced).contains("[1] Handbuch", "Kennung: wiki:1", ChatKnowledge.referenceNote(body.length()))
+                .doesNotContain("Erster Absatz", "…");
+    }
+
+    @Test
+    void anExcerptThatNoLongerFitsIsLeftOutWholeAndASmallerOneStillComesIn() {
+        List<ChatKnowledge.Excerpt> excerpts = List.of(
+                new ChatKnowledge.Excerpt("Groß", "wiki", null, "g".repeat(5_000)),
+                new ChatKnowledge.Excerpt("Klein", "wiki", null, "klein"));
+        ChatKnowledge.Context context = ChatKnowledge.assemble(excerpts, ChatKnowledge.INSTRUCTION.length() + 300, 8);
+        assertThat(context.accepted()).extracting(ChatKnowledge.Excerpt::title).containsExactly("Klein");
+        assertThat(context.text()).doesNotContain("ggg");
+    }
 }

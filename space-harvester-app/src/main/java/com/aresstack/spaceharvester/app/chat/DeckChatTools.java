@@ -153,7 +153,7 @@ public final class DeckChatTools implements ChatToolset {
         return capture();
     }
 
-    /** Die Ansicht in so vielen Zeichen, wie Platz ist; jeder Text der Ansicht bekommt davon den gleichen Teil. */
+    /** Die Ansicht in so vielen Zeichen, wie Platz ist; jeder Text der Ansicht geht ganz oder nur als Bezug mit. */
     private String capture() {
         if (!stillShown.getAsBoolean()) return SWITCHED;
         String before = extra == null ? "" : extra.viewIdentity();
@@ -172,9 +172,7 @@ public final class DeckChatTools implements ChatToolset {
             return ChatRoom.FULL;
         }
         int room = Math.max(0, max - context.length());
-        int perBlock = screen.blocks().isEmpty() ? room : Math.max(0, room - screen.view().length())
-                / screen.blocks().size();
-        String display = screen.isEmpty() ? "(leer)" : screen.format(room, perBlock);
+        String display = screen.isEmpty() ? "(leer)" : screen.format(room);
         return context.isEmpty() ? display : context + "\n\n" + display;
     }
 
