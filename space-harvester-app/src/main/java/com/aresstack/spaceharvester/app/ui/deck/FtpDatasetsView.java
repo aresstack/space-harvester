@@ -119,6 +119,10 @@ final class FtpDatasetsView extends JPanel {
     private final FtpNavigationTree navigation = new FtpNavigationTree(target -> navigate(target, true));
     private boolean navigatingTree;
     private long navigationTicket;
+    /** Zurück/Vor/Sprung im Verlauf: stellt den Verlauf von vor dem Sprung wieder her, falls das Laden scheitert. */
+    private Runnable historyBeforeMove;
+    /** Dasselbe für das gerade laufende Laden; Abbrechen und Fehler spielen es zurück. */
+    private Runnable restoreHistory;
     private static final String MESSAGE = "message";
     private final CardLayout listCards = new CardLayout();
     private final JPanel listArea = new JPanel(listCards);
@@ -445,6 +449,8 @@ final class FtpDatasetsView extends JPanel {
     }
 
     private void navigate(String target, Move move, Runnable afterRefresh) {
+        Runnable historyBefore = historyBeforeMove;
+        historyBeforeMove = null;
         revokeDiagnosis();
         FtpSession session = owner.session();
         if (session.mvs() && (target == null || target.isBlank() || MvsPath.ROOT.equals(MvsPath.absolute(target)))) {
@@ -460,6 +466,7 @@ final class FtpDatasetsView extends JPanel {
             message(" ", false);
         }
         listBusy.setBusy(true);
+        restoreHistory = historyBefore;
         String from = current;
         long ticket = ++navigationTicket;
         owner.session().files(files -> files.list(resolved, withDetails || acquire)).whenComplete((list, error) ->
@@ -468,7 +475,12 @@ final class FtpDatasetsView extends JPanel {
                         return;
                     }
                     listBusy.setBusy(false);
+                    Runnable restore = restoreHistory;
+                    restoreHistory = null;
                     if (error != null) {
+                        if (restore != null) {
+                            restore.run();
+                        }
                         Throwable cause = error instanceof java.util.concurrent.CompletionException
                                 && error.getCause() != null ? error.getCause() : error;
                         owner.status("Liste von " + resolved + " nicht geladen – " + FtpWorkspace.describe(cause), true);
@@ -511,6 +523,10 @@ final class FtpDatasetsView extends JPanel {
     private void cancelNavigation() {
         navigationTicket++;
         listBusy.setBusy(false);
+        if (restoreHistory != null) {
+            restoreHistory.run();
+            restoreHistory = null;
+        }
         path.setText(document == null ? current : document.location());
         if (model.all.isEmpty()) {
             message("Bitte HLQ eingeben (z.B. BENUTZERKENNUNG)", false);
@@ -518,14 +534,28 @@ final class FtpDatasetsView extends JPanel {
         owner.status(current.isEmpty() ? "Laden abgebrochen" : "Laden abgebrochen · " + current, false);
     }
 
+    /** Merkt den Verlauf vor einem Sprung, damit Abbrechen oder ein Fehler ihn nicht verliert. */
+    private void rememberHistory() {
+        List<String> past = List.copyOf(history);
+        List<String> ahead = List.copyOf(future);
+        historyBeforeMove = () -> {
+            history.clear();
+            history.addAll(past);
+            future.clear();
+            future.addAll(ahead);
+        };
+    }
+
     void back() {
         if (!history.isEmpty()) {
+            rememberHistory();
             navigate(history.pop(), Move.BACK);
         }
     }
 
     void forward() {
         if (!future.isEmpty()) {
+            rememberHistory();
             navigate(future.pop(), Move.FORWARD);
         }
     }
@@ -549,6 +579,7 @@ final class FtpDatasetsView extends JPanel {
         if (count == 0 || from.size() < count) {
             return;
         }
+        rememberHistory();
         String now = current;
         for (int i = 0; i < count; i++) {
             if (!now.isEmpty()) {

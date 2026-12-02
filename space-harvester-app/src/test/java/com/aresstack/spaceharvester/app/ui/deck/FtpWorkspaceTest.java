@@ -278,7 +278,13 @@ class FtpWorkspaceTest {
             waitFor(() -> onEdt(() -> datasets.current().equals("'KKR.JCL'") && !datasets.listBusy().isBusy()),
                     until);
             assertThat(onEdt(datasets::address)).isEqualTo("'KKR.JCL'");
-            SwingUtilities.invokeAndWait(() -> datasets.navigate("'KKR'", false));
+            // Zurück abbrechen verliert den Verlauf nicht: Ein zweites Zurück kommt noch an.
+            assertThat(onEdt(() -> {
+                datasets.back();
+                datasets.listBusy().cancel();
+                return datasets.address() + "|" + datasets.current();
+            })).isEqualTo("'KKR.JCL'|'KKR.JCL'");
+            SwingUtilities.invokeAndWait(datasets::back);
             waitFor(() -> onEdt(() -> datasets.current().equals("'KKR'") && datasets.shown().size() == 3), until);
 
             // Wie MainframeMate: sortieren, Detail-Spalten, Filter mit roter Warnung.
