@@ -126,6 +126,28 @@ public interface SpaceProvisioning {
     }
 
     /**
+     * Ob {@link #catchUp} für diese Quelle geht: Sie meldet Änderungen gezielt, und Cache sowie Inhaltsabruf sind
+     * angebunden. Standard: nein.
+     */
+    default boolean catchesUp(String sourceId) {
+        return false;
+    }
+
+    /**
+     * Holt die Änderungen des Space seit seiner bestätigten Generation nach, ohne Inventur, wie „Änderungen nachholen“
+     * am Space ({@code ChangeSync}): geänderte bekannte Seiten mit neuem Inhalt, neue nur mit Kopfdaten in den
+     * Katalog, Löschungen über die schlanke ID-Liste. Für „Änderungen nachholen“ ab einer Seite (Angelo 02.12.2026:
+     * dort lief vorher die Inventur des ganzen Space, bevor die wenigen Seiten des Teilbaums kamen). Zählt nichts;
+     * zählen tut der Export.
+     *
+     * @return {@link Provisioned#NOT_CONFIRMED}, wenn es keine bestätigte Generation gibt, die Quelle keine
+     *         Änderungssuche kann oder die Suche scheiterte; dann liest der Aufrufer wie gewohnt ein
+     */
+    default Provisioned catchUp(JobContext context, String sourceId, String spaceKey) {
+        return Provisioned.NOT_CONFIRMED;
+    }
+
+    /**
      * Seiten der bestätigten Generation ohne aktuellen Inhalt im Cache: nur katalogisiert, nie geladen oder veraltet.
      * Ein Export, der eine davon braucht, liest neu ein, statt die Generation zu übernehmen. Standard: keine.
      */
