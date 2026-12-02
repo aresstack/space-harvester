@@ -122,6 +122,20 @@ class RemoteAiTest {
         server.stop(0);
     }
 
+    /** Angelo 30.11.2026: „ConnectException“ allein sagte nicht, woran die Verbindung scheiterte. */
+    @Test
+    void aConnectionFailureNamesTheReasonOfTheNetwork() {
+        var refused = new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
+                com.aresstack.enterpriseai.chat.api.ChatErrorKind.TRANSPORT, "connection to dienst failed: ConnectException",
+                new java.net.ConnectException("Connection refused: connect"));
+        assertThat(RemoteAi.withNetworkReason(refused))
+                .isEqualTo("connection to dienst failed: ConnectException (Connection refused: connect)");
+        var rejected = new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
+                com.aresstack.enterpriseai.chat.api.ChatErrorKind.AUTHENTICATION, "HTTP 401",
+                new IOException("geheim"));
+        assertThat(RemoteAi.withNetworkReason(rejected)).isEqualTo("HTTP 401");
+    }
+
     @Test
     void anotherEndpointWithTheSameModelIsAnotherEmbeddingModel() {
         AiServiceSettings other = new AiServiceSettings(URI.create("https://anderer-dienst.example/v1"), KEY, null,

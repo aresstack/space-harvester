@@ -185,8 +185,114 @@ public final class DiagramLabels implements BlockLabelSummarizer {
         return result;
     }
 
+    /**
+     * Fragt, bis eine Antwort da ist (Angelo 30.11.2026: „darf nicht sofort abbrechen … exponentielles Back-off bis zu
+     * einem Maximalwert … nie aufhören“): Ist der Dienst gerade nicht erreichbar (Verbindung, Überlastung, Fehler des
+     * Dienstes), wartet die Frage wie alle Modellanfragen ({@link com.aresstack.spaceharvester.ai.ModelRetry}) und
+     * fragt erneut, ohne Obergrenze der Versuche, bis die Beschriftung abgebrochen wird (Diagramm zu oder neu) oder
+     * die KI-Beschriftung in den Einstellungen ausgeschaltet wird. Nach
+     * einem solchen Fehler fragen alle Fäden nacheinander statt gleichzeitig, bis wieder eine Antwort kam: ein Dienst
+     * oder Proxy, der gleichzeitige Verbindungen ablehnt, bekommt so nur noch eine. Fehler, die Warten nicht behebt
+     * (abgelehnter Schlüssel, ungültige Anfrage), enden wie bisher mit der einfachen Beschriftung.
+     */
     private String ask(Target current, String prompt, int maxLength) {
+        for (int failed = 0; ; failed++) {
+            Attempt attempt;
+            boolean serial = oneAtATime;
+            if (serial) {
+                try {
+                    gate.lockInterruptibly();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+            try {
+                attempt = attempt(current, prompt);
+            } finally {
+                if (serial) {
+                    gate.unlock();
+                }
+            }
+            if (attempt.cancelled()) {
+                return null;
+            }
+            if (attempt.error() == null) {
+                if (failed > 0 || oneAtATime) {
+                    oneAtATime = false;
+                    tellRetry(null);
+                }
+                return sanitize(attempt.answer(), maxLength);
+            }
+            if (!transientFailure(attempt.error())) {
+                lastProblem = attempt.error().getMessage();
+                return null;
+            }
+            oneAtATime = true;
+            long wait = com.aresstack.spaceharvester.ai.ModelRetry.backoffMillis(failed, firstBackoffMillis);
+            tellRetry(new Retry(attempt.error().getMessage(), wait));
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+            if (!enabled()) {
+                // In den Einstellungen abgeschaltet, während die Frage wartete: keine weiteren Anfragen.
+                oneAtATime = false;
+                tellRetry(null);
+                return null;
+            }
+        }
+    }
+
+    /** Ob Warten hilft: keine Verbindung, Dienst überlastet oder mit Fehler (5xx). */
+    static boolean transientFailure(AiChatException error) {
+        return switch (error.kind()) {
+            case TRANSPORT, RATE_LIMITED, PROVIDER_ERROR, CREDENTIALS_UNAVAILABLE -> true;
+            default -> false;
+        };
+    }
+
+    /** Ein nicht erreichbarer Dienst: der Grund und wie lange bis zum nächsten Versuch. */
+    public record Retry(String problem, long waitMillis) {
+    }
+
+    private final java.util.List<java.util.function.Consumer<Retry>> retryListeners =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    /** Nach einem vorübergehenden Fehler: nur eine Frage zur Zeit, bis wieder eine Antwort kam. */
+    private volatile boolean oneAtATime;
+    private final java.util.concurrent.locks.ReentrantLock gate = new java.util.concurrent.locks.ReentrantLock();
+    /** Wartezeit vor dem zweiten Versuch, danach verdoppelt; die der übrigen Modellanfragen, in Tests kürzer. */
+    volatile long firstBackoffMillis = com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis;
+
+    /**
+     * Meldet, wenn der Dienst gerade nicht erreichbar ist und wann der nächste Versuch kommt, und {@code null}, sobald
+     * wieder eine Antwort kam; aus den Fäden der KI. Liefert, wie man sich wieder abmeldet.
+     */
+    public Runnable onRetry(java.util.function.Consumer<Retry> listener) {
+        retryListeners.add(listener);
+        return () -> retryListeners.remove(listener);
+    }
+
+    private void tellRetry(Retry retry) {
+        for (var listener : retryListeners) {
+            try {
+                listener.accept(retry);
+            } catch (RuntimeException ignored) {
+                // wer zuhört, darf die Fragen nicht aufhalten
+            }
+        }
+    }
+
+    /** Ergebnis eines Versuchs: Antwort, oder der Fehler, oder abgebrochen. */
+    private record Attempt(String answer, AiChatException error, boolean cancelled) {
+    }
+
+    private Attempt attempt(Target current, String prompt) {
         CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<AiChatException> problem = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
         AtomicReference<String> answer = new AtomicReference<>();
         AiChat.Task task = current.chat().stream(new AiChat.Request(List.of(AiChat.Message.system(SYSTEM_PROMPT),
                 AiChat.Message.user(prompt)), current.model(), current.thinking(), List.of(), null,
@@ -203,26 +309,30 @@ public final class DiagramLabels implements BlockLabelSummarizer {
 
             @Override
             public void failed(AiChatException error) {
-                lastProblem = error.getMessage();
+                problem.set(error);
                 done.countDown();
             }
 
             @Override
             public void cancelled() {
+                stopped.set(true);
                 done.countDown();
             }
         });
         try {
             // Wie im Chat keine feste Frist: Die Antwort kommt gestreamt, und die Verbindung bricht selbst ab, wenn
             // länger als die eingestellte KI-Frist kein Zeichen mehr kommt (Lesefrist der Verbindung). Das meldet
-            // failed(), der Grund steht dann in der gelben Meldung, und der Block behält die Beschriftung ohne KI.
+            // failed(); dann wird gewartet und neu gefragt (ask).
             done.await();
         } catch (InterruptedException e) {
             task.cancel();
             Thread.currentThread().interrupt();
-            return null;
+            return new Attempt(null, null, true);
         }
-        return sanitize(answer.get(), maxLength);
+        if (stopped.get()) {
+            return new Attempt(null, null, true);
+        }
+        return new Attempt(answer.get(), problem.get(), false);
     }
 
     /**
