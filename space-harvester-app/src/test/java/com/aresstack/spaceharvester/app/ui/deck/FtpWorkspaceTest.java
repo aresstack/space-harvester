@@ -266,24 +266,24 @@ class FtpWorkspaceTest {
             // Abbrechen zeigt wieder den Pfad davor, die Liste bleibt.
             // Beides in einem Schritt auf dem EDT, damit das Ergebnis des Listens nicht dazwischenkommt.
             assertThat(onEdt(() -> {
-                datasets.enterAddress("KKR.JCL");
+                datasets.enterAddress("KKR.SRC");
                 String loading = datasets.address() + "|" + datasets.listBusy().isBusy() + "|"
                         + datasets.listBusy().cancelShown();
                 datasets.listBusy().cancel();
                 return loading + " / " + datasets.address() + "|" + datasets.listBusy().isBusy() + "|"
                         + datasets.current();
-            })).isEqualTo("KKR.JCL|true|true / 'KKR'|false|'KKR'");
+            })).isEqualTo("KKR.SRC|true|true / 'KKR'|false|'KKR'");
             assertThat(onEdt(() -> datasets.shown().size())).isEqualTo(3);
-            SwingUtilities.invokeAndWait(() -> datasets.enterAddress("KKR.JCL"));
-            waitFor(() -> onEdt(() -> datasets.current().equals("'KKR.JCL'") && !datasets.listBusy().isBusy()),
+            SwingUtilities.invokeAndWait(() -> datasets.enterAddress("KKR.SRC"));
+            waitFor(() -> onEdt(() -> datasets.current().equals("'KKR.SRC'") && !datasets.listBusy().isBusy()),
                     until);
-            assertThat(onEdt(datasets::address)).isEqualTo("'KKR.JCL'");
+            assertThat(onEdt(datasets::address)).isEqualTo("'KKR.SRC'");
             // Zurück abbrechen verliert den Verlauf nicht: Ein zweites Zurück kommt noch an.
             assertThat(onEdt(() -> {
                 datasets.back();
                 datasets.listBusy().cancel();
                 return datasets.address() + "|" + datasets.current();
-            })).isEqualTo("'KKR.JCL'|'KKR.JCL'");
+            })).isEqualTo("'KKR.SRC'|'KKR.SRC'");
             SwingUtilities.invokeAndWait(datasets::back);
             waitFor(() -> onEdt(() -> datasets.current().equals("'KKR'") && datasets.shown().size() == 3), until);
 
