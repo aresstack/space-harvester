@@ -230,6 +230,180 @@ class ReaderTabsTest {
         assertThat(onEdt(detail::shownPage)).as("die vorige Seite blieb geladen in ihrem Reiter").isSameAs(firstPage);
     }
 
+    /**
+     * Angelo 02.12.2026: Ein Reiter aus „In neuem Reiter öffnen“ ist angepinnt; der nächste gewöhnliche Klick öffnet im
+     * wiederverwendbaren Reiter, nicht im zuletzt neu geöffneten.
+     */
+    @Test
+    void anOrdinaryClickOpensInTheReusableTabNotInTheTabOpenedAsNew() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        String other = pages("notizen").get(0);
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        onEdt(() -> {
+            view.openPageInNewTab("notizen", other);
+            return null;
+        });
+        await(() -> shown(detail, other));
+        assertThat(onEdt(() -> tabs.pill(1).isPinned())).as("der neue Reiter ist angepinnt").isTrue();
+        assertThat(onEdt(() -> tabs.pill(0).isPinned())).isFalse();
+        Object pinnedPage = onEdt(detail::shownPage);
+
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(1));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        assertThat(onEdt(tabs::count)).as("kein weiterer Reiter").isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).as("geöffnet im wiederverwendbaren Reiter").isZero();
+        assertThat(onEdt(() -> tabs.labels().get(1))).isNotEqualTo(ReaderTabs.EMPTY);
+        onEdt(() -> {
+            tabs.select(1);
+            return null;
+        });
+        assertThat(onEdt(detail::shownPage)).as("der angepinnte Reiter wurde nicht überschrieben").isSameAs(pinnedPage);
+    }
+
+    @Test
+    void pinningTheReusableTabMakesTheNextClickOpenANewOneThatIsReusable() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        Object firstPage = onEdt(detail::shownPage);
+        onEdt(() -> {
+            tabs.pill(0).pin().doClick();
+            return null;
+        });
+        assertThat(onEdt(() -> tabs.pill(0).isPinned())).isTrue();
+        assertThat(onEdt(() -> tabs.pill(0).pin().getToolTipText())).isEqualTo(ReaderTabs.UNPIN);
+        assertThat(onEdt(tabs::reusableIndex)).as("kein wiederverwendbarer Reiter mehr").isNegative();
+
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(1));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        assertThat(onEdt(tabs::count)).as("ein neuer Reiter").isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        assertThat(onEdt(tabs::reusableIndex)).as("der neue ist der wiederverwendbare").isEqualTo(1);
+
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(2));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(2)));
+        assertThat(onEdt(tabs::count)).as("ohne Pin wird wie bisher wiederverwendet").isEqualTo(2);
+        onEdt(() -> {
+            tabs.select(0);
+            return null;
+        });
+        assertThat(onEdt(detail::shownPage)).isSameAs(firstPage);
+    }
+
+    @Test
+    void unpinningMakesTheTabReusableAndAnEmptyReusableTabGoesAway() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        onEdt(() -> {
+            tabs.newTab();
+            return null;
+        });
+        assertThat(onEdt(tabs::reusableIndex)).as("„+“ gibt den wiederverwendbaren Reiter").isEqualTo(1);
+        assertThat(onEdt(() -> tabs.pill(0).isPinned())).isTrue();
+        onEdt(() -> {
+            tabs.pill(0).pin().doClick();
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).as("der leere wiederverwendbare Reiter verschwindet").isEqualTo(1);
+        assertThat(onEdt(tabs::reusableIndex)).isZero();
+        assertThat(onEdt(() -> tabs.pill(0).isPinned())).isFalse();
+        assertThat(onEdt(() -> tabs.pill(0).pin().getToolTipText())).isEqualTo(ReaderTabs.PIN);
+    }
+
+    /** Angelo 02.12.2026: Ein Link öffnet einen eigenen Reiter; „Zurück“ darin schließt ihn und zeigt den Ausgangsreiter. */
+    @Test
+    void aLinkOpensANewTabAndGoingBackClosesIt() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        Object firstPage = onEdt(detail::shownPage);
+        PageDetailPanel.Place origin = onEdt(() -> detail.currentHistoryPlace().orElseThrow());
+
+        onEdt(() -> {
+            view.openLinkInNewTab("handbuch", pages.get(1));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        assertThat(onEdt(tabs::count)).as("der Ausgangsreiter bleibt stehen").isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        assertThat(onEdt(() -> tabs.pill(1).isPinned())).isTrue();
+        assertThat(onEdt(() -> ((com.aresstack.spaceharvester.app.ui.controls.BackButton) detail.backButton())
+                .closesTab())).as("Zurück rot hinterlegt, solange er den Reiter schließt").isTrue();
+
+        onEdt(() -> {
+            view.restoreHistoryPlace(origin);
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).as("„Zurück“ schließt den Reiter des Links").isEqualTo(1);
+        assertThat(onEdt(() -> ((com.aresstack.spaceharvester.app.ui.controls.BackButton) detail.backButton())
+                .closesTab())).isFalse();
+        assertThat(onEdt(detail::shownPage)).isSameAs(firstPage);
+    }
+
+    /** Nur gleich nach dem Öffnen (Angelo 02.12.2026): Nach einem Umschalten schließt „Zurück“ den Reiter nicht mehr. */
+    @Test
+    void afterSwitchingTabsGoingBackNoLongerClosesTheLinkTab() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        PageDetailPanel.Place origin = onEdt(() -> detail.currentHistoryPlace().orElseThrow());
+        onEdt(() -> {
+            view.openLinkInNewTab("handbuch", pages.get(1));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        onEdt(() -> {
+            tabs.select(0);
+            tabs.select(1);
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        assertThat(onEdt(() -> ((com.aresstack.spaceharvester.app.ui.controls.BackButton) detail.backButton())
+                .closesTab())).as("nach dem Umschalten nicht wieder rot").isFalse();
+        onEdt(() -> {
+            view.restoreHistoryPlace(origin);
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).as("gewöhnliches Zurück, der Reiter bleibt").isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isZero();
+    }
+
     @Test
     void manyTabsRollInsteadOfBeingCutOffAndThePlusStaysReachable() throws Exception {
         ReaderTabs tabs = view.readerTabs();

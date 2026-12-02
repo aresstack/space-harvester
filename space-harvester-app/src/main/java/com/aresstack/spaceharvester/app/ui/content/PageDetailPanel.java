@@ -660,6 +660,10 @@ public final class PageDetailPanel extends JPanel {
     private TabState clearedTab;
     /** Die Reiter der Leseansicht ({@link ReaderTabs}): holt den Reiter einer schon geöffneten Seite nach vorn. */
     private TabSwitch tabSwitch = (source, id) -> false;
+    /** Die Reiter der Leseansicht ({@link ReaderTabs#takeOver}): räumt vor dem Öffnen einen angepinnten Reiter. */
+    private java.util.function.BooleanSupplier tabTakeOver = () -> false;
+    /** Ein Reiter wird gerade zurückgeholt: Er zeigt seinen eigenen Stand, das ist kein Öffnen von etwas anderem. */
+    private boolean restoringTab;
     /** Zählt Lade- und Neuberechnungsaufträge; nur das Ergebnis des letzten wird angezeigt. */
     private int request;
 
@@ -679,7 +683,8 @@ public final class PageDetailPanel extends JPanel {
         for (SourceUpdatesView view : List.of(sourceView, sourceChanges)) {
             view.onOpen(changed -> {
                 if (context.navigator() != null) {
-                    context.navigator().openPage(changed.sourceId(), changed.pageId());
+                    // Der zusammengefasste Artikel öffnet in einem eigenen Reiter (Angelo 02.12.2026).
+                    context.navigator().openLinkInNewTab(changed.sourceId(), changed.pageId());
                 } else {
                     load(changed.sourceId(), changed.pageId(), false);
                 }
@@ -717,7 +722,7 @@ public final class PageDetailPanel extends JPanel {
         for (AreaSummaryView view : List.of(areaView, areaPodcast)) {
             view.onOpen((pageSource, pageId) -> {
                 if (context.navigator() != null) {
-                    context.navigator().openPage(pageSource, pageId);
+                    context.navigator().openLinkInNewTab(pageSource, pageId);
                 } else {
                     load(pageSource, pageId, false);
                 }
@@ -1050,7 +1055,8 @@ public final class PageDetailPanel extends JPanel {
                 new com.aresstack.spaceharvester.app.event.StatusMessageEvent(text,
                         tone == Comic.BLUE ? Integer.MAX_VALUE : STATUS_MS,
                         com.aresstack.spaceharvester.app.event.Severity.INFO)));
-        breadcrumbs.onOpen(this::openLinked);
+        // Die Brotkrumen sind die Navigation der Seite selbst, kein Link darin: Sie öffnen wie bisher im Reiter.
+        breadcrumbs.onOpen(id -> openSameTab(sourceId, id));
         references.onOpen(this::openLinked);
         terms.onJump(this::jumpTo);
         terms.onOpen(hit -> openAt(new StandingTab.Target(hit.sourceId(), hit.pageId(), -1, -1)));
@@ -1494,6 +1500,9 @@ public final class PageDetailPanel extends JPanel {
      * als Ausschnitt dieses Space; {@code spaceKey == null} die ganze Quelle.
      */
     public void showSource(String sourceId, String spaceKey, String title) {
+        if (!showsLevel(sourceId, spaceKey)) {
+            leavePinnedTab();
+        }
         ChangeLevel level = ChangeLevel.of(spaceKey);
         String shownTitle = title == null || title.isBlank() ? spaceKey == null ? sourceId
                 : level.subtree() ? level.rootPageId() : spaceKey : title;
@@ -1544,6 +1553,9 @@ public final class PageDetailPanel extends JPanel {
      * Umschalter. Die Überschrift ist der Ordnername.
      */
     public void showFolder(ExportPanel.Selection.Collection folder) {
+        if (!showsFolder(folder)) {
+            leavePinnedTab();
+        }
         clearState();
         String shownTitle = folder.title() == null || folder.title().isBlank() ? folder.folderId() : folder.title();
         this.title.setText(shownTitle);
@@ -1979,11 +1991,25 @@ public final class PageDetailPanel extends JPanel {
     }
 
     /**
-     * Öffnet eine Seite aus einem Link in der Ansicht (Brotkrumen, Verweise, „Aus Unterseiten“, Link im Text) über den
-     * Navigator: Der Baum links wählt sie dann mit, wie bei einem Suchtreffer (Angelo 23.11.2026). Ohne Navigator
+     * Öffnet eine Seite aus einem Link in der Ansicht (Verweise, „Aus Unterseiten“, Link im Text) über den Navigator:
+     * Der Baum links wählt sie dann mit, wie bei einem Suchtreffer (Angelo 23.11.2026). Sie öffnet in einem eigenen
+     * Reiter, der Ausgangsreiter bleibt stehen; „Zurück“ schließt den neuen wieder (Angelo 02.12.2026). Ohne Navigator
      * (Tests) nur laden.
      */
     private void openLinked(String source, String id) {
+        if (source == null || id == null) {
+            return;
+        }
+        revealMiddle.run();
+        if (context != null && context.navigator() != null) {
+            context.navigator().openLinkInNewTab(source, id);
+        } else {
+            load(source, id, false);
+        }
+    }
+
+    /** Wie {@link #openLinked(String, String)}, aber im selben Reiter: für die Brotkrumen. */
+    private void openSameTab(String source, String id) {
         if (source == null || id == null) {
             return;
         }
@@ -1993,6 +2019,20 @@ public final class PageDetailPanel extends JPanel {
         } else {
             load(source, id, false);
         }
+    }
+
+    /** Tooltip des rot hinterlegten Zurück-Knopfs: Er schließt den gerade über einen Link geöffneten Reiter. */
+    static final String BACK_CLOSES_TAB = "Zurück schließt diesen Reiter wieder und zeigt den Reiter, aus dem der Link"
+            + " kam (nur bis zum ersten Umschalten)";
+
+    /** Ob „Zurück“ gerade den vorderen Reiter schließt; der Knopf ist dann rot hinterlegt ({@link ReaderTabs}). */
+    void backClosesTab(boolean closing) {
+        backButton.closesTab(closing, BACK_CLOSES_TAB);
+    }
+
+    /** Ob gerade „Zurück“ oder „Vor“ einen Ort wiederherstellt ({@link ReaderTabs#select}). */
+    boolean historyNavigating() {
+        return navigating;
     }
 
     /** Der Reiter „Analysen › Graph“; die Auswahl links grenzt ihn ein (ADR 0029). */
@@ -2104,6 +2144,9 @@ public final class PageDetailPanel extends JPanel {
         // in ihrem Reiter wie bisher.
         if (!refresh && tabSwitch.select(sourceId, pageId) && !focusPending(sourceId, pageId, passageId)) {
             return;
+        }
+        if (!showsPage(sourceId, pageId)) {
+            leavePinnedTab();
         }
         int current = beginPage(runtime, sourceId, pageId, refresh);
         Font font = reader.getFont();
@@ -4456,9 +4499,9 @@ public final class PageDetailPanel extends JPanel {
                 return; // inzwischen eine andere Seite gewählt oder ein anderer Link geklickt
             }
             internalTarget(resolution).ifPresentOrElse(match -> {
-                // Öffnen lädt synchron (ContentView.openPage → load); wie im Weg derselben Quelle springt die
-                // Leseansicht danach zum Abschnitt hinter „#“.
-                context.navigator().openPage(match.sourceId(), match.pageId());
+                // Öffnen lädt synchron (ContentView.openLinkInNewTab → load); wie im Weg derselben Quelle springt die
+                // Leseansicht danach zum Abschnitt hinter „#“. Wie jeder Link in einem eigenen Reiter.
+                context.navigator().openLinkInNewTab(match.sourceId(), match.pageId());
                 pendingAnchor = url.getRef();
             }, () -> ReadingPane.browse(url));
         }, error -> {
@@ -4711,6 +4754,21 @@ public final class PageDetailPanel extends JPanel {
         this.tabSwitch = java.util.Objects.requireNonNull(tabSwitch, "tabSwitch");
     }
 
+    /** Wer vor dem Öffnen von etwas anderem einen angepinnten vorderen Reiter räumt ({@link ReaderTabs#takeOver}). */
+    void tabTakeOver(java.util.function.BooleanSupplier takeOver) {
+        this.tabTakeOver = java.util.Objects.requireNonNull(takeOver, "takeOver");
+    }
+
+    /**
+     * Gleich steht vorn etwas anderes: Ein angepinnter Reiter wird dabei nicht überschrieben (Angelo 02.12.2026), es
+     * öffnet im wiederverwendbaren. Beim Zurückholen eines Reiters nicht, der zeigt nur seinen eigenen Stand.
+     */
+    private void leavePinnedTab() {
+        if (!restoringTab) {
+            tabTakeOver.getAsBoolean();
+        }
+    }
+
     /**
      * Was ein Reiter im Hintergrund behält (Angelo 30.11.2026): der Ort, die schon geladene Seite samt Lesetext und
      * Analysen, die vorbereitete Leseansicht mit ihren schon geholten Bildern und die Rollposition, der Pfad. Beim
@@ -4749,6 +4807,18 @@ public final class PageDetailPanel extends JPanel {
      * gemerkten Stand. {@code null} zeigt den leeren Reiter.
      */
     void restoreTab(TabState state) {
+        boolean before = restoringTab;
+        restoringTab = true;
+        // Was eine Auswahl links vorher geleert hatte, gehörte dem Reiter, der jetzt in den Hintergrund geht.
+        clearedTab = null;
+        try {
+            restoreTabState(state);
+        } finally {
+            restoringTab = before;
+        }
+    }
+
+    private void restoreTabState(TabState state) {
         AppRuntime runtime = context.runtime();
         Place place = state == null ? null : state.place();
         if (place == null || runtime == null) {
