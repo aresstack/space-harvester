@@ -92,6 +92,15 @@ public final class VisualAction {
         return current != null && current.enabled();
     }
 
+    /**
+     * Meldet, solange der KI-Dienst für die Beschriftung nicht erreichbar ist ({@link DiagramLabels#onRetry}); liefert,
+     * wie man sich abmeldet. Ohne angeschlossene Beschriftung geschieht nichts.
+     */
+    static Runnable onLabelRetry(java.util.function.Consumer<DiagramLabels.Retry> listener) {
+        DiagramLabels current = labels;
+        return current == null ? () -> { } : current.onRetry(listener);
+    }
+
     /** Grund, warum die KI-Kurzbeschriftung zuletzt ausblieb, einmalig; {@code null} ohne Problem. */
     static String takeLabelProblem() {
         DiagramLabels current = labels;
