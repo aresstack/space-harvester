@@ -312,4 +312,50 @@ class ChatLiveAreaTest {
         assertThat(results.get(1)).contains("Team Nord");
         assertThat(results.get(2)).isEqualTo(ChatTools.UNAVAILABLE);
     }
+
+    /** Eine ganze Quelle als Verweis: seiten_auflisten ohne knoten nennt die Startseiten ihrer Spaces. */
+    @Test
+    void aWholeSourceReferenceListsItsStartPages() throws Exception {
+        ChatRecord.Reference reference = new ChatRecord.Reference("Ablage", "ablage", null, null);
+        List<String> results = new CopyOnWriteArrayList<>();
+        List<AiChat.Request> requests = new CopyOnWriteArrayList<>();
+        AiChat port = (request, listener) -> {
+            requests.add(request);
+            results.add(request.messages().get(request.messages().size() - 1).text());
+            if (requests.size() == 1) {
+                listener.toolCalls("", List.of(new AiChat.ToolCall("c1", ChatTools.LIST, "{}")));
+            } else {
+                listener.completed("Fertig.");
+            }
+            return () -> { };
+        };
+        CountDownLatch done = new CountDownLatch(1);
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was liegt in der Ablage?", null, null,
+                new ChatTurn.Listener() {
+                    @Override
+                    public void context(ChatKnowledge.Context context) {
+                    }
+
+                    @Override
+                    public void delta(String text) {
+                    }
+
+                    @Override
+                    public void completed(String text) {
+                        done.countDown();
+                    }
+
+                    @Override
+                    public void failed(String message) {
+                        done.countDown();
+                    }
+
+                    @Override
+                    public void cancelled(String partial) {
+                        done.countDown();
+                    }
+                }, Runnable::run).knowledgeByTools(null).area(List.of()).references(List.of(reference)).start();
+        assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(results.get(1)).contains("team").contains("sonstiges");
+    }
 }

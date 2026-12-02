@@ -515,6 +515,31 @@ public final class ChatTurn {
         return List.copyOf(all);
     }
 
+    /**
+     * Die Wurzeln samt den Spaces jeder als Verweis gezogenen ganzen Quelle: Die Navigation listet Startseiten nur je
+     * Space, sonst fände {@value ChatTools#LIST} ohne knoten unter einer Quelle nichts (Codex-Befund zu #1956). Läuft
+     * im Turn, nicht auf dem EDT; lässt sich die Quelle nicht befragen, bleibt ihre Wurzel, wie sie ist.
+     */
+    private List<com.aresstack.spaceharvester.application.holdings.Selection.Root> withReferencedSpaces(
+            List<com.aresstack.spaceharvester.application.holdings.Selection.Root> roots) {
+        List<com.aresstack.spaceharvester.application.holdings.Selection.Root> all = new ArrayList<>(roots);
+        for (ChatRecord.Reference reference : references) {
+            if (reference.spaceKey() != null) {
+                continue;
+            }
+            try {
+                for (com.aresstack.spaceharvester.application.sources.Partition space
+                        : workspace.spaces(reference.sourceId())) {
+                    all.add(com.aresstack.spaceharvester.application.holdings.Selection.Root.space(
+                            reference.sourceId(), space.key()));
+                }
+            } catch (RuntimeException unavailable) {
+                // Ohne Recht oder Verbindung: die Quelle bleibt als Wurzel, ihre Seiten erreicht nur die Suche.
+            }
+        }
+        return union(all, List.of());
+    }
+
     /** Die Regel für die Systemnachricht: welche Verweise der Chat hat und womit das Modell sie liest. */
     static String referenceRules(List<ChatRecord.Reference> references) {
         StringBuilder b = new StringBuilder("Der Benutzer hat diesem Chat Verweise auf interne Wissensquellen "
@@ -953,7 +978,7 @@ public final class ChatTurn {
             }
         }).neighbors(neighbors).glossarySynonyms(glossarySynonyms).collection(collection)
                 .liveArea(liveRoots.isEmpty() ? LiveArea.NONE : new LiveArea(navigation != null ? navigation
-                        : LiveArea.of(workspace), liveRoots));
+                        : LiveArea.of(workspace), withReferencedSpaces(liveRoots)));
         if (termLookup != null) {
             running.termLookup(termLookup);
         }
