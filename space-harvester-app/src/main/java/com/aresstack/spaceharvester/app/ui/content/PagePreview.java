@@ -13,8 +13,9 @@ import java.util.function.Supplier;
 
 /**
  * Die Vorschau einer Seite unter einer Trefferliste, wie im Mail-Postfach (Angelo 28.11.2026): die Leseansicht der
- * angeklickten Seite. Keine eigene Titelzeile darüber (Angelo 30.11.2026): der Titel steht schon im markierten Treffer,
- * die Überschrift der Seite selbst zeigt die Leseansicht. Gezeigt wird der Stand aus dem Cache; nur wenn dort nichts liegt,
+ * angeklickten Seite; hat ihre Quelle keine (etwa eine Datei), ihr gespeicherter Lesetext ({@link TextReadingView}).
+ * Keine eigene Titelzeile darüber (Angelo 30.11.2026): der Titel steht schon im markierten Treffer, die Überschrift
+ * der Seite selbst zeigt die Leseansicht. Gezeigt wird der Stand aus dem Cache; nur wenn dort nichts liegt,
  * wird die Quelle gefragt, wie beim Öffnen der Seite. Gelesen wird im Hintergrund; ein neuer Klick überholt den
  * vorigen. Nur auf dem EDT.
  */
@@ -62,6 +63,15 @@ public final class PagePreview extends JPanel {
             }
             var view = current.workspace().cachedReadingView(sourceId, pageId)
                     .orElseGet(() -> current.workspace().readingView(sourceId, pageId, false));
+            if (view.status() == com.aresstack.spaceharvester.application.reading.ReadingView.Status.UNSUPPORTED) {
+                // Angelo 02.12.2026: Dateien und andere Quellen ohne Leseansicht zeigen ihren gespeicherten Lesetext.
+                var text = current.workspace().cachedPage(sourceId, pageId)
+                        .map(page -> current.workspace().pageText(page.snapshot())).orElse(null);
+                var readable = TextReadingView.of(view, text);
+                if (readable != null) {
+                    view = readable;
+                }
+            }
             return PageDetailPanel.prepare(current, view);
         };
     }
