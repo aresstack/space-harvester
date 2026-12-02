@@ -40,6 +40,18 @@ import org.junit.jupiter.api.Test;
  */
 class RemoteAiTest {
 
+    @Test
+    void anAnswerWithoutTextNamesWhatTheServiceProducedAndWhatArrived() {
+        ChatResponse response = new ChatResponse(ChatMessage.assistant(""),
+                com.aresstack.enterpriseai.astu.chat.ChatFinishReason.STOP,
+                com.aresstack.enterpriseai.astu.chat.ChatUsage.of(1200, 340, 1540), "gpt-oss-120b");
+
+        assertThat(RemoteAi.delivered(response, 210)).isEqualTo("Der Dienst meldete 1200 Token Anfrage und 340 "
+                + "erzeugte Token; angekommen sind 210 Zeichen Gedanken, kein Antworttext und kein Werkzeugaufruf.");
+        assertThat(RemoteAi.delivered(null, 0)).startsWith("Tokenzahlen meldete der Dienst nicht;");
+    }
+
+
     private static final String KEY = "sk-test-geheim-0815";
 
     private HttpServer server;

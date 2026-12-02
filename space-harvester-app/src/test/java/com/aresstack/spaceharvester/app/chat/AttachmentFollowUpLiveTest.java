@@ -130,6 +130,91 @@ class AttachmentFollowUpLiveTest {
         assertThat(events.completed).isNotBlank();
     }
 
+    /**
+     * Angelos Fall vom 02.12.2026: Frage zu einem langen Dokument, das nicht ganz in eine Anfrage passt; das Modell liest
+     * es per anhang_lesen, danach kam beim gpt-oss-120b-Dienst nur Denktext. Mit dem Budget der App (Kontextlänge aus
+     * chat.live.context, Antwortreserve wie in der App) und der Denkstufe aus chat.live.effort.
+     */
+    @Test
+    void aQuestionAboutALongDocumentGetsAnAnswerAfterReadingIt() throws Exception {
+        Workspace workspace = start();
+        Path doc = home.resolve("Druckaufbereitung.txt");
+        StringBuilder text = new StringBuilder("Druckaufbereitung im Rechenzentrum Nord\n\n");
+        int chapters = Integer.getInteger("chat.live.chapters", 400);
+        for (int i = 1; i <= chapters; i++) {
+            text.append("Kapitel ").append(i).append(": Der T-Lauf ").append(i).append(" sammelt die Druckdaten des ")
+                    .append("Tages, prüft Formulare und Seitenzahlen und übergibt die Datei an den nächsten Schritt. ")
+                    .append("Fehler landen in der Liste FEHL").append(i).append(".\n");
+            if (i == chapters * 3 / 4) {
+                text.append("Der Z-Lauf ist der Abschlusslauf der Druckaufbereitung: Er fasst alle T-Läufe zusammen ")
+                        .append("und heißt im Betrieb „Nachtschicht Druck“.\n");
+            }
+        }
+        Files.writeString(doc, text);
+        List<Path> attached = List.of(doc);
+        String question = AttachmentChatTools.withMarks("Wie hängen Z-Lauf und T-Lauf zusammen, und hat die "
+                + "Druckaufbereitung einen besonderen Namen, also der Lauf?", attached);
+        int context = Integer.getInteger("chat.live.context", 32768);
+        Events events = new Events();
+        List<String> rounds = new CopyOnWriteArrayList<>();
+        AiChat port = (request, listener) -> {
+            long chars = request.messages().stream().mapToLong(m -> m.text().length()).sum();
+            StringBuffer thought = new StringBuffer();
+            long started = System.nanoTime();
+            return workspace.aiChat().stream(request, new AiChat.Listener() {
+                @Override
+                public void delta(String text) {
+                    listener.delta(text);
+                }
+
+                @Override
+                public void reasoning(String text) {
+                    thought.append(text);
+                    listener.reasoning(text);
+                }
+
+                @Override
+                public void toolCalls(String text, List<AiChat.ToolCall> calls) {
+                    rounds.add(line("Aufruf " + calls.stream().map(c -> c.name() + c.argumentsJson()).toList()));
+                    listener.toolCalls(text, calls);
+                }
+
+                @Override
+                public void completed(String text) {
+                    rounds.add(line("Antwort " + text.length() + " Zeichen"));
+                    listener.completed(text);
+                }
+
+                @Override
+                public void failed(com.aresstack.spaceharvester.ai.AiChatException error) {
+                    rounds.add(line("Fehler " + error.kind() + ": " + error.getMessage() + "\n      Gedanken-Ende: "
+                            + thought.substring(Math.max(0, thought.length() - 600))));
+                    listener.failed(error);
+                }
+
+                @Override
+                public void cancelled() {
+                    listener.cancelled();
+                }
+
+                private String line(String outcome) {
+                    return request.messages().size() + " Nachrichten, " + chars + " Zeichen, Gedanken "
+                            + thought.length() + " Zeichen, " + (System.nanoTime() - started) / 1_000_000_000L
+                            + " s -> " + outcome;
+                }
+            });
+        };
+        new ChatTurn(workspace, port, model(), System.getProperty("chat.live.effort", "medium"), List.of(), question,
+                null, null, events, Runnable::run)
+                .budget(() -> com.aresstack.spaceharvester.app.runtime.ModelBudget.chat(context, null, null))
+                .knowledgeByTools(null).attachments(new AttachmentChatTools(attached, null)).start();
+        assertThat(events.done.await(30, TimeUnit.MINUTES)).isTrue();
+        System.out.println("[live] Dokument " + text.length() + " Zeichen\n[live] Runden:\n    " + String.join(
+                "\n    ", rounds) + "\n[live] Antwort: " + events.completed + "\n[live] Fehler: " + events.failed);
+        assertThat(events.failed).isNull();
+        assertThat(events.completed).containsIgnoringCase("Nachtschicht");
+    }
+
     private static String mail(String subject, String body) {
         return "From: Service Desk <servicedesk@beispiel.invalid>\r\nTo: Erika Muster <erika@beispiel.invalid>\r\n"
                 + "Subject: " + subject + "\r\nDate: Mon, 30 Nov 2026 10:00:00 +0100\r\nMIME-Version: 1.0\r\n"

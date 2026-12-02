@@ -1,4 +1,4 @@
-# upstream https://github.com/aresstack/enterprise-ai-client.git eae50fd61323c890cbb65671ec06981c4feaf1f1
+# upstream https://github.com/aresstack/enterprise-ai-client.git b1121e21a74c2371761802dd3d873a9199f65e98
 51b332c97f18977459a53e680970e822e6ea8cfbb12b5fd63ea88ad65eb9c2d4  LICENSE
 09426dae09fca081ecbd3ce1d43ae3f1697bdffd6b615599c3e294aebac58b94  src/main/java/com/aresstack/enterpriseai/adyton/SecretEntry.java
 56bd1f03e6f1c152ec55b70cac06a5cf77164dd32772445fcc938a00692bb865  src/main/java/com/aresstack/enterpriseai/adyton/SecretFunction.java
@@ -85,7 +85,7 @@ b428f2abd39031590b446753de756525c095a66340ae7f50403f0c398618e172  src/main/java/
 780a73e785ab88777c200f31d0bb82b46157facc8aadd497c8683caf74a334bb  src/main/java/com/aresstack/enterpriseai/chat/openai/OpenAiCompatibleChatAdapter.java
 0fc2756b8826b3a51c20dc5a19943db52b756867898aff5c1531d1b57d08cc7f  src/main/java/com/aresstack/enterpriseai/chat/openai/OpenAiCompatibleChatConfig.java
 b27874f51c5312e446460ea7f30d42be6158902e1aee3c5b92d9d56fd1d09c12  src/main/java/com/aresstack/enterpriseai/chat/openai/OpenAiErrors.java
-1a9b3e54588b89bc8ad13f4d61726555b307865dd187c9c426d9c9924b6283cd  src/main/java/com/aresstack/enterpriseai/chat/openai/OpenAiRequestWriter.java
+ac7e211af711a2cae45f386395f82355e743fd94c71801454eb702a4af46937f  src/main/java/com/aresstack/enterpriseai/chat/openai/OpenAiRequestWriter.java
 39276381d935f6e04b71a540766624e2a89d0c2810ac9318abd6787f2ee216d4  src/main/java/com/aresstack/enterpriseai/chat/openai/OpenAiResponseParser.java
 1b5bc702fa0142d87536bac7b6fdebe5cbdbcdb843da74ea0a49a6a0b89989c4  src/main/java/com/aresstack/enterpriseai/chat/openai/RouteConnections.java
 55910417ea9ecb8c5c70e904bbde6eff56ee012f15564290ecef3d328caee4eb  src/main/java/com/aresstack/enterpriseai/chat/openai/package-info.java
@@ -526,7 +526,7 @@ b63088e6810c4fa772ef7c7b36e24985b3c516c705069f81f1b465ec9a6e652d  src/test/java/
 4d2c2d93333ccf2959d1a5c988a306c2eb7a27ca704b2c1275505273b1ffcc5a  src/test/java/com/aresstack/enterpriseai/astu/security/SecretRefTest.java
 bead79c6c4f6fbb2cbd1689515b179e1b5fffdc64e2d1909a72abfbe7b2e3438  src/test/java/com/aresstack/enterpriseai/chat/openai/FakeOpenAiServer.java
 35c12fcb9bb897a4bc4043eac48835037b6bbdde3e8e11d77dc5c28680671f11  src/test/java/com/aresstack/enterpriseai/chat/openai/OpenAiCompatibleChatAdapterTest.java
-0d3d6f580465b44670ce134179b7bec4520b69f6f7459998e576f421ff6f72ae  src/test/java/com/aresstack/enterpriseai/chat/openai/OpenAiRequestWriterTest.java
+d086ca5cdc66b2847fbb5ecb4975adc60590a7089c5427d3f3cd2ba8d82c9176  src/test/java/com/aresstack/enterpriseai/chat/openai/OpenAiRequestWriterTest.java
 4c88276631d773669a81c45c5ed4d4683acad89105f04066f32b75aaaa0ae336  src/test/java/com/aresstack/enterpriseai/chat/openai/OpenAiResponseParserTest.java
 5518bd9174bc3c441338e47f1df3f5857fcbb5cef2658695e21ccf5d0415a474  src/test/java/com/aresstack/enterpriseai/chat/openai/RecordingStreamListener.java
 69a0c761d957bef3a2d7b26d8313bf579acb36cf4a8fb05914826f7b1942a82f  src/test/java/com/aresstack/enterpriseai/embedding/api/DeterministicEmbeddingPortContractTest.java
