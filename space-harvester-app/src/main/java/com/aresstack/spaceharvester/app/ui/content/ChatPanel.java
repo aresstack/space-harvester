@@ -384,6 +384,11 @@ public final class ChatPanel extends JPanel {
     private final JPanel chips = new JPanel(new com.aresstack.spaceharvester.app.ui.controls.PillRowLayout(4, 2));
     private final List<Path> attachments = new ArrayList<>();
     /**
+     * Vorgemerkte Verweise auf Knoten des Quellenbaums (Angelo 02.12.2026: aus dem Baum in den Chat gezogen), je eine
+     * Pille mit Kettenglied wie ein Dateianhang; sie gehen mit der nächsten Frage hinaus.
+     */
+    private final List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> references = new ArrayList<>();
+    /**
      * Vorgemerkte Zitate (Angelo 27.11.2026, wie bei ChatGPT): markierte Ausschnitte aus Antworten, der Seitenansicht
      * oder einem Viewer, je ein Chip mit Anführungszeichen und ✕; sie gehen mit der nächsten Frage hinaus.
      */
@@ -798,8 +803,13 @@ public final class ChatPanel extends JPanel {
         retryButton.setVisible(false);
         attach.addActionListener(e -> chooseAttachments());
         // Dateien aus dem Explorer hineinziehen oder Bilder per Strg+V einfügen: derselbe Weg wie die Büroklammer.
-        com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach), editor,
-                this);
+        // Knoten aus dem Quellenbaum hineinziehen (Angelo 02.12.2026): derselbe Empfang, als Verweis statt als Datei.
+        com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach),
+                REFERENCES, dropped -> {
+                    if (dropped instanceof References list) {
+                        list.references().forEach(this::reference);
+                    }
+                }, editor, this);
         send.addActionListener(e -> send());
         // Enger Abstand: bei 320 px Leistenbreite müssen beide Symbole neben „Senden“ passen.
         JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
@@ -1607,7 +1617,7 @@ public final class ChatPanel extends JPanel {
      */
     private void showQuickActions() {
         quickActions.forEach(chips::remove);
-        quickActionsShown = !quickActions.isEmpty() && attachments.isEmpty();
+        quickActionsShown = !quickActions.isEmpty() && attachments.isEmpty() && references.isEmpty();
         if (quickActionsShown) {
             int at = chips.getComponentZOrder(pagePill) + 1;
             for (JComponent action : quickActions) {
@@ -2712,6 +2722,56 @@ public final class ChatPanel extends JPanel {
         showQuickActions();
     }
 
+    /** Format der aus dem Quellenbaum gezogenen Knoten als Verweise für den Chat (nur innerhalb der App). */
+    public static final java.awt.datatransfer.DataFlavor REFERENCES =
+            new java.awt.datatransfer.DataFlavor(References.class, "Verweise auf Wissensquellen");
+
+    /** Die gezogenen Knoten als Verweise, in Baumreihenfolge. */
+    public record References(List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> references) {
+
+        public References {
+            references = List.copyOf(references);
+        }
+    }
+
+    static final String REFERENCE = "Verweis auf Wissensquelle";
+
+    /**
+     * Merkt einen Knoten des Quellenbaums als Verweis vor (Angelo 02.12.2026): dieselbe Pille wie ein Dateianhang,
+     * gekürzt mit „…“, aber mit Kettenglied statt Büroklammer, weil es ein Link auf eine interne Wissensquelle ist und
+     * keine Datei. Derselbe Knoten nur einmal.
+     */
+    void reference(com.aresstack.spaceharvester.app.chat.ChatRecord.Reference reference) {
+        if (reference == null || references.contains(reference)) {
+            return;
+        }
+        references.add(reference);
+        com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
+                new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.referenceChip",
+                        new com.aresstack.spaceharvester.app.ui.controls.LinkIcon(),
+                        reference.title(), REFERENCE + ": "
+                        + com.aresstack.spaceharvester.app.chat.ChatTurn.referenceLabel(reference),
+                        "Verweis entfernen");
+        mountChip(chip, chip.removeButton(), () -> references.remove(reference));
+        showQuickActions();
+        editor.requestFocusInWindow();
+    }
+
+    /** Die vorgemerkten Verweise. */
+    List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> references() {
+        return List.copyOf(references);
+    }
+
+    /** Alle Verweise des Chats in der Reihenfolge der Fragen, ohne Doppelte. */
+    static List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> chatReferences(ChatRecord chat) {
+        java.util.LinkedHashSet<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> all =
+                new java.util.LinkedHashSet<>();
+        for (ChatRecord.Message message : chat.messages()) {
+            all.addAll(message.references());
+        }
+        return List.copyOf(all);
+    }
+
     /**
      * Fragt von außen (Diagramm-Ansicht: „im Chat erklären lassen“) wie über die Eingabe: der Ausschnitt als Zitat,
      * die Frage gesendet mit den Werkzeugen des Bereichs. Läuft gerade eine Antwort oder steht schon Text in der
@@ -3118,13 +3178,16 @@ public final class ChatPanel extends JPanel {
         List<Path> attached = List.copyOf(attachments);
         question = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks(question, attached,
                 chatAttachments(chat));
+        // Verweise aus dem Baum ebenso nur mit Titel und Kennung (Angelo 02.12.2026).
+        List<ChatRecord.Reference> referenced = List.copyOf(references);
+        question = com.aresstack.spaceharvester.app.chat.ChatTurn.withReferenceMarks(question, referenced);
         java.util.function.Function<Path, String> imageReader = imageReader(runtime, question);
         // Nur die Seite statt der Auswahl samt Unterseiten ist ein eigener Bereich.
         String scopeKey = custom != null ? custom.scopeKey() : scopeKey(node, scope != resolved);
         addAreaMark(lastQuestion(chat), area, scopeKey);
         long now = System.currentTimeMillis();
         ChatRecord.Message askedNow = ChatRecord.Message.user(question, now, area, scopeKey,
-                attached.stream().map(Path::toString).toList());
+                attached.stream().map(Path::toString).toList(), referenced);
         addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du", askedNow);
         bottom.jump(); // die eigene Frage steht unten, die Antwort darunter rollt wieder mit
         if (home == null) {
@@ -3136,6 +3199,7 @@ public final class ChatPanel extends JPanel {
         showChatName();
         editor.setText("");
         attachments.clear();
+        references.clear();
         hideQuoteOverlay();
         earlyImages.clear();
         chips.removeAll();
@@ -3226,6 +3290,8 @@ public final class ChatPanel extends JPanel {
             // Die Wurzeln der Auswahl wie im Baum: Was der Katalog davon nicht kennt (etwa ein SharePoint-Ordner),
             // erschließen die Werkzeuge über die Navigation (Angelo 26.11.2026).
             turn.area(chatRoots(runtime, open));
+            // Verweise aus dem Baum (Angelo 02.12.2026) gehören samt Unterseiten dazu, für den ganzen Chat.
+            turn.references(chatReferences(target));
             // ADR 0034 §5: Ein Favoriten-Ordner nennt seine Unterordner und Favoriten in seiten_auflisten.
             if (open instanceof Selection.Collection collection) {
                 turn.collection(collectionNodes(context.favorites(), collection));

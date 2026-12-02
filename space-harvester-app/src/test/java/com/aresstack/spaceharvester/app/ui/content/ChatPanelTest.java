@@ -1091,6 +1091,54 @@ class ChatPanelTest {
         assertThat(after).containsExactly(0);
     }
 
+    /**
+     * Angelo 02.12.2026: Knoten aus dem Quellenbaum in den Chat ziehen. Derselbe Empfang wie für Dateien nimmt die
+     * Verweise an (vor dem Text, den der Baum zusätzlich liefert); sie erscheinen als Anhang-Pille mit eigenem Namen,
+     * derselbe Knoten nur einmal, ✕ entfernt.
+     */
+    @Test
+    void treeNodesDropInAsReferencePills() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        ChatRecord.Reference page = new ChatRecord.Reference("Betriebshandbuch", "wiki", "OPS", "42");
+        ChatRecord.Reference space = new ChatRecord.Reference("Operations", "wiki", "OPS", null);
+        java.awt.datatransfer.Transferable dragged = new java.awt.datatransfer.Transferable() {
+            @Override
+            public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                return new java.awt.datatransfer.DataFlavor[]{ChatPanel.REFERENCES,
+                        java.awt.datatransfer.DataFlavor.stringFlavor};
+            }
+
+            @Override
+            public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+                return List.of(getTransferDataFlavors()).contains(flavor);
+            }
+
+            @Override
+            public Object getTransferData(java.awt.datatransfer.DataFlavor flavor) {
+                return ChatPanel.REFERENCES.equals(flavor) ? new ChatPanel.References(List.of(page, space))
+                        : "Betriebshandbuch\nOperations";
+            }
+        };
+        List<Object> seen = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            javax.swing.TransferHandler.TransferSupport drop = new javax.swing.TransferHandler.TransferSupport(panel,
+                    dragged);
+            seen.add(panel.getTransferHandler().canImport(drop));
+            seen.add(panel.getTransferHandler().importData(drop));
+            panel.reference(page); // derselbe Knoten nur einmal
+            seen.add(panel.references());
+            List<java.awt.Component> found = new ArrayList<>();
+            collectNamed(panel, "chat.referenceChip", found);
+            seen.add(found.size());
+            ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) found.get(0)).removeButton().doClick();
+            seen.add(panel.references());
+        });
+        assertThat(seen).containsExactly(true, true, List.of(page, space), 2, List.of(space));
+    }
+
     private static void collectNamed(java.awt.Container root, String name, List<java.awt.Component> into) {
         for (java.awt.Component child : root.getComponents()) {
             if (name.equals(child.getName())) {

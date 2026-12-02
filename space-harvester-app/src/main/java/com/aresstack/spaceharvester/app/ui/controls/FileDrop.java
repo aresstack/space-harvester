@@ -32,10 +32,15 @@ public final class FileDrop extends TransferHandler {
 
     private final TransferHandler text;
     private final Consumer<List<Path>> onFiles;
+    /** Ein weiteres Format aus der App selbst (etwa Knoten des Quellenbaums), oder {@code null}. */
+    private final DataFlavor other;
+    private final Consumer<Object> onOther;
 
-    private FileDrop(TransferHandler text, Consumer<List<Path>> onFiles) {
+    private FileDrop(TransferHandler text, Consumer<List<Path>> onFiles, DataFlavor other, Consumer<Object> onOther) {
         this.text = text;
         this.onFiles = Objects.requireNonNull(onFiles, "onFiles");
+        this.other = other;
+        this.onOther = onOther;
     }
 
     /**
@@ -43,11 +48,28 @@ public final class FileDrop extends TransferHandler {
      * Komponenten bekommen nur den Datei-Empfang.
      */
     public static void install(Consumer<List<Path>> onFiles, JComponent... components) {
+        install(onFiles, null, null, components);
+    }
+
+    /**
+     * Wie oben, dazu ein weiteres Format aus der App (etwa Knoten aus dem Quellenbaum, Angelo 02.12.2026): Trägt eine
+     * Übergabe {@code other}, geht ihr Inhalt an {@code onOther}, vor Dateien und vor Text (der Baum liefert zusätzlich
+     * die Titel als Text, die dann nicht in der Eingabe landen sollen).
+     */
+    public static void install(Consumer<List<Path>> onFiles, DataFlavor other, Consumer<Object> onOther,
+                               JComponent... components) {
+        if (other != null) {
+            Objects.requireNonNull(onOther, "onOther");
+        }
         for (JComponent component : components) {
             if (component != null) {
-                component.setTransferHandler(new FileDrop(component.getTransferHandler(), onFiles));
+                component.setTransferHandler(new FileDrop(component.getTransferHandler(), onFiles, other, onOther));
             }
         }
+    }
+
+    private boolean carriesOther(TransferSupport support) {
+        return other != null && support.isDataFlavorSupported(other);
     }
 
     /**
@@ -69,7 +91,7 @@ public final class FileDrop extends TransferHandler {
 
     @Override
     public boolean canImport(TransferSupport support) {
-        if (carriesFiles(support.getDataFlavors())) {
+        if (carriesOther(support) || carriesFiles(support.getDataFlavors())) {
             if (support.isDrop() && (support.getSourceDropActions() & COPY) != 0) {
                 support.setDropAction(COPY);
             }
@@ -80,6 +102,14 @@ public final class FileDrop extends TransferHandler {
 
     @Override
     public boolean importData(TransferSupport support) {
+        if (carriesOther(support)) {
+            try {
+                onOther.accept(support.getTransferable().getTransferData(other));
+                return true;
+            } catch (UnsupportedFlavorException | IOException | RuntimeException unreadable) {
+                return false;
+            }
+        }
         if (!carriesFiles(support.getDataFlavors())) {
             return text != null && text.importData(support);
         }
