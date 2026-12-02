@@ -194,6 +194,11 @@ public final class ChatPanel extends JPanel {
             + "mit; aus liest der Assistent sie nur bei Bedarf per Werkzeug";
     static final String PAGE_CHIP_TIP = "Geht vollständig mit; eine zu große Seite nur als Bezug, den die KI ganz "
             + "liest (Regler: aus)";
+    /** Tooltip der Seiten-Pille, solange die Suche vorne ist (Angelo 02.12.2026). */
+    static final String SEARCH_CHIP_TIP = "Die Trefferliste dieser Suche geht mit, die Seiten nur als Bezug, den die KI "
+            + "bei Bedarf ganz liest (Regler: aus)";
+    /** Beschriftung der Seiten-Pille, solange die Suche vorne ist: davor steht der gesuchte Text. */
+    static final String SEARCH_CHIP_PREFIX = "Suche: ";
     static final String WEB_LABEL = "Websuche";
     static final String WEB = "Websuche für diesen Chat einschalten: Der Assistent sucht mit einem eigenen Browser im "
             + "Web und im Intranet";
@@ -1342,6 +1347,35 @@ public final class ChatPanel extends JPanel {
     /** Ob die Suche vorne ist (Hauptfenster beim Wechsel der Ansicht). */
     public void searchFront(boolean front) {
         searchFront = front;
+        showPageChip();
+    }
+
+    /** Liefert die Trefferliste der gezeigten Suche ({@code SearchView.chatHits}); {@code null} ohne. */
+    private java.util.function.Supplier<com.aresstack.spaceharvester.app.chat.SearchHits> searchHits = () -> null;
+
+    /**
+     * Die Trefferliste der Suche (Angelo 02.12.2026): Ist die Suche vorne und der Regler der Seiten-Pille an, geht ihre
+     * Trefferliste mit der Frage hinaus, wie sonst die offene Seite. {@link #searchShown} meldet Änderungen.
+     */
+    public void searchHits(java.util.function.Supplier<com.aresstack.spaceharvester.app.chat.SearchHits> source) {
+        searchHits = java.util.Objects.requireNonNull(source, "source");
+        showPageChip();
+    }
+
+    /** Die gezeigte Suche oder ihre Treffer haben sich geändert: Die Pille zeigt den neuen Stand. */
+    public void searchShown() {
+        if (searchFront) {
+            showPageChip();
+        }
+    }
+
+    /** Die Trefferliste, die gerade mitginge: nur, solange die Suche vorne ist und eine Seitensuche zeigt. */
+    com.aresstack.spaceharvester.app.chat.SearchHits openSearch() {
+        if (!searchFront || toolScope != null) {
+            return null;
+        }
+        com.aresstack.spaceharvester.app.chat.SearchHits hits = searchHits.get();
+        return hits == null || hits.query().isBlank() ? null : hits;
     }
 
     /** Ob die Leseansicht vorne ist (Hauptfenster beim Wechsel der Ansicht). */
@@ -1996,8 +2030,16 @@ public final class ChatPanel extends JPanel {
 
     /** Stellt die Seiten-Pille auf Regler und offene Seite: an mit Titel, aus oder ohne Seite nur der Regler. */
     private void showPageChip() {
-        String page = openPage();
-        pagePill.show(pageOn, page == null ? null : ellipsize(page, PAGE_CHIP_CHARS), page);
+        com.aresstack.spaceharvester.app.chat.SearchHits hits = openSearch();
+        if (hits != null) {
+            // Angelo 02.12.2026: Ist die Suche vorne, steht ihre Trefferliste in der Pille statt einer Seite.
+            String title = SEARCH_CHIP_PREFIX + hits.query();
+            pagePill.show(pageOn, ellipsize(title, PAGE_CHIP_CHARS), title + " (" + hits.entries().size()
+                    + " Treffer)", SEARCH_CHIP_TIP);
+        } else {
+            String page = openPage();
+            pagePill.show(pageOn, page == null ? null : ellipsize(page, PAGE_CHIP_CHARS), page);
+        }
         showChips();
     }
 
@@ -3281,9 +3323,13 @@ public final class ChatPanel extends JPanel {
             // ADR 0033: Was offen ist, sieht das Modell; den Rest des Bereichs holt es sich per Werkzeug. Ohne Bereich
             // (Regler der Seiten-Pille aus) ist auch nichts offen: reiner Chat.
             Selection open = scope == null && !pageOn ? null : selection;
-            turn.knowledgeByTools(open == null || open.pageId() == null ? null
+            // Angelo 02.12.2026: Ist die Suche vorne und der Regler an, geht ihre Trefferliste mit statt einer Seite;
+            // was der Benutzer sieht, ist die Suche, nicht die links gewählte Seite.
+            com.aresstack.spaceharvester.app.chat.SearchHits hits = pageOn ? openSearch() : null;
+            turn.knowledgeByTools(hits != null || open == null || open.pageId() == null ? null
                     : new com.aresstack.spaceharvester.application.snapshot.PageKey(open.sourceId(),
                             open.pageId()));
+            turn.searchHits(hits);
             turn.releasing(releases(runtime, open));
             // Schalter „Aktuelle Seite mitsenden“: aus bleibt die Seite Bereich, geht aber nicht im Volltext mit.
             turn.sendingOpenPage(pageOn);

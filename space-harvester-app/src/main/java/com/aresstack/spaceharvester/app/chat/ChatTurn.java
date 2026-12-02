@@ -417,6 +417,20 @@ public final class ChatTurn {
         return this;
     }
 
+    /** Die Trefferliste der Suche, die vorne ist ({@link #searchHits}); {@code null} ohne. */
+    private SearchHits searchHits;
+
+    /**
+     * Die Trefferliste der Suche, die der Benutzer vor sich hat (Angelo 02.12.2026, Seiten-Pille an und Suche vorne):
+     * Sie steht als Liste von Bezügen in der Systemnachricht, und ihre Seiten darf das Modell lesen, auch außerhalb des
+     * Bereichs (was ich sehe, sieht der Bot). Seiten gehen nie gekürzt mit: hier gar kein Text, vollständig nur über
+     * {@value ChatTools#READ}.
+     */
+    public ChatTurn searchHits(SearchHits hits) {
+        this.searchHits = hits == null || hits.entries().isEmpty() ? null : hits;
+        return this;
+    }
+
     /** Ob die offene Seite im Volltext mitgeht (Vorgabe an). */
     public ChatTurn sendingOpenPage(boolean send) {
         this.sendOpenPage = send;
@@ -953,7 +967,13 @@ public final class ChatTurn {
     private void runWithTools() {
         // Was ich sehe, sieht der Bot (Angelo 23.11.2026): Die offene Seite gehört immer dazu, auch wenn die Auflösung
         // des Bereichs sie nicht kennt (etwa ein Ticket aus der Suche, das im Bestandsbaum fehlt).
-        Set<PageKey> granted = openPage == null ? Set.of() : Set.of(openPage);
+        Set<PageKey> granted = new java.util.LinkedHashSet<>();
+        if (openPage != null) {
+            granted.add(openPage);
+        }
+        if (searchHits != null) {
+            granted.addAll(searchHits.keys());
+        }
         ChatTools running = new ChatTools(workspace, scope, granted, new ChatTools.Sources() {
             @Override
             public int cite(ChatKnowledge.Excerpt excerpt, PageKey key) {
@@ -982,6 +1002,8 @@ public final class ChatTurn {
         if (termLookup != null) {
             running.termLookup(termLookup);
         }
+        // Mit der Trefferliste der Suche liest das Modell ihre Seiten, auch ohne gewählten Bereich.
+        running.hitList(searchHits != null);
         if (pageModels != null) {
             running.pageModels(pageModels);
         }
@@ -1062,8 +1084,20 @@ public final class ChatTurn {
                         !toolset.definitions().isEmpty(), open, shown, total, openRef)
                 : ChatKnowledge.toolSystemMessage(area, open, shown, total, openRef, appSources != null,
                         webSearch != null);
+        system = withSearchHits(system);
         List<AiChat.Message> messages = conversation(withWebSearchRules(system), question);
         round(messages, 0);
+    }
+
+    /** Hängt die Trefferliste der Suche an, so viele Treffer, wie neben Verlauf und Frage in die Anfrage passen. */
+    private String withSearchHits(String system) {
+        if (searchHits == null) {
+            return system;
+        }
+        int room = ChatRoom.left(budget(), conversation(withWebSearchRules(system), question), toolset.definitions(),
+                1);
+        String block = searchHits.format(room);
+        return block == null ? system : system + block;
     }
 
     /**
