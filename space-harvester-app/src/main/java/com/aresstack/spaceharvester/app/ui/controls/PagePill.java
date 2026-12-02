@@ -68,13 +68,18 @@ public final class PagePill extends JPanel {
      * Regler. {@code label} ist die gekürzte Beschriftung, {@code title} der ganze Titel für den Tooltip.
      */
     public void show(boolean on, String label, String title) {
+        show(on, label, title, onTip);
+    }
+
+    /** Wie oben mit eigenem Tooltip für „an“, etwa für die Trefferliste der Suche statt einer Seite. */
+    public void show(boolean on, String label, String title, String shownOnTip) {
         this.label = label;
         this.title = title;
         slider.setSelected(on);
         boolean full = on && label != null && !label.isBlank();
         text.setText(full ? label : null);
         text.setVisible(full);
-        String tip = on ? (full ? title + " · " + onTip : onTip) : offTip;
+        String tip = on ? (full ? title + " · " + shownOnTip : shownOnTip) : offTip;
         setToolTipText(tip);
         text.setToolTipText(tip);
         slider.setToolTipText(tip);
