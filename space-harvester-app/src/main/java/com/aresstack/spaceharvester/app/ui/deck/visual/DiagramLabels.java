@@ -208,6 +208,12 @@ public final class DiagramLabels implements BlockLabelSummarizer {
                 }
             }
             try {
+                if (failed > 0 && !enabled()) {
+                    // Während des Wartens auf das Tor abgeschaltet: keine weitere Anfrage.
+                    oneAtATime = false;
+                    tellRetry(null);
+                    return null;
+                }
                 attempt = attempt(current, prompt);
             } finally {
                 if (serial) {
@@ -242,6 +248,11 @@ public final class DiagramLabels implements BlockLabelSummarizer {
                 oneAtATime = false;
                 tellRetry(null);
                 return null;
+            }
+            // Geänderte Einstellungen (anderer Dienst, korrigierte Adresse) gelten auch für die Wiederholung.
+            Target fresh = target.get();
+            if (fresh != null && fresh.chat() != null && fresh.model() != null) {
+                current = fresh;
             }
         }
     }
