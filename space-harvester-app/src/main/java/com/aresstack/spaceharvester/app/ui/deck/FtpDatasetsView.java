@@ -117,6 +117,44 @@ final class FtpDatasetsView extends JPanel {
     private static final String TREE = "tree";
     private static final String NAVIGATION = "navigation";
     private final FtpNavigationTree navigation = new FtpNavigationTree(target -> navigate(target, true));
+    /** Gemerkte HLQs je Server (eingegeben oder per Muster gefunden), unter {@link #HLQS_KEY} + Host:Port. */
+    static final String HLQS_KEY = "deck.ftp.hlqs.";
+    /** Angeheftete HLQs je Server (Angelo 02.12.2026): stehen alphabetisch vor den übrigen. */
+    static final String PINNED_HLQS_KEY = "deck.ftp.hlqs-pinned.";
+    /** Umschalter „Nur angeheftete HLQs“, gemerkt über Neustarts. */
+    static final String ONLY_PINNED_KEY = "deck.ftp.hlqs-only-pinned";
+    private final IconButton onlyPinnedButton = new IconButton(ComposerIcons.pin(),
+            "Nur angeheftete HLQs zeigen (die übrigen ausblenden)");
+    private boolean onlyPinned = AppState.shared().getBoolean(ONLY_PINNED_KEY, false);
+    /** Stecknadel ganz rechts an jedem HLQ (Spalte des gemeinsamen Baums): angeheftete stehen oben. */
+    private final com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars pins =
+            new com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars() {
+                @Override
+                public boolean starrable(Object node) {
+                    return hlqNode(node) != null;
+                }
+
+                @Override
+                public boolean favorite(Object node) {
+                    String hlq = hlqNode(node);
+                    return hlq != null && pinnedHlqs().contains(hlq);
+                }
+
+                @Override
+                public void toggle(Object node) {
+                    String hlq = hlqNode(node);
+                    if (hlq != null) {
+                        pinHlq(hlq, !pinnedHlqs().contains(hlq));
+                    }
+                }
+
+                @Override
+                public String tip(Object node) {
+                    return favorite(node) ? "Angeheftet. Lösen: steht wieder alphabetisch bei den übrigen HLQs"
+                            : "Anheften: steht oben in der Liste und bleibt bei „Nur angeheftete HLQs“ sichtbar";
+                }
+            };
+
     private boolean navigatingTree;
     private long navigationTicket;
     /** Zurück/Vor/Sprung im Verlauf: stellt den Verlauf von vor dem Sprung wieder her, falls das Laden scheitert. */
@@ -348,12 +386,30 @@ final class FtpDatasetsView extends JPanel {
         listArea.add(Comic.scroll(navigation), NAVIGATION);
         navigation.addTreeSelectionListener(e -> enableActions());
         // Ein Klick öffnet (Ordner und Datasets als Liste, Members im Editor), der Doppelklick klappt.
-        navigation.onActivate(selection -> open(navigation.selectedEntry()));
+        navigation.onActivate(selection -> {
+            if (selection.getLastPathComponent() == navigation.serverNode()) {
+                navigation.toggle(selection);
+            } else {
+                open(navigation.selectedEntry());
+            }
+        });
+        onlyPinnedButton.setVisible(false);
+        onlyPinnedButton.marked(onlyPinned);
+        onlyPinnedButton.addActionListener(e -> {
+            onlyPinned = !onlyPinned;
+            AppState.shared().put(ONLY_PINNED_KEY, onlyPinned);
+            onlyPinnedButton.marked(onlyPinned);
+            showHlqs();
+        });
         navigation.onPopup(event -> {
-            if (navigation.selectRowAt(event) != null) {
+            javax.swing.tree.TreePath row = navigation.selectRowAt(event);
+            if (row != null && row.getLastPathComponent() == navigation.serverNode()) {
+                serverMenu().show(navigation, event.getX(), event.getY());
+            } else if (row != null) {
                 contextMenu().show(navigation, event.getX(), event.getY());
             }
         });
+        bind(navigation, "ESCAPE", "ftp-cancel-hlq-scan", this::cancelHlqScan);
         bind(navigation, "DELETE", "ftp-delete-tree", this::delete);
         bind(navigation, "ctrl A", "ftp-select-tree", navigation::selectCurrentChildren);
         JPanel messagePanel = new JPanel(new BorderLayout());
@@ -370,7 +426,7 @@ final class FtpDatasetsView extends JPanel {
         sideBar = new EditorSideBar(new EditorSideBar.Home(SIDE_DATASETS, FilesIcons.folder(), "Datasets",
                 new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_DATASETS, filter),
                 listBusy, com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll, expandAll,
-                        sortButton, detailsButton, groupButton)),
+                        sortButton, detailsButton, groupButton, onlyPinnedButton)),
                 true, List.of(),
                 // Angelo 28.11.2026: überall eine Favoriten-Perle; hier die mit dem Stern gemerkten Pfade des Servers.
                 List.of(new EditorSideBar.Extra(SIDE_FAVORITES, Glyph.STAR,
@@ -431,7 +487,270 @@ final class FtpDatasetsView extends JPanel {
     /** Erstes Zeigen nach dem Verbinden: der HLQ des Benutzers. */
     void start() {
         FtpSession session = owner.session();
+        if (session.mvs()) {
+            serverRoot();
+        }
         owner.run(session.files(files -> files.home()), "Startpfad nicht ermittelt", home -> navigate(home, false));
+    }
+
+    /**
+     * MVS: der Server als Wurzel des Baums, darunter die gemerkten HLQs (Angelo 02.12.2026). Die HLQs selbst lassen
+     * sich nicht abfragen (zu viele); der Nutzer gibt einen HLQ oder ein Muster wie {@code A*} in der Adresszeile ein.
+     */
+    private void serverRoot() {
+        navigation.server(serverKey());
+        if (navigation.stars() == null) {
+            navigation.stars(pins);
+        }
+        onlyPinnedButton.setVisible(true);
+        path.setPlaceholder("HLQ, Muster wie A* oder Dataset, etwa 'HLQ.JCL'");
+        showHlqs();
+        if (current.isEmpty() && !knownHlqs().isEmpty()) {
+            listCards.show(listArea, NAVIGATION);
+        }
+    }
+
+    /** Host und Port des Servers: Beschriftung der Wurzel und Schlüssel der gemerkten HLQs. */
+    private String serverKey() {
+        var profile = owner.session().profile();
+        return profile.host() + ":" + profile.port();
+    }
+
+    /** Die gemerkten HLQs dieses Servers, sortiert. */
+    List<String> knownHlqs() {
+        String saved = AppState.shared().get(HLQS_KEY + serverKey());
+        return saved == null || saved.isBlank() ? List.of()
+                : saved.lines().map(String::strip).filter(line -> !line.isEmpty()).sorted().toList();
+    }
+
+    /** Merkt HLQs dazu (groß geschrieben, ohne Doppelte). */
+    void rememberHlqs(java.util.Collection<String> hlqs) {
+        java.util.TreeSet<String> all = new java.util.TreeSet<>(knownHlqs());
+        int before = all.size();
+        hlqs.stream().map(hlq -> hlq.strip().toUpperCase(Locale.ROOT)).filter(FtpDatasetsView::plainHlq)
+                .forEach(all::add);
+        if (all.size() != before) {
+            AppState.shared().put(HLQS_KEY + serverKey(), String.join("\n", all));
+        }
+    }
+
+    /** Ein HLQ ohne Platzhalter, Punkt oder Klammer. */
+    private static boolean plainHlq(String text) {
+        return !text.isEmpty() && !wildcard(text) && !text.contains(".") && !text.contains("(")
+                && !text.contains("'");
+    }
+
+    /** Ob eine Eingabe Platzhalter enthält ({@code *} oder {@code %} wie auf z/OS). */
+    private static boolean wildcard(String text) {
+        return text.contains("*") || text.contains("%");
+    }
+
+    /** Der HLQ eines MVS-Pfads, leer bei Mustern. */
+    private static String hlqOf(String mvsPath) {
+        String unquoted = MvsPath.unquote(mvsPath).strip();
+        int dot = unquoted.indexOf('.');
+        int paren = unquoted.indexOf('(');
+        int end = dot < 0 ? paren : paren < 0 ? dot : Math.min(dot, paren);
+        String hlq = (end < 0 ? unquoted : unquoted.substring(0, end)).toUpperCase(Locale.ROOT);
+        return plainHlq(hlq) ? hlq : "";
+    }
+
+    /**
+     * Die HLQs unter dem Server (Angelo 02.12.2026): erst die angehefteten alphabetisch, dann die übrigen alphabetisch;
+     * „Nur angeheftete HLQs“ blendet die übrigen aus. Der Filter über dem Baum wirkt wie bei den Bibliotheken in NDV;
+     * der HLQ des gezeigten Ordners bleibt stehen, solange dort etwas zum Filter passt.
+     */
+    private void showHlqs() {
+        if (!owner.session().mvs() || navigation.serverNode() == null) {
+            return;
+        }
+        String open = hlqOf(current);
+        java.util.Set<String> pinned = pinnedHlqs();
+        java.util.TreeSet<String> all = new java.util.TreeSet<>(knownHlqs());
+        all.addAll(pinned);
+        List<String> ordered = new ArrayList<>(all.stream().filter(pinned::contains).toList());
+        all.stream().filter(hlq -> !pinned.contains(hlq) && (!onlyPinned || hlq.equals(open))).forEach(ordered::add);
+        List<RemoteEntry> candidates = new ArrayList<>();
+        for (String hlq : ordered) {
+            candidates.add(RemoteEntry.directory(hlq, MvsPath.absolute(hlq)));
+        }
+        java.util.Set<String> passing = new java.util.HashSet<>();
+        EntryList.filtered(candidates, filter.getText(), true).entries().forEach(entry -> passing.add(entry.name()));
+        boolean openShown = !open.isEmpty() && !model.shown.isEmpty();
+        navigation.hlqs(candidates.stream().map(RemoteEntry::name)
+                .filter(hlq -> passing.contains(hlq) || openShown && hlq.equals(open)).toList());
+    }
+
+    /** Die angehefteten HLQs dieses Servers. */
+    java.util.Set<String> pinnedHlqs() {
+        String saved = AppState.shared().get(PINNED_HLQS_KEY + serverKey());
+        return saved == null || saved.isBlank() ? java.util.Set.of()
+                : saved.lines().map(String::strip).filter(line -> !line.isEmpty())
+                        .collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
+    }
+
+    /** Heftet einen HLQ an oder löst ihn. */
+    void pinHlq(String hlq, boolean pin) {
+        java.util.TreeSet<String> pinned = new java.util.TreeSet<>(pinnedHlqs());
+        if (pin ? pinned.add(hlq) : pinned.remove(hlq)) {
+            AppState.shared().put(PINNED_HLQS_KEY + serverKey(), String.join("\n", pinned));
+            showHlqs();
+        }
+    }
+
+    /** Der HLQ eines Knotens direkt unter dem Server; {@code null} sonst. */
+    private String hlqNode(Object node) {
+        return node instanceof javax.swing.tree.DefaultMutableTreeNode treeNode
+                && treeNode.getParent() != null && treeNode.getParent() == navigation.serverNode()
+                && treeNode.getUserObject() instanceof RemoteEntry entry ? entry.name() : null;
+    }
+
+    /** Ob „Nur angeheftete HLQs“ an ist. */
+    boolean onlyPinned() {
+        return onlyPinned;
+    }
+
+    /** Schaltet „Nur angeheftete HLQs“ wie der Knopf. */
+    void toggleOnlyPinned() {
+        onlyPinnedButton.doClick();
+    }
+
+    /** Die HLQs, die gerade unter dem Server stehen. */
+    List<String> shownHlqs() {
+        return navigation.shownHlqs();
+    }
+
+    /** Der Navigationsbaum (für Tests). */
+    FtpNavigationTree navigation() {
+        return navigation;
+    }
+
+    /** Der Stand der Statuszeile (für Tests). */
+    String status() {
+        return owner.statusText();
+    }
+
+    /** Anfangszeichen, mit denen ein HLQ beginnen kann (Buchstaben und die Sonderzeichen von z/OS). */
+    static final List<String> HLQ_STARTS = java.util.stream.Stream.concat(
+            java.util.stream.IntStream.rangeClosed('A', 'Z').mapToObj(c -> String.valueOf((char) c)),
+            java.util.stream.Stream.of("#", "@", "$")).toList();
+    /** Läuft „Alle HLQs ermitteln“; {@code null} = nein. */
+    private volatile java.util.concurrent.atomic.AtomicBoolean hlqScan;
+
+    /** Kontextmenü des Servers: alle HLQs ermitteln bzw. abbrechen (Angelo 02.12.2026). */
+    javax.swing.JPopupMenu serverMenu() {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        boolean running = hlqScan != null;
+        menu.add(item(knownHlqs().isEmpty() ? "Alle High-Level-Qualifier ermitteln"
+                : "Alle High-Level-Qualifier neu ermitteln", connected && !running, this::scanHlqs));
+        menu.add(item("Ermitteln abbrechen (Esc)", running, this::cancelHlqScan));
+        return menu;
+    }
+
+    /**
+     * Ermittelt alle HLQs des Servers nur auf Klick (Angelo 02.12.2026): {@code A*} bis {@code Z*}, {@code #*},
+     * {@code @*} und {@code $*} nacheinander über die eine Dateileitung der Sitzung, jeder Fund kommt sofort unter den
+     * Server und bleibt gemerkt. Esc oder das Kontextmenü bricht nach dem laufenden Muster ab.
+     */
+    void scanHlqs() {
+        if (hlqScan != null || !owner.session().mvs()) {
+            return;
+        }
+        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        hlqScan = cancelled;
+        scanHlqs(cancelled, 0, 0, new ArrayList<>());
+    }
+
+    /**
+     * Ein Schritt der Ermittlung; {@code refused} sammelt die Muster, die der Host abgelehnt hat, samt seiner Antwort,
+     * damit das Ende nicht nach Vollständigkeit aussieht, wenn es keine war.
+     */
+    private void scanHlqs(java.util.concurrent.atomic.AtomicBoolean cancelled, int index, int total,
+            List<String> refused) {
+        String refusals = refused.isEmpty() ? "" : " – vom Server abgelehnt: " + String.join("; ", refused);
+        if (cancelled.get()) {
+            hlqScan = null;
+            owner.status("HLQs ermitteln abgebrochen – " + total + " gefunden" + refusals, !refused.isEmpty());
+            return;
+        }
+        if (index >= HLQ_STARTS.size()) {
+            hlqScan = null;
+            owner.status((refused.isEmpty() ? "Alle HLQs ermittelt – " : "HLQs nur teilweise ermittelt – ") + total
+                    + (total == 1 ? " HLQ" : " HLQs") + " gefunden" + refusals, !refused.isEmpty());
+            return;
+        }
+        String pattern = HLQ_STARTS.get(index) + "*";
+        owner.status("Ermittle HLQs " + pattern + " (" + (index + 1) + "/" + HLQ_STARTS.size() + ") – " + total
+                + " gefunden … (Esc bricht ab)", false);
+        owner.session().files(files -> files.highLevelQualifiers(pattern)).whenComplete((found, error) ->
+                SwingUtilities.invokeLater(() -> {
+                    Throwable cause = error instanceof java.util.concurrent.CompletionException
+                            && error.getCause() != null ? error.getCause() : error;
+                    if (cause != null && !(cause instanceof com.aresstack.spaceharvester.deck.ftp.FtpReplyException)) {
+                        hlqScan = null;
+                        owner.status("HLQs ermitteln bei " + pattern + " abgebrochen – "
+                                + FtpWorkspace.describe(cause), true);
+                        return;
+                    }
+                    if (cause != null) {
+                        refused.add(pattern + " (" + FtpWorkspace.describe(cause) + ")");
+                    }
+                    int count = total;
+                    if (found != null && !found.isEmpty()) {
+                        rememberHlqs(found);
+                        count += found.size();
+                        showHlqs();
+                        if (current.isEmpty()) {
+                            listCards.show(listArea, NAVIGATION);
+                        }
+                    }
+                    scanHlqs(cancelled, index + 1, count, refused);
+                }));
+    }
+
+    void cancelHlqScan() {
+        java.util.concurrent.atomic.AtomicBoolean running = hlqScan;
+        if (running != null) {
+            running.set(true);
+        }
+    }
+
+    /**
+     * Sucht die HLQs zu einem Muster wie {@code A*} und merkt sie sich; ob ein bloßes {@code *} geht, entscheidet der
+     * Host. Fehler und „nichts gefunden“ stehen in der Statuszeile, ohne Baum auch an seiner Stelle.
+     */
+    void searchHlqs(String pattern) {
+        String clean = MvsPath.unquote(pattern).strip().toUpperCase(Locale.ROOT);
+        owner.status("Suche HLQs zu " + clean + " …", false);
+        owner.session().files(files -> files.highLevelQualifiers(clean)).whenComplete((found, error) ->
+                SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        Throwable cause = error instanceof java.util.concurrent.CompletionException
+                                && error.getCause() != null ? error.getCause() : error;
+                        String text = "HLQs zu " + clean + " nicht gefunden – " + FtpWorkspace.describe(cause);
+                        owner.status(text, true);
+                        if (knownHlqs().isEmpty() && current.isEmpty()) {
+                            message("Fehler: " + FtpWorkspace.describe(cause), true);
+                        }
+                        return;
+                    }
+                    if (found.isEmpty()) {
+                        owner.status("Keine HLQs zu " + clean + " gefunden", false);
+                        if (knownHlqs().isEmpty() && current.isEmpty()) {
+                            message("Keine HLQs zu " + clean + " gefunden", false);
+                        }
+                        return;
+                    }
+                    rememberHlqs(found);
+                    long hidden = onlyPinned ? found.stream().filter(hlq -> !pinnedHlqs().contains(hlq)).count() : 0;
+                    owner.status(found.size() + (found.size() == 1 ? " HLQ" : " HLQs") + " zu " + clean
+                            + " gefunden" + (hidden > 0 ? ", " + hidden + " ausgeblendet (nur angeheftete HLQs)"
+                            : ""), false);
+                    showHlqs();
+                    // Die gefundenen HLQs stehen nur im Baum: statt Hinweis, Detailtabelle oder Gruppen den Baum zeigen.
+                    navigatingTree = true;
+                    listCards.show(listArea, NAVIGATION);
+                }));
     }
 
     /** Listet einen Pfad. */
@@ -454,7 +773,9 @@ final class FtpDatasetsView extends JPanel {
         revokeDiagnosis();
         FtpSession session = owner.session();
         if (session.mvs() && (target == null || target.isBlank() || MvsPath.ROOT.equals(MvsPath.absolute(target)))) {
-            message("Bitte HLQ eingeben (z.B. BENUTZERKENNUNG)", false);
+            if (knownHlqs().isEmpty()) {
+                message("Bitte HLQ eingeben (z.B. BENUTZERKENNUNG) oder ein Muster wie A*", false);
+            }
             path.requestFocusInWindow();
             return;
         }
@@ -501,6 +822,12 @@ final class FtpDatasetsView extends JPanel {
                         }
                     }
                     current = resolved;
+                    if (session.mvs()) {
+                        String hlq = hlqOf(resolved);
+                        if (!hlq.isEmpty()) {
+                            rememberHlqs(List.of(hlq));
+                        }
+                    }
                     showFavorites();
                     path.setText(document == null ? resolved : document.location());
                     model.columns(session.mvs(), withDetails);
@@ -528,8 +855,8 @@ final class FtpDatasetsView extends JPanel {
             restoreHistory = null;
         }
         path.setText(document == null ? current : document.location());
-        if (model.all.isEmpty()) {
-            message("Bitte HLQ eingeben (z.B. BENUTZERKENNUNG)", false);
+        if (model.all.isEmpty() && knownHlqs().isEmpty()) {
+            message("Bitte HLQ eingeben (z.B. BENUTZERKENNUNG) oder ein Muster wie A*", false);
         }
         owner.status(current.isEmpty() ? "Laden abgebrochen" : "Laden abgebrochen · " + current, false);
     }
@@ -597,6 +924,7 @@ final class FtpDatasetsView extends JPanel {
         boolean groupable = !owner.session().mvs();
         navigatingTree = !details && !(grouped && groupable) && !current.isEmpty();
         if (navigatingTree) {
+            showHlqs();
             navigation.showPath(current, owner.session().mvs(), EntryList.sorted(model.all, sort), model.shown);
             listCards.show(listArea, NAVIGATION);
         } else if (total == 0) {
@@ -637,6 +965,7 @@ final class FtpDatasetsView extends JPanel {
         boolean alarm = result != null && result.alarming(model.all.size());
         filter.setBackground(alarm ? Comic.CHANGE_REMOVED : javax.swing.UIManager.getColor("TextField.background"));
         if (model.all.isEmpty()) {
+            showHlqs();
             return;
         }
         showList();
@@ -769,6 +1098,13 @@ final class FtpDatasetsView extends JPanel {
         RemoteEntry single = chosen.size() == 1 ? chosen.get(0) : null;
         RemoteEntry openTarget = navigatingTree ? navigation.selectedEntry() : single;
         menu.add(item("Öffnen", openTarget != null, () -> open(openTarget)));
+        // Auf einem HLQ unter dem Server: Anheften bzw. Abheften (Angelo 02.12.2026).
+        javax.swing.tree.TreePath lead = navigatingTree ? navigation.getLeadSelectionPath() : null;
+        String hlq = lead == null ? null : hlqNode(lead.getLastPathComponent());
+        if (hlq != null) {
+            boolean pinned = pinnedHlqs().contains(hlq);
+            menu.add(item(pinned ? "Abheften" : "Anheften", true, () -> pinHlq(hlq, !pinned)));
+        }
         menu.addSeparator();
         menu.add(item("Herunterladen …", readable(single), this::download));
         if (mvs) {
@@ -888,6 +1224,12 @@ final class FtpDatasetsView extends JPanel {
 
     private void openAddress() {
         String target = path.getText().strip();
+        // Ein Muster wie A* sucht HLQs; sie kommen unter den Server (Angelo 02.12.2026).
+        if (owner.session().mvs() && wildcard(target) && !MvsPath.unquote(target).contains(".")
+                && !MvsPath.unquote(target).contains("(")) {
+            searchHlqs(target);
+            return;
+        }
         if (owner.session().mvs() && MvsPath.isMember(target)) {
             openDocument(MvsPath.absolute(target));
             return;
@@ -1515,6 +1857,14 @@ final class FtpDatasetsView extends JPanel {
         List<String> marks = new java.util.ArrayList<>(favoritePaths());
         if (!marks.remove(location)) {
             marks.add(location);
+            // Ein Favorit zeigt, dass der Nutzer diesen HLQ braucht: er wird angeheftet (Angelo 02.12.2026).
+            if (owner.session().mvs()) {
+                String hlq = hlqOf(location);
+                if (!hlq.isEmpty()) {
+                    rememberHlqs(List.of(hlq));
+                    pinHlq(hlq, true);
+                }
+            }
         }
         AppState.shared().put(FAVORITES_KEY + owner.session().profile().host(), String.join("\n", marks));
         showFavorites();
