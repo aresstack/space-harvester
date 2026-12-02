@@ -1,18 +1,14 @@
 package com.aresstack.spaceharvester.app.ui.content;
 
 import com.aresstack.enterpriseai.ui.comic.control.ComposerToggleButton;
-import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.enterpriseai.ui.comic.theme.ResearchUiPalette;
-import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.controls.ClosableTab;
-import com.aresstack.spaceharvester.app.ui.deck.DeckBars;
+import com.aresstack.spaceharvester.app.ui.controls.TabStrip;
 
 import javax.swing.ButtonGroup;
 import javax.swing.JComponent;
 import javax.swing.JMenuItem;
-import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
-import java.awt.FlowLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -42,21 +38,14 @@ final class ReaderTabs {
     /** Beschriftung eines Reiters ohne Seite. */
     static final String EMPTY = "Neuer Reiter";
     /** So viele Zeichen des Titels stehen im Reiter, wie bei den Dokumentreitern des Command Deck. */
-    static final int MAX_LABEL = 28;
+    static final int MAX_LABEL = TabStrip.MAX_LABEL;
     static final String CLOSE = "Reiter schließen (auch Mittelklick auf den Reiter)";
     static final String PIN = "Anpinnen: Der Reiter bleibt stehen, die nächste Seite öffnet in einem neuen Reiter";
     static final String UNPIN = "Angepinnt. Lösen: Der Reiter wird wiederverwendet";
-    /** Seitenabstand wie in den Kopfleisten des Command Deck. */
-    private static final int SIDE = 12;
-    /** Pixel je Raste des Mausrads beim Rollen der Reiterzeile, als Vielfaches der Schrittweite. */
-    private static final int WHEEL_STEP = 24;
-
     private final PageDetailPanel detail;
-    private final JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-    private final javax.swing.JScrollPane scroller = Comic.scroll(row);
+    /** Die Zeile selbst, dieselbe wie die der Suche. */
+    private final TabStrip strip;
     private final ButtonGroup group = new ButtonGroup();
-    private final ComposerToggleButton newTab;
-    private final JPanel bar;
     private final List<Tab> tabs = new ArrayList<>();
     private Tab front;
     /** Der eine Reiter, in dem gewöhnliche Klicks öffnen; {@code null}: der nächste Klick öffnet einen neuen. */
@@ -87,32 +76,7 @@ final class ReaderTabs {
 
     ReaderTabs(PageDetailPanel detail) {
         this.detail = Objects.requireNonNull(detail, "detail");
-        row.setOpaque(false);
-        newTab = new ComposerToggleButton(ComposerIcons.plus(12), null, "Neuer Reiter");
-        newTab.setAccent(ResearchUiPalette.SECONDARY_SURFACE);
-        newTab.getAccessibleContext().setAccessibleName("Neuer Reiter");
-        newTab.addActionListener(e -> {
-            newTab.setSelected(false);
-            newTab();
-        });
-        scroller.setVerticalScrollBarPolicy(javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER);
-        scroller.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroller.setBorder(javax.swing.BorderFactory.createEmptyBorder());
-        scroller.setOpaque(false);
-        scroller.getViewport().setOpaque(false);
-        // Mehr Reiter als Platz: die Zeile rollt waagerecht (Mausrad), ohne Leiste; „+“ steht immer rechts daneben.
-        scroller.addMouseWheelListener(event -> {
-            javax.swing.JScrollBar bar = scroller.getHorizontalScrollBar();
-            bar.setValue(bar.getValue() + event.getWheelRotation() * bar.getUnitIncrement() * WHEEL_STEP);
-        });
-        JPanel line = new JPanel(new java.awt.BorderLayout(4, 0));
-        line.setOpaque(false);
-        line.add(scroller, java.awt.BorderLayout.CENTER);
-        JPanel plus = new JPanel(new java.awt.GridBagLayout());
-        plus.setOpaque(false);
-        plus.add(newTab);
-        line.add(plus, java.awt.BorderLayout.EAST);
-        bar = strip(line);
+        strip = new TabStrip("Neuer Reiter", this::newTab);
         front = add();
         front.pill.setSelected(true);
         reusable = front;
@@ -123,36 +87,7 @@ final class ReaderTabs {
     }
 
     JComponent component() {
-        return bar;
-    }
-
-    /**
-     * Die Leiste der Reiter direkt unter dem Kopf der Leseansicht, so hoch wie die Kopfleisten ({@link DeckBars#HEAD_HEIGHT})
-     * und mit derselben Linie darunter. Keine zweite Kopfleiste: Die Linie unter den Köpfen links, in der Mitte und
-     * rechts läuft weiter auf einer Höhe durch (Angelo 27.11.2026).
-     */
-    private static JPanel strip(JComponent row) {
-        JPanel strip = new JPanel(new java.awt.GridBagLayout()) {
-            @Override
-            public java.awt.Dimension getPreferredSize() {
-                return new java.awt.Dimension(super.getPreferredSize().width, DeckBars.HEAD_HEIGHT);
-            }
-
-            @Override
-            public java.awt.Dimension getMinimumSize() {
-                return new java.awt.Dimension(0, DeckBars.HEAD_HEIGHT);
-            }
-        };
-        strip.setOpaque(false);
-        strip.setBorder(javax.swing.BorderFactory.createCompoundBorder(
-                javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, Comic.LINE),
-                javax.swing.BorderFactory.createEmptyBorder(0, SIDE, 0, SIDE)));
-        java.awt.GridBagConstraints fill = new java.awt.GridBagConstraints();
-        fill.weightx = 1;
-        fill.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        fill.anchor = java.awt.GridBagConstraints.WEST;
-        strip.add(row, fill);
-        return strip;
+        return strip.component();
     }
 
     /** Wer erfährt, dass der vordere Reiter leer ist (neuer Reiter, letzter geschlossen). */
@@ -370,9 +305,7 @@ final class ReaderTabs {
         pill.setComponentPopupMenu(menu(tab));
         group.add(pill);
         tabs.add(tab);
-        row.add(pill);
-        row.revalidate();
-        row.repaint();
+        strip.add(pill);
         return tab;
     }
 
@@ -438,10 +371,8 @@ final class ReaderTabs {
         }
         tabs.remove(index);
         group.remove(tab.pill);
-        row.remove(tab.pill);
+        strip.remove(tab.pill);
         tab.parked = null;
-        row.revalidate();
-        row.repaint();
         if (tab == front) {
             front = null;
             bringToFront(tabs.get(Math.min(index, tabs.size() - 1)));
@@ -451,11 +382,7 @@ final class ReaderTabs {
 
     /** Rollt die Reiterzeile so, dass der Reiter ganz zu sehen ist. */
     private void reveal(Tab tab) {
-        javax.swing.SwingUtilities.invokeLater(() -> {
-            if (tab.pill.getParent() == row) {
-                row.scrollRectToVisible(tab.pill.getBounds());
-            }
-        });
+        strip.reveal(tab.pill);
     }
 
     private void closeOthers(Tab keep) {
@@ -475,15 +402,7 @@ final class ReaderTabs {
     }
 
     private void label(Tab tab, String title) {
-        String full = title == null || title.isBlank() ? EMPTY : title.strip();
-        String shown = full.length() > MAX_LABEL ? full.substring(0, MAX_LABEL - 1).strip() + "…" : full;
-        if (!shown.equals(tab.pill.getText())) {
-            tab.pill.setText(shown);
-            tab.pill.getAccessibleContext().setAccessibleName(full);
-            row.revalidate();
-            row.repaint();
-        }
-        tab.pill.setToolTipText(full);
+        strip.label(tab.pill, title, EMPTY);
     }
 
     // ---- für Tests
@@ -517,6 +436,6 @@ final class ReaderTabs {
     }
 
     ComposerToggleButton newTabButton() {
-        return newTab;
+        return strip.plusButton();
     }
 }
