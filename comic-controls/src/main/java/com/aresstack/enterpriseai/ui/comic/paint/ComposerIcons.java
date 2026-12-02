@@ -383,19 +383,4 @@ public final class ComposerIcons {
             }
         };
     }
-
-    /**
-     * A chain link: two interlocked rounded links on the diagonal (a reference to an internal knowledge source, not a
-     * file). Own addition.
-     */
-    public static StrokeIcon link() {
-        return new StrokeIcon() {
-            @Override
-            protected void paint(Graphics2D g2) {
-                g2.rotate(-Math.PI / 4, 7.5, 7.5);
-                g2.drawRoundRect(0, 5, 9, 5, 5, 5);
-                g2.drawRoundRect(6, 5, 9, 5, 5, 5);
-            }
-        };
-    }
 }

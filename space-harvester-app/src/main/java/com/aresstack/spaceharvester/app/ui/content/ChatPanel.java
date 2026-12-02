@@ -2733,7 +2733,8 @@ public final class ChatPanel extends JPanel {
         }
         references.add(reference);
         com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
-                new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.referenceChip", ComposerIcons.link(),
+                new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.referenceChip",
+                        new com.aresstack.spaceharvester.app.ui.controls.LinkIcon(),
                         reference.title(), REFERENCE + ": "
                         + com.aresstack.spaceharvester.app.chat.ChatTurn.referenceLabel(reference),
                         "Verweis entfernen");
