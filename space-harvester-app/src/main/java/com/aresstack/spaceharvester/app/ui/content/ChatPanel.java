@@ -192,7 +192,8 @@ public final class ChatPanel extends JPanel {
     static final String WRITE_ON = "Schreiben ist an: Der Assistent arbeitet an den Dokumenten dieses Chats (Klick: aus)";
     static final String PAGE_OFF = "Aktuelle Seite mitsenden einschalten: Die Seite der Leseansicht geht im Volltext "
             + "mit; aus liest der Assistent sie nur bei Bedarf per Werkzeug";
-    static final String PAGE_CHIP_TIP = "Geht im Volltext mit, wenn sie nicht zu groß ist (Regler: aus)";
+    static final String PAGE_CHIP_TIP = "Geht vollständig mit; eine zu große Seite nur als Bezug, den die KI ganz "
+            + "liest (Regler: aus)";
     static final String WEB_LABEL = "Websuche";
     static final String WEB = "Websuche für diesen Chat einschalten: Der Assistent sucht mit einem eigenen Browser im "
             + "Web und im Intranet";

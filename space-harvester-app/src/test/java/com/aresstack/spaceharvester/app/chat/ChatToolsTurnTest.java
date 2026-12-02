@@ -193,6 +193,27 @@ class ChatToolsTurnTest {
                 .doesNotContain(ChatTools.UNAVAILABLE);
     }
 
+    /** Angelo 02.12.2026: Passt die offene Seite nicht ganz, geht sie nur als Bezug mit, nie gekürzt und nie freigegeben. */
+    @Test
+    void anOpenPageThatDoesNotFitGoesOnlyAsReferenceAndIsNotReleased() throws Exception {
+        PageKey open = page("datenhaus");
+        ScriptedChat port = new ScriptedChat(List.of((request, listener) -> listener.completed("Gut.")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht hier?", space, "Handbuch", events,
+                Runnable::run).knowledgeByTools(open)
+                .budget(new com.aresstack.spaceharvester.app.runtime.ModelBudget(OPEN_PAGE_TOO_LARGE, 500)).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        String system = port.requests.get(0).messages().get(0).text();
+        assertThat(system).contains("[1] ", "Kennung: " + ChatTools.ref(open), "Nur als Bezug")
+                .doesNotContain("Berechtigungsmanagement", "Nur der Anfang");
+        assertThat(released()).doesNotContain(open);
+    }
+
+    /** Ein Kontext, in dem neben Rolle, Werkzeugen und Antwort kein Platz für die ganze offene Seite bleibt. */
+    private static final int OPEN_PAGE_TOO_LARGE = 1_000;
+
     @Test
     void theOpenPageGoesAlongAndOtherPagesAreReadByToolWithTheirNumber() throws Exception {
         PageKey open = page("datenhaus");
