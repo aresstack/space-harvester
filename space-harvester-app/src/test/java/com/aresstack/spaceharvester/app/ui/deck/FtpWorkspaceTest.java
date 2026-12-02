@@ -262,6 +262,25 @@ class FtpWorkspaceTest {
             assertThat(onEdt(() -> datasets.shown().stream().map(RemoteEntry::name).toList()))
                     .containsExactly("DATA", "JCL", "SRC");
 
+            // Neue Adresse + Enter: Die Eingabe bleibt stehen, solange geladen wird, darüber der Punktering mit Esc;
+            // Abbrechen zeigt wieder den Pfad davor, die Liste bleibt.
+            // Beides in einem Schritt auf dem EDT, damit das Ergebnis des Listens nicht dazwischenkommt.
+            assertThat(onEdt(() -> {
+                datasets.enterAddress("KKR.JCL");
+                String loading = datasets.address() + "|" + datasets.listBusy().isBusy() + "|"
+                        + datasets.listBusy().cancelShown();
+                datasets.listBusy().cancel();
+                return loading + " / " + datasets.address() + "|" + datasets.listBusy().isBusy() + "|"
+                        + datasets.current();
+            })).isEqualTo("KKR.JCL|true|true / 'KKR'|false|'KKR'");
+            assertThat(onEdt(() -> datasets.shown().size())).isEqualTo(3);
+            SwingUtilities.invokeAndWait(() -> datasets.enterAddress("KKR.JCL"));
+            waitFor(() -> onEdt(() -> datasets.current().equals("'KKR.JCL'") && !datasets.listBusy().isBusy()),
+                    until);
+            assertThat(onEdt(datasets::address)).isEqualTo("'KKR.JCL'");
+            SwingUtilities.invokeAndWait(() -> datasets.navigate("'KKR'", false));
+            waitFor(() -> onEdt(() -> datasets.current().equals("'KKR'") && datasets.shown().size() == 3), until);
+
             // Wie MainframeMate: sortieren, Detail-Spalten, Filter mit roter Warnung.
             SwingUtilities.invokeAndWait(() -> datasets.sort(EntryList.Sort.NAME_DESC));
             assertThat(onEdt(() -> datasets.shown().stream().map(RemoteEntry::name).toList()))
