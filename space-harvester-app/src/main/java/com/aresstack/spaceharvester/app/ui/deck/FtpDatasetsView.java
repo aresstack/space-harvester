@@ -649,18 +649,25 @@ final class FtpDatasetsView extends JPanel {
         }
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         hlqScan = cancelled;
-        scanHlqs(cancelled, 0, 0);
+        scanHlqs(cancelled, 0, 0, new ArrayList<>());
     }
 
-    private void scanHlqs(java.util.concurrent.atomic.AtomicBoolean cancelled, int index, int total) {
+    /**
+     * Ein Schritt der Ermittlung; {@code refused} sammelt die Muster, die der Host abgelehnt hat, samt seiner Antwort,
+     * damit das Ende nicht nach Vollständigkeit aussieht, wenn es keine war.
+     */
+    private void scanHlqs(java.util.concurrent.atomic.AtomicBoolean cancelled, int index, int total,
+            List<String> refused) {
+        String refusals = refused.isEmpty() ? "" : " – vom Server abgelehnt: " + String.join("; ", refused);
         if (cancelled.get()) {
             hlqScan = null;
-            owner.status("HLQs ermitteln abgebrochen – " + total + " gefunden", false);
+            owner.status("HLQs ermitteln abgebrochen – " + total + " gefunden" + refusals, !refused.isEmpty());
             return;
         }
         if (index >= HLQ_STARTS.size()) {
             hlqScan = null;
-            owner.status("Alle HLQs ermittelt – " + total + (total == 1 ? " HLQ" : " HLQs") + " gefunden", false);
+            owner.status((refused.isEmpty() ? "Alle HLQs ermittelt – " : "HLQs nur teilweise ermittelt – ") + total
+                    + (total == 1 ? " HLQ" : " HLQs") + " gefunden" + refusals, !refused.isEmpty());
             return;
         }
         String pattern = HLQ_STARTS.get(index) + "*";
@@ -676,6 +683,9 @@ final class FtpDatasetsView extends JPanel {
                                 + FtpWorkspace.describe(cause), true);
                         return;
                     }
+                    if (cause != null) {
+                        refused.add(pattern + " (" + FtpWorkspace.describe(cause) + ")");
+                    }
                     int count = total;
                     if (found != null && !found.isEmpty()) {
                         rememberHlqs(found);
@@ -685,7 +695,7 @@ final class FtpDatasetsView extends JPanel {
                             listCards.show(listArea, NAVIGATION);
                         }
                     }
-                    scanHlqs(cancelled, index + 1, count);
+                    scanHlqs(cancelled, index + 1, count, refused);
                 }));
     }
 
@@ -728,10 +738,9 @@ final class FtpDatasetsView extends JPanel {
                             + " gefunden" + (hidden > 0 ? ", " + hidden + " ausgeblendet (nur angeheftete HLQs)"
                             : ""), false);
                     showHlqs();
-                    if (current.isEmpty()) {
-                        // Noch kein Ordner gezeigt: statt des Hinweises der Baum mit Server und HLQs.
-                        listCards.show(listArea, NAVIGATION);
-                    }
+                    // Die gefundenen HLQs stehen nur im Baum: statt Hinweis, Detailtabelle oder Gruppen den Baum zeigen.
+                    navigatingTree = true;
+                    listCards.show(listArea, NAVIGATION);
                 }));
     }
 
