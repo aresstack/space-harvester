@@ -313,6 +313,21 @@ public final class RemoteAi {
     }
 
     /** Der Chat über {@code adapter}: Nachrichten, Optionen und Rückmeldungen wie im Enterprise AI Client. */
+    /**
+     * Was der Dienst für eine Antwort ohne Text meldete und was davon ankam: seine Tokenzahlen (soweit gemeldet) und
+     * die Länge der angekommenen Gedanken. Erzeugte Tokens, die weit über diese Gedanken hinausgehen, hat der Dienst
+     * erzeugt, aber nicht ausgeliefert (etwa einen Werkzeugaufruf, den er nicht übersetzt hat).
+     */
+    static String delivered(ChatResponse response, int reasoningChars) {
+        ChatUsage usage = response == null ? null : response.usage();
+        String tokens = usage != null && usage.isReported()
+                ? "Der Dienst meldete " + usage.promptTokens() + " Token Anfrage und " + usage.completionTokens()
+                + " erzeugte Token"
+                : "Tokenzahlen meldete der Dienst nicht";
+        return tokens + "; angekommen sind " + reasoningChars
+                + " Zeichen Gedanken, kein Antworttext und kein Werkzeugaufruf.";
+    }
+
     private static AiChat streaming(ChatCompletionPort adapter) {
         return (request, listener) -> {
             List<ChatMessage> messages = new ArrayList<>();
@@ -341,6 +356,7 @@ public final class RemoteAi {
                     .map(tool -> new ChatToolDefinition(tool.name(), tool.description(), tool.parametersSchemaJson()))
                     .toList();
             StringBuilder received = new StringBuilder();
+            java.util.concurrent.atomic.AtomicInteger thought = new java.util.concurrent.atomic.AtomicInteger();
             ChatTask task = adapter.stream(new ChatRequest(messages, options.build(), tools), new ChatStreamListener() {
                 @Override
                 public void onStart() {
@@ -357,6 +373,7 @@ public final class RemoteAi {
                 @Override
                 public void onReasoningDelta(String text) {
                     // Die Gedanken des Modells, getrennt von der Antwort: nur für die Gedankenzeile, nie im Text.
+                    thought.addAndGet(text == null ? 0 : text.length());
                     listener.reasoning(text);
                 }
 
@@ -380,8 +397,8 @@ public final class RemoteAi {
                         listener.failed(new AiChatException(atLimit ? AiChatException.Kind.PROTOCOL
                                 : AiChatException.Kind.EMPTY, 0,
                                 "Die Antwort enthielt keinen Text (finish_reason="
-                                        + (response == null ? "nicht gemeldet" : response.finishReason()) + ").",
-                                null));
+                                        + (response == null ? "nicht gemeldet" : response.finishReason()) + "). "
+                                        + delivered(response, thought.get()), null));
                         return;
                     }
                     listener.completed(full);

@@ -1260,7 +1260,7 @@ public final class ChatTurn {
                     }
                 }
                 if (error.kind() == AiChatException.Kind.EMPTY && roundEmpty
-                        && afterEmptyAnswer(messages, round)) {
+                        && afterEmptyAnswer(messages, round, error)) {
                     return;
                 }
                 if (contextExceeded(error)) {
@@ -1334,9 +1334,11 @@ public final class ChatTurn {
      *
      * @return ob der Turn weiterläuft
      */
-    private boolean afterEmptyAnswer(List<AiChat.Message> messages, int round) {
+    private boolean afterEmptyAnswer(List<AiChat.Message> messages, int round, AiChatException error) {
+        // Mit der Meldung des Dienstes (Tokenzahlen gegenüber Angekommenem), damit die Zeile allein zeigt, ob der
+        // Dienst mehr erzeugt hat, als ankam.
         ChatTools.diagnosis.accept("Chat: Antwort ohne Text und ohne Werkzeugaufruf (Runde " + (round + 1)
-                + (emptyReminded ? ", schon erinnert)" : ", erinnere einmal)"));
+                + (emptyReminded ? ", schon erinnert)" : ", erinnere einmal)") + ": " + error.getMessage());
         if (emptyReminded) {
             return false;
         }
