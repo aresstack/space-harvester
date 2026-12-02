@@ -403,11 +403,6 @@ public final class PageDetailPanel extends JPanel {
     private DeliveredPage page;
     private boolean assetsLoaded;
     private boolean readingLoaded;
-    /**
-     * „Seite neu laden“ (Angelo 02.12.2026): Die Leseansicht dieser Seite wird verworfen und bei der Quelle neu geholt,
-     * nicht aus dem Speicher oder der Ablage gezeigt. Gilt für den nächsten {@link #loadReading} der Seite.
-     */
-    private boolean readingRefresh;
     /** Die Sprachausgabe der Leseansicht, beim ersten Gebrauch angelegt. */
     private com.aresstack.spaceharvester.app.speech.ReadAloudBinding readAloudBinding;
     private boolean referencesLoaded;
@@ -2111,7 +2106,6 @@ public final class PageDetailPanel extends JPanel {
             return;
         }
         int current = beginPage(runtime, sourceId, pageId, refresh);
-        readingRefresh = refresh;
         Font font = reader.getFont();
         Background.run(() -> {
             // Zuerst die ID: Der Core zieht dabei fehlende Absätze nach, die der Lesetext danach schon kennt.
@@ -2123,6 +2117,9 @@ public final class PageDetailPanel extends JPanel {
                 }
             }
             DeliveredPage delivered = runtime.workspace().page(sourceId, pageId, refresh);
+            if (refresh) {
+                refetchReading(runtime, sourceId, pageId);
+            }
             return loaded(runtime, sourceId, pageId, delivered, font, refresh, passage, false);
         }, loaded -> {
             if (current != request) {
@@ -2141,6 +2138,21 @@ public final class PageDetailPanel extends JPanel {
             page = null;
             acronymHint.setText(" ");
         });
+    }
+
+    /**
+     * „Seite neu laden“ (Angelo 02.12.2026): Die abgelegte Leseansicht wird verworfen und bei der Quelle neu geholt,
+     * gleich welcher Bereich gerade vorn steht; der Core ersetzt damit Speicher und Ablage, und jede spätere Anzeige der
+     * Leseansicht (auch nach einem Reiterwechsel) zeigt den neuen Stand. Ohne Leseansicht der Quelle oder wenn sie
+     * nicht erreichbar ist, bleibt die Seite trotzdem lesbar. Außerhalb des EDT.
+     */
+    private static void refetchReading(AppRuntime runtime, String sourceId, String pageId) {
+        try {
+            runtime.workspace().readingView(sourceId, pageId, true);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Leseansicht beim Neuladen nicht neu geholt ({0})",
+                    e.getClass().getName());
+        }
     }
 
     /** Ob beim Öffnen von {@code sourceId}/{@code pageId} eine Stelle angesprungen werden soll. */
@@ -2167,7 +2179,6 @@ public final class PageDetailPanel extends JPanel {
         this.pageId = pageId;
         this.assetsLoaded = false;
         this.readingLoaded = false;
-        this.readingRefresh = false;
         this.referencesLoaded = false;
         this.imagesLoaded = false;
         this.page = null;
@@ -4269,26 +4280,20 @@ public final class PageDetailPanel extends JPanel {
         String id = pageId;
         DeliveredPage shown = page;
         loadReadAloud(runtime, source, id, shown);
-        if (readingRefresh) {
-            // „Seite neu laden“: nicht den abgelegten Stand zeigen, sondern ihn verwerfen und neu holen.
-            readingRefresh = false;
-            loadLiveReading(runtime, source, id, shown, null, true);
-            return;
-        }
         Background.run(() -> runtime.workspace().cachedReadingView(source, id)
                 .map(view -> new ShownView(view, prepare(runtime, view))), cached -> {
             if (shown != page) {
                 return;
             }
             if (cached.isEmpty()) {
-                loadLiveReading(runtime, source, id, shown, null, false);
+                loadLiveReading(runtime, source, id, shown, null);
                 return;
             }
             showReading(cached.get().prepared());
-            loadLiveReading(runtime, source, id, shown, cached.get(), false);
+            loadLiveReading(runtime, source, id, shown, cached.get());
         }, error -> {
             if (shown == page) {
-                loadLiveReading(runtime, source, id, shown, null, false);
+                loadLiveReading(runtime, source, id, shown, null);
             }
         });
     }
@@ -4358,16 +4363,14 @@ public final class PageDetailPanel extends JPanel {
     /**
      * Holt die Leseansicht bei der Quelle ({@code refresh=false}). Ohne gezeigten Stand ({@code cached} null) erscheint
      * sie; sonst nur der Hinweis auf den neueren Stand, wenn die Version abweicht. Der neue Stand trägt dann die
-     * Änderungen gegenüber dem gezeigten farbig markiert ({@link ReadingChanges}, Angelo 17.11.2026). Mit
-     * {@code refresh} („Seite neu laden“) holt der Core die Ansicht in jedem Fall neu bei der Quelle und ersetzt die
-     * abgelegte.
+     * Änderungen gegenüber dem gezeigten farbig markiert ({@link ReadingChanges}, Angelo 17.11.2026).
      */
     private void loadLiveReading(AppRuntime runtime, String source, String id, DeliveredPage shown,
-                                 ShownView cached, boolean refresh) {
+                                 ShownView cached) {
         boolean waiting = cached == null;
         String cachedVersion = waiting ? null : cached.view().version();
         Background.run(() -> {
-            var view = runtime.workspace().readingView(source, id, refresh);
+            var view = runtime.workspace().readingView(source, id, false);
             if (!waiting && java.util.Objects.equals(view.version(), cachedVersion)) {
                 return java.util.Optional.<ShownView>empty();
             }
@@ -6747,7 +6750,7 @@ public final class PageDetailPanel extends JPanel {
     /**
      * „Seite neu laden“ im Kopf, an der früheren Stelle des „?“ (Angelo 27.11.2026): in jeder Ansicht derselbe Knopf.
      * Eine Seite wird bei der Quelle geprüft und, wenn sie dort neuer ist, neu geholt; ihre Leseansicht wird dabei immer
-     * verworfen und bei der Quelle neu geholt (Angelo 02.12.2026). Quelle und Bereich laden ihre
+     * verworfen und neu geholt ({@link #refetchReading}). Quelle und Bereich laden ihre
      * gezeigte Ansicht neu.
      */
     private final com.aresstack.spaceharvester.app.ui.IconButton reload =
