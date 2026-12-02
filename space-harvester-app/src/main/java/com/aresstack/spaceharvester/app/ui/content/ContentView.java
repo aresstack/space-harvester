@@ -371,11 +371,19 @@ public final class ContentView implements View {
         readerTabs.openInNewTab(sourceId, pageId);
     }
 
+    /**
+     * Öffnet eine verlinkte Seite in einem eigenen Reiter (Angelo 02.12.2026); „Zurück“ darin schließt ihn und zeigt
+     * wieder den Ausgangsreiter.
+     */
+    public void openLinkInNewTab(String sourceId, String pageId) {
+        pageRequested();
+        readerTabs.openFromLink(sourceId, pageId);
+    }
+
     /** Öffnet einen Ordner (Knoten ohne eigenen Inhalt) in einem eigenen Reiter der Leseansicht. */
     public void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
         pageRequested();
-        readerTabs.freshTab();
-        openContainer(sourceId, spaceKey, pageId, title);
+        readerTabs.openPinned(() -> openContainer(sourceId, spaceKey, pageId, title));
     }
 
     /** Für Tests: die Reiter der Leseansicht. */
@@ -758,6 +766,14 @@ public final class ContentView implements View {
 
     public java.util.Optional<PageDetailPanel.Place> currentHistoryPlace() {
         return detail.currentHistoryPlace();
+    }
+
+    /**
+     * Wer erfährt, dass ein Reiter aus einem Link sein Elternteil vergessen hat (erstes Umschalten): Der Schritt vom
+     * Elternteil zu ihm soll aus dem Verlauf verschwinden.
+     */
+    public void onForgetHistoryStep(java.util.function.BiConsumer<PageDetailPanel.Place, PageDetailPanel.Place> listener) {
+        readerTabs.onForgetStep(listener);
     }
 
     public void restoreHistoryPlace(PageDetailPanel.Place place) {

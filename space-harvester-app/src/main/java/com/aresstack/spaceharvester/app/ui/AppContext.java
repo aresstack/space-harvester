@@ -103,6 +103,15 @@ public final class AppContext {
             openPage(sourceId, pageId);
         }
 
+        /**
+         * Ein Link in einer Seite oder Zusammenfassung auf eine andere Seite (Angelo 02.12.2026): öffnet sie in einem
+         * eigenen Reiter, der Ausgangsreiter bleibt stehen; „Zurück“ im neuen Reiter schließt ihn wieder. Ohne eigene
+         * Umsetzung wie {@link #openPageInNewTab}.
+         */
+        default void openLinkInNewTab(String sourceId, String pageId) {
+            openPageInNewTab(sourceId, pageId);
+        }
+
         /** Wie {@link #openContainerFromTree}, in einem eigenen Reiter der Leseansicht. */
         default void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
             openContainerFromTree(sourceId, spaceKey, pageId, title);

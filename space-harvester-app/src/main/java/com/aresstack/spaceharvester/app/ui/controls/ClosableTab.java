@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.app.ui.controls;
 
 import com.aresstack.enterpriseai.ui.comic.control.ComposerToggleButton;
+import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.enterpriseai.ui.comic.theme.ResearchUiPalette;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -24,6 +25,10 @@ import javax.swing.SwingUtilities;
  *
  * <p>Das Kreuz ist gezeichnet (nicht das Zeichen „✕“, das nicht jede Schrift hat) und nimmt die Schriftfarbe des
  * Reiters an: weiß auf dem gewählten, dunklen Reiter, dunkel auf dem nicht gewählten.
+ *
+ * <p>Wo ein Reiter wiederverwendet wird (die Leseansicht samt Podcast und Anhängen, Angelo 02.12.2026), steht vor dem
+ * Kreuz zusätzlich die Stecknadel ({@link #pinnable}): gezeichnet wie das Kreuz, blass, solange der Reiter
+ * wiederverwendet werden darf, kräftig mit gefülltem Kopf, wenn er angepinnt ist.
  */
 public final class ClosableTab extends ComposerToggleButton {
 
@@ -39,6 +44,9 @@ public final class ClosableTab extends ComposerToggleButton {
     private static final int MIN_WIDTH = 30;
 
     private final JButton cross;
+    /** Die Stecknadel; {@code null}, solange der Reiter nicht anpinnbar ist. */
+    private Pin pin;
+    private boolean pinned;
 
     /**
      * @param icon         Symbol vor der Beschriftung (Zustandspunkt, Dateisymbol), {@code null} ohne
@@ -70,11 +78,51 @@ public final class ClosableTab extends ComposerToggleButton {
         return cross;
     }
 
-    /** Rechts bleibt Platz für das Kreuz: So rechnet die Wunschbreite es ein, und der Text endet davor. */
+    /**
+     * Macht den Reiter anpinnbar: Vor dem Kreuz erscheint die Stecknadel, ein Klick darauf ruft {@code toggle}. Ob der
+     * Reiter angepinnt ist, setzt der Besitzer mit {@link #setPinned}; die Stecknadel zeigt es nur.
+     *
+     * @param pinTooltip   Tooltip der blassen Stecknadel (Reiter wird wiederverwendet)
+     * @param unpinTooltip Tooltip der kräftigen Stecknadel (Reiter ist angepinnt)
+     */
+    public void pinnable(String pinTooltip, String unpinTooltip, Runnable toggle) {
+        if (pin != null) {
+            throw new IllegalStateException("schon anpinnbar");
+        }
+        pin = new Pin(pinTooltip, unpinTooltip);
+        pin.addActionListener(e -> toggle.run());
+        add(pin);
+        revalidate();
+        repaint();
+    }
+
+    /** Die Stecknadel im Reiter; {@code null}, wenn er nicht anpinnbar ist (für Tests und Tastatur). */
+    public JButton pin() {
+        return pin;
+    }
+
+    /** Ob der Reiter angepinnt ist. */
+    public boolean isPinned() {
+        return pinned;
+    }
+
+    /** Zeigt an der Stecknadel, ob der Reiter angepinnt ist. */
+    public void setPinned(boolean pinned) {
+        if (this.pinned == pinned) {
+            return;
+        }
+        this.pinned = pinned;
+        if (pin != null) {
+            pin.update();
+            pin.repaint();
+        }
+    }
+
+    /** Rechts bleibt Platz für Stecknadel und Kreuz: So rechnet die Wunschbreite es ein, und der Text endet davor. */
     @Override
     public Insets getInsets() {
         Insets insets = super.getInsets();
-        insets.right += GAP + CROSS + EDGE - Math.min(insets.right, EDGE);
+        insets.right += GAP + CROSS + EDGE - Math.min(insets.right, EDGE) + (pin == null ? 0 : CROSS);
         return insets;
     }
 
@@ -121,6 +169,88 @@ public final class ClosableTab extends ComposerToggleButton {
     @Override
     public void doLayout() {
         cross.setBounds(getWidth() - EDGE - CROSS, (getHeight() - CROSS) / 2, CROSS, CROSS);
+        if (pin != null) {
+            pin.setBounds(getWidth() - EDGE - 2 * CROSS, (getHeight() - CROSS) / 2, CROSS, CROSS);
+        }
+    }
+
+    /** Hover-Kreis hinter Kreuz und Stecknadel, in der Schriftfarbe des Reiters. */
+    private static void paintHover(Graphics2D g2, JButton button, Color ink) {
+        if (button.getModel().isRollover() || button.getModel().isPressed() || button.isFocusOwner()) {
+            g2.setColor(new Color(ink.getRed(), ink.getGreen(), ink.getBlue(),
+                    button.getModel().isPressed() ? PRESSED_ALPHA : HOVER_ALPHA));
+            g2.fillOval(0, 0, button.getWidth(), button.getHeight());
+        }
+    }
+
+    /** Deckkraft des Kreises beim Darüberfahren und beim Drücken. */
+    private static final int HOVER_ALPHA = 55;
+    private static final int PRESSED_ALPHA = 90;
+    /** Deckkraft der Stecknadel, solange der Reiter nicht angepinnt ist. */
+    private static final int LOOSE_PIN_ALPHA = 110;
+    /** Durchmesser des gefüllten Kopfes der angepinnten Stecknadel, wie der Kopf in {@link ComposerIcons#pin()}. */
+    private static final int PIN_HEAD = 6;
+    private static final int PIN_HEAD_X = 7;
+    private static final int PIN_HEAD_Y = 1;
+
+    /** Die gezeichnete Stecknadel ({@link ComposerIcons#pin()}): blass gelöst, kräftig mit vollem Kopf angepinnt. */
+    private final class Pin extends JButton {
+
+        private final String pinTooltip;
+        private final String unpinTooltip;
+        private final Icon glyph = ComposerIcons.pin();
+
+        Pin(String pinTooltip, String unpinTooltip) {
+            this.pinTooltip = pinTooltip;
+            this.unpinTooltip = unpinTooltip;
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setRolloverEnabled(true);
+            setRequestFocusEnabled(false);
+            setMargin(new Insets(0, 0, 0, 0));
+            Cursors.set(this, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            update();
+        }
+
+        void update() {
+            String tip = pinned ? unpinTooltip : pinTooltip;
+            setToolTipText(tip);
+            getAccessibleContext().setAccessibleName(tip);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(CROSS, CROSS);
+        }
+
+        /** Die Farbe, in der {@link ComposerIcons#pin()} zeichnet: die Schriftfarbe des Reiters, gelöst blass. */
+        @Override
+        public Color getForeground() {
+            Color ink = ClosableTab.this.getForeground();
+            boolean strong = pinned || getModel().isRollover();
+            return ink == null || strong ? ink : new Color(ink.getRed(), ink.getGreen(), ink.getBlue(), LOOSE_PIN_ALPHA);
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+                paintHover(g2, this, ClosableTab.this.getForeground());
+                int x = (getWidth() - glyph.getIconWidth()) / 2;
+                int y = (getHeight() - glyph.getIconHeight()) / 2;
+                glyph.paintIcon(this, g2, x, y);
+                if (pinned) {
+                    g2.setColor(getForeground());
+                    g2.fillOval(x + PIN_HEAD_X, y + PIN_HEAD_Y, PIN_HEAD, PIN_HEAD);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 
     /** Gezeichnetes Kreuz in der Schriftfarbe des Reiters; beim Darüberfahren ein Kreis dahinter. */
@@ -151,11 +281,7 @@ public final class ClosableTab extends ComposerToggleButton {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
                 Color ink = ClosableTab.this.getForeground();
-                if (getModel().isRollover() || getModel().isPressed() || isFocusOwner()) {
-                    g2.setColor(new Color(ink.getRed(), ink.getGreen(), ink.getBlue(),
-                            getModel().isPressed() ? 90 : 55));
-                    g2.fillOval(0, 0, getWidth(), getHeight());
-                }
+                paintHover(g2, this, ink);
                 g2.setColor(ink);
                 g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 int inset = 5;
