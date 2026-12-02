@@ -157,10 +157,17 @@ final class FtpDatasetsView extends JPanel {
 
     private boolean navigatingTree;
     private long navigationTicket;
+    /** Zurück/Vor/Sprung im Verlauf: stellt den Verlauf von vor dem Sprung wieder her, falls das Laden scheitert. */
+    private Runnable historyBeforeMove;
+    /** Dasselbe für das gerade laufende Laden; Abbrechen und Fehler spielen es zurück. */
+    private Runnable restoreHistory;
     private static final String MESSAGE = "message";
     private final CardLayout listCards = new CardLayout();
     private final JPanel listArea = new JPanel(listCards);
     private final JLabel listMessage = new JLabel(" ", JLabel.CENTER);
+    /** Der Punktering über der Liste, solange ein Pfad lädt; Esc lässt das Laden fallen. */
+    private final com.aresstack.spaceharvester.app.ui.controls.BusyOverlay listBusy =
+            new com.aresstack.spaceharvester.app.ui.controls.BusyOverlay(listArea);
     private final javax.swing.tree.DefaultMutableTreeNode treeRoot = new javax.swing.tree.DefaultMutableTreeNode();
     /** Nach Endung gruppiert: derselbe Baum wie überall, Gruppen als Ordner, Dateien darunter. */
     private final com.aresstack.spaceharvester.app.ui.controls.NavigationTree tree =
@@ -410,13 +417,15 @@ final class FtpDatasetsView extends JPanel {
         messagePanel.add(listMessage, BorderLayout.CENTER);
         listArea.add(messagePanel, MESSAGE);
         message("Bitte HLQ eingeben (z.B. BENUTZERKENNUNG)", false);
+        listBusy.setText("Lade Einträge …");
+        listBusy.onCancel(this::cancelNavigation);
         // Seitenleiste wie in NDV (EditorSideBar, Angelo 24.11.2026): erster Reiter die Datasets mit Kopf und Filter,
         // dann Ressourcen, Callees/Caller, Gliederung des gezeigten Editors und in der Diagramm-Ansicht deren
         // Werkzeuge; unten die gemeinsame Fußleiste mit den Reitern. Unter der Arbeitsfläche rechts die Leiste mit der
         // Lupe (DeckBars.withFind); nichts steht rechts neben Quelltext oder Diagramm.
         sideBar = new EditorSideBar(new EditorSideBar.Home(SIDE_DATASETS, FilesIcons.folder(), "Datasets",
                 new com.aresstack.spaceharvester.app.ui.controls.SideHead(SIDE_DATASETS, filter),
-                listArea, com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll, expandAll,
+                listBusy, com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll, expandAll,
                         sortButton, detailsButton, groupButton, onlyPinnedButton)),
                 true, List.of(),
                 // Angelo 28.11.2026: überall eine Favoriten-Perle; hier die mit dem Stern gemerkten Pfade des Servers.
@@ -759,6 +768,8 @@ final class FtpDatasetsView extends JPanel {
     }
 
     private void navigate(String target, Move move, Runnable afterRefresh) {
+        Runnable historyBefore = historyBeforeMove;
+        historyBeforeMove = null;
         revokeDiagnosis();
         FtpSession session = owner.session();
         if (session.mvs() && (target == null || target.isBlank() || MvsPath.ROOT.equals(MvsPath.absolute(target)))) {
@@ -772,9 +783,11 @@ final class FtpDatasetsView extends JPanel {
         boolean withDetails = details;
         boolean acquire = owner.navigationEnabled();
         owner.status("Liste " + resolved + " …", false);
-        if (!navigatingTree && (model.all.isEmpty() || !resolved.equals(current))) {
-            message("Lade Einträge …", false);
+        if (!navigatingTree && model.all.isEmpty()) {
+            message(" ", false);
         }
+        listBusy.setBusy(true);
+        restoreHistory = historyBefore;
         String from = current;
         long ticket = ++navigationTicket;
         owner.session().files(files -> files.list(resolved, withDetails || acquire)).whenComplete((list, error) ->
@@ -782,7 +795,13 @@ final class FtpDatasetsView extends JPanel {
                     if (ticket != navigationTicket) {
                         return;
                     }
+                    listBusy.setBusy(false);
+                    Runnable restore = restoreHistory;
+                    restoreHistory = null;
                     if (error != null) {
+                        if (restore != null) {
+                            restore.run();
+                        }
                         Throwable cause = error instanceof java.util.concurrent.CompletionException
                                 && error.getCause() != null ? error.getCause() : error;
                         owner.status("Liste von " + resolved + " nicht geladen – " + FtpWorkspace.describe(cause), true);
@@ -824,14 +843,46 @@ final class FtpDatasetsView extends JPanel {
                 }));
     }
 
+    /**
+     * Esc auf dem Ring: Das Ergebnis des laufenden Listens wird verworfen (die Leitung beendet den Befehl noch im
+     * Hintergrund), die Adresszeile zeigt wieder den Pfad davor, die Liste bleibt, wie sie war.
+     */
+    private void cancelNavigation() {
+        navigationTicket++;
+        listBusy.setBusy(false);
+        if (restoreHistory != null) {
+            restoreHistory.run();
+            restoreHistory = null;
+        }
+        path.setText(document == null ? current : document.location());
+        if (model.all.isEmpty() && knownHlqs().isEmpty()) {
+            message("Bitte HLQ eingeben (z.B. BENUTZERKENNUNG) oder ein Muster wie A*", false);
+        }
+        owner.status(current.isEmpty() ? "Laden abgebrochen" : "Laden abgebrochen · " + current, false);
+    }
+
+    /** Merkt den Verlauf vor einem Sprung, damit Abbrechen oder ein Fehler ihn nicht verliert. */
+    private void rememberHistory() {
+        List<String> past = List.copyOf(history);
+        List<String> ahead = List.copyOf(future);
+        historyBeforeMove = () -> {
+            history.clear();
+            history.addAll(past);
+            future.clear();
+            future.addAll(ahead);
+        };
+    }
+
     void back() {
         if (!history.isEmpty()) {
+            rememberHistory();
             navigate(history.pop(), Move.BACK);
         }
     }
 
     void forward() {
         if (!future.isEmpty()) {
+            rememberHistory();
             navigate(future.pop(), Move.FORWARD);
         }
     }
@@ -855,6 +906,7 @@ final class FtpDatasetsView extends JPanel {
         if (count == 0 || from.size() < count) {
             return;
         }
+        rememberHistory();
         String now = current;
         for (int i = 0; i < count; i++) {
             if (!now.isEmpty()) {
@@ -1188,7 +1240,8 @@ final class FtpDatasetsView extends JPanel {
                 return;
             }
         }
-        showDocument(null);
+        // Die Eingabe bleibt stehen, solange geladen wird; erst ein Abbruch zeigt wieder den Pfad davor.
+        showDocument(null, target);
         sideBar.select(SIDE_DATASETS);
         navigate(target, true);
     }
@@ -1248,8 +1301,13 @@ final class FtpDatasetsView extends JPanel {
     private final EditorViewSlot viewSlot = new EditorViewSlot();
 
     private void showDocument(EditorSession session) {
+        showDocument(session, session == null ? current : session.location());
+    }
+
+    /** Wie {@link #showDocument(EditorSession)}, die Adresszeile zeigt aber {@code address}. */
+    private void showDocument(EditorSession session, String address) {
         document = session;
-        path.setText(session == null ? current : session.location());
+        path.setText(address);
         ComposerToggleButton pill = session == null ? null : pillOf.get(session);
         if (pill != null) {
             pill.setSelected(true);
@@ -1762,6 +1820,22 @@ final class FtpDatasetsView extends JPanel {
     /** Für Tests. */
     List<RemoteEntry> shown() {
         return List.copyOf(model.shown);
+    }
+
+    /** Tippt {@code text} in die Adresszeile und drückt Enter (für Tests). */
+    void enterAddress(String text) {
+        path.setText(text);
+        path.postActionEvent();
+    }
+
+    /** Was die Adresszeile gerade zeigt (für Tests). */
+    String address() {
+        return path.getText();
+    }
+
+    /** Der Punktering über der Liste (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.BusyOverlay listBusy() {
+        return listBusy;
     }
 
     String current() {
