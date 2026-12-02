@@ -369,6 +369,16 @@ public final class Explorer {
             return of(sourceId, spaceKey, pageId, title, hasChildren, HarvestSource.PageNode.Kind.PAGE);
         }
 
+        /** Derselbe Knoten mit Kindern: ein Nachlesen hat unter einem Blatt Kinder gefunden. */
+        default PageItem withChildren() {
+            return of(sourceId(), spaceKey(), pageId(), title(), Boolean.TRUE, kind());
+        }
+
+        /** Derselbe Knoten als Blatt: das Laden hat ergeben, dass er keine Kinder hat. */
+        default PageItem withoutChildren() {
+            return of(sourceId(), spaceKey(), pageId(), title(), Boolean.FALSE, kind());
+        }
+
         /** Blatt: die Quelle sagt ausdrücklich, dass der Knoten keine Kinder hat (wie die Darstellung im Baum). */
         default boolean leaf() {
             return Boolean.FALSE.equals(hasChildren());
@@ -2162,14 +2172,37 @@ public final class Explorer {
         } else {
             model.insertNodeInto(new Node(new MoreItem(batch.nextCursor())), parent, parent.getChildCount());
         }
+        if (parent.item() instanceof PageItem page && page.leaf() && hasKeyedChild(parent)) {
+            // Ein gemerktes Blatt hat beim Nachholen wieder Kinder bekommen: wieder ein Teilbaum.
+            parent.setUserObject(page.withChildren());
+            model.nodeChanged(parent);
+        }
         if (parent.getChildCount() == 0) {
-            Node empty = new Node(new Note(parent.item() instanceof SourceItem ? "Keine Spaces" : "Keine Seiten"));
-            empty.loaded = true;
-            model.insertNodeInto(empty, parent, 0);
+            if (parent.item() instanceof PageItem page) {
+                // Keine Unterseiten: statt „Keine Seiten“ verschwindet der Aufklapp-Pfeil (Angelo 02.12.2026). Der
+                // Core merkt sich das bis zum nächsten Nachholen oder Indexieren (PageNavigation).
+                if (!page.leaf()) {
+                    parent.setUserObject(page.withoutChildren());
+                    model.nodeChanged(parent);
+                }
+            } else {
+                Node empty = new Node(new Note(parent.item() instanceof SourceItem ? "Keine Spaces" : "Keine Seiten"));
+                empty.loaded = true;
+                model.insertNodeInto(empty, parent, 0);
+            }
         }
         for (Node child : kept) {
             reread(child);
         }
+    }
+
+    private static boolean hasKeyedChild(Node parent) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            if (key(((Node) parent.getChildAt(i)).item()) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
