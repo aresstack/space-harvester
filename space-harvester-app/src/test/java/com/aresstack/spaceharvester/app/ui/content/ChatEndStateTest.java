@@ -43,8 +43,17 @@ class ChatEndStateTest {
     private AppContext context;
     private HttpServer model;
 
+    /** Pause vor dem ersten neuen Versuch, für die Dauer des Tests kurz. */
+    private final long backoffBefore = com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis;
+
+    @org.junit.jupiter.api.BeforeEach
+    void quickRetries() {
+        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = 10;
+    }
+
     @AfterEach
     void shutdown() {
+        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = backoffBefore;
         if (context != null) {
             context.shutdown();
         }
@@ -132,9 +141,26 @@ class ChatEndStateTest {
         }, "Nach der Suche.");
     }
 
+    /** Antwort des Dienstes, sobald er wieder erreichbar ist. */
+    private static final String AFTER_RETRY = "Antwort nach neuem Versuch.";
+
+    /**
+     * Angelo 30.11./02.12.2026: Vorübergehende Fehler (5xx, abgerissener Strom, keine Verbindung) beenden die Antwort
+     * nicht, sondern dieselbe Anfrage kommt mit wachsender Pause neu; die Antwort des nächsten Versuchs steht da.
+     */
+    private static Behavior failingOnce(Behavior failure) {
+        return (exchange, call) -> {
+            if (call == 0) {
+                failure.answer(exchange, call);
+            } else {
+                stream(content(AFTER_RETRY)).answer(exchange, call);
+            }
+        };
+    }
+
     @Test
-    void aServiceErrorIsShownWithItsCause() throws Exception {
-        assertEndsVisibly((exchange, call) -> {
+    void aServiceErrorIsAskedAgainAndTheNextAnswerIsShown() throws Exception {
+        assertEndsVisibly(failingOnce((exchange, call) -> {
             byte[] body = "{\"error\":{\"message\":\"Bad gateway vom Proxy\",\"code\":\"proxy\"}}"
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -142,29 +168,36 @@ class ChatEndStateTest {
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(body);
             }
-        }, "502");
+        }), AFTER_RETRY);
     }
 
     @Test
-    void aStreamThatBreaksOffWithoutAnyTextEndsVisibly() throws Exception {
-        assertEndsVisibly((exchange, call) -> {
+    void aStreamThatBreaksOffWithoutAnyTextIsAskedAgain() throws Exception {
+        assertEndsVisibly(failingOnce((exchange, call) -> {
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
             exchange.getResponseBody().flush();
             exchange.close();
-        }, null);
+        }), AFTER_RETRY);
     }
 
     @Test
-    void aStreamThatEndsWithoutFinishOrDoneEndsVisibly() throws Exception {
-        assertEndsVisibly((exchange, call) -> {
+    void aStreamThatEndsWithoutFinishOrDoneStartsAgainWithoutTheHalfAnswer() throws Exception {
+        ChatPanel panel = start(failingOnce((exchange, call) -> {
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(("data: {\"choices\":[{\"delta\":{\"content\":\"Halb\"}}]}\n\n")
                         .getBytes(StandardCharsets.UTF_8));
             }
-        }, "Halb");
+        }));
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, AFTER_RETRY);
+        SwingUtilities.invokeAndWait(() -> {
+            List<Component> rows = panel.transcriptRows();
+            assertThat(((AssistantMarkdownMessage) rows.get(rows.size() - 1)).view().getMarkdown())
+                    .doesNotContain("Halb");
+        });
     }
 
     @Test
@@ -173,20 +206,32 @@ class ChatEndStateTest {
     }
 
     @Test
-    void aBrokenConnectionAfterTheInternalSearchEndsVisibly() throws Exception {
+    void aBrokenConnectionAfterTheInternalSearchIsAskedAgain() throws Exception {
         assertEndsVisibly((exchange, call) -> {
             if (call == 0) {
                 sse(exchange, toolCall("wissensquellen_durchsuchen", "{\\\"text\\\":\\\"Giraffe\\\"}"),
                         "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
-            } else {
+            } else if (call == 1) {
                 exchange.close();
+            } else {
+                stream(content(AFTER_RETRY)).answer(exchange, call);
             }
-        }, null);
+        }, AFTER_RETRY);
     }
 
     @Test
-    void anUnreachableServiceEndsVisibly() throws Exception {
-        assertEndsVisibly(null, null);
+    void anUnreachableServiceShowsWhenItTriesAgainAndStopEndsIt() throws Exception {
+        // Lange Pause: Der Hinweis bleibt stehen, bis Stopp ihn beendet.
+        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = 60_000;
+        ChatPanel panel = start(null);
+        await(() -> onEdt(() -> panel.transcriptRows().stream()
+                .filter(row -> row instanceof AssistantMarkdownMessage)
+                .map(row -> ((AssistantMarkdownMessage) row).view().getMarkdown())
+                .anyMatch(text -> text.contains("neuer Versuch in") && text.contains("ConnectException"))));
+        SwingUtilities.invokeAndWait(() -> assertThat(panel.sendButton().getText()).isEqualTo(ChatPanel.STOP));
+        SwingUtilities.invokeAndWait(panel::send); // derselbe Knopf: Stopp
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, ChatPanel.CANCELLED);
     }
 
     @Test

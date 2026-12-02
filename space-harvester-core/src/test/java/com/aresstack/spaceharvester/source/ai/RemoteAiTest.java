@@ -610,13 +610,13 @@ class RemoteAiTest {
         ChatCompletionPort port = new ChatCompletionPort() {
             @Override
             public ChatResponse complete(ChatRequest request) {
-                seen.add(request);
-                return null;
+                throw new UnsupportedOperationException("auch complete() streamt");
             }
 
             @Override
             public ChatTask stream(ChatRequest request, ChatStreamListener listener) {
-                throw new UnsupportedOperationException();
+                seen.add(request);
+                return answered(listener);
             }
         };
 
@@ -640,17 +640,18 @@ class RemoteAiTest {
         ChatCompletionPort port = new ChatCompletionPort() {
             @Override
             public ChatResponse complete(ChatRequest request) {
-                seen.add(request);
-                if (request.options().reasoningEffort() != null) {
-                    throw new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
-                            com.aresstack.enterpriseai.chat.api.ChatErrorKind.INVALID_REQUEST, "HTTP 400");
-                }
-                return null;
+                throw new UnsupportedOperationException("auch complete() streamt");
             }
 
             @Override
             public ChatTask stream(ChatRequest request, ChatStreamListener listener) {
-                throw new UnsupportedOperationException();
+                seen.add(request);
+                if (request.options().reasoningEffort() != null) {
+                    listener.onError(new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
+                            com.aresstack.enterpriseai.chat.api.ChatErrorKind.INVALID_REQUEST, "HTTP 400"));
+                    return finished();
+                }
+                return answered(listener);
             }
         };
 
@@ -1114,5 +1115,31 @@ class RemoteAiTest {
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
+    }
+
+    /** Ein Strom, der sofort mit einer leeren Antwort endet. */
+    private static ChatTask answered(ChatStreamListener listener) {
+        listener.onComplete(new ChatResponse(ChatMessage.assistant(""),
+                com.aresstack.enterpriseai.astu.chat.ChatFinishReason.STOP,
+                com.aresstack.enterpriseai.astu.chat.ChatUsage.notReported(), null));
+        return finished();
+    }
+
+    private static ChatTask finished() {
+        return new ChatTask() {
+            @Override
+            public void cancel() {
+            }
+
+            @Override
+            public boolean isDone() {
+                return true;
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return false;
+            }
+        };
     }
 }
