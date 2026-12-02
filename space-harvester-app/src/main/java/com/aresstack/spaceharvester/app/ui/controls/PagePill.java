@@ -79,7 +79,9 @@ public final class PagePill extends JPanel {
         text.setToolTipText(tip);
         slider.setToolTipText(tip);
         slider.getAccessibleContext().setAccessibleName(tip);
-        setBorder(BorderFactory.createEmptyBorder(3, 6, 3, full ? 10 : 6));
+        slider.onDark = full;
+        // Angelo 02.12.2026: Aus (oder ohne Seite) steht nur der Regler da, ohne Hintergrund und Rand.
+        setBorder(full ? BorderFactory.createEmptyBorder(3, 6, 3, 10) : BorderFactory.createEmptyBorder(3, 0, 3, 0));
         revalidate();
         repaint();
     }
@@ -110,8 +112,32 @@ public final class PagePill extends JPanel {
         }
     }
 
+    /**
+     * So hoch wie eine Anhang-Pille (Angelo 02.12.2026: die Seiten-Pille war kleiner als die Dateianhänge).
+     */
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension size = super.getPreferredSize();
+        return new Dimension(size.width, Math.max(size.height, attachmentHeight()));
+    }
+
+    /** Eine Anhang-Pille als Maß für die Höhe. */
+    private QuoteChip probe;
+
+    /** Die Höhe einer Anhang-Pille mit derselben Schrift und demselben Symbol. */
+    int attachmentHeight() {
+        if (probe == null) {
+            probe = new QuoteChip("chat.attachmentChip", ComposerIcons.paperclip(), "X", null, "");
+        }
+        return probe.getPreferredSize().height;
+    }
+
     @Override
     protected void paintComponent(Graphics graphics) {
+        if (!full()) {
+            super.paintComponent(graphics);
+            return;
+        }
         QuoteOverlayButton.paintPill(graphics, getWidth(), getHeight(), ResearchUiPalette.SECONDARY_SURFACE, true);
         super.paintComponent(graphics);
     }
@@ -122,6 +148,8 @@ public final class PagePill extends JPanel {
         static final int TRACK_WIDTH = 22;
         static final int TRACK_HEIGHT = 12;
         static final int KNOB_INSET = 2;
+        /** Auf der dunklen Pille hell, ohne Pille in Tuschefarbe. */
+        boolean onDark;
 
         MiniSwitch() {
             setOpaque(false);
@@ -154,8 +182,9 @@ public final class PagePill extends JPanel {
             try {
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int y = (getHeight() - TRACK_HEIGHT) / 2;
-                Color ink = ResearchUiPalette.TEXT_PRIMARY;
-                Color ground = ResearchUiPalette.SECONDARY_SURFACE;
+                Color ink = onDark ? ResearchUiPalette.TEXT_PRIMARY : com.aresstack.spaceharvester.app.ui.Comic.INK;
+                Color ground = onDark ? ResearchUiPalette.SECONDARY_SURFACE
+                        : com.aresstack.spaceharvester.app.ui.theme.AppColors.of("comic.fieldBg");
                 int knob = TRACK_HEIGHT - 2 * KNOB_INSET;
                 if (isSelected()) {
                     g.setColor(ink);

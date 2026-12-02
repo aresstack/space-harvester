@@ -654,7 +654,8 @@ public final class ChatPanel extends JPanel {
         above.setOpaque(false);
         above.add(feedback, BorderLayout.NORTH);
         above.add(chips, BorderLayout.CENTER);
-        JPanel south = new JPanel(new BorderLayout(0, 4));
+        // Angelo 02.12.2026: Die Pillenzeile liegt direkt auf der Eingabefläche, ohne Leerzeile dazwischen.
+        JPanel south = new JPanel(new BorderLayout(0, 0));
         south.setOpaque(false);
         south.add(above, BorderLayout.NORTH);
         south.add(composer, BorderLayout.SOUTH);
@@ -681,7 +682,7 @@ public final class ChatPanel extends JPanel {
                 Graphics2D g2 = (Graphics2D) graphics.create();
                 try {
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    int top = status.getHeight();
+                    int top = status.isVisible() ? status.getHeight() : 0;
                     RoundRectangle2D shape = new RoundRectangle2D.Float(1, top + 1, getWidth() - 2,
                             getHeight() - top - 2, ARC, ARC);
                     g2.setColor(AppColors.of("comic.fieldBg"));
@@ -882,6 +883,18 @@ public final class ChatPanel extends JPanel {
         body.add(editorLayers, BorderLayout.CENTER);
         body.add(footer, BorderLayout.SOUTH);
         status.setBorder(BorderFactory.createEmptyBorder(0, 12, 2, 0));
+        // Angelo 02.12.2026: Die Statuszeile (Aufnahme, Spracherkennung, kein Modell) nimmt nur Platz, wenn sie etwas
+        // meldet; sonst läge eine leere Zeile zwischen Pillen und Eingabefläche.
+        status.setVisible(!status.getText().isBlank());
+        status.addPropertyChangeListener("text", e -> {
+            boolean shown = !status.getText().isBlank();
+            if (status.isVisible() != shown) {
+                status.setVisible(shown);
+                // Die Fläche selbst neu auslegen: ein unsichtbares Label meldet sich beim Neuauslegen nicht an.
+                surface.revalidate();
+                surface.repaint();
+            }
+        });
         surface.add(status, BorderLayout.NORTH);
         surface.add(body, BorderLayout.CENTER);
         trackComposerHover(surface, surface);
@@ -2985,8 +2998,18 @@ public final class ChatPanel extends JPanel {
             submit(asked, null, custom.area(), ChatTurn.Kind.QUESTION, custom);
             return;
         }
-        submit(asked, resolved, areaText(selection, resolved == null ? null : resolved.counts()),
+        PageSelection scope = sentScope();
+        submit(asked, scope, pageOn ? areaText(selection, resolved == null ? null : resolved.counts()) : null,
                 ChatTurn.Kind.QUESTION);
+    }
+
+    /**
+     * Der Bereich, mit dem eine getippte Frage hinausgeht: die aufgelöste Auswahl (offene Seite samt Unterseiten), solange
+     * der Regler der Seiten-Pille an ist. Aus ist der Chat ein reiner Chat (Angelo 02.12.2026): kein Bereich, keine Seiten
+     * von selbst, nur die selbst angehängten Dateien und, wenn eingeschaltet, interne Suche oder Websuche.
+     */
+    PageSelection sentScope() {
+        return pageOn ? resolved : null;
     }
 
     /**
@@ -3190,8 +3213,9 @@ public final class ChatPanel extends JPanel {
             // Schalter „Aktuelle Seite mitsenden“: aus geht die Ansicht nicht in der Systemnachricht mit.
             turn.withToolset(perspectiveTools, custom.system(pageOn));
         } else {
-            // ADR 0033: Was offen ist, sieht das Modell; den Rest des Bereichs holt es sich per Werkzeug.
-            Selection open = selection;
+            // ADR 0033: Was offen ist, sieht das Modell; den Rest des Bereichs holt es sich per Werkzeug. Ohne Bereich
+            // (Regler der Seiten-Pille aus) ist auch nichts offen: reiner Chat.
+            Selection open = scope == null && !pageOn ? null : selection;
             turn.knowledgeByTools(open == null || open.pageId() == null ? null
                     : new com.aresstack.spaceharvester.application.snapshot.PageKey(open.sourceId(),
                             open.pageId()));

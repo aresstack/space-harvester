@@ -803,6 +803,10 @@ class ContentViewTest {
         assertThat(onEdt(() -> chat.quickActionsShown())).isTrue();
         assertThat(onEdt(() -> chipLabels(chat))).containsExactly(ChatPanel.SUMMARIZE_AREA, ChatPanel.WHATS_NEW);
         await(() -> chipsEnabled(chat));
+        // Angelo 02.12.2026: Regler der Seiten-Pille aus = reiner Chat ohne Bereich; an wieder die Auswahl.
+        assertThat(onEdt(() -> chat.sentScope() != null)).isTrue();
+        assertThat(onEdt(() -> { chat.sendingPage(false); return chat.sentScope() == null; })).isTrue();
+        assertThat(onEdt(() -> { chat.sendingPage(true); return chat.sentScope() != null; })).isTrue();
         // Bei einer Seite: nur die Seite, die Seite samt Unterseiten, Was ist neu – nie die Eltern.
         onEdt(() -> {
             view.selection(new ExportPanel.Selection.Node("handbuch", space("handbuch"), "p1", "Seite 1"));
