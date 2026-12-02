@@ -144,6 +144,10 @@ final class ParallelLabels implements BlockLabelSummarizer {
             thread.setDaemon(true);
             return thread;
         });
+        workers = pool;
+        if (cancelled) {
+            pool.shutdownNow();
+        }
         try {
             AtomicInteger done = new AtomicInteger();
             tell(0, total);
@@ -182,10 +186,20 @@ final class ParallelLabels implements BlockLabelSummarizer {
         }
     }
 
-    /** Hört auf: keine weiteren Fragen; eine schon gestellte läuft zu Ende, ihre Antwort meldet niemand mehr. */
+    /**
+     * Hört auf: keine weiteren Fragen; eine laufende Frage und das Warten auf einen nicht erreichbaren Dienst werden
+     * unterbrochen (die Beschriftung wiederholt sonst ohne Ende), ihre Antwort meldet niemand mehr.
+     */
     void cancel() {
         cancelled = true;
+        ExecutorService running = workers;
+        if (running != null) {
+            running.shutdownNow();
+        }
     }
+
+    /** Die Fäden der laufenden Fragen, {@code null} vor {@link #run}. */
+    private volatile ExecutorService workers;
 
     private int total() {
         synchronized (asked) {
