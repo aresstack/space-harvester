@@ -2160,6 +2160,9 @@ public final class PageDetailPanel extends JPanel {
                 }
             }
             DeliveredPage delivered = runtime.workspace().page(sourceId, pageId, refresh);
+            if (refresh) {
+                refetchReading(runtime, sourceId, pageId);
+            }
             return loaded(runtime, sourceId, pageId, delivered, font, refresh, passage, false);
         }, loaded -> {
             if (current != request) {
@@ -2178,6 +2181,21 @@ public final class PageDetailPanel extends JPanel {
             page = null;
             acronymHint.setText(" ");
         });
+    }
+
+    /**
+     * „Seite neu laden“ (Angelo 02.12.2026): Die abgelegte Leseansicht wird verworfen und bei der Quelle neu geholt,
+     * gleich welcher Bereich gerade vorn steht; der Core ersetzt damit Speicher und Ablage, und jede spätere Anzeige der
+     * Leseansicht (auch nach einem Reiterwechsel) zeigt den neuen Stand. Ohne Leseansicht der Quelle oder wenn sie
+     * nicht erreichbar ist, bleibt die Seite trotzdem lesbar. Außerhalb des EDT.
+     */
+    private static void refetchReading(AppRuntime runtime, String sourceId, String pageId) {
+        try {
+            runtime.workspace().readingView(sourceId, pageId, true);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Leseansicht beim Neuladen nicht neu geholt ({0})",
+                    e.getClass().getName());
+        }
     }
 
     /** Ob beim Öffnen von {@code sourceId}/{@code pageId} eine Stelle angesprungen werden soll. */
@@ -6801,7 +6819,8 @@ public final class PageDetailPanel extends JPanel {
 
     /**
      * „Seite neu laden“ im Kopf, an der früheren Stelle des „?“ (Angelo 27.11.2026): in jeder Ansicht derselbe Knopf.
-     * Eine Seite wird bei der Quelle geprüft und, wenn sie dort neuer ist, neu geholt; Quelle und Bereich laden ihre
+     * Eine Seite wird bei der Quelle geprüft und, wenn sie dort neuer ist, neu geholt; ihre Leseansicht wird dabei immer
+     * verworfen und neu geholt ({@link #refetchReading}). Quelle und Bereich laden ihre
      * gezeigte Ansicht neu.
      */
     private final com.aresstack.spaceharvester.app.ui.IconButton reload =
