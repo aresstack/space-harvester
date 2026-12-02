@@ -4453,7 +4453,7 @@ public final class ChatPanel extends JPanel {
         field.setFont(editor.getFont());
         field.setRows(Math.min(10, Math.max(2, field.getLineCount())));
         field.setName("transcript.editMessage");
-        javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(field);
+        JScrollPane scroll = Comic.scroll(field);
         javax.swing.JButton cancel = new javax.swing.JButton(EDIT_CANCEL);
         javax.swing.JButton sendEdit = new javax.swing.JButton(EDIT_SEND);
         sendEdit.setName("transcript.editSend");
