@@ -152,6 +152,8 @@ public final class ChatPanel extends JPanel {
     static final String ASSISTANT = "Assistent";
     /** Wie in AskAI: solange Ollama das Modell lädt, steht das in der gelben Blase. */
     static final String MODEL_LOADING = "Modell wird geladen …";
+    /** Platzhalter der Antwortblase, bis der erste Text kommt. */
+    static final String ANSWER_PENDING = "…";
     static final String CANCELLED = "Abgebrochen";
     /** Das „…“-Menü an jeder Nachricht (Angelo 01.12.2026, wie in ChatGPT). */
     static final String MESSAGE_MORE = "Weitere Aktionen";
@@ -3257,7 +3259,7 @@ public final class ChatPanel extends JPanel {
         showQuickActions();
         composer.revalidate();
         composer.repaint();
-        answering = addAnswer("…", now);
+        answering = addAnswer(ANSWER_PENDING, now);
         ChatRecord target = chat;
         Path targetNode = home;
         TurnListener listener = new TurnListener(target, targetNode, answering, answeringSources);
@@ -3837,6 +3839,18 @@ public final class ChatPanel extends JPanel {
             if (!detached) {
                 // Kein Werkzeugaufruf, also keine gelbe Blase (Angelo 30.11.2026): die Statuszeile sagt es.
                 status.setText(MODEL_LOADING);
+            }
+        }
+
+        @Override
+        public void retrying(String note) {
+            // Wie „Modell wird geladen“: Blase (solange noch kein Text steht) und Statuszeile sagen, dass und wann es
+            // neu versucht wird; der Turn läuft weiter, Stopp bricht ab (Angelo 02.12.2026).
+            if (text.isEmpty()) {
+                bubble.view().setMarkdown(note == null ? ANSWER_PENDING : note);
+            }
+            if (!detached) {
+                status.setText(note == null ? " " : note);
             }
         }
 

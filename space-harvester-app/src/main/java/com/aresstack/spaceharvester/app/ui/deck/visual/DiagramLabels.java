@@ -259,10 +259,7 @@ public final class DiagramLabels implements BlockLabelSummarizer {
 
     /** Ob Warten hilft: keine Verbindung, Dienst überlastet oder mit Fehler (5xx). */
     static boolean transientFailure(AiChatException error) {
-        return switch (error.kind()) {
-            case TRANSPORT, RATE_LIMITED, PROVIDER_ERROR, CREDENTIALS_UNAVAILABLE -> true;
-            default -> false;
-        };
+        return com.aresstack.spaceharvester.ai.RetryingAiChat.transientFailure(error);
     }
 
     /** Ein nicht erreichbarer Dienst: der Grund und wie lange bis zum nächsten Versuch. */
