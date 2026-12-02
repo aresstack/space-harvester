@@ -574,7 +574,8 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ChatPanel.QUOTE_TOOLTIP_CHARS` | `240` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.PAGE_CHIP_CHARS` | `32` | fest | Invariante/Darstellung | im Code belassen: nur die Beschriftung der gestrichelten Pille „aktuelle Seite“, der ganze Titel steht im Tooltip |
 | `LeftSidebarPane.NO_MAX_WIDTH` | `Integer.MAX_VALUE` | fest | keine Grenze (Seitenleisten ohne Höchstbreite, Angelo 30.11.2026) | **beseitigt**: früher 520 px (Space Harvester) bzw. 1200 px (Deck); nur die Arbeitsfläche behält `Comic.WORKSPACE_MIN_WIDTH` |
-| `ReaderTabs.MAX_LABEL` | `28` | fest | Invariante/Darstellung | im Code belassen: wie `DocumentPane.MAX_PILL` |
+| `ReaderTabs.MAX_LABEL` | `TabStrip.MAX_LABEL` | fest | Invariante/Darstellung | im Code belassen: übernimmt `TabStrip.MAX_LABEL` |
+| `TabStrip.MAX_LABEL` | `28` | fest | Invariante/Darstellung | im Code belassen: Reiterzeile von Leseansicht und Suche, wie `DocumentPane.MAX_PILL` |
 | `SvgElements.LABEL_CHARS` | `60` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.QUIET_ROUNDS_DEFAULT` | `3` | Vorgabe | Stillstand der Werkzeugrunden (askai `stagnationRounds`) | einstellbar (Menü am Dreieck des Chats) |
 | `ChatPanel.WEB_DELAY_MAX` | `10000` | fest | Timeout | einstellbar |
