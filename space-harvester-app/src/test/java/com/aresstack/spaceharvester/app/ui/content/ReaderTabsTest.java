@@ -336,6 +336,68 @@ class ReaderTabsTest {
         assertThat(onEdt(() -> tabs.pill(0).pin().getToolTipText())).isEqualTo(ReaderTabs.PIN);
     }
 
+    /** Angelo 02.12.2026: Ein Link öffnet einen eigenen Reiter; „Zurück“ darin schließt ihn und zeigt den Ausgangsreiter. */
+    @Test
+    void aLinkOpensANewTabAndGoingBackClosesIt() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        Object firstPage = onEdt(detail::shownPage);
+        PageDetailPanel.Place origin = onEdt(() -> detail.currentHistoryPlace().orElseThrow());
+
+        onEdt(() -> {
+            view.openLinkInNewTab("handbuch", pages.get(1));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        assertThat(onEdt(tabs::count)).as("der Ausgangsreiter bleibt stehen").isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        assertThat(onEdt(() -> tabs.pill(1).isPinned())).isTrue();
+
+        onEdt(() -> {
+            view.restoreHistoryPlace(origin);
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).as("„Zurück“ schließt den Reiter des Links").isEqualTo(1);
+        assertThat(onEdt(detail::shownPage)).isSameAs(firstPage);
+    }
+
+    /** Nur gleich nach dem Öffnen (Angelo 02.12.2026): Nach einem Umschalten schließt „Zurück“ den Reiter nicht mehr. */
+    @Test
+    void afterSwitchingTabsGoingBackNoLongerClosesTheLinkTab() throws Exception {
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        PageDetailPanel.Place origin = onEdt(() -> detail.currentHistoryPlace().orElseThrow());
+        onEdt(() -> {
+            view.openLinkInNewTab("handbuch", pages.get(1));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        onEdt(() -> {
+            tabs.select(0);
+            tabs.select(1);
+            return null;
+        });
+        await(() -> shown(detail, pages.get(1)));
+        onEdt(() -> {
+            view.restoreHistoryPlace(origin);
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).as("gewöhnliches Zurück, der Reiter bleibt").isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isZero();
+    }
+
     @Test
     void manyTabsRollInsteadOfBeingCutOffAndThePlusStaysReachable() throws Exception {
         ReaderTabs tabs = view.readerTabs();

@@ -371,6 +371,15 @@ public final class ContentView implements View {
         readerTabs.openInNewTab(sourceId, pageId);
     }
 
+    /**
+     * Öffnet eine verlinkte Seite in einem eigenen Reiter (Angelo 02.12.2026); „Zurück“ darin schließt ihn und zeigt
+     * wieder den Ausgangsreiter.
+     */
+    public void openLinkInNewTab(String sourceId, String pageId) {
+        pageRequested();
+        readerTabs.openFromLink(sourceId, pageId);
+    }
+
     /** Öffnet einen Ordner (Knoten ohne eigenen Inhalt) in einem eigenen Reiter der Leseansicht. */
     public void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
         pageRequested();

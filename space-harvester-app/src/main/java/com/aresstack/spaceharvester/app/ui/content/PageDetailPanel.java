@@ -683,7 +683,8 @@ public final class PageDetailPanel extends JPanel {
         for (SourceUpdatesView view : List.of(sourceView, sourceChanges)) {
             view.onOpen(changed -> {
                 if (context.navigator() != null) {
-                    context.navigator().openPage(changed.sourceId(), changed.pageId());
+                    // Der zusammengefasste Artikel öffnet in einem eigenen Reiter (Angelo 02.12.2026).
+                    context.navigator().openLinkInNewTab(changed.sourceId(), changed.pageId());
                 } else {
                     load(changed.sourceId(), changed.pageId(), false);
                 }
@@ -721,7 +722,7 @@ public final class PageDetailPanel extends JPanel {
         for (AreaSummaryView view : List.of(areaView, areaPodcast)) {
             view.onOpen((pageSource, pageId) -> {
                 if (context.navigator() != null) {
-                    context.navigator().openPage(pageSource, pageId);
+                    context.navigator().openLinkInNewTab(pageSource, pageId);
                 } else {
                     load(pageSource, pageId, false);
                 }
@@ -1054,7 +1055,8 @@ public final class PageDetailPanel extends JPanel {
                 new com.aresstack.spaceharvester.app.event.StatusMessageEvent(text,
                         tone == Comic.BLUE ? Integer.MAX_VALUE : STATUS_MS,
                         com.aresstack.spaceharvester.app.event.Severity.INFO)));
-        breadcrumbs.onOpen(this::openLinked);
+        // Die Brotkrumen sind die Navigation der Seite selbst, kein Link darin: Sie öffnen wie bisher im Reiter.
+        breadcrumbs.onOpen(id -> openSameTab(sourceId, id));
         references.onOpen(this::openLinked);
         terms.onJump(this::jumpTo);
         terms.onOpen(hit -> openAt(new StandingTab.Target(hit.sourceId(), hit.pageId(), -1, -1)));
@@ -1989,11 +1991,25 @@ public final class PageDetailPanel extends JPanel {
     }
 
     /**
-     * Öffnet eine Seite aus einem Link in der Ansicht (Brotkrumen, Verweise, „Aus Unterseiten“, Link im Text) über den
-     * Navigator: Der Baum links wählt sie dann mit, wie bei einem Suchtreffer (Angelo 23.11.2026). Ohne Navigator
+     * Öffnet eine Seite aus einem Link in der Ansicht (Verweise, „Aus Unterseiten“, Link im Text) über den Navigator:
+     * Der Baum links wählt sie dann mit, wie bei einem Suchtreffer (Angelo 23.11.2026). Sie öffnet in einem eigenen
+     * Reiter, der Ausgangsreiter bleibt stehen; „Zurück“ schließt den neuen wieder (Angelo 02.12.2026). Ohne Navigator
      * (Tests) nur laden.
      */
     private void openLinked(String source, String id) {
+        if (source == null || id == null) {
+            return;
+        }
+        revealMiddle.run();
+        if (context != null && context.navigator() != null) {
+            context.navigator().openLinkInNewTab(source, id);
+        } else {
+            load(source, id, false);
+        }
+    }
+
+    /** Wie {@link #openLinked(String, String)}, aber im selben Reiter: für die Brotkrumen. */
+    private void openSameTab(String source, String id) {
         if (source == null || id == null) {
             return;
         }
@@ -2003,6 +2019,11 @@ public final class PageDetailPanel extends JPanel {
         } else {
             load(source, id, false);
         }
+    }
+
+    /** Ob gerade „Zurück“ oder „Vor“ einen Ort wiederherstellt ({@link ReaderTabs#select}). */
+    boolean historyNavigating() {
+        return navigating;
     }
 
     /** Der Reiter „Analysen › Graph“; die Auswahl links grenzt ihn ein (ADR 0029). */
@@ -4469,9 +4490,9 @@ public final class PageDetailPanel extends JPanel {
                 return; // inzwischen eine andere Seite gewählt oder ein anderer Link geklickt
             }
             internalTarget(resolution).ifPresentOrElse(match -> {
-                // Öffnen lädt synchron (ContentView.openPage → load); wie im Weg derselben Quelle springt die
-                // Leseansicht danach zum Abschnitt hinter „#“.
-                context.navigator().openPage(match.sourceId(), match.pageId());
+                // Öffnen lädt synchron (ContentView.openLinkInNewTab → load); wie im Weg derselben Quelle springt die
+                // Leseansicht danach zum Abschnitt hinter „#“. Wie jeder Link in einem eigenen Reiter.
+                context.navigator().openLinkInNewTab(match.sourceId(), match.pageId());
                 pendingAnchor = url.getRef();
             }, () -> ReadingPane.browse(url));
         }, error -> {

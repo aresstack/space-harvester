@@ -70,6 +70,11 @@ final class ReaderTabs {
     private static final class Tab {
         final ClosableTab pill;
         PageDetailPanel.TabState parked;
+        /**
+         * Der Reiter, aus dessen Link dieser entstand ({@link #openFromLink}); „Zurück“ dorthin schließt diesen. Nur bis
+         * zum ersten Umschalten (Angelo 02.12.2026: gegen Verklicken, nicht dauerhaft); danach {@code null}.
+         */
+        Tab opener;
 
         Tab(ClosableTab pill) {
             this.pill = pill;
@@ -174,6 +179,20 @@ final class ReaderTabs {
         openPinned(() -> detail.load(sourceId, pageId, false));
     }
 
+    /**
+     * Ein Link in einer Seite oder Zusammenfassung auf eine andere Seite (Angelo 02.12.2026): wie „In neuem Reiter
+     * öffnen“, der Ausgangsreiter bleibt stehen. Führt „Zurück“ aus dem neuen Reiter wieder zum Ausgangsreiter, schließt
+     * sich der neue ({@link #select}), aber nur gleich nach dem Öffnen: Wurde seitdem umgeschaltet, ist es ein
+     * gewöhnliches „Zurück“.
+     */
+    void openFromLink(String sourceId, String pageId) {
+        Tab from = front;
+        openInNewTab(sourceId, pageId);
+        if (front != from && front != null && from != null && tabs.contains(from)) {
+            front.opener = from;
+        }
+    }
+
     /** Öffnet mit {@code open} etwas in einem eigenen Reiter vorn ({@link #freshTab}) und pinnt ihn an. */
     void openPinned(Runnable open) {
         freshTab();
@@ -216,6 +235,7 @@ final class ReaderTabs {
             return false;
         }
         front.parked = state;
+        front.opener = null;
         label(front, state.where().title());
         Tab target = reusable;
         if (target == null) {
@@ -287,7 +307,13 @@ final class ReaderTabs {
         for (Tab tab : tabs) {
             if (tab != front && tab.parked != null && tab.parked.where() != null && tab.parked.where().page()
                     && tab.parked.where().sourceId().equals(sourceId) && tab.parked.where().pageId().equals(pageId)) {
+                Tab left = front;
+                boolean back = left != null && left.opener == tab && detail.historyNavigating();
                 bringToFront(tab);
+                if (back) {
+                    // „Zurück“ aus einem Reiter, den ein Link geöffnet hat, in seinen Ausgangsreiter: Er schließt sich.
+                    close(left);
+                }
                 return true;
             }
         }
@@ -332,6 +358,8 @@ final class ReaderTabs {
         }
         if (front != null) {
             front.parked = detail.captureTab();
+            // Umgeschaltet: „Zurück“ schließt den Reiter eines Links von nun an nicht mehr.
+            front.opener = null;
         }
         front = tab;
         tab.pill.setSelected(true);
@@ -362,6 +390,11 @@ final class ReaderTabs {
         }
         if (tab == reusable) {
             reusable = null;
+        }
+        for (Tab each : tabs) {
+            if (each.opener == tab) {
+                each.opener = null;
+            }
         }
         tabs.remove(index);
         group.remove(tab.pill);
