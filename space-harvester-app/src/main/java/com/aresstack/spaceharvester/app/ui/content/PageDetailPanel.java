@@ -2021,6 +2021,15 @@ public final class PageDetailPanel extends JPanel {
         }
     }
 
+    /** Tooltip des rot hinterlegten Zurück-Knopfs: Er schließt den gerade über einen Link geöffneten Reiter. */
+    static final String BACK_CLOSES_TAB = "Zurück schließt diesen Reiter wieder und zeigt den Reiter, aus dem der Link"
+            + " kam (nur bis zum ersten Umschalten)";
+
+    /** Ob „Zurück“ gerade den vorderen Reiter schließt; der Knopf ist dann rot hinterlegt ({@link ReaderTabs}). */
+    void backClosesTab(boolean closing) {
+        backButton.closesTab(closing, BACK_CLOSES_TAB);
+    }
+
     /** Ob gerade „Zurück“ oder „Vor“ einen Ort wiederherstellt ({@link ReaderTabs#select}). */
     boolean historyNavigating() {
         return navigating;

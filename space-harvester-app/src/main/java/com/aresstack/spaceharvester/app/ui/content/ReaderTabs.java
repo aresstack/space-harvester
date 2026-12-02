@@ -201,6 +201,12 @@ final class ReaderTabs {
             front.opener = from;
             front.openerPlace = fromPlace;
         }
+        markBack();
+    }
+
+    /** Rot hinterlegt ist der Zurück-Knopf genau, solange „Zurück“ den vorderen Reiter schließt (Angelo 02.12.2026). */
+    private void markBack() {
+        detail.backClosesTab(front != null && front.opener != null);
     }
 
     /** Öffnet mit {@code open} etwas in einem eigenen Reiter vorn ({@link #freshTab}) und pinnt ihn an. */
@@ -257,6 +263,7 @@ final class ReaderTabs {
         target.pill.setSelected(true);
         reveal(target);
         pins();
+        markBack();
         return true;
     }
 
@@ -385,6 +392,7 @@ final class ReaderTabs {
     private void bringToFront(Tab tab) {
         if (tab == front) {
             tab.pill.setSelected(true);
+            markBack();
             return;
         }
         if (front != null) {
@@ -397,6 +405,7 @@ final class ReaderTabs {
         PageDetailPanel.TabState state = tab.parked;
         tab.parked = null;
         detail.restoreTab(state);
+        markBack();
         if (state == null || state.where() == null) {
             label(tab, null);
             emptied.run();
@@ -424,6 +433,7 @@ final class ReaderTabs {
         for (Tab each : tabs) {
             if (each.opener == tab) {
                 each.opener = null;
+                each.openerPlace = null;
             }
         }
         tabs.remove(index);
@@ -436,6 +446,7 @@ final class ReaderTabs {
             front = null;
             bringToFront(tabs.get(Math.min(index, tabs.size() - 1)));
         }
+        markBack();
     }
 
     /** Rollt die Reiterzeile so, dass der Reiter ganz zu sehen ist. */

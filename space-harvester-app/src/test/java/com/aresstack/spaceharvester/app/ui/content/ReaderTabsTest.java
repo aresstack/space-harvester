@@ -358,12 +358,16 @@ class ReaderTabsTest {
         assertThat(onEdt(tabs::count)).as("der Ausgangsreiter bleibt stehen").isEqualTo(2);
         assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
         assertThat(onEdt(() -> tabs.pill(1).isPinned())).isTrue();
+        assertThat(onEdt(() -> ((com.aresstack.spaceharvester.app.ui.controls.BackButton) detail.backButton())
+                .closesTab())).as("Zurück rot hinterlegt, solange er den Reiter schließt").isTrue();
 
         onEdt(() -> {
             view.restoreHistoryPlace(origin);
             return null;
         });
         assertThat(onEdt(tabs::count)).as("„Zurück“ schließt den Reiter des Links").isEqualTo(1);
+        assertThat(onEdt(() -> ((com.aresstack.spaceharvester.app.ui.controls.BackButton) detail.backButton())
+                .closesTab())).isFalse();
         assertThat(onEdt(detail::shownPage)).isSameAs(firstPage);
     }
 
@@ -390,6 +394,8 @@ class ReaderTabsTest {
             return null;
         });
         await(() -> shown(detail, pages.get(1)));
+        assertThat(onEdt(() -> ((com.aresstack.spaceharvester.app.ui.controls.BackButton) detail.backButton())
+                .closesTab())).as("nach dem Umschalten nicht wieder rot").isFalse();
         onEdt(() -> {
             view.restoreHistoryPlace(origin);
             return null;
