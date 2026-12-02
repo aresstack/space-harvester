@@ -41,4 +41,22 @@ class WorkspaceHistoryTest {
         history.visit("Document");
         assertThat(history.history().back()).isEmpty();
     }
+
+    /** Ein Reiter aus einem Link vergisst sein Elternteil (Angelo 02.12.2026): Der Schritt dorthin verschwindet. */
+    @Test
+    void forgettingTheParentStepRemovesOnlyTheEntryRightBeforeTheChild() {
+        List<String> restored = new ArrayList<>();
+        WorkspaceHistory<String> history = new WorkspaceHistory<>(value -> value, restored::add);
+        history.visit("Eltern");
+        history.visit("Anderes");
+        history.visit("Eltern");
+        history.visit("Kind");
+        history.forget("Eltern", "Kind");
+        assertThat(history.history().back()).containsExactly("Anderes", "Eltern");
+        history.visit("Wieder Eltern");
+        history.go(-1);
+        assertThat(restored).containsExactly("Kind");
+        history.forget("Fremd", "Kind");
+        assertThat(history.history().back()).containsExactly("Anderes", "Eltern");
+    }
 }

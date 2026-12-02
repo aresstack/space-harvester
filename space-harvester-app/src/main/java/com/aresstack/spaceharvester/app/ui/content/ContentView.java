@@ -768,6 +768,14 @@ public final class ContentView implements View {
         return detail.currentHistoryPlace();
     }
 
+    /**
+     * Wer erfährt, dass ein Reiter aus einem Link sein Elternteil vergessen hat (erstes Umschalten): Der Schritt vom
+     * Elternteil zu ihm soll aus dem Verlauf verschwinden.
+     */
+    public void onForgetHistoryStep(java.util.function.BiConsumer<PageDetailPanel.Place, PageDetailPanel.Place> listener) {
+        readerTabs.onForgetStep(listener);
+    }
+
     public void restoreHistoryPlace(PageDetailPanel.Place place) {
         detail.restoreHistoryPlace(place);
     }

@@ -65,6 +65,8 @@ final class ReaderTabs {
     private boolean openingPinned;
     /** Der vordere Reiter ist jetzt leer: Bereichsanzeige und Chat gelten wieder der Auswahl links. */
     private Runnable emptied = () -> { };
+    /** Ein Reiter aus einem Link vergisst sein Elternteil: Der Schritt dorthin verschwindet aus dem Verlauf. */
+    private java.util.function.BiConsumer<PageDetailPanel.Place, PageDetailPanel.Place> forgetStep = (from, to) -> { };
 
     /** Ein Reiter: im Hintergrund mit dem gemerkten Stand, vorn steht sein Stand in der Seitenansicht selbst. */
     private static final class Tab {
@@ -75,6 +77,8 @@ final class ReaderTabs {
          * zum ersten Umschalten (Angelo 02.12.2026: gegen Verklicken, nicht dauerhaft); danach {@code null}.
          */
         Tab opener;
+        /** Wo der Ausgangsreiter beim Öffnen des Links stand: der Schritt im Verlauf, den „Zurück“ dann nimmt. */
+        PageDetailPanel.Place openerPlace;
 
         Tab(ClosableTab pill) {
             this.pill = pill;
@@ -156,6 +160,10 @@ final class ReaderTabs {
         emptied = Objects.requireNonNull(listener, "listener");
     }
 
+    void onForgetStep(java.util.function.BiConsumer<PageDetailPanel.Place, PageDetailPanel.Place> listener) {
+        forgetStep = Objects.requireNonNull(listener, "listener");
+    }
+
     /**
      * „+“: ein neuer, leerer Reiter vorn; er ist der wiederverwendbare, die nächste geöffnete Seite erscheint darin.
      * Der bisher wiederverwendbare bleibt angepinnt stehen.
@@ -187,9 +195,11 @@ final class ReaderTabs {
      */
     void openFromLink(String sourceId, String pageId) {
         Tab from = front;
+        PageDetailPanel.Place fromPlace = detail.currentHistoryPlace().orElse(null);
         openInNewTab(sourceId, pageId);
         if (front != from && front != null && from != null && tabs.contains(from)) {
             front.opener = from;
+            front.openerPlace = fromPlace;
         }
     }
 
@@ -235,7 +245,7 @@ final class ReaderTabs {
             return false;
         }
         front.parked = state;
-        front.opener = null;
+        forgetOpener(front, state);
         label(front, state.where().title());
         Tab target = reusable;
         if (target == null) {
@@ -248,6 +258,22 @@ final class ReaderTabs {
         reveal(target);
         pins();
         return true;
+    }
+
+    /**
+     * Der Reiter verliert den Fokus (Angelo 02.12.2026): Stammt er aus einem Link, vergisst er sein Elternteil, und der
+     * Schritt dorthin verschwindet aus dem Verlauf; „Zurück“ schließt ihn danach nicht mehr und führt nicht dorthin.
+     */
+    private void forgetOpener(Tab tab, PageDetailPanel.TabState state) {
+        if (tab.opener == null) {
+            return;
+        }
+        PageDetailPanel.Place parent = tab.openerPlace;
+        tab.opener = null;
+        tab.openerPlace = null;
+        if (parent != null && state != null && state.where() != null) {
+            forgetStep.accept(parent, state.where());
+        }
     }
 
     /**
@@ -309,6 +335,11 @@ final class ReaderTabs {
                     && tab.parked.where().sourceId().equals(sourceId) && tab.parked.where().pageId().equals(pageId)) {
                 Tab left = front;
                 boolean back = left != null && left.opener == tab && detail.historyNavigating();
+                if (back) {
+                    // Der besondere erste Schritt: Er schließt den Reiter, das Elternteil bleibt im Verlauf.
+                    left.opener = null;
+                    left.openerPlace = null;
+                }
                 bringToFront(tab);
                 if (back) {
                     // „Zurück“ aus einem Reiter, den ein Link geöffnet hat, in seinen Ausgangsreiter: Er schließt sich.
@@ -358,8 +389,7 @@ final class ReaderTabs {
         }
         if (front != null) {
             front.parked = detail.captureTab();
-            // Umgeschaltet: „Zurück“ schließt den Reiter eines Links von nun an nicht mehr.
-            front.opener = null;
+            forgetOpener(front, front.parked);
         }
         front = tab;
         tab.pill.setSelected(true);

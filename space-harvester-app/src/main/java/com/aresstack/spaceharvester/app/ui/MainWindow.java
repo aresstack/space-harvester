@@ -445,6 +445,11 @@ public final class MainWindow implements AppContext.Navigator {
                 content.refreshHistoryNavigation();
             }
         });
+        // Ein Reiter aus einem Link hat sein Elternteil vergessen: Der Schritt dorthin verschwindet aus dem Verlauf.
+        content.onForgetHistoryStep((parent, child) -> {
+            history.forget(new WorkspaceLocation.Document(parent), new WorkspaceLocation.Document(child));
+            content.refreshHistoryNavigation();
+        });
         searchView.onSearchLocation(location -> {
             if (current == AppContext.Section.SEARCH) {
                 history.visit(new WorkspaceLocation.Search(location));
