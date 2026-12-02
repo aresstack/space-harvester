@@ -28,6 +28,17 @@ final class OpenAiRequestWriter {
         JsonObject body = new JsonObject();
         body.addProperty("model", options.model() != null ? options.model() : defaultModel);
 
+        // Werkzeugname je Aufrufkennung: Ergebnisse tragen ihn als "name" (siehe unten).
+        java.util.Map<String, String> toolNames = new java.util.HashMap<String, String>();
+        for (ChatMessage message : request.messages()) {
+            if (message.hasToolCalls()) {
+                for (ChatToolCall call : message.toolCalls()) {
+                    if (call.id() != null) {
+                        toolNames.put(call.id(), call.name());
+                    }
+                }
+            }
+        }
         JsonArray messages = new JsonArray();
         for (ChatMessage message : request.messages()) {
             JsonObject json = new JsonObject();
@@ -70,6 +81,13 @@ final class OpenAiRequestWriter {
             }
             if (message.toolCallId() != null) {
                 json.addProperty("tool_call_id", message.toolCallId());
+                // vLLM bis 0.12 baut für gpt-oss den Absender eines Werkzeugergebnisses nur aus "name"
+                // (functions.<name>); ohne ihn stand dort "functions." ohne Werkzeug. Neuere Versionen und OpenAI
+                // ordnen über tool_call_id zu und lassen "name" unbeachtet.
+                String name = toolNames.get(message.toolCallId());
+                if (name != null && !name.isEmpty()) {
+                    json.addProperty("name", name);
+                }
             }
             messages.add(json);
         }
@@ -97,6 +115,13 @@ final class OpenAiRequestWriter {
 
         // Streaming nur über den Body; der Server ignoriert ?stream=true als Queryparameter.
         body.addProperty("stream", stream);
+        if (stream) {
+            // Tokenzahlen auch im Stream (letztes Stück, OpenAI-Standard): Nur so lässt sich bei einer Antwort ohne
+            // Text sehen, ob der Dienst etwas erzeugt hat, das nicht ankam.
+            JsonObject streamOptions = new JsonObject();
+            streamOptions.addProperty("include_usage", true);
+            body.add("stream_options", streamOptions);
+        }
         addIfSet(body, "temperature", options.temperature());
         addIfSet(body, "top_p", options.topP());
         addIfSet(body, "top_k", options.topK());

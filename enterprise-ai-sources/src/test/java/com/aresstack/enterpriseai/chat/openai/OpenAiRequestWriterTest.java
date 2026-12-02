@@ -130,6 +130,27 @@ public class OpenAiRequestWriterTest {
         assertEquals("{\"query\":\"X\"}", call.getAsJsonObject("function").get("arguments").getAsString());
         assertEquals("tool", role(messages, 2));
         assertEquals("call_1", messages.get(2).getAsJsonObject().get("tool_call_id").getAsString());
+        assertEquals("ein Ergebnis trägt den Namen seines Werkzeugs (vLLM bis 0.12 liest nur ihn)",
+                "knowledge_search", messages.get(2).getAsJsonObject().get("name").getAsString());
+    }
+
+    @Test
+    public void aToolResultWithoutAMatchingCallHasNoName() {
+        JsonObject body = write(writer, new ChatRequest(Arrays.asList(ChatMessage.user("u"),
+                ChatMessage.tool("call_x", "Treffer")), null), false);
+
+        assertFalse(body.getAsJsonArray("messages").get(1).getAsJsonObject().has("name"));
+    }
+
+    @Test
+    public void aStreamAsksForTheTokenCountsAndAPlainRequestDoesNot() {
+        JsonObject streamed = write(writer, new ChatRequest(Collections.singletonList(ChatMessage.user("x")), null),
+                true);
+        JsonObject plain = write(writer, new ChatRequest(Collections.singletonList(ChatMessage.user("x")), null),
+                false);
+
+        assertTrue(streamed.getAsJsonObject("stream_options").get("include_usage").getAsBoolean());
+        assertFalse(plain.has("stream_options"));
     }
 
     private static JsonObject write(OpenAiRequestWriter writer, ChatRequest request, boolean stream) {
