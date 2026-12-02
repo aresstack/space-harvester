@@ -3848,6 +3848,10 @@ public final class ChatPanel extends JPanel {
             // neu versucht wird; der Turn läuft weiter, Stopp bricht ab (Angelo 02.12.2026).
             if (text.isEmpty()) {
                 bubble.view().setMarkdown(note == null ? ANSWER_PENDING : note);
+                if (note != null) {
+                    // Die Antwortblase steht noch verborgen hinter der Arbeitsanzeige: der Hinweis muss zu sehen sein.
+                    reveal();
+                }
             }
             if (!detached) {
                 status.setText(note == null ? " " : note);
