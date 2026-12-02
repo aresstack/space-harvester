@@ -1347,14 +1347,21 @@ public final class ChatTools {
      * ({@code SourceState.Status.INDEXED}). Ohne diese Zeile hielt das Modell „Keine Treffer“ für „gibt es nicht“,
      * obwohl nicht indexierte Dokumente dieser Quellen gar nicht durchsucht waren. Der Benutzer muss erfahren, dass er
      * sie zuerst indexieren muss (Angelo 27.11.2026).
+     *
+     * <p>Nur für Quellen ohne Treffer in dieser Suche (Angelo 02.12.2026): Die Zeile kam auch, wenn die gesuchte Datei
+     * indexiert war und gefunden wurde, und das Modell riet dem Benutzer dann, eben diese Datei zu indexieren.
      */
     String localOnlyNote(KeywordSearch.Results results) {
         if (results == null) {
             return null;
         }
+        Set<String> withHits = new java.util.HashSet<>();
+        for (KeywordSearch.Hit hit : results.ranked()) {
+            withHits.add(hit.sourceId());
+        }
         List<String> titles = new ArrayList<>();
         for (KeywordSearch.SourceState state : results.sources()) {
-            if (state.status() == KeywordSearch.SourceState.Status.INDEXED) {
+            if (state.status() == KeywordSearch.SourceState.Status.INDEXED && !withHits.contains(state.sourceId())) {
                 titles.add(sourceTitle(state.sourceId()));
             }
         }
