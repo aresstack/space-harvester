@@ -129,6 +129,9 @@ public class PageNavigation {
         }
         String nextCursor = navigationOrder.complete(request, batch);
         List<PageNode> permitted = permitted(caller, sourceId, batch.pages());
+        if (!source.navigationUsesGroups()) {
+            permitted = permitted.stream().map(node -> withoutKnownChildren(sourceId, node)).toList();
+        }
         rememberBrowsed(source, sourceId, parentPageId, permitted);
         List<PageNode> shown = withExcluded ? permitted : withoutExcluded(sourceId, permitted);
         return new Children(sourceId, batch.partitionKey(), parentPageId, shown, nextCursor);
@@ -234,8 +237,30 @@ public class PageNavigation {
             default -> PageNode.Kind.PAGE;
         };
         Boolean children = kind == PageNode.Kind.FILE ? Boolean.FALSE
-                : cache.hasChildren(sourceId, page.pageId()) ? Boolean.TRUE : null;
+                : cache.hasChildren(sourceId, page.pageId()) ? Boolean.TRUE
+                : navigationOrder.knownWithoutChildren(sourceId, page.partitionKey(), page.pageId()) ? Boolean.FALSE
+                : null;
         return new PageNode(page.pageId(), page.title(), page.partitionKey(), children, kind);
+    }
+
+    /**
+     * Ein Knoten, unter dem die Quelle beim letzten Aufklappen keine Kinder lieferte, ist ein Blatt, bis Nachholen oder
+     * Indexieren Kinder in den Bestand bringt oder ein erneutes Abfragen welche liefert (Angelo 02.12.2026): so zeigt
+     * der Baum keinen Aufklapp-Pfeil, der nur zu „Keine Seiten“ führt, auch wenn die Quelle „hat Kinder“ meldet.
+     */
+    private PageNode withoutKnownChildren(String sourceId, PageNode node) {
+        if (cache == null || Boolean.FALSE.equals(node.hasChildren()) || node.kind() == PageNode.Kind.GROUP) {
+            return node;
+        }
+        try {
+            if (cache.hasChildren(sourceId, node.pageId())
+                    || !navigationOrder.knownWithoutChildren(sourceId, node.partitionKey(), node.pageId())) {
+                return node;
+            }
+        } catch (RuntimeException unavailable) {
+            return node;
+        }
+        return new PageNode(node.pageId(), node.title(), node.partitionKey(), Boolean.FALSE, node.kind());
     }
 
     /** Sortierschlüssel eines Kindes aus dem Cache; als Cursor trägt er die Fortsetzung selbst (ADR 0040). */

@@ -150,6 +150,48 @@ class PageNavigationTest {
     }
 
     @Test
+    void aPageWithoutChildrenStaysALeafUntilChildrenReachTheStockOrTheSourceDeliversSome() {
+        com.aresstack.spaceharvester.application.query.InMemoryPageCache cache =
+                new com.aresstack.spaceharvester.application.query.InMemoryPageCache();
+        PageNavigation live = new PageNavigation(catalog, cache, new AccessGuard(policy));
+        assertThat(live.children(CLIENT, "wiki", null, "100", null).pages()).extracting(PageNode::hasChildren)
+                .containsExactly(true, false);
+
+        // Die Quelle meldet Kinder unter 102, liefert beim Aufklappen aber keine: der Core merkt sich das Blatt.
+        source.empty.add("102");
+        assertThat(live.children(CLIENT, "wiki", "DEV", "102", null).pages()).isEmpty();
+        assertThat(live.children(CLIENT, "wiki", null, "100", null).pages()).extracting(PageNode::hasChildren)
+                .containsExactly(false, false);
+        int writes = cache.childOrderWrites;
+        live.children(CLIENT, "wiki", "DEV", "102", null);
+        assertThat(cache.childOrderWrites).as("bekanntes Blatt nicht erneut schreiben").isEqualTo(writes);
+
+        // Nachholen oder Indexieren bringt eine Unterseite in den Bestand: der Pfeil kommt wieder.
+        cache.publish("wiki", "DEV", com.aresstack.spaceharvester.application.query.InMemoryPageCache.confirmed("g1"),
+                List.of(com.aresstack.spaceharvester.application.query.InMemoryPageCache.page("wiki", "DEV", "102", "100"),
+                        com.aresstack.spaceharvester.application.query.InMemoryPageCache.page("wiki", "DEV", "107", "102")));
+        assertThat(live.children(CLIENT, "wiki", null, "100", null).pages()).extracting(PageNode::hasChildren)
+                .containsExactly(true, false);
+    }
+
+    @Test
+    void aRememberedLeafEndsWhenTheSourceDeliversChildrenAgain() {
+        com.aresstack.spaceharvester.application.query.InMemoryPageCache cache =
+                new com.aresstack.spaceharvester.application.query.InMemoryPageCache();
+        PageNavigation live = new PageNavigation(catalog, cache, new AccessGuard(policy));
+        source.empty.add("102");
+        live.children(CLIENT, "wiki", "DEV", "102", null);
+        assertThat(live.children(CLIENT, "wiki", null, "100", null).pages()).extracting(PageNode::hasChildren)
+                .containsExactly(false, false);
+
+        // Erneutes Abfragen beim Nachholen liefert Kinder: das gemerkte Blatt gilt nicht mehr.
+        source.empty.remove("102");
+        assertThat(live.children(CLIENT, "wiki", "DEV", "102", null).pages()).isNotEmpty();
+        assertThat(live.children(CLIENT, "wiki", null, "100", null).pages()).extracting(PageNode::hasChildren)
+                .containsExactly(true, false);
+    }
+
+    @Test
     void childrenKeepTheOrderOfTheSourceAndLeaveOutLockedPagesWithoutTrace() {
         PageNavigation.Children children = navigation.children(CLIENT, "wiki", null, "100", null);
 
@@ -330,6 +372,8 @@ class PageNavigationTest {
     }
 
     private static final class Source implements HarvestSource {
+        /** Seiten, unter denen die Quelle keine Kinder liefert. */
+        private final Set<String> empty = new java.util.HashSet<>();
 
         @Override
         public String id() {
@@ -366,6 +410,9 @@ class PageNavigationTest {
         public ChildPages children(String partitionKey, String parentPageId, String cursor) {
             if (parentPageId == null) {
                 return new ChildPages(partitionKey, List.of(new PageNode("100", "Start", partitionKey, true)), null);
+            }
+            if (empty.contains(parentPageId)) {
+                return new ChildPages("DEV", List.of(), null);
             }
             if ("weiter".equals(cursor)) {
                 return new ChildPages("DEV", List.of(new PageNode("105", "Anhang", "DEV", false)), null);

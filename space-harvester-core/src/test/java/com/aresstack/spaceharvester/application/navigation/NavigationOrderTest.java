@@ -69,6 +69,22 @@ class NavigationOrderTest {
     }
 
     @Test
+    void anEmptyListingIsRememberedOnceAsAPageWithoutChildren() {
+        assertThat(order.knownWithoutChildren("source", "space", "parent")).isFalse();
+        order.complete(order.prepare("source", "space", "parent", null, false), batch(null));
+        assertThat(order.knownWithoutChildren("source", "space", "parent")).isTrue();
+        int writes = cache.childOrderWrites;
+        order.complete(order.prepare("source", "space", "parent", null, false), batch(null));
+        assertThat(cache.childOrderWrites).isEqualTo(writes);
+        // Root pages of a space are not a page and never count as a leaf.
+        order.complete(order.prepare("source", "space", null, null, false), batch(null));
+        assertThat(cache.childOrderWrites).isEqualTo(writes);
+        // Children delivered later replace the remembered leaf.
+        order.complete(order.prepare("source", "space", "parent", null, false), batch(null, "a"));
+        assertThat(order.knownWithoutChildren("source", "space", "parent")).isFalse();
+    }
+
+    @Test
     void rejectsManipulatedOrForeignCursor() {
         String cursor = start("parent", "a");
         assertThatThrownBy(() -> order.prepare("source", null, "different", cursor, false))
