@@ -317,7 +317,11 @@ public final class FakeMvsFtpHost implements AutoCloseable {
             String prefix = name.substring(0, name.length() - 1);
             TreeSet<String> all = new TreeSet<>(partitioned.keySet());
             all.addAll(sequential.keySet());
-            all.stream().filter(candidate -> candidate.startsWith(prefix)).forEach(names::add);
+            // Platzhalter im HLQ wie z/OS ('K*.*'): * steht für beliebig viele Zeichen innerhalb des Qualifiers.
+            java.util.regex.Pattern wildcard = java.util.regex.Pattern.compile(
+                    java.util.regex.Pattern.quote(prefix).replace("*", "\\E[^.]*\\Q") + ".*");
+            all.stream().filter(candidate -> prefix.contains("*") ? wildcard.matcher(candidate).matches()
+                    : candidate.startsWith(prefix)).forEach(names::add);
         } else if (name.endsWith("(*)")) {
             // Wie z/OS: Members nur mit (*); ein sequenzielles Dataset ist dann „not a partitioned data set“.
             String dataset = name.substring(0, name.length() - 3);

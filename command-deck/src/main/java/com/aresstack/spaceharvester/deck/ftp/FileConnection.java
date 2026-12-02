@@ -21,6 +21,15 @@ public interface FileConnection extends AutoCloseable {
 
     List<RemoteEntry> list(String path) throws IOException;
 
+    /**
+     * Die High-Level-Qualifier zu einer Eingabe auf MVS (Angelo 02.12.2026): ein HLQ oder ein Muster mit Platzhaltern
+     * wie {@code A*}. Leer, wenn der Host nichts findet; lehnt der Host das Muster ab, dessen Antwort als
+     * {@link FtpReplyException}.
+     */
+    default List<String> highLevelQualifiers(String pattern) throws IOException {
+        throw new IOException("Die Suche nach HLQs wird von dieser Verbindung nicht unterstützt.");
+    }
+
     /** List only PDS members for copybook resolution, without traversing sub-datasets. */
     default List<RemoteEntry> listCopybookMembers(String dataset) throws IOException {
         return list(dataset);
