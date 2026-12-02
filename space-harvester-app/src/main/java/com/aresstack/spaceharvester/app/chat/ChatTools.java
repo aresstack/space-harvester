@@ -251,10 +251,22 @@ public final class ChatTools {
     private LiveArea live = LiveArea.NONE;
 
     /** Die Werkzeuge dieses Turns: die vier des Bereichs, mit „Interne Suche“ dazu {@value #APP_SEARCH}. */
+    /** Ob eine Trefferliste der Suche mitgeht ({@link #hitList}); dann ist Lesen auch ohne Bereich da. */
+    private boolean hitList;
+
+    /**
+     * Mit der Trefferliste der Suche (Angelo 02.12.2026): Ihre Seiten sind freigegeben ({@link #granted}), und ohne
+     * gewählten Bereich bietet der Chat dafür {@value #READ} an.
+     */
+    ChatTools hitList(boolean on) {
+        this.hitList = on;
+        return this;
+    }
+
     List<AiChat.Tool> toolDefinitions() {
         if (scope == null) {
             // Ohne Bereich (Angelo 24.11.2026): nur die interne Suche samt Lesen ihrer Treffer, wenn sie an ist.
-            if (appSources == null) return List.of();
+            if (appSources == null) return hitList ? List.of(readDefinition()) : List.of();
             List<AiChat.Tool> all = new ArrayList<>(List.of(readDefinition(), appSearchDefinition()));
             if (explicitAppSources != null) all.addAll(storedProgramTools().definitions());
             return List.copyOf(all);

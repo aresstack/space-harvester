@@ -498,6 +498,9 @@ public final class MainWindow implements AppContext.Navigator {
         content.onPageWanted(() -> explorer.showArtifacts(false));
         content.onUnseenArtifacts(explorer::unseenArtifacts);
         searchView.onSubmit(() -> show(AppContext.Section.SEARCH));
+        // Angelo 02.12.2026: Mit der Seiten-Pille geht die Trefferliste der Suche an den Chat, solange sie vorne ist.
+        content.chatSidebar().chat().searchHits(searchView::chatHits);
+        searchView.onShownChanged(() -> content.chatSidebar().chat().searchShown());
         // Über den Navigator geöffnete Seiten (etwa ein Suchtreffer) zeigt der Explorer aufgeklappt und gewählt.
         content.onPosition(position -> {
             if (position != null) {

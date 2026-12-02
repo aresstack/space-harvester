@@ -543,6 +543,95 @@ class SearchViewTest {
         loadAll(view[0], table, PAGES_PER_SOURCE);
     }
 
+    /**
+     * Angelo 02.12.2026: Jede Suche öffnet sich in einem eigenen Reiter; die vorige bleibt mit ihren Treffern stehen, und
+     * der Wechsel zurück zeigt sie ohne neues Suchen. Dieselbe Suche noch einmal bleibt im selben Reiter. Die Trefferliste
+     * des vorderen Reiters steht dem Chat als Bezüge bereit.
+     */
+    @Test
+    void everySearchOpensInItsOwnTabAndSwitchingBackShowsItsHitsWithoutSearchingAgain() throws Exception {
+        start(false);
+        SearchView[] view = new SearchView[1];
+        SwingUtilities.invokeAndWait(() -> view[0] = new SearchView(context));
+        await(() -> context.runtime() != null);
+        int[] changes = new int[1];
+        SwingUtilities.invokeAndWait(() -> {
+            view[0].onShownChanged(() -> changes[0]++);
+            view[0].scope(List.of(new Explorer.Scope("beta", null)));
+            view[0].search("betrieb");
+        });
+        JTable table = find(whole(view[0]), JTable.class).get(0);
+        loadAll(view[0], table, PAGES_PER_SOURCE);
+        SearchTabs<SearchView.Parked> tabs = view[0].tabs;
+        assertThat(onEdt(tabs::count)).isEqualTo(1);
+        assertThat(onEdt(tabs::labels)).containsExactly("betrieb");
+        assertThat(changes[0]).as("der Chat erfährt von neuen Treffern").isPositive();
+
+        // Dieselbe Suche im selben Bereich: kein zweiter Reiter.
+        SwingUtilities.invokeAndWait(() -> view[0].search("betrieb"));
+        loadAll(view[0], table, PAGES_PER_SOURCE);
+        assertThat(onEdt(tabs::count)).isEqualTo(1);
+        await(() -> view[0].progressText.getText().startsWith(SearchView.DONE));
+        List<SearchView.Hit> first = onEdt(() -> List.copyOf(view[0].model.rows));
+
+        // Eine andere Suche: eigener Reiter vorn, der erste behält seine Treffer.
+        SwingUtilities.invokeAndWait(() -> view[0].search("Text"));
+        await(() -> !view[0].overlay.isBusy());
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        assertThat(onEdt(tabs::labels)).containsExactly("betrieb", "Text");
+
+        // Zurück auf den ersten Reiter: sofort dieselben Treffer, ohne Ring und ohne neue Suche.
+        SwingUtilities.invokeAndWait(() -> tabs.select(0));
+        assertThat(onEdt(() -> view[0].overlay.isBusy())).isFalse();
+        assertThat(onEdt(() -> List.copyOf(view[0].model.rows))).isEqualTo(first);
+        assertThat(onEdt(view[0]::queryText)).isEqualTo("betrieb");
+        assertThat(onEdt(() -> view[0].heading.titleText())).isEqualTo("Suche in Beta");
+        com.aresstack.spaceharvester.app.chat.SearchHits hits = onEdt(view[0]::chatHits);
+        assertThat(hits.query()).isEqualTo("betrieb");
+        assertThat(hits.area()).isEqualTo("Beta");
+        assertThat(hits.entries()).hasSize(PAGES_PER_SOURCE);
+        assertThat(hits.entries().get(0).key().sourceId()).isEqualTo("beta");
+
+        // Lief die Suche beim Wechsel noch, hält sie an; ihr Reiter sagt das und behält, was schon da war.
+        SwingUtilities.invokeAndWait(() -> {
+            tabs.select(1);
+            view[0].progressId = "stapel-laedt-noch";
+            tabs.select(0);
+        });
+        assertThat(onEdt(() -> view[0].progressId)).isNull();
+        SwingUtilities.invokeAndWait(() -> tabs.select(1));
+        assertThat(view[0].statusText()).contains(SearchView.HALTED);
+        assertThat(onEdt(view[0]::queryText)).isEqualTo("Text");
+
+        // „+“ öffnet einen leeren Reiter; Schließen nimmt ihn wieder weg.
+        SwingUtilities.invokeAndWait(() -> tabs.strip().plusButton().doClick());
+        assertThat(onEdt(tabs::count)).isEqualTo(3);
+        assertThat(onEdt(view[0]::queryText)).isEmpty();
+        assertThat(onEdt(view[0]::chatHits)).as("ein leerer Reiter gibt dem Chat nichts").isNull();
+        assertThat(onEdt(() -> view[0].model.rows)).isEmpty();
+        SwingUtilities.invokeAndWait(() -> tabs.close(2));
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        assertThat(onEdt(view[0]::queryText)).isEqualTo("Text");
+    }
+
+    private static <T> T onEdt(java.util.concurrent.Callable<T> work) throws Exception {
+        java.util.concurrent.atomic.AtomicReference<T> result = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<Exception> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                result.set(work.call());
+            } catch (Exception e) {
+                failure.set(e);
+            }
+        });
+        if (failure.get() != null) {
+            throw failure.get();
+        }
+        return result.get();
+    }
+
     /** Ein anderer Bereich links (Angelo 21./23.11.2026): die fehlende Quelle wird nachgesucht, die Liste gefiltert. */
     @Test
     void choosingAnotherAreaSearchesTheSameTextThere() throws Exception {

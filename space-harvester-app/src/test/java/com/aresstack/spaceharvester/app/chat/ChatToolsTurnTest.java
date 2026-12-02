@@ -193,6 +193,55 @@ class ChatToolsTurnTest {
                 .doesNotContain(ChatTools.UNAVAILABLE);
     }
 
+    /**
+     * Angelo 02.12.2026: Ist die Suche vorne und die Seiten-Pille an, geht ihre Trefferliste mit, nur als Bezüge ohne
+     * Seitentext; ihre Seiten liest das Modell vollständig mit seite_lesen, auch ganz ohne gewählten Bereich.
+     */
+    @Test
+    void theHitListOfTheOpenSearchGoesAlongAsReferencesAndItsPagesCanBeReadWithoutAnArea() throws Exception {
+        PageKey hit = page("datenhaus");
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("c1", ChatTools.READ,
+                        "{\"kennung\":\"" + ChatTools.ref(hit) + "\"}"))),
+                (request, listener) -> listener.completed("Steht im Treffer [1].")));
+        Events events = new Events();
+        SearchHits hits = new SearchHits("datenhaus", "", List.of(
+                new SearchHits.Entry(hit, "Datenhaus", "Handbuch", "DEV", null)));
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht im ersten Treffer?", null, null, events,
+                Runnable::run).knowledgeByTools(null).searchHits(hits).searchAgent().releasing(releases()).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name).contains(ChatTools.READ);
+        String system = port.requests.get(0).messages().get(0).text();
+        assertThat(system).contains(SearchHits.HEAD, "Suche: „datenhaus“", "1. Datenhaus – Handbuch › DEV – Kennung: "
+                + ChatTools.ref(hit)).doesNotContain("Berechtigungsmanagement");
+        List<AiChat.Message> afterRead = port.requests.get(1).messages();
+        assertThat(afterRead.get(afterRead.size() - 1).text()).startsWith("Quelle [1]")
+                .contains("Berechtigungsmanagement").doesNotContain(ChatTools.UNAVAILABLE);
+        assertThat(released()).contains(hit);
+    }
+
+    /** Die Liste geht nie mit halben Einträgen hinaus; passen nicht alle, steht da, wie viele fehlen. */
+    @Test
+    void aHitListThatDoesNotFitListsWholeEntriesAndNamesTheRest() {
+        List<SearchHits.Entry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            entries.add(new SearchHits.Entry(new PageKey("handbuch", "seite-" + i), "Seite " + i, "Handbuch", "DEV",
+                    null));
+        }
+        SearchHits hits = new SearchHits("seite", "Handbuch", entries);
+        String all = hits.format(Integer.MAX_VALUE);
+        assertThat(all).contains("Suche: „seite“ in Handbuch, 50 Treffer:", "50. Seite 49 – Handbuch › DEV – Kennung: "
+                + "handbuch/seite-49").doesNotContain("weitere Treffer");
+        String some = hits.format(all.length() / 3);
+        assertThat(some).contains("1. Seite 0 – Handbuch › DEV – Kennung: handbuch/seite-0").contains("weitere Treffer")
+                .doesNotContain("50. Seite 49");
+        String last = some.lines().filter(line -> line.matches("\\d+\\. .*")).reduce((a, b) -> b).orElseThrow();
+        assertThat(last).as("jeder aufgeführte Treffer steht ganz da").contains("– Kennung: handbuch/seite-");
+        assertThat(hits.format(5)).as("nicht einmal der Kopf passt").isNull();
+    }
+
     /** Angelo 02.12.2026: Passt die offene Seite nicht ganz, geht sie nur als Bezug mit, nie gekürzt und nie freigegeben. */
     @Test
     void anOpenPageThatDoesNotFitGoesOnlyAsReferenceAndIsNotReleased() throws Exception {
