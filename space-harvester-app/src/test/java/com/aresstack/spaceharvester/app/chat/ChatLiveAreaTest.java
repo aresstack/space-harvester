@@ -242,4 +242,74 @@ class ChatLiveAreaTest {
         assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
         assertThat(requests.get(0).tools()).isEmpty();
     }
+
+    /**
+     * Angelo 02.12.2026: Ein aus dem Baum in den Chat gezogener Knoten ist ein Verweis, keine Datei. Auch ohne Auswahl
+     * links gehört er samt Unterseiten zum Bereich; das Modell liest ihn mit {@value ChatTools#READ}, nicht mit den
+     * Anhang-Werkzeugen, und was daneben liegt, bleibt draußen.
+     */
+    @Test
+    void aReferenceFromTheTreeIsReadWithTheKnowledgeTools() throws Exception {
+        PageNode protocol = workspace.children("ablage", spaceKey, team.pageId(), null).pages().stream()
+                .filter(node -> node.title().contains("protokoll")).findFirst().orElseThrow();
+        PageNode outside = workspace.children("ablage", spaceKey, null, null).pages().stream()
+                .filter(node -> node.title().contains("sonstiges")).findFirst().orElseThrow();
+        String inside = ChatTools.ref(new PageKey("ablage", protocol.pageId()));
+        String beside = ChatTools.ref(new PageKey("ablage", outside.pageId()));
+        ChatRecord.Reference reference = new ChatRecord.Reference("team", "ablage", spaceKey, team.pageId());
+        String question = ChatTurn.withReferenceMarks("Wer hat im Dezember Rufbereitschaft?", List.of(reference));
+        assertThat(question).endsWith(ChatTurn.REFERENCE_MARK + "team [ablage/" + team.pageId() + "])");
+        List<AiChat.Request> requests = new CopyOnWriteArrayList<>();
+        List<String> results = new CopyOnWriteArrayList<>();
+        AiChat port = (request, listener) -> {
+            requests.add(request);
+            AiChat.Message last = request.messages().get(request.messages().size() - 1);
+            results.add(last.text());
+            switch (requests.size()) {
+                case 1 -> listener.toolCalls("", List.of(new AiChat.ToolCall("c1", ChatTools.READ,
+                        "{\"kennung\":\"" + inside + "\"}")));
+                case 2 -> listener.toolCalls("", List.of(new AiChat.ToolCall("c2", ChatTools.READ,
+                        "{\"kennung\":\"" + beside + "\"}")));
+                default -> listener.completed("Das Team Nord [1].");
+            }
+            return () -> { };
+        };
+        CountDownLatch done = new CountDownLatch(1);
+        List<String> failures = new CopyOnWriteArrayList<>();
+        new ChatTurn(workspace, port, "modell", null, List.of(), question, null, null, new ChatTurn.Listener() {
+            @Override
+            public void context(ChatKnowledge.Context context) {
+            }
+
+            @Override
+            public void delta(String text) {
+            }
+
+            @Override
+            public void completed(String text) {
+                done.countDown();
+            }
+
+            @Override
+            public void failed(String message) {
+                failures.add(message);
+                done.countDown();
+            }
+
+            @Override
+            public void cancelled(String partial) {
+                done.countDown();
+            }
+        }, Runnable::run).knowledgeByTools(null).area(List.of()).references(List.of(reference)).start();
+        assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(failures).isEmpty();
+
+        AiChat.Request first = requests.get(0);
+        assertThat(first.messages().get(0).text()).contains(ChatTurn.referenceRules(List.of(reference)));
+        assertThat(first.tools()).extracting(AiChat.Tool::name)
+                .contains(ChatTools.SEARCH, ChatTools.LIST, ChatTools.READ)
+                .doesNotContain(AttachmentChatTools.READ);
+        assertThat(results.get(1)).contains("Team Nord");
+        assertThat(results.get(2)).isEqualTo(ChatTools.UNAVAILABLE);
+    }
 }

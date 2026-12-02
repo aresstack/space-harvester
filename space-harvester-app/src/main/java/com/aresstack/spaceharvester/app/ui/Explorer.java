@@ -3276,16 +3276,19 @@ public final class Explorer {
                     return null;
                 }
                 String text = String.join("\n", items.stream().map(Explorer::itemTitle).toList());
+                // Dieselben Knoten auch als Verweise für den Chat (Angelo 02.12.2026: in den Chat ziehen).
+                com.aresstack.spaceharvester.app.ui.content.ChatPanel.References references = new com.aresstack.spaceharvester.app.ui.content.ChatPanel.References(chatReferences(items));
                 return new java.awt.datatransfer.Transferable() {
                     @Override
                     public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
-                        return new java.awt.datatransfer.DataFlavor[]{DRAGGED,
+                        return new java.awt.datatransfer.DataFlavor[]{DRAGGED, com.aresstack.spaceharvester.app.ui.content.ChatPanel.REFERENCES,
                                 java.awt.datatransfer.DataFlavor.stringFlavor};
                     }
 
                     @Override
                     public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
-                        return DRAGGED.equals(flavor) || java.awt.datatransfer.DataFlavor.stringFlavor.equals(flavor);
+                        return DRAGGED.equals(flavor) || com.aresstack.spaceharvester.app.ui.content.ChatPanel.REFERENCES.equals(flavor)
+                                || java.awt.datatransfer.DataFlavor.stringFlavor.equals(flavor);
                     }
 
                     @Override
@@ -3293,6 +3296,9 @@ public final class Explorer {
                             throws java.awt.datatransfer.UnsupportedFlavorException {
                         if (DRAGGED.equals(flavor)) {
                             return new Dragged(items);
+                        }
+                        if (com.aresstack.spaceharvester.app.ui.content.ChatPanel.REFERENCES.equals(flavor)) {
+                            return references;
                         }
                         if (java.awt.datatransfer.DataFlavor.stringFlavor.equals(flavor)) {
                             return text;
@@ -3312,6 +3318,18 @@ public final class Explorer {
             dropFavorites(dragged.items(), target.folderId(), target.index());
             return true;
         });
+    }
+
+    /** Die Knoten als Verweise für den Chat: Quelle, Space oder Seite samt Unterseiten mit dem Titel aus dem Baum. */
+    static List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> chatReferences(List<Item> items) {
+        List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> references = new ArrayList<>();
+        for (Item item : items) {
+            if (item instanceof KnowledgeNode node && (node.pageId() == null || node.spaceKey() != null)) {
+                references.add(new com.aresstack.spaceharvester.app.chat.ChatRecord.Reference(itemTitle(item),
+                        node.sourceId(), node.spaceKey(), node.pageId()));
+            }
+        }
+        return List.copyOf(references);
     }
 
     /** Die gewählten Knoten, die einen Stern tragen können, in Baumreihenfolge. */

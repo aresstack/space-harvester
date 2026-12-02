@@ -81,7 +81,8 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
         List<Message> next = new ArrayList<>(messages.size());
         for (Message message : messages) {
             next.add(new Message(message.role(), rewrite.apply(message.text()), message.cancelled(), message.at(),
-                    message.area(), message.scope(), message.sources(), message.attachments()));
+                    message.area(), message.scope(), message.sources(), message.attachments(),
+                    message.references()));
         }
         return new ChatRecord(id, title, createdAt, modifiedAt, next, projectId, groupId);
     }
@@ -126,7 +127,7 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
                     List<String> carried = new ArrayList<>(removed.attachments());
                     carried.addAll(later.attachments());
                     next.set(i, new Message(later.role(), later.text(), later.cancelled(), later.at(), later.area(),
-                            later.scope(), later.sources(), carried));
+                            later.scope(), later.sources(), carried, later.references()));
                     break;
                 }
             }
@@ -216,7 +217,10 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
                           List<Source> sources,
                           @com.fasterxml.jackson.annotation.JsonInclude(
                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-                          List<String> attachments) {
+                          List<String> attachments,
+                          @com.fasterxml.jackson.annotation.JsonInclude(
+                                  com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                          List<Reference> references) {
 
         public static final String USER = "user";
         public static final String ASSISTANT = "assistant";
@@ -228,6 +232,12 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
             scope = scope == null || scope.isBlank() ? null : scope;
             sources = sources == null ? List.of() : List.copyOf(sources);
             attachments = attachments == null ? List.of() : List.copyOf(attachments);
+            references = references == null ? List.of() : List.copyOf(references);
+        }
+
+        public Message(String role, String text, boolean cancelled, long at, String area, String scope,
+                       List<Source> sources, List<String> attachments) {
+            this(role, text, cancelled, at, area, scope, sources, attachments, List.of());
         }
 
         public Message(String role, String text, boolean cancelled, long at, String area, String scope,
@@ -260,6 +270,16 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
             return new Message(USER, text, false, at, area, scope, List.of(), attachments);
         }
 
+        /**
+         * Wie oben, samt Verweisen auf Knoten des Quellenbaums (Angelo 02.12.2026: aus dem Baum in den Chat gezogen):
+         * Im Text stehen nur Titel und Kennung; die Knoten samt Unterseiten gehören ab dieser Frage zum Bereich des
+         * Chats, das Modell liest sie mit den Werkzeugen der Wissensquellen.
+         */
+        public static Message user(String text, long at, String area, String scope, List<String> attachments,
+                                   List<Reference> references) {
+            return new Message(USER, text, false, at, area, scope, List.of(), attachments, references);
+        }
+
         public static Message assistant(String text, boolean cancelled, long at) {
             return new Message(ASSISTANT, text, cancelled, at, null, null);
         }
@@ -275,6 +295,31 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
 
         public boolean assistant() {
             return ASSISTANT.equals(role);
+        }
+    }
+
+    /**
+     * Ein Verweis auf einen Knoten des Quellenbaums (Quelle, Space oder Seite samt Unterseiten), den der Benutzer in den
+     * Chat gezogen hat (Angelo 02.12.2026). Kein Inhalt, nur die Kennung: Zugriff über die Werkzeuge der Wissensquellen.
+     *
+     * @param title    Titel des Knotens, wie der Baum ihn zeigt
+     * @param sourceId Kennung der Wissensquelle
+     * @param spaceKey Space oder {@code null} für die ganze Quelle
+     * @param pageId   Seite samt Unterseiten oder {@code null} für den ganzen Space
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record Reference(String title, String sourceId, String spaceKey, String pageId) {
+
+        public Reference {
+            Objects.requireNonNull(sourceId, "sourceId");
+            title = title == null || title.isBlank() ? (pageId != null ? pageId : spaceKey != null ? spaceKey
+                    : sourceId) : title.strip();
+        }
+
+        /** Die Wurzel im Bereich des Chats: Quelle, Space oder Seite samt Unterseiten. */
+        public com.aresstack.spaceharvester.application.holdings.Selection.Root root() {
+            return new com.aresstack.spaceharvester.application.holdings.Selection.Root(sourceId, spaceKey, pageId);
         }
     }
 

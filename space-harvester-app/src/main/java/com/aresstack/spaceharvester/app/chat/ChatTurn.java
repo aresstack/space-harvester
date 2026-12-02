@@ -482,13 +482,74 @@ public final class ChatTurn {
      * keine Wissensquellen vor).
      */
     public ChatTurn area(List<com.aresstack.spaceharvester.application.holdings.Selection.Root> roots) {
-        this.areaRoots = List.copyOf(roots);
-        this.liveRoots = LiveArea.complementing(scope, roots);
+        this.selectedRoots = List.copyOf(roots);
+        List<com.aresstack.spaceharvester.application.holdings.Selection.Root> referenced = references.stream()
+                .map(ChatRecord.Reference::root).toList();
+        this.areaRoots = union(selectedRoots, referenced);
+        // Verweise aus dem Baum erschließt immer die Navigation: Der Katalog der Auswahl kennt sie nicht.
+        this.liveRoots = union(LiveArea.complementing(scope, selectedRoots), referenced);
         if (scope == null && !liveRoots.isEmpty()) {
             scope = new PageSelection(com.aresstack.spaceharvester.application.snapshot.PageSet.EMPTY,
                     com.aresstack.spaceharvester.application.holdings.HoldingCounts.ZERO, List.of(), false);
         }
         return this;
+    }
+
+    /**
+     * Verweise auf Knoten des Quellenbaums, die der Benutzer in diesen Chat gezogen hat (Angelo 02.12.2026): Sie gehören
+     * samt Unterseiten zum Bereich, auch außerhalb der Auswahl links, und das Modell liest sie mit denselben Werkzeugen
+     * wie den Bereich ({@value ChatTools#READ}, {@value ChatTools#LIST}, {@value ChatTools#SEARCH}), nie mit den
+     * Werkzeugen für Dateianhänge.
+     */
+    public ChatTurn references(List<ChatRecord.Reference> references) {
+        this.references = List.copyOf(references);
+        return area(selectedRoots);
+    }
+
+    private List<ChatRecord.Reference> references = List.of();
+    private List<com.aresstack.spaceharvester.application.holdings.Selection.Root> selectedRoots = List.of();
+
+    private static <T> List<T> union(List<T> first, List<T> second) {
+        java.util.LinkedHashSet<T> all = new java.util.LinkedHashSet<>(first);
+        all.addAll(second);
+        return List.copyOf(all);
+    }
+
+    /** Die Regel für die Systemnachricht: welche Verweise der Chat hat und womit das Modell sie liest. */
+    static String referenceRules(List<ChatRecord.Reference> references) {
+        StringBuilder b = new StringBuilder("Der Benutzer hat diesem Chat Verweise auf interne Wissensquellen "
+                + "angehängt. Es sind keine Dateien: Lies sie nicht mit den Werkzeugen für Anhänge, sondern mit "
+                + ChatTools.READ + " (Seite mit ihrer Kennung), " + ChatTools.LIST + " (Unterseiten, mit der Kennung "
+                + "als knoten; ein Space oder eine Quelle über ihre Startseiten ohne knoten) und " + ChatTools.SEARCH
+                + ". Jeder Verweis gehört samt allen Unterseiten zum Bereich. Verweise:");
+        for (ChatRecord.Reference reference : references) {
+            b.append("\n- ").append(referenceLabel(reference));
+        }
+        return b.toString();
+    }
+
+    /** Titel und Kennung eines Verweises, wie er in der Frage und in den Regeln steht. */
+    public static String referenceLabel(ChatRecord.Reference reference) {
+        String id = reference.pageId() != null
+                ? ChatTools.ref(new PageKey(reference.sourceId(), reference.pageId()))
+                : reference.spaceKey() != null ? "Space " + reference.spaceKey() + " in " + reference.sourceId()
+                : "Quelle " + reference.sourceId();
+        return reference.title() + " [" + id + "]";
+    }
+
+    /** Vorsatz einer Verweiszeile in der Frage. */
+    public static final String REFERENCE_MARK = "(Verweis: ";
+
+    /** Die Frage samt den Zeilen ihrer Verweise (Titel und Kennung, kein Inhalt). */
+    public static String withReferenceMarks(String question, List<ChatRecord.Reference> references) {
+        if (references.isEmpty()) {
+            return question;
+        }
+        StringBuilder b = new StringBuilder(question).append('\n');
+        for (ChatRecord.Reference reference : references) {
+            b.append('\n').append(REFERENCE_MARK).append(referenceLabel(reference)).append(')');
+        }
+        return b.toString();
     }
 
     private List<com.aresstack.spaceharvester.application.holdings.Selection.Root> liveRoots = List.of();
@@ -2423,6 +2484,9 @@ public final class ChatTurn {
         var attached = attachments;
         if (attached != null) {
             all = (all == null || all.isBlank() ? "" : all + "\n\n") + attached.rules();
+        }
+        if (!references.isEmpty() && custom == null) {
+            all = (all == null || all.isBlank() ? "" : all + "\n\n") + referenceRules(references);
         }
         if (extraTools != null && extraRules != null && !extraRules.isBlank()) {
             all = (all == null || all.isBlank() ? "" : all + "\n\n") + extraRules;
