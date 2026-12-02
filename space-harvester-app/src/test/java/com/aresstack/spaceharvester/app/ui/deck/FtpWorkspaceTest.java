@@ -262,6 +262,31 @@ class FtpWorkspaceTest {
             assertThat(onEdt(() -> datasets.shown().stream().map(RemoteEntry::name).toList()))
                     .containsExactly("DATA", "JCL", "SRC");
 
+            // Neue Adresse + Enter: Die Eingabe bleibt stehen, solange geladen wird, darüber der Punktering mit Esc;
+            // Abbrechen zeigt wieder den Pfad davor, die Liste bleibt.
+            // Beides in einem Schritt auf dem EDT, damit das Ergebnis des Listens nicht dazwischenkommt.
+            assertThat(onEdt(() -> {
+                datasets.enterAddress("KKR.SRC");
+                String loading = datasets.address() + "|" + datasets.listBusy().isBusy() + "|"
+                        + datasets.listBusy().cancelShown();
+                datasets.listBusy().cancel();
+                return loading + " / " + datasets.address() + "|" + datasets.listBusy().isBusy() + "|"
+                        + datasets.current();
+            })).isEqualTo("KKR.SRC|true|true / 'KKR'|false|'KKR'");
+            assertThat(onEdt(() -> datasets.shown().size())).isEqualTo(3);
+            SwingUtilities.invokeAndWait(() -> datasets.enterAddress("KKR.SRC"));
+            waitFor(() -> onEdt(() -> datasets.current().equals("'KKR.SRC'") && !datasets.listBusy().isBusy()),
+                    until);
+            assertThat(onEdt(datasets::address)).isEqualTo("'KKR.SRC'");
+            // Zurück abbrechen verliert den Verlauf nicht: Ein zweites Zurück kommt noch an.
+            assertThat(onEdt(() -> {
+                datasets.back();
+                datasets.listBusy().cancel();
+                return datasets.address() + "|" + datasets.current();
+            })).isEqualTo("'KKR.SRC'|'KKR.SRC'");
+            SwingUtilities.invokeAndWait(datasets::back);
+            waitFor(() -> onEdt(() -> datasets.current().equals("'KKR'") && datasets.shown().size() == 3), until);
+
             // Wie MainframeMate: sortieren, Detail-Spalten, Filter mit roter Warnung.
             SwingUtilities.invokeAndWait(() -> datasets.sort(EntryList.Sort.NAME_DESC));
             assertThat(onEdt(() -> datasets.shown().stream().map(RemoteEntry::name).toList()))
