@@ -80,8 +80,9 @@ class DeckChatToolsTest {
         String text = com.aresstack.spaceharvester.app.chat.ChatRoom.within(12_000,
                 () -> tools.run(new AiChat.ToolCall("2", DeckChatTools.TEXT, "{\"nr\":1,\"ab\":12000}")));
 
-        assertThat(system).contains("Bibliothek PROD", "* MAP01 | Map", "  PGM01 | Programm", "DEFINE DATA LOCAL",
-                "ganz mit text_lesen nr=1").doesNotContain("geheim", "Verdeckt");
+        // Angelo 02.12.2026: Der zu große Text geht nicht gekürzt mit, sondern nur als Bezug.
+        assertThat(system).contains("Bibliothek PROD", "* MAP01 | Map", "  PGM01 | Programm",
+                "nur als Bezug, lies ihn ganz mit text_lesen nr=1").doesNotContain("geheim", "Verdeckt", "DEFINE DATA LOCAL");
         assertThat(view).contains("Tabelle", "Name | Typ", "[Text 1 – PGM01").doesNotContain("geheim");
         assertThat(text).startsWith("PGM01 (Zeichen 12000–24000 von").contains("weiter mit ab=24000");
         assertThat(tools.definitions()).extracting(AiChat.Tool::name)

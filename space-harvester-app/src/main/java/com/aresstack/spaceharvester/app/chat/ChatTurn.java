@@ -935,29 +935,32 @@ public final class ChatTurn {
             if (spaceKey == null && page != null) {
                 spaceKey = page.spaceKey();
             }
-            // Die offene Seite geht nur mit, wenn sie vorher eingetragen ist (ADR 0033 Punkt 8); scheitert der
-            // Eintrag, meldet ihn die Oberfläche, und die Frage geht ohne die Seite hinaus.
-            boolean released = false;
+            // Angelo 02.12.2026: Eine Seite geht nie gekürzt mit. Passt sie ganz in die Anfrage, geht sie im Volltext
+            // mit; sonst nur als Bezug (Titel, Kennung, Länge), und das Modell liest sie mit seite_lesen vollständig.
             if (page != null && !page.text().isBlank() && spaceKey != null) {
-                try {
-                    releasePageOrThrow(spaceKey, openPage);
-                    released = true;
-                } catch (RuntimeException failed) {
-                    ChatTools.diagnosis.accept("Offene Seite: Freigabe gescheitert: "
-                            + failed.getClass().getSimpleName());
-                }
-            }
-            if (released) {
                 total = page.text().length();
                 int room = ChatRoom.left(budget(), conversation(ChatKnowledge.toolSystemMessage(area, null, 0, 0,
                         null, appSources != null), question), toolset.definitions(), 1);
-                String head = total <= room ? page.text() : ChatKnowledge.excerpt(page.text(), room)
-                        .replaceAll(" …$", "");
-                shown = head.length();
-                open = new ChatKnowledge.Excerpt(page.title(), openPage.sourceId(), page.location(), head,
-                        openPage.pageId());
                 openRef = ChatTools.ref(openPage);
-                cite(open, openPage);
+                if (ModelBudget.fit(page.text(), 0, room) >= total) {
+                    // Die offene Seite geht nur mit, wenn sie vorher eingetragen ist (ADR 0033 Punkt 8); scheitert
+                    // der Eintrag, meldet ihn die Oberfläche, und die Frage geht ohne die Seite hinaus.
+                    try {
+                        releasePageOrThrow(spaceKey, openPage);
+                        shown = total;
+                        open = new ChatKnowledge.Excerpt(page.title(), openPage.sourceId(), page.location(),
+                                page.text(), openPage.pageId());
+                        cite(open, openPage);
+                    } catch (RuntimeException failed) {
+                        ChatTools.diagnosis.accept("Offene Seite: Freigabe gescheitert: "
+                                + failed.getClass().getSimpleName());
+                        openRef = null;
+                        total = 0;
+                    }
+                } else {
+                    // Nur der Bezug: kein Text, also auch keine Freigabe; die liest das Werkzeug beim Lesen ein.
+                    open = new ChatKnowledge.Excerpt(page.title(), openPage.sourceId(), page.location(), "");
+                }
             }
         }
         if (cancelRequested) {
@@ -1673,8 +1676,7 @@ public final class ChatTurn {
             if (excerpts.size() >= sources) {
                 break;
             }
-            ChatKnowledge.Excerpt excerpt = page(entry.getKey().sourceId(), entry.getKey().pageId(), null,
-                    excerptRoom(sources));
+            ChatKnowledge.Excerpt excerpt = page(entry.getKey().sourceId(), entry.getKey().pageId(), null);
             if (excerpt != null) {
                 excerpts.add(new ChatKnowledge.Excerpt((excerpt.title() == null ? entry.getKey().pageId()
                         : excerpt.title()) + " (geändert am " + date(entry.getValue()) + ")", excerpt.sourceId(),
@@ -1759,8 +1761,7 @@ public final class ChatTurn {
             if (withheld(root.sourceId(), root.pageId())) {
                 continue;
             }
-            ChatKnowledge.Excerpt excerpt = page(root.sourceId(), root.pageId(), null,
-                    excerptRoom(sources));
+            ChatKnowledge.Excerpt excerpt = page(root.sourceId(), root.pageId(), null);
             if (excerpt == null) {
                 continue;
             }
@@ -1795,14 +1796,13 @@ public final class ChatTurn {
 
     private List<ChatKnowledge.Excerpt> wholePages() {
         List<ChatKnowledge.Excerpt> excerpts = new ArrayList<>();
-        // Die wenigen ganzen Seiten teilen sich den Platz der Anfrage (früher je höchstens 12.000 Zeichen).
-        int each = excerptRoom(Math.max(1, scope.size()));
+        // Angelo 02.12.2026: nur ganze Seiten; was nicht mehr in die Anfrage passt, lässt assemble weg, nie gekürzt.
         for (Map.Entry<String, Set<String>> source : scope.pages().asMap().entrySet()) {
             for (String pageId : source.getValue()) {
                 if (withheld(source.getKey(), pageId)) {
                     continue;
                 }
-                ChatKnowledge.Excerpt excerpt = page(source.getKey(), pageId, null, each);
+                ChatKnowledge.Excerpt excerpt = page(source.getKey(), pageId, null);
                 if (excerpt != null) {
                     excerpts.add(excerpt);
                 }
@@ -1850,7 +1850,7 @@ public final class ChatTurn {
             }
             ChatKnowledge.Excerpt excerpt = passage(hit);
             if (excerpt == null) {
-                excerpt = page(hit.sourceId(), hit.pageId(), hit.snippet(), excerptRoom(sources));
+                excerpt = page(hit.sourceId(), hit.pageId(), hit.snippet());
             }
             if (excerpt != null) {
                 excerpts.add(excerpt);
@@ -1885,10 +1885,10 @@ public final class ChatTurn {
     }
 
     /**
-     * Der Lesetext der Seite nur aus dem Cache, gekürzt; {@code null}, wenn sie nicht lokal liegt. Nie ein Abruf bei
+     * Der ganze Lesetext der Seite nur aus dem Cache (Angelo 02.12.2026: nie gekürzt); {@code null}, wenn sie nicht lokal liegt. Nie ein Abruf bei
      * der Quelle: An den KI-Dienst geht nur, was lokal gespeichert und damit beim Senden freigegeben ist (ADR 0028).
      */
-    private ChatKnowledge.Excerpt page(String sourceId, String pageId, String fallback, int maxChars) {
+    private ChatKnowledge.Excerpt page(String sourceId, String pageId, String fallback) {
         try {
             DeliveredPage page = workspace.cachedPage(sourceId, pageId).orElse(null);
             if (page == null) {
@@ -1901,8 +1901,7 @@ public final class ChatTurn {
                 return null;
             }
             return new ChatKnowledge.Excerpt(metadata.title(), sourceId,
-                    metadata.url() == null ? null : metadata.url().toString(), ChatKnowledge.excerpt(body, maxChars),
-                    pageId);
+                    metadata.url() == null ? null : metadata.url().toString(), body, pageId);
         } catch (RuntimeException notLocal) {
             return null;
         }
@@ -2337,6 +2336,16 @@ public final class ChatTurn {
         if (spaceKey == null) {
             spaceKey = page.spaceKey();
         }
+        // Der Unteragent stellt eine eigene Anfrage. Angelo 02.12.2026: Die Seite geht nie gekürzt mit; passt sie nicht
+        // ganz neben Anweisung und Frage, geht sie gar nicht hinaus (also auch keine Freigabe), und das Chat-Modell
+        // liest sie selbst vollständig mit seite_lesen.
+        String frame = "Frage: " + asked + "\n\nSeite [nn] " + page.title() + "\n\n";
+        int room = ChatRoom.left(budget(), List.of(AiChat.Message.system(ChatKnowledge.SUB_AGENT_PROMPT),
+                AiChat.Message.user(frame)), List.of(), 1);
+        String text = page.text();
+        if (ModelBudget.fit(text, 0, room) < text.length()) {
+            return ref + ": " + tooLargeForSubAgent(text.length());
+        }
         try {
             if (spaceKey == null) {
                 throw new IllegalStateException("Seite ohne Space");
@@ -2345,15 +2354,17 @@ public final class ChatTurn {
         } catch (RuntimeException failed) {
             return ref + ": Die Seite ließ sich nicht für die KI freigeben; sie geht nicht an das Modell.";
         }
-        // Der Unteragent stellt eine eigene Anfrage: die Seite geht so weit mit, wie sie neben Anweisung und Frage passt.
-        String frame = "Frage: " + asked + "\n\nSeite [nn] " + page.title() + "\n\n";
-        String text = ChatKnowledge.excerpt(page.text(), ChatRoom.left(budget(), List.of(
-                AiChat.Message.system(ChatKnowledge.SUB_AGENT_PROMPT), AiChat.Message.user(frame)), List.of(), 1));
         int number = cite(new ChatKnowledge.Excerpt(page.title(), key.sourceId(), page.location(),
                 ChatKnowledge.excerpt(page.text(), ChatKnowledge.MAX_HIT_CHARS), key.pageId()), key);
         List<AiChat.Message> messages = List.of(AiChat.Message.system(ChatKnowledge.SUB_AGENT_PROMPT),
                 AiChat.Message.user("Frage: " + asked + "\n\nSeite [" + number + "] " + page.title() + "\n\n" + text));
         return "Quelle [" + number + "] " + page.title() + " (" + ref + "):\n" + askSubAgent(messages);
+    }
+
+    /** Die Antwort des Unteragenten, wenn die Seite nicht ganz in seine Anfrage passt: sie geht nur als Bezug zurück. */
+    static String tooLargeForSubAgent(int total) {
+        return "Die Seite hat " + total + " Zeichen und passt nicht vollständig in eine eigene Anfrage; sie wurde "
+                + "nicht ausgewertet und nicht gekürzt. Lies sie selbst mit " + ChatTools.READ + " vollständig.";
     }
 
     /**

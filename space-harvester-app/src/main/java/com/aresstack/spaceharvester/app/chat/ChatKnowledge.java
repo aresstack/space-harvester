@@ -159,7 +159,7 @@ public final class ChatKnowledge {
     /**
      * Die Systemnachricht mit Werkzeugen: Rolle, Bereich und, wenn eine Seite offen ist, ihr Text als Quelle [1].
      *
-     * @param open     die offene Seite, schon auf ihr Budget gekürzt, oder {@code null}
+     * @param open     die offene Seite, ganz oder (shown < total) nur als Bezug, oder {@code null}
      * @param shown    so viele Zeichen der offenen Seite stehen im Text
      * @param total    so viele Zeichen hat sie insgesamt
      * @param openRef  ihre Kennung für {@code seite_lesen}
@@ -191,20 +191,30 @@ public final class ChatKnowledge {
         return withOpenPage(text, open, shown, total, openRef);
     }
 
-    /** Hängt die offene Seite als Quelle [1] an, ohne offene Seite den Hinweis darauf. */
+    /**
+     * Hängt die offene Seite als Quelle [1] an, ohne offene Seite den Hinweis darauf. Angelo 02.12.2026: Eine Seite
+     * geht nie gekürzt mit; passt sie nicht ganz ({@code shown < total}), steht hier nur ihr Bezug ohne Text.
+     */
     private static String withOpenPage(StringBuilder text, Excerpt open, int shown, int total, String openRef) {
         if (open == null) {
             text.append("\n\n").append(NO_OPEN_PAGE);
             return text.toString();
         }
-        text.append("\n\n").append(BEGIN).append('\n').append(entry(1, open));
+        boolean whole = shown >= total;
+        Excerpt shownPage = whole ? open : new Excerpt(open.title(), open.sourceId(), open.location(), "");
+        text.append("\n\n").append(BEGIN).append('\n').append(entry(1, shownPage));
         text.append("Kennung: ").append(openRef).append('\n');
-        if (shown < total) {
-            text.append("(Nur der Anfang, ").append(shown).append(" von ").append(total).append(" Zeichen; weiter mit ")
-                    .append(ChatTools.READ).append(", versatz ").append(shown).append(")\n");
+        if (!whole) {
+            text.append(referenceNote(total)).append('\n');
         }
         text.append(END);
         return text.toString();
+    }
+
+    /** Der Hinweis zu einer Seite, die nur als Bezug mitgeht, weil sie ganz nicht in die Anfrage passt. */
+    static String referenceNote(int total) {
+        return "(Nur als Bezug: Die Seite hat " + total + " Zeichen und ist zu groß, um vollständig mitzugehen. "
+                + "Lies sie mit " + ChatTools.READ + " und dieser Kennung vollständig, bevor du dich auf sie stützt.)";
     }
 
     /** Steht statt des Kontextblocks, wenn kein Auszug passte. */
@@ -284,8 +294,9 @@ public final class ChatKnowledge {
     }
 
     /**
-     * Baut den Block aus den Auszügen, bis der Platz in der Anfrage ({@code maxChars}, {@link ChatRoom}; früher fest
-     * 24.000 Zeichen) oder die Höchstzahl erreicht ist; Auszüge ohne Text fallen weg.
+     * Baut den Block aus ganzen Auszügen, solange sie in den Platz der Anfrage ({@code maxChars}, {@link ChatRoom})
+     * passen und die Höchstzahl nicht erreicht ist; einer, der nicht mehr passt, fällt ganz weg (nie gekürzt), ebenso
+     * Auszüge ohne Text.
      */
     public static Context assemble(List<Excerpt> excerpts, int maxChars) {
         return assemble(excerpts, maxChars, sources());
@@ -311,7 +322,7 @@ public final class ChatKnowledge {
             String entry = entry(accepted.size() + 1, excerpt);
             String candidate = head + "\n" + entries + entry + "\n" + END;
             if (candidate.length() > maxChars) {
-                break;
+                continue; // Angelo 02.12.2026: ganz oder gar nicht, nie gekürzt; ein kleinerer passt vielleicht noch
             }
             entries.append(entry).append('\n');
             accepted.add(excerpt);
