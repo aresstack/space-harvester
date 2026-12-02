@@ -272,6 +272,16 @@ class ExplorerTest {
             assertThat(explorer.tree().getModel().isLeaf(page)).isTrue();
             assertThat(((Explorer.PageItem) page.item()).leaf()).isTrue();
             assertThat(((Explorer.PageItem) page.item()).title()).isEqualTo("April 2025");
+
+            // Nachholen findet doch eine Unterseite: wieder ein Teilbaum mit Pfeil.
+            Explorer.Node child = new Explorer.Node(Explorer.PageItem.of("source", "space", "mai",
+                    "Mai 2025", false, HarvestSource.PageNode.Kind.PAGE));
+            child.loaded = true;
+            explorer.merge(page, new Explorer.Batch(List.of(child), null), true);
+
+            assertThat(page.getChildCount()).isEqualTo(1);
+            assertThat(explorer.tree().getModel().isLeaf(page)).isFalse();
+            assertThat(((Explorer.PageItem) page.item()).leaf()).isFalse();
         });
     }
 
