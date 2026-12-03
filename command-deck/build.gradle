@@ -30,11 +30,16 @@ dependencies {
     // NDV (#1142): PAL-Protokoll (NATSPOD) aus MainframeMate, in derselben Kopie, die auch die NDV-Quelle nutzt;
     // nur der Adapter deck.ndv.pal spricht damit
     implementation project(':enterprise-ai-sources')
+    // SQL Lab (ADR 0051): der erzeugte Superset-Client, nur für den Adapter deck.sqllab.superset. Als implementation
+    // sieht ihn die App beim Übersetzen nicht: Oberfläche und Chat können die erzeugten Klassen nicht benutzen.
+    implementation project(':superset-api-client')
     // Natural-Parser und Abhängigkeitsanalyse nur einmal: im Sprachmodul (#1486); Typen stehen in der NDV-Analyse-API
     api project(':mainframe-languages')
 
     // Erfundene Outlook-Nachricht der Schein-E-Akte (FakeOutlookMessage): OLE2 über das POIFS von Apache POI
     testFixturesImplementation "org.apache.poi:poi:${libs.versions.poi.get()}"
+    // Nachgestellter Superset-Server (FakeSupersetServer): JSON lesen und schreiben
+    testFixturesImplementation libs.jackson.jr.objects
     testImplementation platform(libs.junit.bom)
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation platform(libs.spring.boot.dependencies)
@@ -50,4 +55,11 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // SupersetAccessTest prüft die Erlaubnislisten gegen jede Operation der Superset-Spezifikation (ADR 0051).
+    def supersetSpec = rootProject.file('superset-api-client/spec/openapi.json')
+    inputs.file(supersetSpec).withPropertyName('supersetSpec').withPathSensitivity(PathSensitivity.NONE)
+    doFirst {
+        // erst zur Laufzeit gesetzt: der absolute Pfad soll kein Eingabewert des Tasks sein (Build-Cache)
+        systemProperty 'superset.spec', supersetSpec.absolutePath
+    }
 }
