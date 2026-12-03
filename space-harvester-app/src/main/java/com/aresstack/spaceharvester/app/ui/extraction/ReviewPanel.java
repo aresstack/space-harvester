@@ -604,7 +604,9 @@ final class ReviewPanel extends JPanel {
         }
         String key = field.documentWide() ? "" : matterKey;
         ComposerButton apply = Comic.primary(APPLY, APPLY_TIP);
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.RIGHT, GAP, 0));
+        // Abstand nur zwischen Feld und Knopf, nicht am Rand: alle Aktionen enden an derselben rechten Kante
+        // (UX-Manager 03.12.2026).
+        JPanel panel = new JPanel(new BorderLayout(GAP, 0));
         panel.setOpaque(false);
         if (field == UserInput.Field.ORIGIN_YEAR) {
             JTextField year = new PlaceholderField(YEAR_COLUMNS, YEAR_PLACEHOLDER);
@@ -634,7 +636,7 @@ final class ReviewPanel extends JPanel {
             };
             year.addActionListener(e -> submit.run());
             apply.addActionListener(e -> submit.run());
-            panel.add(year);
+            panel.add(year, BorderLayout.CENTER);
         } else {
             Map<String, String> choices = new LinkedHashMap<>();
             if (field == UserInput.Field.BOOK) {
@@ -656,9 +658,9 @@ final class ReviewPanel extends JPanel {
                     listener.enter(key, field, value);
                 }
             });
-            panel.add(toggle);
+            panel.add(toggle, BorderLayout.CENTER);
         }
-        panel.add(apply);
+        panel.add(apply, BorderLayout.EAST);
         return panel;
     }
 
