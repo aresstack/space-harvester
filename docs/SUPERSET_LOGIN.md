@@ -1,10 +1,119 @@
 # Anmeldung am Superset-Server (SQL Lab)
 
-Das SQL Lab im Command Deck meldet sich am Superset-Server mit einem **Bearer-Token** an, nativ in
-Java über den aus der OpenAPI-Spezifikation erzeugten Superset-Client. Es gibt keinen Browser, keine
-Browserautomatisierung und kein Auslesen von HTML-Seiten. Das erste Verfahren ist der **persönliche
-API-Schlüssel** von Apache Superset; woher ein Token kommt, ist austauschbar (siehe
-[Erweiterung](#erweiterung-andere-token-quelle)).
+Das SQL Lab im Command Deck meldet sich nativ in Java am Superset-Server an, über den HTTP-Client der App und den aus
+der OpenAPI-Spezifikation erzeugten Superset-Client. Es gibt keinen Browser, keine Browser-Engine und keine
+Browserautomatisierung. Im Formular „Neue Verbindung zu SQL Lab“ stehen unter **Anmeldung** drei Verfahren:
+
+| Verfahren | Wofür |
+|---|---|
+| Ohne Anmeldung (Vorgabe) | Server, die keine Anmeldung verlangen |
+| Keycloak (Benutzer und Kennwort) | Server, die ihre Benutzer über Keycloak anmelden; ohne Änderung am Server |
+| API-Schlüssel | Server, an denen die Betreiber persönliche API-Schlüssel eingeschaltet haben |
+
+Alle fachlichen Zugriffe (Datenbanken, Schemata, Tabellen, SQL ausführen) gehen bei jedem Verfahren ausschließlich
+über die REST-API von Superset.
+
+# Anmeldung über Keycloak (Benutzer und Kennwort)
+
+Für Superset-Server, die als OAuth-Anbieter Keycloak eingetragen haben und unangemeldete Anfragen zur Anmeldung bei
+Keycloak weiterleiten. Die App geht denselben Weg wie ein Browser (OpenID Connect, Authorization Code Flow), aber
+selbst und nur mit HTTP-Anfragen. Am Server muss dafür nichts geändert werden.
+
+## Voraussetzungen
+
+- Der OAuth-Anbieter heißt in der Konfiguration von Superset `keycloak`; die Anmeldung beginnt dann unter
+  `/login/keycloak`. Ein anderer Name ist im Code ein Parameter von `KeycloakSessionAuthentication`, im Formular
+  aber noch nicht wählbar.
+- Keycloak fragt nur nach Benutzer und Kennwort. Verlangt es einen weiteren Schritt (Einmalkennwort, Bestätigung
+  von Nutzungsbedingungen, Kennwortwechsel), endet die Anmeldung mit einer Meldung, die das sagt.
+- Die Anmeldeseite von Keycloak enthält das Formular `kc-form-login`. Das ist in jedem Thema von Keycloak so, auch
+  in solchen mit eigenen Web-Komponenten.
+
+## Einrichten
+
+1. In KeePass einen Eintrag anlegen:
+   - **Benutzername** und **Kennwort**: die Anmeldung bei Keycloak
+   - **URL**: die Adresse des Superset-Servers, etwa `https://superset.example.org`
+2. Im Verbindungsformular des SQL Lab die Adresse des Servers eintragen, als Anmeldung **Keycloak (Benutzer und
+   Kennwort)** und als **KeePass-Eintrag** diesen Eintrag wählen, dann **Verbinden**.
+
+Während des Verbindens steht in der Statuszeile, was geschieht: „Rufe die Anmeldung von … auf“, „Sende Benutzer und
+Kennwort an …“ (mit dem Rechner des Anmeldedienstes), „Prüfe die Anmeldung am Server“, „Angemeldet als …“.
+
+## Der Ablauf
+
+| Schritt | Anfrage | Antwort |
+|---|---|---|
+| 1 | `GET /login/keycloak` an Superset | Weiterleitung zu Keycloak; Superset setzt sein Sitzungs-Cookie |
+| 2 | `GET` der Adresse von Keycloak (`…/protocol/openid-connect/auth`) | die Anmeldeseite; Keycloak setzt die Cookies der Anmeldung |
+| 3 | `POST` von `username`, `password`, `credentialId` an die Zieladresse des Formulars | Weiterleitung zurück zu Superset, mit einem einmal gültigen Code |
+| 4 | `GET /oauth-authorized/keycloak` an Superset | Superset tauscht den Code selbst ein und meldet die Sitzung an |
+| 5 | `GET /api/v1/me/` | der angemeldete Benutzer; erst damit gilt die Verbindung |
+
+Vor der ersten schreibenden Anfrage kommt `GET /api/v1/security/csrf_token/` dazu.
+
+**Was aus HTML gelesen wird:** genau ein Wert, die Zieladresse (`action`) des Formulars `kc-form-login` in der
+Anmeldeseite von Schritt 2, mit jsoup. Sie trägt Werte, die Keycloak je Anmeldeversuch neu vergibt (`session_code`,
+`execution`, `tab_id`) und nur in dieser Seite nennt; ohne sie gibt es Schritt 3 nicht. Sonst wird aus keiner Seite
+etwas gelesen, weder Felder noch Meldungen, und es läuft kein JavaScript. Ob eine Anmeldung abgelehnt wurde, erkennt
+die App daran, dass Keycloak dieses Formular nach Schritt 3 erneut zeigt.
+
+## Schutz von Benutzer und Kennwort
+
+- Benutzer und Kennwort werden erst aus KeePass gelesen, wenn Keycloak das Formular zeigt, und stehen nur für das
+  Senden im Arbeitsspeicher. Gemerkt wird ausschließlich der Titel des KeePass-Eintrags.
+- Der Eintrag muss in seinem URL-Feld den Superset-Server nennen, mit dem verbunden wird. Ein Eintrag ohne URL oder
+  mit der Adresse eines anderen Systems wird abgelehnt, bevor etwas gesendet wird.
+- Gesendet werden sie genau einmal je Anmeldung, nur über HTTPS und nur an den Server, der das Formular geliefert hat
+  und zu dem Superset weitergeleitet hat. Zielt das Formular auf einen anderen Server, wird nichts gesendet.
+- Lehnt Keycloak sie ab, werden sie nicht noch einmal gesendet, und der gemeinsame Anmeldeschutz des Command Deck
+  merkt sich das am KeePass-Eintrag (Schutz vor der Kontosperre): Kein Bereich versucht ihn von selbst erneut.
+- Weiterleitungen folgt die App einzeln und höchstens 20-mal. Jeder Server bekommt nur seine eigenen Cookies
+  (RFC 6265); Cookies stehen nur im Arbeitsspeicher der Verbindung und sind nach dem Trennen verworfen.
+- Im Log (`command-deck.sqllab.login`) steht je Anfrage eine Zeile mit Methode, Rechner, Pfad, den Namen der
+  Parameter und dem HTTP-Status. Zugangsdaten, Codes, Cookies und CSRF-Token stehen in keinem Log und keiner Meldung.
+- Läuft die Sitzung bei Superset ab, geht die App den Weg einmal neu. Gilt die Anmeldung bei Keycloak noch, gelingt
+  das ohne Kennwort; sonst werden Benutzer und Kennwort frisch gelesen und einmal gesendet. Scheitert das, meldet
+  sich die Verbindung nicht noch einmal von selbst an. Eine lesende Anfrage wird danach einmal wiederholt, das
+  Ausführen von SQL nie: Das löst immer der nächste Klick aus.
+- Proxy (auch PAC) und TLS-Vertrauen sind die der App. Die Prüfung der Serverzertifikate wird nie abgeschaltet.
+
+## Meldungen
+
+| Meldung | Bedeutung |
+|---|---|
+| „… zeigt das Anmeldeformular erneut: Benutzer oder Kennwort abgelehnt“ | Keycloak hat die Zugangsdaten nicht angenommen |
+| „… verlangt nach Benutzer und Kennwort einen weiteren Schritt …“ | Keycloak will mehr als das Kennwort, etwa ein Einmalkennwort; das kann die App nicht |
+| „… zeigt kein Anmeldeformular von Keycloak“ | Superset leitet zu einem Dienst weiter, der kein Keycloak-Formular zeigt |
+| „Der Server hat unter /login/keycloak nicht zu einem Anmeldedienst weitergeleitet …“ | Der Server meldet nicht über Keycloak an, oder der Anbieter heißt dort anders |
+| „… hat Benutzer und Kennwort angenommen, aber der Server hat danach keine Sitzung angelegt …“ | Keycloak kennt den Benutzer, Superset lässt ihn nicht zu |
+| „Der KeePass-Eintrag … gehört zu …, nicht zu …“ | Falscher Eintrag gewählt oder URL-Feld zeigt auf ein anderes System |
+| „Das Zertifikat des Servers wurde nicht als vertrauenswürdig erkannt“ | Die Zertifizierungsstelle fehlt im TLS-Vertrauen der App |
+
+Meldungen zu einem unerwarteten Weg nennen am Ende die besuchten Stationen („Weg: Rechner/Pfad → HTTP-Status“), ohne
+Parameter.
+
+## Stand der Erprobung
+
+Geprüft ist der Weg mit automatischen Tests gegen nachgebaute Server (Superset mit OAuth-Anbieter, Keycloak mit
+Anmeldeformular), nicht gegen einen echten Server. Aus einer echten Umgebung belegt sind die Weiterleitung von
+`/login/keycloak` zur Anmeldeseite, das Formular `kc-form-login` mit seinen Feldnamen, seinen Cookies und seiner
+Zieladresse sowie das Rücksprungziel `/oauth-authorized/keycloak`. Die erfolgreiche Anmeldung bis zur Liste der
+Datenbanken ist dort noch zu zeigen.
+
+## Wiederverwendung
+
+Der Anmeldeweg selbst kennt Superset nicht: `KeycloakFormLogin` im Paket `deck.keycloak` (`command-deck`) nimmt die
+Anmeldeadresse einer Anwendung, einen HTTP-Client mit Cookie-Speicher und eine Quelle für Benutzer und Kennwort. Eine
+andere Anwendung hinter Keycloak nutzt dieselbe Klasse und ergänzt nur, wie sie ihre Sitzung prüft. Für Superset tut
+das `KeycloakSessionAuthentication` (Paket `deck.sqllab.superset.auth`) hinter dem Erweiterungspunkt
+`SupersetAuthentication`; die Zugangsdaten liefert `KeePassKeycloakAccounts`.
+
+# Anmeldung mit API-Schlüssel
+
+Dieses Verfahren meldet mit einem **Bearer-Token** an, dem **persönlichen API-Schlüssel** von Apache Superset; woher
+ein Token kommt, ist austauschbar (siehe [Erweiterung](#erweiterung-andere-token-quelle)). Es braucht eine Einstellung
+am Server.
 
 ## Voraussetzung am Server (für die Betreiber)
 
