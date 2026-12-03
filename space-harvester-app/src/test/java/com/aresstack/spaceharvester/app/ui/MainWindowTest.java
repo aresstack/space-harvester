@@ -191,7 +191,8 @@ class MainWindowTest {
         List<AbstractButton> tabs = find(surface[0], AbstractButton.class).stream()
                 .filter(button -> "Podcast-Ansicht".equals(button.getAccessibleContext().getAccessibleName())
                         || "Leseansicht".equals(button.getAccessibleContext().getAccessibleName())).toList();
-        SwingUtilities.invokeAndWait(() -> window[0].show(AppContext.Section.SEARCH));
+        // Die Suche ist ein Reiter der Leseansicht; eine Suche öffnet ihn (ADR 0053 §4).
+        SwingUtilities.invokeAndWait(() -> window[0].search("betrieb"));
         assertThat(tabs).noneMatch(AbstractButton::isSelected);
         SwingUtilities.invokeAndWait(() -> tabs.stream().filter(b -> "Podcast-Ansicht".equals(
                 b.getAccessibleContext().getAccessibleName())).findFirst().orElseThrow().doClick());
@@ -2026,7 +2027,8 @@ class MainWindowTest {
             AbstractButton settings = named(buttons, "Einstellungen");
             AbstractButton sources = named(buttons, "Wissensquellen verwalten");
 
-            window.show(AppContext.Section.SEARCH);
+            // Einen leeren Suchreiter gibt es nicht (ADR 0053 §4): Erst eine Suche öffnet ihren Reiter.
+            window.search("betrieb");
             reading.doClick();
             assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
             assertThat(reading.isSelected()).isTrue();
@@ -2138,6 +2140,10 @@ class MainWindowTest {
             JPanel surface = window.content(() -> { }, () -> { });
             surface.setSize(1280, 820);
             com.aresstack.spaceharvester.app.ui.content.ContentView content = window.contentView();
+            // Einen leeren Suchreiter gibt es nicht: Ohne Suche bleibt „Suche“ in der Seitenansicht (Fokus ins Suchfeld).
+            window.show(AppContext.Section.SEARCH);
+            assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
+            assertThat(content.searchTabInFront()).isFalse();
             window.openPage("handbuch", pages.get(0));
             assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
 
@@ -2280,6 +2286,7 @@ class MainWindowTest {
             MainWindow window = new MainWindow(context);
             JPanel surface = window.content(() -> { }, () -> { });
             window.openPage("handbuch", pages.get(0));
+            window.search("Alpha");
             window.openSearchTab();
             window.explorer().selectAll();
             AbstractButton back = (AbstractButton) arrows(surface).get(0);
@@ -2325,7 +2332,7 @@ class MainWindowTest {
             assertThat(breadcrumb.getClass().getSimpleName()).isEqualTo("LocationBar");
             assertThat(documentBack.getX() + documentBack.getWidth()).isLessThan(breadcrumb.getX());
 
-            window.show(AppContext.Section.SEARCH);
+            window.search("betrieb");
             for (int width : new int[] {960, 1280, 1920}) {
                 surface.setSize(width, 820);
                 layout(surface);

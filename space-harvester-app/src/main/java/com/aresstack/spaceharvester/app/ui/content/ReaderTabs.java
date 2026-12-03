@@ -179,14 +179,9 @@ final class ReaderTabs {
 
     /**
      * Vor einer Suche, die der Benutzer startet: Ein neuer Suchreiter kommt nach vorn, in dem sie läuft; was vorn stand
-     * (eine Seite oder eine andere Suche), bleibt in seinem Reiter. Ein Suchreiter vorn, der noch keine Suche zeigt, nimmt
-     * sie selbst auf.
+     * (eine Seite oder eine andere Suche), bleibt in seinem Reiter.
      */
     void beforeSearch() {
-        if (front != null && front.search && searchPark.get() == null) {
-            searchFront.accept(true);
-            return;
-        }
         Tab tab = addSearch();
         bringToFront(tab);
     }
@@ -210,8 +205,8 @@ final class ReaderTabs {
     }
 
     /**
-     * Holt den Suchreiter nach vorn, der zuletzt vorn stand. Bis Schritt 3b (ADR 0053) gibt es noch den Knopf „Suche“:
-     * Ohne Suchreiter öffnet er einen, den die nächste Suche übernimmt ({@link #beforeSearch}).
+     * Holt den Suchreiter nach vorn, der zuletzt vorn stand. Einen leeren Suchreiter gibt es nicht (ADR 0053 §4): Ohne
+     * Suchreiter bleibt alles, wie es ist.
      *
      * @return ob jetzt ein Suchreiter vorn steht
      */
@@ -229,8 +224,7 @@ final class ReaderTabs {
                 return true;
             }
         }
-        bringToFront(addSearch());
-        return true;
+        return false;
     }
 
     /**
