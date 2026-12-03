@@ -140,6 +140,13 @@ public final class ChatTurn {
         default void loading() {
         }
 
+        /**
+         * Der KI-Dienst ist gerade nicht erreichbar: {@code note} sagt warum und wann der nächste Versuch kommt
+         * ({@link #retryNote}); {@code null}, sobald er läuft.
+         */
+        default void retrying(String note) {
+        }
+
         /** Das Modell holt gerade etwas per Werkzeug (ADR 0033); kurzer Text ohne Argumente des Modells. */
         default void using(String what) {
         }
@@ -288,7 +295,9 @@ public final class ChatTurn {
                     List<ChatRecord.Message> history, String question, PageSelection scope, String area, Kind kind,
                     Listener listener, Executor ui) {
         this.workspace = Objects.requireNonNull(workspace, "workspace");
-        this.port = Objects.requireNonNull(port, "port");
+        // Vorübergehende Fehler beenden keine Antwort: dieselbe Anfrage kommt mit wachsender Pause neu (Angelo
+        // 30.11./02.12.2026), die Statuszeile sagt, wann.
+        this.port = com.aresstack.spaceharvester.ai.RetryingAiChat.of(Objects.requireNonNull(port, "port"));
         this.model = Objects.requireNonNull(model, "model");
         this.effort = effort;
         this.history = List.copyOf(history);
@@ -924,6 +933,20 @@ public final class ChatTurn {
             }
 
             @Override
+            public void retrying(AiChat.Retry retry) {
+                String note = retryNote(retry);
+                onUi(() -> listener.retrying(note));
+            }
+
+            @Override
+            public void restarted() {
+                synchronized (received) {
+                    received.setLength(0);
+                }
+                onUi(() -> listener.replaced(""));
+            }
+
+            @Override
             public void cancelled() {
                 String partial;
                 synchronized (received) {
@@ -1308,6 +1331,23 @@ public final class ChatTurn {
             }
 
             @Override
+            public void retrying(AiChat.Retry retry) {
+                String note = retryNote(retry);
+                onUi(() -> listener.retrying(note));
+            }
+
+            @Override
+            public void restarted() {
+                // Der neue Versuch beginnt die Runde von vorn: ihr bisheriger Text fällt weg, frühere Runden bleiben.
+                boolean shown;
+                synchronized (received) {
+                    shown = flowing[0];
+                    flowing[0] = false;
+                }
+                retract(roundStart, held, shown);
+            }
+
+            @Override
             public void cancelled() {
                 String partial;
                 synchronized (received) {
@@ -1462,6 +1502,16 @@ public final class ChatTurn {
             @Override
             public void reasoning(String text) {
                 safely(() -> inner.reasoning(text));
+            }
+
+            @Override
+            public void retrying(AiChat.Retry retry) {
+                safely(() -> inner.retrying(retry));
+            }
+
+            @Override
+            public void restarted() {
+                safely(inner::restarted);
             }
 
             private void safely(Runnable step) {
@@ -2619,6 +2669,19 @@ public final class ChatTurn {
                 update.run();
             }
         });
+    }
+
+    /**
+     * Hinweis, solange der KI-Dienst nicht erreichbar ist, wie bei der Diagramm-KI (#1876): Grund und Sekunden bis zum
+     * nächsten Versuch; {@code null}, sobald er läuft.
+     */
+    static String retryNote(AiChat.Retry retry) {
+        if (retry == null) {
+            return null;
+        }
+        long seconds = Math.max(1, java.util.concurrent.TimeUnit.MILLISECONDS.toSeconds(retry.waitMillis()));
+        String problem = retry.problem() == null || retry.problem().isBlank() ? "" : " (" + retry.problem() + ")";
+        return "KI-Dienst gerade nicht erreichbar" + problem + " – neuer Versuch in " + seconds + " s.";
     }
 
     /**
