@@ -120,7 +120,7 @@ class SearchLegalKnowledgeTest {
 
     private static LegalQuery query() {
         return new LegalQuery("Vorschuss abwickeln", "§ 60 MHO", "Vorschuss", "vorschuss", "",
-                LocalDate.of(2026, 7, 27));
+                LocalDate.of(2026, 8, 14));
     }
 
     private static KeywordSearch.Hit hit(String source, String page, String title) {

@@ -30,20 +30,20 @@ class IdentifierExtractorTest {
             Referat Z 9
             Geschäftszeichen: Z 9 - H 4711/26/10001 :001
             DOK 2026/0123456
-            Musterstadt, 27. Juli 2026
+            Musterstadt, 14. August 2026
             Betreff: Abwicklung von Vorschuss- und Verwahrungskonten
             Bezug: Erlass vom 12.03.2025 – Z 9 - H 4711/25/10003
             Bezug: Rundschreiben vom 02.01.2026
 
             1. Vorschussbuch, Abschnitt 1, Unterabschnitt 2
-            Bewirtschafternummer: 0314 0420
+            Bewirtschafternummer: 0991 2340
             Objektkonto: 8817 2201
             Buchungsstelle: 0101 3711
             Die offenen Beträge sind jeweils für jede einzelne Zahlung spätestens bis zum 31.03.2027
             auszugleichen. Eine Verlängerung der Frist wurde beantragt.
 
             2. Verwahrungsbuch, Abschnitt 3
-            Bewirtschafternummer: 03140421
+            Bewirtschafternummer: 09912341
             Objektkonto: 8817 2299
             Es handelt sich um durchlaufende Gelder.
             Die Verwahrung darf nicht über das Ende des zweiten folgenden Haushaltsjahres hinaus bestehen.
@@ -114,7 +114,7 @@ class IdentifierExtractorTest {
         AnalysisSection document = section(result, "", SECTION_DOCUMENT);
         assertThat(value(document, FILE_REFERENCE)).contains("Z 9 - H 4711/26/10001 :001");
         assertThat(value(document, DOK_ID)).contains("2026/0123456");
-        assertThat(value(document, DOCUMENT_DATE)).contains("2026-07-27");
+        assertThat(value(document, DOCUMENT_DATE)).contains("2026-08-14");
         assertThat(value(document, DIVISION)).contains("Z 9");
         assertThat(document.fields()).filteredOn(f -> f.key().equals(REFERENCED_DOCUMENT)).hasSize(2)
                 .allMatch(f -> f.status() == FieldStatus.EXPLICIT)
@@ -130,7 +130,7 @@ class IdentifierExtractorTest {
         AnalysisSection second = section(result, "sachverhalt-2", SECTION_ACCOUNT);
         assertThat(first.matter()).isEqualTo("1. Vorschussbuch, Abschnitt 1, Unterabschnitt 2");
         assertThat(value(first, BOOK)).contains(BOOK_ADVANCE);
-        assertThat(value(first, MANAGER_NUMBER)).contains("03140420");
+        assertThat(value(first, MANAGER_NUMBER)).contains("09912340");
         assertThat(value(first, OBJECT_ACCOUNT)).contains("88172201");
         assertThat(value(first, BOOKING_POINT)).contains("01013711");
         assertThat(value(first, SECTION)).contains("1");
@@ -138,14 +138,14 @@ class IdentifierExtractorTest {
         assertThat(value(first, ACCOUNT_CATEGORY)).isEmpty();
 
         assertThat(value(second, BOOK)).contains(BOOK_CUSTODY);
-        assertThat(value(second, MANAGER_NUMBER)).contains("03140421");
+        assertThat(value(second, MANAGER_NUMBER)).contains("09912341");
         assertThat(value(second, SECTION)).contains("3");
         assertThat(value(second, BOOKING_POINT)).isEmpty();
         assertThat(value(second, ACCOUNT_CATEGORY)).contains(CATEGORY_PASS_THROUGH);
 
         ExtractedField manager = field(first, MANAGER_NUMBER).orElseThrow();
-        assertThat(manager.rawValue()).isEqualTo("0314 0420");
-        assertThat(DECREE.substring(manager.source().start(), manager.source().end())).isEqualTo("0314 0420");
+        assertThat(manager.rawValue()).isEqualTo("0991 2340");
+        assertThat(DECREE.substring(manager.source().start(), manager.source().end())).isEqualTo("0991 2340");
         assertThat(manager.origin()).isEqualTo(ExtractionOrigin.REGEX);
         assertThat(manager.verified()).isTrue();
     }
@@ -349,7 +349,7 @@ class IdentifierExtractorTest {
     @Test
     void aSecondAccountInANewParagraphStartsANewMatter() {
         DocumentAnalysis result = extract("""
-                Musterstadt, 27. Juli 2026
+                Musterstadt, 14. August 2026
                 Betreff: Einrichtung von Konten
 
                 Sehr geehrte Damen und Herren,
@@ -654,7 +654,7 @@ class IdentifierExtractorTest {
                 """);
         DocumentAnalysis invoice = extract("""
                 Musterfirma GmbH
-                Musterstadt, 27. Juli 2026
+                Musterstadt, 14. August 2026
 
                 Sehr geehrte Damen und Herren,
 
@@ -664,7 +664,7 @@ class IdentifierExtractorTest {
         assertThat(field(section(decree, "sachverhalt-1", SECTION_DEADLINES), DEADLINE_EXTENSION).orElseThrow()
                 .qualifier()).as("verbindlich ausgesprochen").isEqualTo(Qualifier.GRANTED);
         assertThat(matterIds(invoice)).as("kein Konto, kein Vorschuss, keine Verwahrung").isEmpty();
-        assertThat(value(section(invoice, "", SECTION_DOCUMENT), DOCUMENT_DATE)).contains("2026-07-27");
+        assertThat(value(section(invoice, "", SECTION_DOCUMENT), DOCUMENT_DATE)).contains("2026-08-14");
     }
 
     // --- Kopf ------------------------------------------------------------------------------------------------
@@ -690,7 +690,7 @@ class IdentifierExtractorTest {
     void subjectAndReferencesRunOverSeveralLines() {
         DocumentAnalysis result = extract("""
                 Bundesministerium für Beispielwesen
-                Musterstadt, den 27. Juli 2026
+                Musterstadt, den 14. August 2026
                 Betreff: Ausnahme von der Ausgleichsfrist für das Konto
                          im Vorschussbuch;
                          hier: Ausgleichsfristen
@@ -703,7 +703,7 @@ class IdentifierExtractorTest {
                 """);
 
         AnalysisSection document = section(result, "", SECTION_DOCUMENT);
-        assertThat(value(document, DOCUMENT_DATE)).as("Datum mit „den“").contains("2026-07-27");
+        assertThat(value(document, DOCUMENT_DATE)).as("Datum mit „den“").contains("2026-08-14");
         assertThat(value(document, SUBJECT)).as("das Buch im Betreff beendet den Kopf nicht")
                 .contains("Ausnahme von der Ausgleichsfrist für das Konto im Vorschussbuch; hier: Ausgleichsfristen");
         assertThat(fields(document, REFERENCED_DOCUMENT)).extracting(ExtractedField::value).containsExactly(
