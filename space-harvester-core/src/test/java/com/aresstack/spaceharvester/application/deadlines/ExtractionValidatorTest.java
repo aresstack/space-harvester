@@ -138,6 +138,26 @@ class ExtractionValidatorTest {
     }
 
     @Test
+    void aDeniedDeviationConfirmsNoDeadlineOfTheDocument() {
+        ExtractedField denied = check("Nicht abweichend von Nr. 6 VO/VW-RiB, sondern nach der allgemeinen Regel sind"
+                + " die Beträge bis zum 31.03.2028 auszugleichen.", DEADLINE_EXCEPTION, "bis 31.03.2028",
+                Qualifier.GRANTED);
+        assertThat(denied.verified()).as("der Satz wendet die allgemeine Regel an").isFalse();
+        assertThat(denied.note()).contains(ExtractionValidator.NOTE_NEGATED)
+                .doesNotContain(IdentifierExtractor.NOTE_OWN_DEADLINE);
+
+        ExtractedField notApplied = check("Abweichend von Nr. 6 VO/VW-RiB wird nicht verfahren; die Beträge sind bis"
+                + " zum 31.03.2028 auszugleichen.", DEADLINE_EXCEPTION, "bis 31.03.2028", Qualifier.GRANTED);
+        assertThat(notApplied.verified()).isFalse();
+        assertThat(notApplied.note()).contains(ExtractionValidator.NOTE_NEGATED);
+
+        ExtractedField behindContrast = check("Die Beträge sind nicht innerhalb von sechs Monaten, sondern abweichend"
+                + " von Nr. 6 VO/VW-RiB spätestens bis zum 31.03.2028 auszugleichen.", DEADLINE_EXCEPTION,
+                "bis 31.03.2028", Qualifier.GRANTED);
+        assertThat(behindContrast.verified()).as("die Abweichung steht hinter „sondern“ und gilt").isTrue();
+    }
+
+    @Test
     void aDeadlineStatementMayBeNegated() {
         ExtractedField statement = check("Die Verwahrung darf nicht über das Ende des zweiten folgenden"
                 + " Haushaltsjahres hinaus bestehen.", DEADLINE_STATEMENT, "Ende des zweiten folgenden Haushaltsjahres",

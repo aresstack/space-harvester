@@ -959,6 +959,58 @@ class IdentifierExtractorTest {
     }
 
     @Test
+    void aDeniedDeviationSetsNoDeadlineOfItsOwn() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Nicht abweichend von Nr. 6 VO/VW-RiB, sondern nach der allgemeinen Regel sind die Beträge spätestens
+                bis zum 31.03.2028 auszugleichen.
+
+                2. Vorschussbuch
+                Objektkonto: 8817 2202
+                Abweichend von Nr. 6 VO/VW-RiB wird nicht verfahren; die Beträge sind spätestens bis zum 31.03.2028
+                auszugleichen.
+
+                3. Vorschussbuch
+                Objektkonto: 8817 2203
+                Abweichend von Nr. 6 VO/VW-RiB wird nicht verfahren, sondern nach der allgemeinen Regel sind die
+                Beträge spätestens bis zum 31.03.2028 auszugleichen.
+
+                4. Vorschussbuch
+                Objektkonto: 8817 2204
+                Die Beträge sind keineswegs abweichend von Nr. 6 VO/VW-RiB, sondern spätestens bis zum 31.03.2028
+                auszugleichen.
+
+                5. Vorschussbuch
+                Objektkonto: 8817 2205
+                Die Beträge sind nicht abweichend von Nr. 6 VO/VW-RiB innerhalb von sechs Monaten, sondern nach der
+                allgemeinen Regel spätestens bis zum 31.03.2028 auszugleichen.
+
+                6. Vorschussbuch
+                Objektkonto: 8817 2206
+                Die Beträge sind nicht innerhalb von sechs Monaten, sondern abweichend von Nr. 6 VO/VW-RiB spätestens
+                bis zum 31.03.2028 auszugleichen.
+
+                7. Vorschussbuch
+                Objektkonto: 8817 2207
+                Abweichend von Nr. 6 VO/VW-RiB sind Beträge, die nicht verzinst werden, spätestens bis zum 31.03.2028
+                auszugleichen.
+                """);
+
+        for (int denied = 1; denied <= 5; denied++) {
+            ExtractedField exception = exception(result, denied);
+            assertThat(exception.qualifier()).as("Sachverhalt %d weicht nicht ab", denied).isEqualTo(Qualifier.NONE);
+            assertThat(exception.note()).as("Sachverhalt %d", denied).contains("Abweichung verneint, bitte prüfen")
+                    .doesNotContain("setzt die abweichende Frist selbst");
+        }
+        assertThat(exception(result, 6).qualifier()).as("die Abweichung steht hinter „sondern“ und gilt")
+                .isEqualTo(Qualifier.GRANTED);
+        assertThat(exception(result, 7).qualifier()).as("verneint ist nur der Nebensatz")
+                .isEqualTo(Qualifier.GRANTED);
+        assertThat(exception(result, 7).note()).contains("setzt die abweichende Frist selbst");
+    }
+
+    @Test
     void aReportOfADeviationSetsNoDeadline() {
         DocumentAnalysis result = extract("""
                 1. Vorschussbuch

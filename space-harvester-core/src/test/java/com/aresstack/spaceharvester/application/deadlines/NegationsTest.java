@@ -100,6 +100,14 @@ class NegationsTest {
         assertThat(Negations.before(inserted, inserted.indexOf("Vorschusskonto"))).as("über den Einschub").isTrue();
     }
 
+    @Test
+    void byNoMeansIsANegation() {
+        assertThat(reach("Es handelt sich keineswegs um durchlaufende Gelder."))
+                .isEqualTo(Negations.Reach.SAME_CLAUSE);
+        assertThat(reach("Es handelt sich keinesfalls um durchlaufende Gelder."))
+                .isEqualTo(Negations.Reach.SAME_CLAUSE);
+    }
+
     private static Negations.Reach reach(String sentence) {
         return reach(sentence, TERM);
     }
