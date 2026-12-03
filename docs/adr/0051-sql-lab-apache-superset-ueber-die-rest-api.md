@@ -89,7 +89,10 @@ Anmeldung über einen Identitätsanbieter abbilden.
 - Dieser Auftrag liefert das Verfahren „ohne Anmeldung“ (`SupersetLogin.none()`), für Server ohne Anmeldung und für
   die Tests. Das erste echte Verfahren ist der persönliche API-Schlüssel als Bearer-Token
   (`BearerTokenAuthentication` im Paket `deck.sqllab.superset.auth`, Schlüssel aus KeePass); Voraussetzung am Server,
-  Einrichtung und Schutz des Schlüssels stehen in [SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md).
+  Einrichtung und Schutz des Schlüssels stehen in [SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md). Das zweite ist die
+  Anmeldung über Keycloak mit Benutzer und Kennwort (`KeycloakSessionAuthentication`): Der Anmeldeweg geht per
+  HTTP ohne Browser (`KeycloakFormLogin` im Paket `deck.keycloak`), das Ergebnis ist die Cookie-Sitzung von
+  Superset mit CSRF-Token; am Server ist dafür nichts zu ändern. Ablauf und Schutz stehen im selben Dokument.
 
 ## 5. Die technische Sperre gegen eine Ausführung durch die KI
 
@@ -199,6 +202,6 @@ echte Instanz:
 
 ## 11. Nicht Teil dieses Auftrags
 
-Die Tests gegen die eingesetzte Superset-Instanz. Die Anmeldung mit API-Schlüssel ist eingehängt
-([SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md)); sie setzt voraus, dass die Betreiber API-Schlüssel am Server einschalten.
-Ohne das lässt sich SQL Lab nur mit einem Server ohne Anmeldung verbinden.
+Die Tests gegen die eingesetzte Superset-Instanz. Eingehängt sind zwei Anmeldeverfahren
+([SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md)): der API-Schlüssel, der voraussetzt, dass die Betreiber API-Schlüssel am
+Server einschalten, und die Anmeldung über Keycloak mit Benutzer und Kennwort, die ohne Änderung am Server auskommt.
