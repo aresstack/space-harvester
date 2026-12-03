@@ -243,19 +243,25 @@ final class DecreeLayout {
     }
 
     /**
-     * Ob die Zeile den Betreff oder Bezug darüber fortsetzt: eingerückt immer, sonst bis zur Leerzeile, zur
-     * nächsten Beschriftung, zu einem Satzende oder zu einer nummerierten Überschrift.
+     * Ob die Zeile den Betreff oder Bezug darüber fortsetzt: nie an einer Beschriftung des Kopfs (auch eingerückt
+     * nicht), sonst eingerückt immer und bündig bis zur Leerzeile, zur nächsten Beschriftung, zu einem Satzende oder
+     * zu einer nummerierten Überschrift. „hier: …“ setzt immer fort.
      */
     private boolean continuesBlock(int index, int indent) {
         String line = line(index);
         if (line.isBlank() || blockLine[index] || SALUTATION.matcher(line).find()) {
             return false;
         }
-        if (indent(line) > indent || HERE.matcher(line).find()) {
+        if (HERE.matcher(line).find()) {
             return true;
         }
-        if (HEAD_LABEL.matcher(line).find() || LABEL_LINE.matcher(line).find()
-                || ENDS_UNIT.matcher(line(index - 1).strip()).find()) {
+        if (HEAD_LABEL.matcher(line).find()) {
+            return false;
+        }
+        if (indent(line) > indent) {
+            return true;
+        }
+        if (LABEL_LINE.matcher(line).find() || ENDS_UNIT.matcher(line(index - 1).strip()).find()) {
             return false;
         }
         return !(NUMBERED.matcher(line.strip()).find() && headingText(line.strip()));

@@ -100,14 +100,18 @@ Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus
   „Abschnitt n“ und „Unterabschnitt n“. Abschnitt und Unterabschnitt auch aus dem Satz, der das Buch nennt.
 - **Verneinung** am Teilsatz statt an der Zeile: „nicht um durchlaufende Gelder“ ist keine Angabe; eine Verneinung in
   einem anderen Teilsatz unterdrückt die Angabe nicht, steht aber als Bemerkung am Feld. „nicht …, sondern …“ ist
-  keine verneinte Frist.
+  keine verneinte Frist. Ein Komma trennt Teilsätze nur, wo ein Nebensatz beginnt oder endet oder eine Verneinung
+  folgt; in einer Aufzählung („nicht um Vorschüsse, durchlaufende Gelder oder Sicherheiten“) reicht die Verneinung
+  über das Komma. Im Zweifel gilt ein Begriff als verneint.
 - **Frist-, Ausnahme- und Geltungssätze.** Ein Fristsatz braucht neben dem Signal ein Modalverb, einen
   „zu“-Infinitiv oder ein Regelverb in der Gegenwart („erfolgt“). Signale sind auch „so schnell wie möglich“ und „im
   Haushaltsjahr seiner Entstehung“; „innerhalb“ nur mit Zeiteinheit. Neu ohne KI: `frist.ausnahme` („ausgenommen“,
   „Ausnahme“, „abweichend von“) und `dokument.geltung-ende` („gilt bis“, „befristet bis“). Setzt das Dokument selbst
   verbindlich eine abweichende Frist („abweichend von Nr. 6 … spätestens bis zum …“), trägt die Ausnahme den Qualifier
-  `GRANTED`; ob der Aussteller zuständig ist, prüft weiter der Evaluator. Ein Möglichkeitswort (kann, darf, soll) setzt
-  nichts, auch nicht vor einem Genehmigungswort („kann genehmigt werden“).
+  `GRANTED`; ob der Aussteller zuständig ist, prüft weiter der Evaluator. Verbindlich setzt nur ein Satz, der eine
+  Frist regelt (Modalverb, „zu“-Infinitiv oder Regelverb in der Gegenwart); ein Bericht („wurden … ausgeglichen“) setzt
+  nichts. Ein Möglichkeitswort (kann, darf, soll) setzt nichts, auch nicht vor einem Genehmigungswort („kann genehmigt
+  werden“). „gilt nicht bis zum …“ nennt kein Ende der Geltung.
 - **Dokumentart.** Ein Text ohne Anrede, Geschäftszeichen, DOK-Kennung, Betreff und Bezug, aber mit Inhaltsverzeichnis
   oder Glossar am Anfang oder mit vielen Überschriften ohne ein einziges Konto, ist kein Einzelfall. Die Stufe bildet
   dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).

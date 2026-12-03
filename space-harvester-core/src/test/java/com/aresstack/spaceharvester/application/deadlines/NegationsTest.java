@@ -35,6 +35,28 @@ class NegationsTest {
     }
 
     @Test
+    void aNegationReachesOverTheCommasOfAnEnumeration() {
+        assertThat(reach("Es handelt sich nicht um Vorschüsse, durchlaufende Gelder oder Sicherheitsleistungen."))
+                .isEqualTo(Negations.Reach.SAME_CLAUSE);
+        assertThat(reach("Es handelt sich nicht um die Vorschüsse, die durchlaufenden Gelder oder die Sicherheiten.",
+                "durchlaufenden Gelder")).as("Artikel, kein Relativpronomen").isEqualTo(Negations.Reach.SAME_CLAUSE);
+        assertThat(reach("Vorschüsse, durchlaufende Gelder und Sicherheiten liegen nicht vor."))
+                .as("Verneinung hinter der Aufzählung").isEqualTo(Negations.Reach.SAME_CLAUSE);
+    }
+
+    @Test
+    void aCommaSeparatesOnlyWhereASubordinateClauseOrANegationBegins() {
+        assertThat(reach("Es handelt sich um durchlaufende Gelder, die nicht verzinst werden."))
+                .as("Relativsatz").isEqualTo(Negations.Reach.ELSEWHERE);
+        assertThat(reach("Die Beträge werden nicht verzinst, weil es sich um durchlaufende Gelder handelt."))
+                .as("Nebensatz mit Konjunktion").isEqualTo(Negations.Reach.ELSEWHERE);
+        assertThat(reach("Es handelt sich um durchlaufende Gelder, nicht um Vorschüsse."))
+                .as("die Verneinung beginnt hinter dem Komma").isEqualTo(Negations.Reach.ELSEWHERE);
+        assertThat(reach("Es handelt sich um Vorschüsse, nicht um durchlaufende Gelder."))
+                .isEqualTo(Negations.Reach.SAME_CLAUSE);
+    }
+
+    @Test
     void withoutNegationNothingIsNegated() {
         assertThat(reach("Es handelt sich um durchlaufende Gelder.")).isEqualTo(Negations.Reach.NONE);
         assertThat(reach("Es handelt sich nicht nur um durchlaufende Gelder."))

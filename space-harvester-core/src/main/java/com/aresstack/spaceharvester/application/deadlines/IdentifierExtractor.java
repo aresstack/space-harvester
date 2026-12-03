@@ -644,6 +644,9 @@ public final class IdentifierExtractor implements ExtractionStage {
             Matcher date = VALID_UNTIL_DATE.matcher(sentence);
             while (date.find()) {
                 found = true;
+                if (Negations.at(sentence, date.start()) == Negations.Reach.SAME_CLAUSE) {
+                    continue; // „gilt nicht bis zum …“ nennt kein Ende der Geltung
+                }
                 int group = date.group(1) != null ? 1 : 2;
                 String raw = date.group(group);
                 int start = span.start() + date.start(group);
@@ -655,6 +658,9 @@ public final class IdentifierExtractor implements ExtractionStage {
             Matcher year = VALID_UNTIL_YEAR.matcher(sentence);
             while (year.find()) {
                 found = true;
+                if (Negations.at(sentence, year.start()) == Negations.Reach.SAME_CLAUSE) {
+                    continue;
+                }
                 String raw = year.group(1);
                 FieldMerge.add(document, field(VALID_UNTIL, "Geltung bis", raw + "-12-31", raw,
                         source(matter.heading(), span.start() + year.start(1), span.start() + year.end(1),
@@ -814,9 +820,11 @@ public final class IdentifierExtractor implements ExtractionStage {
     /**
      * Ausnahme: genehmigt bei einem Genehmigungswort in einem Satz ohne Verneinung oder wenn das Dokument die
      * abweichende Frist selbst verbindlich setzt („abweichend von Nr. 6 … spätestens bis zum …“), beantragt bei einem
-     * Antragswort. Ein Möglichkeitswort („kann“, „darf“, „soll“) setzt nichts. Bei „nicht innerhalb …, sondern
-     * spätestens bis zum …“ gilt die Frist hinter „sondern“; verneint ist die Fristsetzung nur, wenn jede Fristangabe
-     * des Satzes in einem verneinten Teilsatz steht.
+     * Antragswort. Verbindlich setzt nur ein Satz, der eine Frist regelt ({@link #isDeadlineSentence}); ein Bericht
+     * („abweichend von der Regel wurden die Beträge bis zum … ausgeglichen“) setzt nichts, ebenso wenig ein
+     * Möglichkeitswort („kann“, „darf“, „soll“). Bei „nicht innerhalb …, sondern spätestens bis zum …“ gilt die Frist
+     * hinter „sondern“; verneint ist die Fristsetzung nur, wenn jede Fristangabe des Satzes in einem verneinten
+     * Teilsatz steht.
      */
     private static ExtractedField exception(String sentence, String flat, SourceReference source, String note) {
         boolean requested = ApprovalWording.namesRequest(sentence);
@@ -832,7 +840,7 @@ public final class IdentifierExtractor implements ExtractionStage {
             }
         } else if (requested) {
             qualifier = Qualifier.REQUESTED;
-        } else if (DEVIATION.matcher(sentence).find() && hasDeadlineSignal(sentence)) {
+        } else if (DEVIATION.matcher(sentence).find() && isDeadlineSentence(sentence)) {
             if (ApprovalWording.namesPossibility(sentence)) {
                 extra = "Möglichkeitswort (kann, darf, soll) im Satz, bitte prüfen";
             } else if (!setsDeadline(sentence)) {

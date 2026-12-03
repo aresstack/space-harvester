@@ -403,6 +403,23 @@ class IdentifierExtractorTest {
     // --- Kopf ------------------------------------------------------------------------------------------------
 
     @Test
+    void anIndentedLabelOfTheHeadEndsTheSubject() {
+        DocumentAnalysis result = extract("""
+                Betreff: Vorschusskonto der Musterbehörde
+                   Geschäftszeichen: Z 9 - H 4711/26/10001 :001
+                   Datum: 14. August 2026
+
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                """);
+
+        AnalysisSection document = section(result, "", SECTION_DOCUMENT);
+        assertThat(value(document, SUBJECT)).contains("Vorschusskonto der Musterbehörde");
+        assertThat(value(document, FILE_REFERENCE)).contains("Z 9 - H 4711/26/10001 :001");
+        assertThat(value(document, DOCUMENT_DATE)).contains("2026-08-14");
+    }
+
+    @Test
     void subjectAndReferencesRunOverSeveralLines() {
         DocumentAnalysis result = extract("""
                 Bundesministerium für Beispielwesen
@@ -535,9 +552,16 @@ class IdentifierExtractorTest {
                 Objektkonto: 8817 2299
                 Da es sich um durchlaufende Gelder handelt, ist kein Ausgleich im laufenden Haushaltsjahr nötig.
                 """);
+        DocumentAnalysis enumerated = extract("""
+                1. Verwahrungsbuch
+                Objektkonto: 8817 2299
+                Es handelt sich nicht um Vorschüsse, durchlaufende Gelder oder Sicherheitsleistungen.
+                """);
 
         assertThat(value(section(negated, "sachverhalt-1", SECTION_ACCOUNT), ACCOUNT_CATEGORY))
                 .as("Verneinung in der Zeile davor").isEmpty();
+        assertThat(value(section(enumerated, "sachverhalt-1", SECTION_ACCOUNT), ACCOUNT_CATEGORY))
+                .as("die Verneinung reicht über das Komma der Aufzählung").isEmpty();
         ExtractedField category = field(section(elsewhere, "sachverhalt-1", SECTION_ACCOUNT), ACCOUNT_CATEGORY)
                 .orElseThrow();
         assertThat(category.value()).as("fremde Verneinung im Nachsatz").isEqualTo(CATEGORY_PASS_THROUGH);
@@ -622,6 +646,33 @@ class IdentifierExtractorTest {
         assertThat(exception(result, 4).qualifier()).as("nur eine Möglichkeit").isEqualTo(Qualifier.NONE);
         assertThat(exception(result, 5).qualifier()).as("die abweichende Frist ist verneint").isEqualTo(Qualifier.NONE);
         assertThat(exception(result, 5).note()).contains("verneint");
+    }
+
+    @Test
+    void aReportOfADeviationSetsNoDeadline() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Abweichend von der Regel wurden die Beträge spätestens bis zum 31.03.2025 ausgeglichen.
+                """);
+
+        ExtractedField exception = exception(result, 1);
+        assertThat(exception.qualifier()).as("ein Bericht regelt nichts").isEqualTo(Qualifier.NONE);
+        assertThat(exception.note()).doesNotContain("setzt die abweichende Frist selbst");
+    }
+
+    @Test
+    void aNegatedValidityNamesNoEnd() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Die Regelung gilt nicht bis zum 31.12.2028.
+
+                Die Regelung gilt nicht bis zum Ablauf des Jahres 2028.
+                """);
+
+        assertThat(result.sections().stream().flatMap(section -> section.fields().stream())
+                .filter(f -> f.key().equals(VALID_UNTIL)).toList()).as("„gilt nicht bis“ ist kein Ende").isEmpty();
     }
 
     @Test
