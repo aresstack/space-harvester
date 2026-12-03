@@ -16,6 +16,7 @@ import com.aresstack.spaceharvester.application.extraction.SourceReference;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 
 import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
@@ -43,7 +44,8 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 
 /**
  * Die Ansicht „Extraktion“ eines Dokuments (experimentell): eine Tabelle Information · Wert · Stand · Fundstelle,
- * gruppiert nach fachlichen Abschnitten, darüber fest die gelbe Zeile „Experimentell – nicht fachlich geprüft“.
+ * gruppiert nach fachlichen Abschnitten, darüber fest die gelbe Zeile „Experimentell – nicht fachlich geprüft“ und
+ * darunter die Hinweise der Analyse ({@link DocumentAnalysis#notes()}), etwa „nur die Mustersuche ist gelaufen“.
  *
  * <p>Kennt keine Feldnamen und keine Regeln; sie zeigt nur, was der {@link DocumentAnalysisProvider} liefert. Ohne
  * angeschlossene Analyse ({@link DocumentAnalysisProvider#NONE}) steht „Noch nicht analysiert“, und „Analyse starten“
@@ -76,7 +78,9 @@ public final class ExtractionView extends JPanel {
     private DocumentAnalysisProvider provider;
     private final Model model = new Model();
     private final JTable table = Comic.table(new JTable(model));
-    private final JLabel experimental = new JLabel(EXPERIMENTAL);
+    private final JLabel experimental = notice(EXPERIMENTAL);
+    /** Die Hinweise der Analyse unter der gelben Zeile, je Hinweis eine Zeile; unsichtbar ohne. */
+    private final JPanel hints = new JPanel();
     private final JLabel message = Comic.muted(" ");
     private final CardLayout cards = new CardLayout();
     private final JPanel stage = new JPanel(cards);
@@ -109,13 +113,14 @@ public final class ExtractionView extends JPanel {
         this.runner = Objects.requireNonNull(runner, "runner");
         setBackground(Comic.SURFACE);
 
-        experimental.setOpaque(true);
-        experimental.setBackground(Comic.NOTICE);
-        experimental.setForeground(StatusLabel.WARNING_COLOR);
-        experimental.setFont(Comic.semiBold(12.5f));
-        experimental.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Comic.YELLOW), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        add(experimental, BorderLayout.NORTH);
+        hints.setLayout(new BoxLayout(hints, BoxLayout.Y_AXIS));
+        hints.setOpaque(false);
+        hints.setVisible(false);
+        JPanel head = new JPanel(new BorderLayout());
+        head.setOpaque(false);
+        head.add(experimental, BorderLayout.NORTH);
+        head.add(hints, BorderLayout.CENTER);
+        add(head, BorderLayout.NORTH);
 
         table.getColumnModel().getColumn(0).setPreferredWidth(180);
         table.getColumnModel().getColumn(1).setPreferredWidth(240);
@@ -281,6 +286,45 @@ public final class ExtractionView extends JPanel {
         return experimental.getText();
     }
 
+    /** Die gezeigten Hinweise; leer, wenn keine sichtbar sind. */
+    List<String> hintTexts() {
+        if (!hints.isVisible()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(hints.getComponents())
+                .map(component -> ((JLabel) component).getText()).toList();
+    }
+
+    /**
+     * Zeigt, was bei der Analyse nicht gelaufen ist (KI nicht freigegeben, kein Modell, Angaben verworfen, Text
+     * gekürzt), in derselben gelben Zeile wie „Experimentell“; ohne sie hielte man das Ergebnis für vollständig.
+     */
+    private void showHints(List<String> notes) {
+        hints.removeAll();
+        for (String note : notes) {
+            JLabel line = notice(ExtractionRows.HINT + note);
+            line.setToolTipText(note);
+            line.setAlignmentX(Component.LEFT_ALIGNMENT);
+            line.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, line.getPreferredSize().height));
+            hints.add(line);
+        }
+        hints.setVisible(!notes.isEmpty());
+        hints.revalidate();
+        hints.repaint();
+    }
+
+    /** Eine gelbe Hinweiszeile wie „Experimentell – nicht fachlich geprüft“. */
+    private static JLabel notice(String text) {
+        JLabel label = new JLabel(text);
+        label.setOpaque(true);
+        label.setBackground(Comic.NOTICE);
+        label.setForeground(StatusLabel.WARNING_COLOR);
+        label.setFont(Comic.semiBold(12.5f));
+        label.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Comic.YELLOW), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        return label;
+    }
+
     /** Kopiert den Wert der gewählten Zeile; Überschriften und leere Werte nicht. */
     void copySelectedValue() {
         ExtractedField field = model.field(table.getSelectedRow());
@@ -333,6 +377,7 @@ public final class ExtractionView extends JPanel {
         }
         boolean sample = analysis != null && analysis.sample();
         experimental.setText(sample ? EXPERIMENTAL + SAMPLE : EXPERIMENTAL);
+        showHints(ExtractionRows.notes(analysis));
         cards.show(stage, model.getRowCount() > 0 ? TABLE_CARD : MESSAGE_CARD);
         StatusNote.Tone tone = analysis != null && analysis.state() == AnalysisState.FAILED
                 ? StatusNote.Tone.ERROR : StatusNote.Tone.PLAIN;

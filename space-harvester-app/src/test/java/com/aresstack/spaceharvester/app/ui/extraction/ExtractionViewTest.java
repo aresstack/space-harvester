@@ -1,5 +1,6 @@
 package com.aresstack.spaceharvester.app.ui.extraction;
 
+import com.aresstack.spaceharvester.application.extraction.AnalysisNote;
 import com.aresstack.spaceharvester.application.extraction.AnalysisState;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider;
@@ -138,6 +139,39 @@ class ExtractionViewTest {
             view.show(FIRST);
             assertThat(view.analysis().state()).isEqualTo(AnalysisState.NOT_ANALYZED);
             assertThat(view.table().getRowCount()).isZero();
+        });
+    }
+
+    @Test
+    void notesOfTheAnalysisAreShownBelowTheExperimentalLine() throws Exception {
+        DocumentAnalysis demo = new DemoDocumentAnalysisProvider().result(FIRST);
+        DocumentAnalysis onlyPatterns = new DocumentAnalysis(FIRST, AnalysisState.COMPLETED, demo.sections(), "",
+                false, List.of(
+                new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED,
+                        "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen."),
+                new AnalysisNote(AnalysisNote.Code.TEXT_TRUNCATED, "")), List.of());
+        SwingUtilities.invokeAndWait(() -> {
+            ExtractionView view = new ExtractionView(document -> onlyPatterns, NOW);
+            view.show(FIRST);
+
+            assertThat(view.hintTexts()).containsExactly(
+                    "Hinweis: Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen.",
+                    "Hinweis: Der Dokumenttext wurde gekürzt; nicht alles wurde gelesen.");
+            assertThat(view.currentStatus().text()).endsWith(" · 2 Hinweise");
+
+            // Beim Wechsel auf ein Dokument ohne Ergebnis verschwinden die Hinweise sofort
+            view.show(null);
+            assertThat(view.hintTexts()).isEmpty();
+        });
+    }
+
+    @Test
+    void withoutNotesNoHintLineIsShown() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ExtractionView view = new ExtractionView(new DemoDocumentAnalysisProvider(), NOW);
+            view.show(FIRST);
+            assertThat(view.hintTexts()).isEmpty();
+            assertThat(view.currentStatus().text()).doesNotContain("Hinweis");
         });
     }
 
