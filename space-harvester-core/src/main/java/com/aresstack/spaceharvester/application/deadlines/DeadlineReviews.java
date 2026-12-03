@@ -81,7 +81,7 @@ public final class DeadlineReviews {
                 matterKey -> store.closure(document.origin(), document.id(), matterKey),
                 state == null ? LegalKnowledgeRepository.State.NOT_CONFIGURED : state, generation(),
                 query -> knowledge.find(query, LEGAL_HITS),
-                hit -> profiles.profile(hit.sourceId(), hit.documentId()));
+                hit -> profiles.profile(hit.sourceId(), hit.documentId()).filter(p -> p.describes(hit)));
         // Nur Änderungen melden: Ein Beobachter, der nach der Meldung liest, löst sonst die nächste Meldung aus.
         boolean changed = !store.review(document).filter(review::equals).isPresent();
         store.save(review);

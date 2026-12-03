@@ -56,13 +56,15 @@ class LegalSourceProfileTest {
 
     @Test
     void aProfileBelongsToOnePageAndNeedsAUser() {
-        LegalSourceProfile profile = LegalSourceProfile.Facts.EMPTY.confirm("rechtsquellen", "seite-1", "tester",
-                Instant.EPOCH);
-        assertThat(profile.describes(new LegalKnowledgeRepository.LegalHit("rechtsquellen", "seite-1", "", "", "",
+        LegalSourceProfile profile = LegalSourceProfile.Facts.EMPTY.confirm("rechtsquellen", "seite-1", "v1",
+                "tester", Instant.EPOCH);
+        assertThat(profile.describes(new LegalKnowledgeRepository.LegalHit("rechtsquellen", "seite-1", "v1", "", "",
                 "", "", null, null, null, 0, ""))).isTrue();
+        assertThat(profile.describes(new LegalKnowledgeRepository.LegalHit("rechtsquellen", "seite-1", "v2", "", "",
+                "", "", null, null, null, 0, ""))).as("geänderte Datei: neu bestätigen").isFalse();
         assertThat(profile.describes(new LegalKnowledgeRepository.LegalHit("rechtsquellen", "seite-2", "", "", "",
                 "", "", null, null, null, 0, ""))).isFalse();
-        assertThatThrownBy(() -> LegalSourceProfile.Facts.EMPTY.confirm("q", "p", " ", Instant.EPOCH))
+        assertThatThrownBy(() -> LegalSourceProfile.Facts.EMPTY.confirm("q", "p", "", " ", Instant.EPOCH))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

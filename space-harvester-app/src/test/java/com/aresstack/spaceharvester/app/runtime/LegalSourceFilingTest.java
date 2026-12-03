@@ -34,6 +34,32 @@ class LegalSourceFilingTest {
     }
 
     @Test
+    void aDisabledLegalSourceIsNoFilingTarget() throws Exception {
+        Path file = folder.resolve("space-harvester-app.yml");
+        Files.writeString(file, """
+                space-harvester-app:
+                  disabled-sources: ["aus"]
+                space-harvester:
+                  sources:
+                    - id: aus
+                      type: files
+                      legal-source: true
+                      options:
+                        directory: /srv/aus
+                    - id: an
+                      type: files
+                      legal-source: true
+                      options:
+                        directory: /srv/an
+                """);
+        var settings = new com.aresstack.spaceharvester.app.settings.AppSettingsLoader(
+                new com.aresstack.spaceharvester.app.settings.Placeholders(name -> null), folder).load(file);
+
+        assertThat(LegalSourceFiling.target(settings)).get().extracting(LegalSourceFiling.Target::sourceId)
+                .isEqualTo("an");
+    }
+
+    @Test
     void withoutFolderNothingIsWritten() {
         LegalSourceFiling.Target target = new LegalSourceFiling.Target("q", "", folder.resolve("fehlt"));
         assertThatThrownBy(() -> LegalSourceFiling.file(target, "a.pdf", new byte[0])).isInstanceOf(IOException.class);

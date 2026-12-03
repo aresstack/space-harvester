@@ -101,6 +101,8 @@ final class ReviewPanel extends JPanel {
     static final String STALE_SOURCES = "Seit dem Abschluss haben sich die Rechtsquellen geändert. Bitte erneut "
             + "prüfen.";
     static final String APPLY = "Übernehmen";
+    static final String CHANGE = "Ändern";
+    static final String CHANGE_TIP = "Nimmt deine Angabe zurück; du gibst sie danach neu ein";
     static final String APPLY_TIP = "Übernimmt die Angabe und prüft sofort neu";
     static final String FILE = "Ablegen…";
     static final String FILE_TIP = "Unterlage aus der E-Akte oder als Datei ablegen";
@@ -142,6 +144,10 @@ final class ReviewPanel extends JPanel {
     /** Was der Benutzer im Prüfpfad tut; die Ansicht gibt es an den Core weiter und zeigt das neue Ergebnis. */
     interface Listener {
         void enter(String matterKey, UserInput.Field field, String value);
+
+        /** Nimmt eine Angabe zurück; der Eintrag steht danach wieder offen mit seinem Eingabefeld. */
+        default void remove(String matterKey, UserInput.Field field) {
+        }
 
         void close(String matterKey);
 
@@ -265,11 +271,22 @@ final class ReviewPanel extends JPanel {
         Optional<Entry> onPlate = plateEntry();
         List<Entry> documentOpen = review.missing().open().stream()
                 .filter(entry -> onPlate.map(shown -> shown != entry).orElse(true)).toList();
-        if (!documentOpen.isEmpty() || !review.missing().done().isEmpty()) {
+        boolean legalPage = legalSourcePage && review.classification().legalSource();
+        // Kopfdaten des ganzen Dokuments (Aussteller, Datum, Geschäftszeichen …) neben benannten Sachverhalten: sie
+        // gehören zu keinem Sachverhalt und stehen mit ihren Fundstellen im Block „Dokument“.
+        List<AnalysisSection> documentSections = legalPage || review.matters().isEmpty() ? List.of()
+                : analysis.sections().stream().filter(section -> section.matterId().isEmpty()
+                && !section.fields().isEmpty()).toList();
+        if (!documentOpen.isEmpty() || !review.missing().done().isEmpty() || !documentSections.isEmpty()) {
             rows.add(heading(DOCUMENT_HEADING, ""));
-            rows.add(missing("", documentOpen, review.missing().done()));
+            if (!documentSections.isEmpty()) {
+                rows.add(left(table(documentSections, false).embedded()));
+            }
+            if (!documentOpen.isEmpty() || !review.missing().done().isEmpty()) {
+                rows.add(missing("", documentOpen, review.missing().done()));
+            }
         }
-        if (legalSourcePage && review.classification().legalSource()) {
+        if (legalPage) {
             rows.add(legalSourcePage());
         } else if (review.matters().isEmpty()) {
             rows.add(left(Comic.muted(NO_MATTERS)));
@@ -520,7 +537,7 @@ final class ReviewPanel extends JPanel {
             list.setOpaque(false);
             list.setBorder(BorderFactory.createEmptyBorder(0, INDENT, 0, 0));
             for (Entry entry : done) {
-                list.add(doneRow(entry));
+                list.add(doneRow(matterKey, entry));
             }
             list.setVisible(shown);
             toggle.addActionListener(e -> {
@@ -569,14 +586,53 @@ final class ReviewPanel extends JPanel {
         return row;
     }
 
-    private JComponent doneRow(Entry entry) {
+    private JComponent doneRow(String matterKey, Entry entry) {
         // Kein Satzpunkt vor dem Mittelpunkt (UX-Manager 03.12.2026).
         String sentence = entry.settledBy().isEmpty() ? entry.sentence()
                 : entry.sentence().replaceFirst("\\.$", "") + " · " + entry.settledBy();
         // Umbrechend statt abgeschnitten (Bild 03.12.2026: lange Sätze endeten mitten im Wort).
         JComponent text = Comic.wrapped(sentence, Comic.MUTED, DONE_SIZE);
         text.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return text;
+        Optional<UserInput.Field> field = correctable(entry);
+        if (field.isEmpty()) {
+            return text;
+        }
+        // Eine eigene Angabe (Jahr, Buch) bleibt korrigierbar: „Ändern“ nimmt sie zurück, das Eingabefeld kommt
+        // wieder. Die Einordnung ändert der Umschalter oben.
+        String key = field.get().documentWide() ? "" : matterKey;
+        JLabel change = new JLabel(CHANGE);
+        change.setFont(Comic.regular(DONE_SIZE));
+        change.setForeground(Comic.BLUE);
+        change.setToolTipText(CHANGE_TIP);
+        Cursors.set(change, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        change.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                listener.remove(key, field.get());
+            }
+        });
+        JPanel row = new JPanel(new BorderLayout(GAP, 0));
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.add(text, BorderLayout.CENTER);
+        JPanel east = new JPanel(new BorderLayout());
+        east.setOpaque(false);
+        east.add(change, BorderLayout.NORTH);
+        row.add(east, BorderLayout.EAST);
+        return row;
+    }
+
+    /** Das Feld einer erledigten eigenen Angabe, die sich korrigieren lässt; sonst leer. */
+    static Optional<UserInput.Field> correctable(Entry entry) {
+        if (entry.remedy() != WhatIsMissing.Remedy.INPUT || entry.settledBy().isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            UserInput.Field field = UserInput.Field.valueOf(entry.subject());
+            return field == UserInput.Field.CLASSIFICATION ? Optional.empty() : Optional.of(field);
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
     }
 
     private JLabel sourceLink(String text, SourceReference source) {

@@ -26,16 +26,19 @@ import java.util.regex.Pattern;
  * @param sourceId    die Rechtsquelle (Wissensquelle mit Markierung)
  * @param pageId      die Seite darin, so wie die Suche sie als {@link LegalKnowledgeRepository.LegalHit#documentId()}
  *                    meldet
+ * @param version     die Fassung der Seite, deren Inhalt der Benutzer bestätigt hat (wie
+ *                    {@link LegalKnowledgeRepository.LegalHit#version()}); leer, wenn die Quelle keine meldet
  * @param facts       die bestätigten Angaben
  * @param confirmedBy wer bestätigt hat
  * @param confirmedAt wann
  */
-public record LegalSourceProfile(String sourceId, String pageId, Facts facts, String confirmedBy,
+public record LegalSourceProfile(String sourceId, String pageId, String version, Facts facts, String confirmedBy,
                                  Instant confirmedAt) {
 
     public LegalSourceProfile {
         Objects.requireNonNull(sourceId, "sourceId");
         Objects.requireNonNull(pageId, "pageId");
+        version = version == null ? "" : version;
         Objects.requireNonNull(facts, "facts");
         Objects.requireNonNull(confirmedAt, "confirmedAt");
         if (confirmedBy == null || confirmedBy.isBlank()) {
@@ -43,9 +46,13 @@ public record LegalSourceProfile(String sourceId, String pageId, Facts facts, St
         }
     }
 
-    /** Ob der Steckbrief zu diesem Treffer der Suche gehört. */
+    /**
+     * Ob der Steckbrief zu diesem Treffer der Suche gehört: dieselbe Seite in derselben Fassung. Eine geänderte oder
+     * ersetzte Datei ist ein offener Kandidat, bis der Benutzer ihren Steckbrief neu bestätigt.
+     */
     public boolean describes(LegalKnowledgeRepository.LegalHit hit) {
-        return sourceId.equals(hit.sourceId()) && pageId.equals(hit.documentId());
+        return sourceId.equals(hit.sourceId()) && pageId.equals(hit.documentId())
+                && (version.isEmpty() || version.equals(hit.version()));
     }
 
     /**
@@ -81,9 +88,12 @@ public record LegalSourceProfile(String sourceId, String pageId, Facts facts, St
             identifiers = List.copyOf(digits);
         }
 
-        /** Bestätigt durch {@code user} für die Seite {@code pageId} der Rechtsquelle {@code sourceId}. */
-        public LegalSourceProfile confirm(String sourceId, String pageId, String user, Instant at) {
-            return new LegalSourceProfile(sourceId, pageId, this, user, at);
+        /**
+         * Bestätigt durch {@code user} für die Seite {@code pageId} der Rechtsquelle {@code sourceId} in der Fassung
+         * {@code version}.
+         */
+        public LegalSourceProfile confirm(String sourceId, String pageId, String version, String user, Instant at) {
+            return new LegalSourceProfile(sourceId, pageId, version, this, user, at);
         }
     }
 

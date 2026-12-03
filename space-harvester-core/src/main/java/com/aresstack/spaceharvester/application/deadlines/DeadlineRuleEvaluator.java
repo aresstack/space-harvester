@@ -217,10 +217,15 @@ public final class DeadlineRuleEvaluator {
                     approval.map(DeadlineRule::ref));
             all.add(evidence);
             if (evidence.proven() && approval.isPresent()) {
-                deviations.add(new DeviationConfirmed(request.document(), matter.matterId(), evidence.exception(),
-                        new Deadline(approval.get().formula().text() + ": " + evidence.exception().legalBasis(),
-                                Optional.empty()),
-                        standard.get().ref(), evidence));
+                DeviationConfirmed deviation = new DeviationConfirmed(request.document(), matter.matterId(),
+                        evidence.exception(), new Deadline(approval.get().formula().text() + ": "
+                        + evidence.exception().legalBasis(), Optional.empty()), standard.get().ref(), evidence);
+                // Dieselbe Genehmigung zweimal abgelegt (die Ablage nummeriert die Kopie) ist eine Ausnahme, kein
+                // Widerspruch.
+                if (deviations.stream().noneMatch(d -> d.deadline().equals(deviation.deadline())
+                        && d.rule().legalBasis().equals(deviation.rule().legalBasis()))) {
+                    deviations.add(deviation);
+                }
             } else {
                 candidates.add(evidence);
             }

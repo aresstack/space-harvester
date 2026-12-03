@@ -55,7 +55,7 @@ public final class LegalSourceFiling {
     public record Filed(Target target, Path file, String pageId) {
     }
 
-    /** Die erste markierte Ordner-Quelle mit Verzeichnis, sonst leer. */
+    /** Die erste markierte, eingeschaltete Ordner-Quelle mit Verzeichnis, sonst leer. */
     public static Optional<Target> target(AppSettings settings) {
         if (settings == null) {
             return Optional.empty();
@@ -63,7 +63,9 @@ public final class LegalSourceFiling {
         for (AppSettings.SourceEntry entry : settings.sources()) {
             SourceSettingsConfig config = entry.config();
             String directory = config.options().get(DIRECTORY);
-            if (config.legalSource() && LocalFilesSourceAdapter.TYPE.equals(config.type()) && directory != null
+            // Eine abgeschaltete Quelle liest die Laufzeit nicht: dorthin abgelegt, käme die Datei nie in die Suche.
+            if (config.legalSource() && !settings.disabled(config.id())
+                    && LocalFilesSourceAdapter.TYPE.equals(config.type()) && directory != null
                     && !directory.isBlank()) {
                 return Optional.of(new Target(config.id(), config.title(), Path.of(directory.strip())));
             }

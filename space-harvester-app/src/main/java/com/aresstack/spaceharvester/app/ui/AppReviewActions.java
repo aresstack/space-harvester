@@ -154,8 +154,12 @@ final class AppReviewActions implements ReviewActions {
             Original read = original.read();
             LegalSourceFiling.Filed filed = LegalSourceFiling.file(target.get(), read.name(), read.bytes());
             runtime.workspace().loadPages(target.get().sourceId(), List.of(filed.pageId()), LOAD_TITLE);
+            // Der Steckbrief gilt für genau diese Fassung (wie die Suche sie meldet); eine geänderte Datei ist wieder
+            // ein offener Kandidat, bis er neu bestätigt ist.
+            String version = runtime.workspace().liveMetadata(target.get().sourceId(), filed.pageId()).entry()
+                    .page().version();
             runtime.workspace().documentAnalyses().reviews().confirmProfile(
-                    facts.confirm(target.get().sourceId(), filed.pageId(), by, Instant.now()));
+                    facts.confirm(target.get().sourceId(), filed.pageId(), version, by, Instant.now()));
             return FILED.formatted(target.get().title(), filed.file().getFileName());
         }, done, failure -> done.accept(FAILED.formatted(reason(failure))));
     }

@@ -507,6 +507,11 @@ public final class ExtractionView extends JPanel {
         }
 
         @Override
+        public void remove(String matterKey, UserInput.Field field) {
+            act(document -> reviews.remove(document, matterKey, field));
+        }
+
+        @Override
         public void reanalyze() {
             if (canStart) {
                 startAnalysis();

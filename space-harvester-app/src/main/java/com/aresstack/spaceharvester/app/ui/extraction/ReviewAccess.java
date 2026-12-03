@@ -40,6 +40,11 @@ public interface ReviewAccess {
         }
 
         @Override
+        public DeadlineReview remove(DocumentRef document, String matterKey, UserInput.Field field) {
+            throw new IllegalStateException("Keine Fristprüfung angeschlossen");
+        }
+
+        @Override
         public DeadlineReview reopen(DocumentRef document, String matterKey) {
             throw new IllegalStateException("Keine Fristprüfung angeschlossen");
         }
@@ -60,6 +65,11 @@ public interface ReviewAccess {
 
     /** Nimmt eine Angabe an und prüft sofort neu. */
     DeadlineReview enter(DocumentRef document, String matterKey, UserInput.Field field, String value);
+
+    /** Nimmt eine Angabe zurück, damit der Benutzer sie neu eingeben kann, und prüft sofort neu. */
+    default DeadlineReview remove(DocumentRef document, String matterKey, UserInput.Field field) {
+        throw new UnsupportedOperationException("Angaben zurücknehmen geht hier nicht");
+    }
 
     /** Schließt die Ausnahmenprüfung eines Sachverhalts ab (ausdrückliche Bestätigung) und prüft sofort neu. */
     DeadlineReview close(DocumentRef document, String matterKey);
@@ -88,6 +98,11 @@ public interface ReviewAccess {
             @Override
             public DeadlineReview enter(DocumentRef document, String matterKey, UserInput.Field field, String value) {
                 return reviews.enter(document, matterKey, field, value, user.get());
+            }
+
+            @Override
+            public DeadlineReview remove(DocumentRef document, String matterKey, UserInput.Field field) {
+                return reviews.remove(document, matterKey, field);
             }
 
             @Override

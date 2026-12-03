@@ -87,7 +87,8 @@ class DeadlineRuleEvaluatorTest {
                                               String identifier) {
         return new LegalSourceProfile.Facts(kind, issuer, Optional.of(LocalDate.of(2026, 2, 1)), "Az. 7",
                 Optional.of(LocalDate.of(2026, 1, 1)), Optional.ofNullable(until), List.of(identifier))
-                .confirm("rechtsquellen", "genehmigung-erfunden-7", "tester", Instant.parse("2026-11-20T10:00:00Z"));
+                .confirm("rechtsquellen", "genehmigung-erfunden-7", "v1", "tester",
+                        Instant.parse("2026-11-20T10:00:00Z"));
     }
 
     private static Result withProfile(LegalSourceProfile profile) {
@@ -122,6 +123,22 @@ class DeadlineRuleEvaluatorTest {
             assertThat(c.legalEffect()).isEqualTo(Proof.OPEN);
             assertThat(c.evidence()).anyMatch(e -> e.startsWith(DeadlineRuleEvaluator.ISSUER_NOT_COMPETENT));
         });
+    }
+
+    @Test
+    void theSameApprovalFiledTwiceIsOneExceptionNotAConflict() {
+        LegalSourceProfile first = profile(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL,
+                "Bundesministerium der Finanzen", LocalDate.of(2027, 12, 31), "9099 0000 42");
+        LegalKnowledgeRepository.LegalHit copy = new LegalKnowledgeRepository.LegalHit("rechtsquellen",
+                "genehmigung-erfunden-7-kopie", "v1", "genehmigung-erfunden-7 (2).pdf", "", "", "", null, null, null,
+                1.0, "");
+        LegalSourceProfile second = first.facts().confirm("rechtsquellen", copy.documentId(), "v1", "tester",
+                Instant.parse("2026-11-20T10:00:00Z"));
+        AnalysisSection matter = matter(fact(BOOK, BOOK_ADVANCE), fact(BOOKING_POINT, "9099 0000 42"));
+        Result result = EVALUATOR.evaluate(new Request(DOC, matter, Optional.of(2030), State.READY, "g1",
+                Optional.empty(), Optional.empty(), List.of(HIT, copy), List.of(first, second)));
+        assertThat(result.conflicts()).isEmpty();
+        assertThat(result.assessment()).get().isInstanceOf(DeviationConfirmed.class);
     }
 
     @Test

@@ -74,8 +74,14 @@ class ReviewPanelTest {
         ExtractedField point = new ExtractedField(BOOKING_POINT, "Buchungsstelle", "9099 0000 42", "9099 0000 42",
                 FieldStatus.EXPLICIT, ExtractionOrigin.REGEX, null, true,
                 new SourceReference("", 1, 2, 10, 22, "9099 0000 42"), null, "", "");
-        return new DocumentAnalysis(DOC, AnalysisState.COMPLETED, List.of(new AnalysisSection("sachverhalt-1",
-                "Konto 1", "Konto", List.of(point))), "", false, notes, List.of());
+        ExtractedField issuer = new ExtractedField(
+                com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKeys.ISSUER, "Aussteller",
+                "Musterbehörde (erfunden)", "Musterbehörde (erfunden)", FieldStatus.EXPLICIT, ExtractionOrigin.REGEX,
+                null, true, new SourceReference("", 1, 1, 0, 24, "Musterbehörde (erfunden)"), null, "", "");
+        return new DocumentAnalysis(DOC, AnalysisState.COMPLETED, List.of(
+                new AnalysisSection("", "", "Dokument", List.of(issuer)),
+                new AnalysisSection("sachverhalt-1", "Konto 1", "Konto", List.of(point))), "", false, notes,
+                List.of());
     }
 
     private ExtractionView view(ReviewActions actions) {
@@ -110,9 +116,11 @@ class ReviewPanelTest {
             assertThat(close.getToolTipText()).isEqualTo(ReviewPanel.NOT_COMPLETE);
             // Ohne Ablegen keine halbe Seite „Rechtsquelle“: kein Umschalter
             assertThat(view.reviewPanel().classification().isVisible()).isFalse();
-            // Die Faktentabelle des Sachverhalts steht im Abschnitt
-            assertThat(view.reviewPanel().tables()).hasSize(1);
-            assertThat(view.reviewPanel().tables().getFirst().rowCount()).isPositive();
+            // Die Kopfdaten des Dokuments stehen mit Fundstelle im Block „Dokument“, die Faktentabelle des
+            // Sachverhalts im Abschnitt
+            assertThat(view.reviewPanel().tables()).hasSize(2);
+            assertThat(view.reviewPanel().tables().getFirst().rowCount()).isEqualTo(1);
+            assertThat(view.reviewPanel().tables().get(1).rowCount()).isPositive();
         });
     }
 
@@ -137,6 +145,17 @@ class ReviewPanelTest {
             assertThat(after.missing().done()).anyMatch(entry -> entry.settledBy().equals("Angabe von dir"));
             assertThat(texts(view.reviewPanel().rows()))
                     .contains(ReviewPanel.DONE.formatted(after.missing().done().size()));
+
+            // Eine eigene Angabe bleibt korrigierbar: „Ändern“ nimmt sie zurück, das Eingabefeld ist wieder da.
+            javax.swing.JLabel change = find(view.reviewPanel().rows(), javax.swing.JLabel.class).stream()
+                    .filter(label -> ReviewPanel.CHANGE.equals(label.getText())).findFirst().orElseThrow();
+            for (java.awt.event.MouseListener listener : change.getMouseListeners()) {
+                listener.mouseClicked(new java.awt.event.MouseEvent(change, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                        0, 0, 1, 1, 1, false));
+            }
+            assertThat(core.review(DOC).matters().getFirst().missing().open())
+                    .anyMatch(entry -> entry.subject().equals(UserInput.Field.BOOK.name()));
+            assertThat(toggle(view.reviewPanel().rows(), UserInput.Field.BOOK.label())).isNotNull();
         });
     }
 
