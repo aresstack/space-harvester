@@ -23,7 +23,7 @@ final class SupersetErrors {
     private static final int UNAUTHORIZED = 401;
     private static final int FORBIDDEN = 403;
     private static final int NOT_FOUND = 404;
-    private static final int REQUEST_TIMEOUT = 408;
+    private static final int REQUEST_TIMED_OUT = 408;
     /** So nennt Superset in {@code error_type} eine abgelaufene Abfrage. */
     private static final String TIMEOUT_MARK = "TIMEOUT";
     private static final String LOGIN_MARK = "login";
@@ -67,7 +67,7 @@ final class SupersetErrors {
         if (status == NOT_FOUND) {
             return Reason.NOT_FOUND;
         }
-        if (status == REQUEST_TIMEOUT || answer.types().stream().anyMatch(type -> type.contains(TIMEOUT_MARK))) {
+        if (status == REQUEST_TIMED_OUT || answer.types().stream().anyMatch(type -> type.contains(TIMEOUT_MARK))) {
             return Reason.TIMED_OUT;
         }
         if (status / STATUS_CLASS_DIVISOR == REDIRECT_CLASS) {
