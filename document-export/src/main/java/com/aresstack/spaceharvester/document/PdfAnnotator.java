@@ -72,6 +72,9 @@ public final class PdfAnnotator {
     static final String LEGEND_DERIVED = "abgeleitet";
     static final String LEGEND_CONFLICT = "Widerspruch";
     private static final String NOTE_JOIN = ", ";
+    /** Zeile eines Schlagworts auf der Analyseseite: verneinte Stellen neben den übrigen bzw. nur verneinte. */
+    private static final String NEGATED_ON = ", verneint auf ";
+    private static final String NEGATED_ONLY = " (nur verneint)";
 
     private static final PDRectangle SHEET = PDRectangle.A4;
     private static final float MARGIN = 56f;
@@ -343,11 +346,11 @@ public final class PdfAnnotator {
                         SUBJECT_KEYWORD + ": " + hit.term() + (hit.negated() ? NEGATED_SUFFIX : ""), page, document));
                 Term term = terms.computeIfAbsent(hit.term(), name -> new Term());
                 (hit.negated() ? term.negated : term.pages).add(index + 1);
+                term.seen(page, quads, hit.negated());
                 if (hit.negated()) {
                     negatedCount++;
                 } else {
                     keywordCount++;
-                    term.count++;
                 }
             }
             page.setAnnotations(annotations);
@@ -449,7 +452,18 @@ public final class PdfAnnotator {
 
         private final TreeSet<Integer> pages = new TreeSet<>();
         private final TreeSet<Integer> negated = new TreeSet<>();
-        private int count;
+        private PDPage jumpPage;
+        private float jumpTop;
+        private boolean jumpNegated = true;
+
+        /** Merkt die erste Stelle für den Sprung von der Analyseseite; eine nicht verneinte geht vor. */
+        void seen(PDPage page, List<float[]> quads, boolean negated) {
+            if (jumpPage == null || (jumpNegated && !negated)) {
+                jumpPage = page;
+                jumpTop = PdfPageText.bounds(quads).getUpperRightY();
+                jumpNegated = negated;
+            }
+        }
     }
 
     /** Die Analyseseite am Ende: schreibt von oben nach unten und beginnt bei Bedarf ein neues Blatt. */
@@ -506,7 +520,7 @@ public final class PdfAnnotator {
                 if (!terms.isEmpty()) {
                     heading(KEYWORDS_TITLE);
                     for (Map.Entry<String, Term> term : terms.entrySet()) {
-                        bullet(term.getKey() + ": " + describe(term.getValue()), TEXT);
+                        keyword(term.getKey(), term.getValue());
                     }
                 }
                 if (!hints.isEmpty()) {
@@ -518,20 +532,6 @@ public final class PdfAnnotator {
             } finally {
                 stream.close();
             }
-        }
-
-        private static String describe(Term term) {
-            StringBuilder text = new StringBuilder();
-            if (!term.pages.isEmpty()) {
-                text.append(term.count).append(term.count == 1 ? " Stelle, " : " Stellen, ").append(pages(term.pages));
-            }
-            if (!term.negated.isEmpty()) {
-                if (text.length() > 0) {
-                    text.append("; ");
-                }
-                text.append("verneint auf ").append(pages(term.negated));
-            }
-            return text.toString();
         }
 
         private static String pages(TreeSet<Integer> pages) {
@@ -597,9 +597,22 @@ public final class PdfAnnotator {
 
         /** Eine Angabe mit „Seite n“ rechts; die erste Zeile springt zur Stelle. */
         private void fact(Fact fact, Placement placement) throws IOException {
-            String label = "Seite " + (placement.index + 1);
-            String body = clean(fact.noted(), fonts.regular);
-            List<String> lines = wrap(body, fonts.regular, TEXT_SIZE, width() - BULLET_INDENT - PAGE_COLUMN);
+            row(fact.noted(), fact.tone().color(), "Seite " + (placement.index + 1), placement.page,
+                    PdfPageText.bounds(placement.quads).getUpperRightY());
+        }
+
+        /** Ein Schlagwort mit seinen Seiten rechts; die Zeile springt zur ersten Stelle. */
+        private void keyword(String name, Term term) throws IOException {
+            String body = term.pages.isEmpty() ? name + NEGATED_ONLY
+                    : term.negated.isEmpty() ? name : name + NEGATED_ON + pages(term.negated);
+            row(body, MUTED, pages(term.pages.isEmpty() ? term.negated : term.pages), term.jumpPage, term.jumpTop);
+        }
+
+        /** Eine Zeile mit {@code label} rechts; ihre erste Zeile springt zu {@code top} auf der Seite {@code target}. */
+        private void row(String content, Color bullet, String label, PDPage target, float top) throws IOException {
+            String body = clean(content, fonts.regular);
+            float column = Math.max(PAGE_COLUMN, fonts.width(label, fonts.regular, TEXT_SIZE) + BULLET_INDENT);
+            List<String> lines = wrap(body, fonts.regular, TEXT_SIZE, width() - BULLET_INDENT - column);
             room(lines.size() * TEXT_SIZE * LEADING);
             boolean first = true;
             for (String each : lines) {
@@ -607,7 +620,7 @@ public final class PdfAnnotator {
                 y -= TEXT_SIZE * LEADING;
                 float baseline = y + TEXT_SIZE * 0.3f;
                 if (first) {
-                    text("•", fonts.regular, TEXT_SIZE, fact.tone().color(), MARGIN, baseline);
+                    text("•", fonts.regular, TEXT_SIZE, bullet, MARGIN, baseline);
                     float labelWidth = fonts.width(label, fonts.regular, TEXT_SIZE);
                     text(label, fonts.regular, TEXT_SIZE, LINK, MARGIN + width() - labelWidth, baseline);
                     PDAnnotationLink link = new PDAnnotationLink();
@@ -616,9 +629,8 @@ public final class PdfAnnotator {
                     border.setWidth(0);
                     link.setBorderStyle(border);
                     PDPageXYZDestination destination = new PDPageXYZDestination();
-                    destination.setPage(placement.page);
-                    PDRectangle bounds = PdfPageText.bounds(placement.quads);
-                    destination.setTop(Math.round(bounds.getUpperRightY() + JUMP_ABOVE));
+                    destination.setPage(target);
+                    destination.setTop(Math.round(top + JUMP_ABOVE));
                     PDActionGoTo jump = new PDActionGoTo();
                     jump.setDestination(destination);
                     link.setAction(jump);

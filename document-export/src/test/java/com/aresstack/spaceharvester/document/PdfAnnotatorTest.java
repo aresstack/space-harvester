@@ -91,8 +91,7 @@ class PdfAnnotatorTest {
                         "Die Frist endet mit Ablauf des Haushaltsjahres und wurde einmal verlaengert.",
                         PdfAnnotator.Tone.EXPLICIT, ""),
                 new PdfAnnotator.Fact("Objektkonto", "0099", "ausdrücklich", "Objektkonto 0099 der Reederei",
-                        PdfAnnotator.Tone.EXPLICIT, ""),
-                new PdfAnnotator.Fact("Kassenzeichen", "", "nicht gefunden", "", PdfAnnotator.Tone.EXPLICIT, "")),
+                        PdfAnnotator.Tone.EXPLICIT, "")),
                 KEYWORDS, List.of("Kassenzeichen: nicht gefunden"),
                 List.of("Nur die Mustersuche ist gelaufen."));
     }
@@ -107,7 +106,7 @@ class PdfAnnotatorTest {
 
         assertThat(result.outcome()).isEqualTo(PdfAnnotator.Outcome.ANNOTATED);
         assertThat(result.placed()).isEqualTo(3);
-        assertThat(result.unplaced()).isEqualTo(2);
+        assertThat(result.unplaced()).isEqualTo(1);
         try (PDDocument document = Loader.loadPDF(result.pdf())) {
             List<PDAnnotationUnderline> first = annotations(document, 0).stream()
                     .filter(PDAnnotationUnderline.class::isInstance).map(PDAnnotationUnderline.class::cast).toList();
@@ -192,12 +191,16 @@ class PdfAnnotatorTest {
                     .contains("„Objektkonto 0099 der Reederei“")
                     .contains(PdfAnnotator.OPEN_TITLE).contains("Kassenzeichen: nicht gefunden")
                     .contains(PdfAnnotator.KEYWORDS_TITLE)
-                    .contains("durchlaufende Gelder: 1 Stelle, Seite 1; verneint auf Seite 2")
+                    .contains("durchlaufende Gelder, verneint auf Seite 2")
                     .contains(PdfAnnotator.HINTS_TITLE).contains("Nur die Mustersuche ist gelaufen.");
             assertThat(page.indexOf(PdfAnnotator.FACTS_TITLE)).isLessThan(page.indexOf(PdfAnnotator.UNPLACED_TITLE));
             List<PDAnnotationLink> links = annotations(document, 2).stream()
                     .filter(PDAnnotationLink.class::isInstance).map(PDAnnotationLink.class::cast).toList();
-            assertThat(links).as("je festgestellter Angabe ein Sprung").hasSize(3);
+            assertThat(links).as("je festgestellter Angabe ein Sprung, dazu einer je Schlagwort").hasSize(4);
+            PDPageXYZDestination keyword =
+                    (PDPageXYZDestination) ((PDActionGoTo) links.get(3).getAction()).getDestination();
+            assertThat(document.getPages().indexOf(keyword.getPage())).as("zur ersten, nicht verneinten Stelle")
+                    .isZero();
             PDPageXYZDestination target =
                     (PDPageXYZDestination) ((PDActionGoTo) links.get(1).getAction()).getDestination();
             assertThat(document.getPages().indexOf(target.getPage())).isEqualTo(1);
