@@ -2463,6 +2463,16 @@ public final class MainWindow implements AppContext.Navigator {
         if (current == AppContext.Section.SEARCH) {
             return;
         }
+        openContainer(sourceId, spaceKey, pageId, title);
+    }
+
+    @Override
+    public boolean treeFiltersSearch() {
+        return current == AppContext.Section.SEARCH;
+    }
+
+    @Override
+    public void openContainer(String sourceId, String spaceKey, String pageId, String title) {
         showSection(AppContext.Section.CONTENT);
         content.openContainer(sourceId, spaceKey, pageId, title);
     }

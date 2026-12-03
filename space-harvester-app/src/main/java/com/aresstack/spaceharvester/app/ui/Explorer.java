@@ -589,6 +589,9 @@ public final class Explorer {
      */
     private boolean global;
     private List<Scope> externalScopes = List.of();
+    /** Die Auswahl links vor dem letzten Drücken der Maus, für den Doppelklick in der Suche. */
+    private Remembered beforeClick;
+    private List<Scope> beforeClickExternal = List.of();
     private final DefaultTreeModel model = new DefaultTreeModel(top);
     private final com.aresstack.spaceharvester.app.ui.controls.NavigationTree tree =
             new com.aresstack.spaceharvester.app.ui.controls.NavigationTree(model, "Wissensquellen");
@@ -823,6 +826,10 @@ public final class Explorer {
         // Ein Klick öffnet (Angelo, 17.11.2026: einheitlich für Quelle, Space und Seite, kein Doppelklick zum Lesen);
         // der Doppelklick klappt auf und zu. Stern und Bestandszeichen behandeln ihren Klick selbst.
         tree.onActivate(this::activate);
+        // In der Suche öffnet der Doppelklick die Seite in der Leseansicht; der erste Klick des Doppelklicks hat den
+        // Filter schon umgestellt, deshalb merkt sich der Baum die Auswahl vor dem Drücken (Angelo, 03.12.2026).
+        tree.beforePress(this::rememberBeforeClick);
+        tree.onDoubleActivate(this::doubleActivate);
         tree.onPopup(this::popup);
         // Der Stern ganz rechts ist der des gemeinsamen Baums; hier nur, wer ihn trägt und was er merkt.
         tree.stars(new com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars() {
@@ -1919,6 +1926,39 @@ public final class Explorer {
     }
 
     /**
+     * Doppelklick: außerhalb der Suche klappt er auf und zu (Angelo, 17.11.2026). In der Suche öffnet er eine Seite
+     * oder einen Ordner direkt in der Leseansicht, ohne den Filter der Suche zu ändern: Die Auswahl vor dem
+     * Doppelklick kehrt zurück, die Leseansicht hebt die Seite links nur blau umrandet hervor wie einen geöffneten
+     * Treffer (Angelo, 03.12.2026), damit die Suche beim Zurückwechseln nicht auf sie eingeschränkt ist.
+     */
+    /** Merkt sich beim Drücken der Maus die Auswahl links, bevor Swing sie ändert (auch für Tests ohne Bildschirm). */
+    void rememberBeforeClick() {
+        beforeClick = remember();
+        beforeClickExternal = externalScopes;
+    }
+
+    void doubleActivate(TreePath path) {
+        if (!(path.getLastPathComponent() instanceof Node node && node.item() instanceof PageItem page)
+                || !context.navigator().treeFiltersSearch()) {
+            tree.toggle(path);
+            return;
+        }
+        if (beforeClick != null) {
+            List<Scope> external = beforeClickExternal;
+            restore(beforeClick);
+            if (!external.isEmpty()) {
+                externalScopes = external;
+                scopeListener.accept(externalScopes);
+            }
+        }
+        if (page.kind().hasOwnContent()) {
+            context.navigator().openPage(page.sourceId(), page.pageId());
+        } else {
+            context.navigator().openContainer(page.sourceId(), page.spaceKey(), page.pageId(), page.title());
+        }
+    }
+
+    /**
      * Öffnet einen Knoten unterhalb des Space (Klick und „Öffnen“ im Kontextmenü gleich): mit eigenem Inhalt als
      * Seite; ein Ordner oder eine Gruppierung hat keinen eigenen Inhalt, die Mitte zeigt ihn als leere Ebene statt der
      * vorher geöffneten Seite (Angelo 26.11.2026), für jede Quelle und in jeder Tiefe. Auf- und zuklappen bleibt beim
@@ -1944,7 +1984,6 @@ public final class Explorer {
         }
     }
 
-    /** Doppelklick: den Knoten auf- oder zuklappen (Angelo, 17.11.2026). */
     /** Lädt den nächsten Stapel Kinder von {@code parent}; {@code then} läuft danach auf dem EDT (etwa der Abstieg). */
     private void loadMore(Node parent, Node moreNode, MoreItem more, Runnable then) {
         AppRuntime runtime = context.runtime();
