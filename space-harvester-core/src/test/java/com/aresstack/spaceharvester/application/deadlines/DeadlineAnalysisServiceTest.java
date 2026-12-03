@@ -145,7 +145,7 @@ class DeadlineAnalysisServiceTest {
                     public List<LegalHit> search(LegalQuery query, int limit) {
                         return List.of();
                     }
-                }, () -> "", Clock.systemUTC());
+                }, () -> "", Clock.systemUTC(), DocumentAnalysisArchive.NONE);
         service.content(content(DECREE));
 
         service.startAnalysis(DOC);
