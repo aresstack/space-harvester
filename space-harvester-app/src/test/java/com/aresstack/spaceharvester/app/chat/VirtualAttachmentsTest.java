@@ -76,6 +76,20 @@ class VirtualAttachmentsTest {
         assertThat(VirtualAttachments.isVirtual(first.resolveSibling("fremd.txt"))).isFalse();
     }
 
+    /** Zwei FTP-Verbindungen mit demselben Member: getrennte Anhänge, keiner liest den Text des anderen. */
+    @Test
+    void theSameAddressOnTwoConnectionsStaysTwoAttachments() {
+        Object north = new Object();
+        Object south = new Object();
+        Path first = VirtualAttachments.register(new VirtualAttachments.Item("PGM01.cbl", "FTP", "'HLQ.SRC(PGM01)'",
+                () -> "Nord", north));
+        Path second = VirtualAttachments.register(new VirtualAttachments.Item("PGM01.cbl", "FTP", "'HLQ.SRC(PGM01)'",
+                () -> "Süd", south));
+        assertThat(second).isNotEqualTo(first);
+        assertThat(VirtualAttachments.read(VirtualAttachments.item(first).orElseThrow())).isEqualTo("Nord");
+        assertThat(VirtualAttachments.read(VirtualAttachments.item(second).orElseThrow())).isEqualTo("Süd");
+    }
+
     @Test
     void aFailedReadTellsTheModelWhyInsteadOfFailingTheTurn() {
         Path file = VirtualAttachments.register(new VirtualAttachments.Item("PGM01.cbl", "FTP", "'HLQ.SRC(PGM01)'",

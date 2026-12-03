@@ -1279,7 +1279,7 @@ final class FtpDatasetsView extends JPanel {
         }
         String remotePath = entry.path();
         return new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item(FtpDocumentStore.name(remotePath),
-                CHAT_ORIGIN, remotePath, () -> store.load(remotePath).text());
+                CHAT_ORIGIN, remotePath, () -> store.load(remotePath).text(), store);
     }
 
     private boolean readable(RemoteEntry entry) {

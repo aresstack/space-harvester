@@ -534,7 +534,7 @@ final class NdvBrowser extends JPanel {
         }
         String location = store.register(object);
         return new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item(NdvDocumentStore.name(object),
-                CHAT_ORIGIN, location, () -> store.load(location).text());
+                CHAT_ORIGIN, location, () -> store.load(location).text(), store);
     }
 
     NdvDocumentStore store() {

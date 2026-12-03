@@ -37,14 +37,21 @@ public final class VirtualAttachments {
      * @param origin Bereich, etwa „E-Akte“ oder „FTP“
      * @param id     eindeutige Adresse im Bereich (Pfad, Dataset, Objekt); dasselbe Element ist nur einmal angehängt
      * @param text   der Text, wie die Textansicht des Bereichs ihn zeigt
+     * @param owner  die Verbindung bzw. Ablage, aus der es stammt (etwa zwei FTP-Server mit demselben Dataset), damit
+     *               gleiche Adressen verschiedener Verbindungen getrennt bleiben; {@code null}, wenn die Adresse allein
+     *               eindeutig ist
      */
-    public record Item(String name, String origin, String id, Text text) {
+    public record Item(String name, String origin, String id, Text text, Object owner) {
 
         public Item {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(origin, "origin");
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(text, "text");
+        }
+
+        public Item(String name, String origin, String id, Text text) {
+            this(name, origin, id, text, null);
         }
     }
 
@@ -69,10 +76,11 @@ public final class VirtualAttachments {
 
     /**
      * Die Adresse des Elements, unter der es als Anhang läuft: gleich für dasselbe Element (Bereich und Adresse),
-     * verschieden für gleichnamige aus verschiedenen Mappen; der letzte Teil ist der Name.
+     * verschieden für gleichnamige aus verschiedenen Mappen oder Verbindungen; der letzte Teil ist der Name.
      */
     public static Path register(Item item) {
-        String key = item.origin() + "\n" + item.id();
+        String key = item.origin() + "\n" + item.id()
+                + (item.owner() == null ? "" : "\n" + System.identityHashCode(item.owner()));
         Path path = ROOT.resolve(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString())
                 .resolve(fileName(item.name()));
         ITEMS.put(path, item);

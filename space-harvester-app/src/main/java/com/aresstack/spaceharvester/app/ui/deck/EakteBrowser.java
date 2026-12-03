@@ -923,7 +923,7 @@ final class EakteBrowser extends JPanel {
         }
         byte[] attachment = parts.get(entry.href()); // Anlage einer E-Mail: schon im Speicher, nicht vom Server
         return new VirtualAttachments.Item(entry.name(), CHAT_ORIGIN, entry.href(),
-                () -> chatText(entry, attachment));
+                () -> chatText(entry, attachment), session);
     }
 
     /** Liest das Dokument (oder nimmt die Anlage) und gibt den Text der Textansicht; blockiert, nie auf dem EDT. */
