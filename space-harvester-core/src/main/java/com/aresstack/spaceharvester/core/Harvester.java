@@ -774,14 +774,17 @@ public final class Harvester implements AutoCloseable {
             AtomicReference<DocumentEnrichments> sectionTexts = new AtomicReference<>();
             this.pageReleaseService = new PageReleaseService(pageReleases, holdings, access, cache::findHeader,
                     key -> {
-                        Optional<PageSnapshot> snapshot = cache.find(key);
-                        if (snapshot.isPresent() && com.aresstack.spaceharvester.application.snapshot.LocalOriginalReference
-                                .recognizes(snapshot.get().payload())) {
+                        // Die Payload nur für lokale Originale (ein kleiner Verweis); sonst genügt ihr Format. Vorher
+                        // las die Liste der Freigaben je Seite den ganzen Snapshot samt Payload.
+                        if (cache.findStored(key).filter(com.aresstack.spaceharvester.application.snapshot
+                                .LocalOriginalReference::recognizes).isPresent()) {
+                            Optional<PageSnapshot> snapshot = cache.find(key);
                             DocumentEnrichments sections = sectionTexts.get();
-                            return sections != null && sections.hasCurrentLocalAnalysis(snapshot.get(), "embedding");
+                            return snapshot.isPresent() && sections != null
+                                    && sections.hasCurrentLocalAnalysis(snapshot.get(), "embedding");
                         }
-                        return enrichmentStore.find(key).stream().anyMatch(found -> "embedding".equals(found.processorId())
-                                && found.status() == Enrichment.Status.OK);
+                        return enrichmentStore.findState(key, "embedding")
+                                .filter(found -> found.status() == Enrichment.Status.OK).isPresent();
                     }, clock);
             LucenePageCacheReader reader = new LucenePageCacheReader(cache);
             LucenePageSearchIndex index = new LucenePageSearchIndex(cache, builder.searchTimeout);
@@ -976,7 +979,7 @@ public final class Harvester implements AutoCloseable {
             this.acquisition = scheduler;
             this.pageLoads = new com.aresstack.spaceharvester.application.background.PageLoads(backgroundJobs,
                     scheduler, AccessContext.technicalClient(OWNER),
-                    key -> texts.cachedVersion(key, cache::findHeader, cache::find).isPresent(),
+                    key -> texts.cachedVersion(key, cache::findHeader, cache::findStored, cache::find).isPresent(),
                     key -> cache.findHeader(key).map(header -> header.metadata().partitionKey()));
             // K4: Fachbegriffe nach der Anreicherung als Hintergrundauftrag, nur mit terms.glossary.automatic.
             TermSettings automaticTerms = builder.terms;
@@ -988,7 +991,8 @@ public final class Harvester implements AutoCloseable {
             boolean prefetchFollows = manager != null && !builder.prefetchSearchHitsFixed;
             if (builder.prefetchSearchHits || prefetchFollows) {
                 // ADR 0013: gefundene Seiten mit den Rechten des Aufrufers in den Cache laden, dann dort suchen.
-                prefetch = new SearchHitPrefetch(key -> texts.cachedVersion(key, cache::findHeader, cache::find),
+                prefetch = new SearchHitPrefetch(
+                        key -> texts.cachedVersion(key, cache::findHeader, cache::findStored, cache::find),
                         key -> cache.findHeader(key).map(PageHeader::metadata), scheduler,
                         SearchHitPrefetch.DEFAULT_WAIT, builder.searchWait);
                 // Fundstelle 13: Was nach der Rückkehr der Suche weiterlädt, steht als „Suchtreffer laden“ in der Liste.
@@ -1029,7 +1033,7 @@ public final class Harvester implements AutoCloseable {
             // K5a: vorgeschlagene Synonyme bestätigter Fachbegriffe, nur mit der Suchmethode „Synonyme der Fachbegriffe“.
             this.glossarySynonyms = new GlossarySynonyms(glossary, termRelations);
             this.keywordSearch = new KeywordSearch(catalog, access,
-                    new PassageSnippets(textIndex, enrichmentStore::find), prefetch, builder.discoveryQueries,
+                    PassageSnippets.over(textIndex, enrichmentStore), prefetch, builder.discoveryQueries,
                     excerpts, builder.selection(), runLog, findings,
                     sourceId -> prefetchFollows
                             ? this.settings.sync().override(sourceId).effectivePrefetch(this.settings.search().prefetchHits())
@@ -1067,6 +1071,13 @@ public final class Harvester implements AutoCloseable {
                         DocumentEnrichments sections = sectionTexts.get();
                         return sections != null && sections.localPrepared(snapshot, processorId);
                     });
+            if (preparation != null) {
+                // Führt der Volltextindex genau den Text, aus dem das Embedding entstand, liest die Vorbereitung die
+                // Seite nicht; ein Verweis auf ein lokales Original geht immer den Weg über seine Abschnitte.
+                preparation.indexedText((key, input) -> cache.findStored(key)
+                        .filter(state -> !com.aresstack.spaceharvester.application.snapshot.LocalOriginalReference
+                                .recognizes(state)).isPresent() && texts.holds(key, input, cache::findHeader));
+            }
             // Angelo 24.11.2026: Aufträge „Suchtreffer vorbereiten“ entstehen nicht mehr; unterbrochene alte entfallen.
             SemanticPreparation.forgetInterrupted(jobs);
             // ADR 0026, AP9a: auch in den Vektoren der Anhänge, solange enrichment.documents.enabled gilt.
@@ -1453,7 +1464,7 @@ public final class Harvester implements AutoCloseable {
                     new com.aresstack.spaceharvester.application.deadlines.SearchLegalKnowledge(keywordSearch,
                             () -> AccessContext.technicalClient(OWNER), this::legalSourceIds,
                             sourceId -> cache.pageCount(sourceId) > 0),
-                    () -> legalKnowledgeGeneration(cache), clock, deadlineStore);
+                    () -> legalKnowledgeGeneration(cache), clock, deadlineStore, deadlineStore);
             // Texterkennung (Angelo 03.12.2026): sitzt im Textbereich; die Analyse liest die erkannte Kopie, wenn es
             // eine gibt, und vermerkt das.
             this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(
@@ -2394,6 +2405,8 @@ public final class Harvester implements AutoCloseable {
         String model = ai.visionModel();
         String prompt = com.aresstack.spaceharvester.application.recognition.TextRecognition.prompt(model);
         return new com.aresstack.spaceharvester.application.recognition.TextRecognition.PageReader() {
+            private int context = -1;
+
             @Override
             public String model() {
                 return model;
@@ -2405,7 +2418,22 @@ public final class Harvester implements AutoCloseable {
                 return com.aresstack.spaceharvester.ai.ModelRetry.call(Integer.MAX_VALUE,
                         com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis,
                         com.aresstack.spaceharvester.ai.ModelRetry.logging(cancelled),
-                        () -> remote.describeImage(png, "image/png", prompt));
+                        () -> remote.describeImage(png, "image/png", prompt,
+                                com.aresstack.spaceharvester.application.recognition.TextRecognition.outputLimit(
+                                        ai.visionMaxTokens(), context(), png)));
+            }
+
+            /** Kontextlänge des Modells laut Katalog des Dienstes ({@code context_length}), einmal je Erkennung. */
+            private int context() {
+                if (context < 0) {
+                    try {
+                        context = remote.models().stream().filter(entry -> entry.id().equals(model))
+                                .mapToInt(com.aresstack.spaceharvester.ai.AiModel::contextTokens).findFirst().orElse(0);
+                    } catch (RuntimeException unknown) {
+                        context = 0; // Katalog nicht lesbar: eingestelltes Limit, der Dienst nennt den Rest notfalls
+                    }
+                }
+                return context;
             }
         };
     }

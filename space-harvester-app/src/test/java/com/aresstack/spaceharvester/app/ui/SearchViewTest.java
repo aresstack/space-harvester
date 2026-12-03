@@ -47,6 +47,11 @@ import org.junit.jupiter.api.io.TempDir;
 class SearchViewTest {
 
     private static final int PAGES_PER_SOURCE = 60;
+    /**
+     * Über alle Quellen kommt „betrieb.md“ der Quelle „dateien“ als Titeltreffer dazu: Titeltreffer stehen seit
+     * 03.12.2026 als Zeilen vorn in der Liste (Angelo), die Schlagwortsuche selbst findet die Datei nicht.
+     */
+    private static final int FILE_TITLE_HITS = 1;
 
     @TempDir
     Path home;
@@ -121,23 +126,32 @@ class SearchViewTest {
         // nichts, und weitere Stapel fragen nicht erneut.
         await(() -> !offered.isEmpty());
         assertThat(offered).containsExactly("Dateien");
-        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE + FILE_TITLE_HITS);
         // Vorläufige Treffer kennen ihren Space erst, wenn ihre Seite geladen ist: bis zum Ende des Ladens warten.
         await(() -> view[0].progressText.getText().startsWith(SearchView.DONE));
 
         Set<String> keys = new HashSet<>();
         Set<String> sourcesSeen = new HashSet<>();
         String[] first = new String[4];
+        boolean[] fileIsTitleRow = {false};
         SwingUtilities.invokeAndWait(() -> {
-            for (int column = 0; column < 4; column++) {
-                first[column] = String.valueOf(table.getModel().getValueAt(0, column));
-            }
             for (int row = 0; row < table.getRowCount(); row++) {
                 String sourceId = (String) table.getModel().getValueAt(row, 1);
+                if (sourceId.equals("dateien")) {
+                    fileIsTitleRow[0] = view[0].model.isTitle(row);
+                    continue;
+                }
+                if (first[0] == null) {
+                    for (int column = 0; column < 4; column++) {
+                        first[column] = String.valueOf(table.getModel().getValueAt(row, column));
+                    }
+                }
                 sourcesSeen.add(sourceId);
                 keys.add(sourceId + "/" + table.getModel().getValueAt(row, 0));
             }
         });
+        assertThat(view[0].model.isTitle(0)).as("Titeltreffer stehen ganz vorn").isTrue();
+        assertThat(fileIsTitleRow[0]).as("die Datei steht nur als Titeltreffer in der Liste").isTrue();
         assertThat(first[0]).startsWith("Betrieb ");
         assertThat(first[2]).isEqualTo("DEV");
         assertThat(keys).hasSize(2 * PAGES_PER_SOURCE);
@@ -145,7 +159,7 @@ class SearchViewTest {
         assertThat(view[0].statusText()).doesNotContain("unvollständig").doesNotContain("Fachbegriffen");
         assertThat(view[0].termSearchesStarted).as("ohne Haken keine Suche nach Seiten zu Fachbegriffen").isZero();
         assertThat(view[0].progressText.getText()).isEqualTo("Die Suche ist abgeschlossen · "
-                + (2 * PAGES_PER_SOURCE) + " Treffer");
+                + (2 * PAGES_PER_SOURCE + FILE_TITLE_HITS) + " Treffer");
 
         // Überschrift „Suche in …“ (Angelo, 23.11.2026): nennt den Bereich, ein Klick wählt ihn links, gelb markiert.
         List<List<Explorer.Scope>> located = new ArrayList<>();
@@ -210,8 +224,12 @@ class SearchViewTest {
                 .isEqualTo(previewKey(hits.rows.get(table.convertRowIndexToModel(0))));
         assertThat(opened).isEmpty();
         assertThat(AppState.shared().getBoolean(SearchView.STATE_PREVIEW, false)).isTrue();
-        // Eine geleerte Trefferliste (neue Suche) leert auch die Vorschau.
-        SwingUtilities.invokeAndWait(() -> hits.set(List.of()));
+        // Eine geleerte Trefferliste (neue Suche) leert auch die Vorschau; eine neue Suche verwirft auch die
+        // Titeltreffer der vorigen.
+        SwingUtilities.invokeAndWait(() -> {
+            hits.titles(List.of());
+            hits.set(List.of());
+        });
         assertThat(view[0].previewPane().shownKey()).isNull();
         SwingUtilities.invokeAndWait(() -> view[0].previewToggle().doClick());
         assertThat(view[0].previewOpen()).isFalse();
@@ -259,6 +277,67 @@ class SearchViewTest {
         assertThat(pageIds(model)).hasSize(4);
         model.truncate(0);
         assertThat(model.getRowCount()).isZero();
+    }
+
+    /**
+     * Angelo 03.12.2026: Ein Klick auf einen Spaltenkopf sortiert, ein weiterer kehrt die Richtung um; die letzte Spalte
+     * „Relevanz“ ist die Standardsortierung und stellt sie wieder her, Titeltreffer vorn. Was beim Scrollen nachlädt,
+     * reiht sich in die gewählte Sortierung ein.
+     */
+    @Test
+    void columnHeadersSortAndRelevanceRestoresTheOrderAlsoForReloadedHits() throws Exception {
+        start(false);
+
+        SearchView[] view = new SearchView[1];
+        SwingUtilities.invokeAndWait(() -> view[0] = new SearchView(context));
+        JTable table = find(whole(view[0]), JTable.class).get(0);
+        java.time.Instant day = java.time.Instant.parse("2026-12-01T10:00:00Z");
+        List<List<String>> shown = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            SearchView.HitsModel model = view[0].model;
+            assertThat(List.copyOf(table.getRowSorter().getSortKeys()))
+                    .isEqualTo(List.of(SearchView.HitsModel.RELEVANCE_ORDER));
+            model.set(List.of(dated("a", "beta", "OPS", day.plusSeconds(20)),
+                    dated("b", "alpha", "DEV", day.plusSeconds(10)), dated("c", "gamma", null, day.plusSeconds(30))));
+            model.titles(List.of(dated("t", "beta", "DEV", day)));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.MODIFIED);
+            shown.add(viewIds(table));
+            // Nachladen am Listenende: der neue Stapel reiht sich nach der Zeit ein.
+            model.append(List.of(dated("d", "alpha", "DEV", day.plusSeconds(15)),
+                    dated("e", "alpha", "DEV", day.plusSeconds(5))));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.MODIFIED);
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.SOURCE);
+            model.add(List.of(dated("f", "alpha", "DEV", day)));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.RELEVANCE);
+            shown.add(viewIds(table));
+            assertThat(table.getValueAt(0, SearchView.HitsModel.RELEVANCE)).isEqualTo(1);
+        });
+
+        assertThat(shown.get(0)).as("Standard: Relevanz, Titeltreffer vorn").containsExactly("t", "a", "b", "c");
+        assertThat(shown.get(1)).as("Geändert aufsteigend").containsExactly("t", "b", "a", "c");
+        assertThat(shown.get(2)).as("nachgeladen, eingereiht").containsExactly("t", "e", "b", "d", "a", "c");
+        assertThat(shown.get(3)).as("zweiter Klick: umgekehrt").containsExactly("c", "a", "d", "b", "e", "t");
+        assertThat(shown.get(4).subList(0, 4)).as("nach Quelle").containsExactlyInAnyOrder("b", "d", "e", "f");
+        assertThat(shown.get(4).subList(4, 6)).containsExactlyInAnyOrder("t", "a");
+        assertThat(shown.get(5)).as("Relevanz stellt die Reihenfolge wieder her")
+                .containsExactly("t", "a", "b", "c", "d", "e", "f");
+    }
+
+    private static SearchView.Hit dated(String pageId, String source, String space, java.time.Instant modified) {
+        return new SearchView.Hit(source, pageId, "Seite " + pageId, space, "", modified);
+    }
+
+    private static List<String> viewIds(JTable table) {
+        List<String> ids = new ArrayList<>();
+        SearchView.HitsModel model = (SearchView.HitsModel) table.getModel();
+        for (int row = 0; row < table.getRowCount(); row++) {
+            ids.add(model.rows.get(table.convertRowIndexToModel(row)).pageId());
+        }
+        return ids;
     }
 
     private static SearchView.Hit hit(String pageId) {
@@ -355,7 +434,7 @@ class SearchViewTest {
             view[0].search("betrieb");
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE + FILE_TITLE_HITS);
         assertThat(view[0].statusText()).contains("Offline: nicht erreichbar", "unvollständig");
     }
 
@@ -381,7 +460,7 @@ class SearchViewTest {
         // Der Grund steht auch lesbar im Popup der Suchoptionen (#515).
         assertThat(view[0].semanticNote.getText()).contains("Gesperrt", "Embedding-Modell");
         assertThat(view[0].modeLabel.getText()).isEqualTo("Modus: Schlagwortsuche");
-        assertThat(columns).containsExactly("Titel", "Quelle", "Space", "Auszug", "Geändert");
+        assertThat(columns).containsExactly("Titel", "Quelle", "Space", "Auszug", "Geändert", "Relevanz");
         assertThat(find(whole(view[0]), AbstractButton.class)).extracting(AbstractButton::getText)
                 .doesNotContain("Relevanz", "Titel", "Neueste");
     }
@@ -512,7 +591,7 @@ class SearchViewTest {
         });
         assertThat(view[0].chosenSources()).isEmpty();
         assertThat(view[0].scopeLabel.getText()).isEqualTo("In: Alle Wissensquellen");
-        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE + FILE_TITLE_HITS);
     }
 
     /**

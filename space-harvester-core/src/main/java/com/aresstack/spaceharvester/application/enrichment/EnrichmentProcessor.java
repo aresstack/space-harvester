@@ -88,11 +88,23 @@ public interface EnrichmentProcessor {
     }
 
     /**
-     * Ob ein gespeicherter Stand eines Dokuments trotz gleichen Textes und gleicher Version neu gerechnet werden muss,
-     * weil sich außerhalb des Textes etwas geändert hat, etwa die Freigabe der Quelle; ohne den Text prüfbar.
+     * Ob ein gespeichertes Ergebnis trotz gleichen Textes und gleicher Version neu gerechnet werden muss, weil sich
+     * außerhalb des Textes etwas geändert hat, etwa die Freigabe der Quelle; ohne den Text prüfbar. Vorgabe: nein.
+     *
+     * <p>Gefragt wird am Stand, nach jeder Ernte je Ergebnis: Das Ergebnis selbst liest nur, wessen Antwort an ihm
+     * hängt, und erst, wenn der Stand allein sie nicht gibt. So bleiben die Payloads aller übrigen Prozessoren
+     * ungelesen. Es gibt bewusst nur diese eine Form, damit die Antwort am Stand und am Ergebnis dieselbe ist.
+     *
+     * @param stored der Stand des Ergebnisses ohne seine Payload
+     * @param result liest das Ergebnis samt Payload
      */
-    default boolean outdated(Enrichment stored) {
+    default boolean outdated(EnrichmentStore.State stored, java.util.function.Supplier<Enrichment> result) {
         return false;
+    }
+
+    /** {@link #outdated(EnrichmentStore.State, java.util.function.Supplier)} für ein schon gelesenes Ergebnis. */
+    static boolean outdated(EnrichmentProcessor processor, Enrichment stored) {
+        return processor.outdated(EnrichmentStore.State.of(stored), () -> stored);
     }
 
     /** Opt in to source-wide reconciliation when other stored documents change. */
@@ -110,9 +122,9 @@ public interface EnrichmentProcessor {
 
     /**
      * Ob ein gespeicherter Stand mit gleichem Text und gleicher Version für diesen Abschnitt an dieser Stelle gilt;
-     * Vorgabe: wenn er nicht {@link #outdated(Enrichment)} ist.
+     * Vorgabe: wenn er nicht {@link #outdated(EnrichmentStore.State, java.util.function.Supplier) veraltet} ist.
      */
     default boolean current(Enrichment stored, PageText text, DocumentPosition position) {
-        return !outdated(stored);
+        return !outdated(this, stored);
     }
 }

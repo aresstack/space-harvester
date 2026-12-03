@@ -44,7 +44,8 @@ import java.util.Optional;
  * wird nicht zurückgelesen, sondern aus Analyse, Angaben und Abschluss neu berechnet: Es ist deterministisch, und
  * Prüfergebnisse erzeugt nur der Evaluator (ArchUnit). Inhalte der Dokumente kommen nie ins Log.
  */
-public final class StoredDeadlineReviews implements DeadlineReviewStore, DocumentAnalysisArchive {
+public final class StoredDeadlineReviews implements DeadlineReviewStore, DocumentAnalysisArchive,
+        LegalSourceProfiles {
 
     /** Vorsatz der Quellen-ID im Schlüssel. */
     static final String KEY_PREFIX = "fristpruefung:";
@@ -54,6 +55,11 @@ public final class StoredDeadlineReviews implements DeadlineReviewStore, Documen
     static final String ANALYSIS = "deadline-analysis";
     static final String INPUTS_SCHEMA = "deadline-inputs/v1";
     static final String ANALYSIS_SCHEMA = "deadline-analysis/v1";
+    /** Vorsatz der Quellen-ID im Schlüssel eines Steckbriefs; nie die Seite der Rechtsquelle selbst. */
+    static final String PROFILE_PREFIX = "fristpruefung-steckbrief:";
+    /** Eintrag mit dem bestätigten Steckbrief einer Seite (Paket 4b2). */
+    static final String PROFILE = "legal-source-profile";
+    static final String PROFILE_SCHEMA = "legal-source-profile/v1";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final System.Logger LOG = System.getLogger(StoredDeadlineReviews.class.getName());
@@ -126,13 +132,83 @@ public final class StoredDeadlineReviews implements DeadlineReviewStore, Documen
         reviews.put(List.of(review.document().origin(), review.document().id()), review);
     }
 
+    // --- Steckbriefe ------------------------------------------------------------------------------------------------
+
+    @Override
+    public synchronized Optional<LegalSourceProfile> profile(String sourceId, String pageId) {
+        Objects.requireNonNull(sourceId, "sourceId");
+        Objects.requireNonNull(pageId, "pageId");
+        for (Enrichment found : store.find(new PageKey(PROFILE_PREFIX + sourceId, pageId), PROFILE).stream()
+                .toList()) {
+            try {
+                JsonNode payload = JSON.readTree(found.payloadJson());
+                if (!PROFILE_SCHEMA.equals(payload.path("schema").asString(""))) {
+                    return Optional.empty();
+                }
+                return Optional.of(profile(sourceId, pageId, payload));
+            } catch (JacksonException | IllegalArgumentException | DateTimeParseException e) {
+                LOG.log(System.Logger.Level.DEBUG, "Gespeicherter Steckbrief aus {0} unlesbar ({1})", sourceId,
+                        e.getClass().getName());
+                return Optional.empty();
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public synchronized void save(LegalSourceProfile profile) {
+        Objects.requireNonNull(profile, "profile");
+        LegalSourceProfile.Facts facts = profile.facts();
+        ObjectNode payload = JSON.createObjectNode();
+        payload.put("schema", PROFILE_SCHEMA);
+        payload.put("version", profile.version());
+        payload.put("by", profile.confirmedBy());
+        payload.put("at", profile.confirmedAt().toString());
+        payload.put("kind", facts.kind().name());
+        payload.put("issuer", facts.issuer());
+        facts.date().ifPresent(date -> payload.put("date", date.toString()));
+        payload.put("fileReference", facts.fileReference());
+        facts.validFrom().ifPresent(date -> payload.put("validFrom", date.toString()));
+        facts.validUntil().ifPresent(date -> payload.put("validUntil", date.toString()));
+        ArrayNode identifiers = payload.putArray("identifiers");
+        facts.identifiers().forEach(identifiers::add);
+        persist(new PageKey(PROFILE_PREFIX + profile.sourceId(), profile.pageId()), PROFILE, PROFILE_SCHEMA, "",
+                payload);
+    }
+
+    /** Liest einen Steckbrief; eine unbekannte Art gilt als unbekannt, ein unlesbares Datum als nicht angegeben. */
+    private static LegalSourceProfile profile(String sourceId, String pageId, JsonNode payload) {
+        LegalKnowledgeRepository.Kind kind;
+        try {
+            kind = LegalKnowledgeRepository.Kind.valueOf(payload.path("kind").asString(""));
+        } catch (IllegalArgumentException e) {
+            kind = LegalKnowledgeRepository.Kind.UNKNOWN;
+        }
+        List<String> identifiers = new ArrayList<>();
+        payload.path("identifiers").forEach(node -> identifiers.add(node.asString("")));
+        LegalSourceProfile.Facts facts = new LegalSourceProfile.Facts(kind, payload.path("issuer").asString(""),
+                date(payload.path("date")), payload.path("fileReference").asString(""),
+                date(payload.path("validFrom")), date(payload.path("validUntil")), identifiers);
+        return new LegalSourceProfile(sourceId, pageId, payload.path("version").asString(""), facts,
+                payload.path("by").asString(""), Instant.parse(payload.path("at").asString("")));
+    }
+
+    private static Optional<java.time.LocalDate> date(JsonNode node) {
+        try {
+            return node.isMissingNode() || node.isNull() ? Optional.empty()
+                    : Optional.of(java.time.LocalDate.parse(node.asString("")));
+        } catch (DateTimeParseException e) {
+            return Optional.empty();
+        }
+    }
+
     // --- Analyseergebnisse ----------------------------------------------------------------------------------------
 
     @Override
     public synchronized Optional<DocumentAnalysis> load(DocumentRef document) {
         Objects.requireNonNull(document, "document");
-        for (Enrichment found : store.find(key(document.origin(), document.id()))) {
-            if (!ANALYSIS.equals(found.processorId()) || !document.version().equals(found.revision())) {
+        for (Enrichment found : store.find(key(document.origin(), document.id()), ANALYSIS).stream().toList()) {
+            if (!document.version().equals(found.revision())) {
                 continue;
             }
             try {
@@ -197,10 +273,7 @@ public final class StoredDeadlineReviews implements DeadlineReviewStore, Documen
 
     private Inputs read(String origin, String documentId) {
         Inputs content = new Inputs();
-        for (Enrichment found : store.find(key(origin, documentId))) {
-            if (!INPUTS.equals(found.processorId())) {
-                continue;
-            }
+        for (Enrichment found : store.find(key(origin, documentId), INPUTS).stream().toList()) {
             try {
                 JsonNode payload = JSON.readTree(found.payloadJson());
                 if (!INPUTS_SCHEMA.equals(payload.path("schema").asString(""))) {

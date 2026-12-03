@@ -18,7 +18,9 @@ public enum DeckArea {
     BETAVIEW("BetaView", "Beleg- und Dokumentserver", true),
     FILES("Dateien", "Lokale Dateien, SharePoint und weitere Dateisysteme", true),
     /** E-Akte (Fabasoft) über WebDAV, Anmeldung über die Einmalanmeldung (Angelo, 23.11.2026). */
-    EAKTE("E-Akte", "Akten der E-Akte (Fabasoft) über WebDAV", true);
+    EAKTE("E-Akte", "Akten der E-Akte (Fabasoft) über WebDAV", true),
+    /** SQL Lab (Apache Superset) über dessen REST-API: Datenquellen erkunden, SQL entwickeln und selbst ausführen. */
+    SQLLAB("SQL Lab", "SQL-Datenquellen über Apache Superset erkunden und abfragen", true);
 
     private final String title;
     private final String hint;
@@ -52,6 +54,7 @@ public enum DeckArea {
             case BETAVIEW -> DeckIcons.betaView();
             case FILES -> DeckIcons.files();
             case EAKTE -> DeckIcons.eakte();
+            case SQLLAB -> DeckIcons.sqlLab();
         };
     }
 }

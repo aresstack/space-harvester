@@ -676,6 +676,9 @@ class ExplorerTest {
                     if (method.getName().equals("openFromTree")) {
                         opened.add((String) args[1]);
                     }
+                    if (method.getName().equals("treeFiltersSearch")) {
+                        return false; // nicht in der Suche: der Doppelklick klappt
+                    }
                     return null;
                 }));
         SwingUtilities.invokeAndWait(() -> {
@@ -721,6 +724,48 @@ class ExplorerTest {
             assertThat(opened).as("auf anderer Zeile losgelassen").hasSize(2);
         });
         assertThat(opened).containsExactly(wanted, wanted);
+
+        // In der Suche (Angelo, 03.12.2026): Der Doppelklick auf eine Seite öffnet sie in der Leseansicht, die Auswahl
+        // links (der Filter der Suche) bleibt die von vor dem Doppelklick.
+        List<String> read = new java.util.ArrayList<>();
+        context.setNavigator((AppContext.Navigator) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {AppContext.Navigator.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("treeFiltersSearch")) {
+                        return true;
+                    }
+                    if (method.getName().equals("openPage")) {
+                        read.add((String) args[1]);
+                    }
+                    return null;
+                }));
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JTree tree = explorer[0].tree();
+            // Das Zuklappen oben hat die Auswahl auf den Ordner gelegt; die Seite selbst suchen.
+            javax.swing.tree.TreePath page = null;
+            for (int r = 0; r < tree.getRowCount() && page == null; r++) {
+                javax.swing.tree.TreePath candidate = tree.getPathForRow(r);
+                if (((Explorer.Node) candidate.getLastPathComponent()).item() instanceof Explorer.PageItem item
+                        && item.pageId().equals(wanted)) {
+                    page = candidate;
+                }
+            }
+            assertThat(page).as("die Seite steht im Baum").isNotNull();
+            javax.swing.tree.TreePath parent = page.getParentPath();
+            tree.setSelectionPath(parent);
+            java.awt.Rectangle row = tree.getPathBounds(page);
+            int x = row.x + 5;
+            int y = row.y + row.height / 2;
+            // Das Drücken (ohne Bildschirm nicht über Swing zustellbar) merkt sich die Auswahl davor.
+            explorer[0].rememberBeforeClick();
+            // Der erste Klick des Doppelklicks wählt die Seite (der Filter folgt ihr kurz).
+            tree.setSelectionPath(page);
+            tree.dispatchEvent(new java.awt.event.MouseEvent(tree, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                    System.currentTimeMillis(), 0, x, y, 2, false, java.awt.event.MouseEvent.BUTTON1));
+            assertThat(read).as("Doppelklick in der Suche öffnet die Seite").containsExactly(wanted);
+            assertThat(tree.getSelectionPath()).as("die Auswahl vor dem Doppelklick kehrt zurück").isEqualTo(parent);
+            assertThat(tree.isExpanded(page.getParentPath())).as("nichts klappt zu").isTrue();
+            tree.setSelectionPath(page);
+        });
 
         // Fußleiste: keine Anzahl der Wissensquellen; „Alles zuklappen“ und das Fadenkreuz zeigen die gezeigte Seite.
         SwingUtilities.invokeAndWait(() -> {

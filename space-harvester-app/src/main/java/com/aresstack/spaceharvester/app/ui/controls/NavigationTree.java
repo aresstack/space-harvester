@@ -44,7 +44,8 @@ import java.util.function.Predicate;
  *     <li>Darstellung: Wurzel unsichtbar, Griffe davor, durchsichtig auf dem Grund der Leiste, Comic-Schrift, Zeilen
  *     über {@link NavigationTreeRenderer} (gewählt Comic-Gelb, Ordner- und Seitensymbole der Wissensquellen).</li>
  *     <li>Ein Klick öffnet ({@link #onActivate}), auch die Eingabetaste; der Doppelklick und der Griff klappen auf und
- *     zu (Angelo 17.11.2026: einheitlich, kein Doppelklick zum Lesen). Wandert die Maus beim Klick einen Punkt, gilt
+ *     zu (Angelo 17.11.2026: einheitlich, kein Doppelklick zum Lesen); wo der Baum Filter ist, kann er den Doppelklick
+ *     selbst deuten ({@link #onDoubleActivate}, Suche: Angelo 03.12.2026). Wandert die Maus beim Klick einen Punkt, gilt
  *     das Loslassen auf derselben Zeile trotzdem als Klick (Angelo 20.11.2026).</li>
  *     <li>Aufklappen lädt nach ({@link #onExpand}): der Baum fragt die Quelle erst, wenn jemand aufklappt.</li>
  *     <li>Ein abgeschnittener Titel zeigt sich ganz im Tooltip ({@link TreeTextTip}).</li>
@@ -93,6 +94,10 @@ public class NavigationTree extends JTree implements FindBar.Own {
     /** Zeile, über deren Stern die Maus steht; -1 sonst (Angelo, 16.11.2026: Hervorhebung nur auf dem Stern). */
     private int hoverStarRow = -1;
     private Consumer<TreePath> activation = path -> { };
+    /** Doppelklick auf eine Zeile; ohne eigenen Haken klappt er auf und zu. */
+    private Consumer<TreePath> doubleActivation = this::toggle;
+    /** Läuft beim Drücken der linken Taste, bevor Swing die Auswahl ändert. */
+    private Runnable beforePress = () -> { };
     private Consumer<TreePath> expansion = path -> { };
     private Consumer<MouseEvent> popup = event -> { };
     private ClickZone zone = (path, point, count) -> false;
@@ -151,6 +156,21 @@ public class NavigationTree extends JTree implements FindBar.Own {
     /** Ein Klick oder die Eingabetaste auf einer Zeile: öffnen bzw. wählen. */
     public NavigationTree onActivate(Consumer<TreePath> action) {
         activation = Objects.requireNonNull(action, "action");
+        return this;
+    }
+
+    /** Doppelklick auf eine Zeile; ohne diesen Haken klappt er sie auf und zu ({@link #toggle}). */
+    public NavigationTree onDoubleActivate(Consumer<TreePath> action) {
+        doubleActivation = Objects.requireNonNull(action, "action");
+        return this;
+    }
+
+    /**
+     * Beim ersten Drücken der linken Taste, bevor Swing die Zeile wählt: Wer den Doppelklick anders deutet, kann sich
+     * hier die Auswahl vor dem Klick merken.
+     */
+    public NavigationTree beforePress(Runnable action) {
+        beforePress = Objects.requireNonNull(action, "action");
         return this;
     }
 
@@ -475,6 +495,10 @@ public class NavigationTree extends JTree implements FindBar.Own {
      */
     @Override
     protected void processMouseEvent(MouseEvent event) {
+        if (event.getID() == MouseEvent.MOUSE_PRESSED && event.getClickCount() <= 1
+                && SwingUtilities.isLeftMouseButton(event)) {
+            beforePress.run();
+        }
         if (renamable != null) {
             switch (event.getID()) {
                 case MouseEvent.MOUSE_PRESSED -> renamePressed(event);
@@ -723,7 +747,7 @@ public class NavigationTree extends JTree implements FindBar.Own {
             if (count == 1) {
                 activation.accept(path);
             } else if (count == 2) {
-                toggle(path);
+                doubleActivation.accept(path);
             }
         }
 

@@ -344,6 +344,10 @@ public final class SearchView implements View {
             if (!isRowSelected(row)) {
                 cell.setBackground(hitBackground(convertRowIndexToModel(row), getBackground()));
             }
+            // Titeltreffer fett (Angelo, 03.12.2026).
+            if (model.isTitle(convertRowIndexToModel(row))) {
+                cell.setFont(cell.getFont().deriveFont(java.awt.Font.BOLD));
+            }
             return cell;
         }
     });
@@ -611,14 +615,23 @@ public final class SearchView implements View {
                 }
             }
         });
-        // Nur filtern, nie sortieren: die Rangfolge kommt aus dem Core.
-        for (int column = 0; column < model.getColumnCount(); column++) {
-            sorter.setSortable(column, false);
-        }
+        // Klick auf einen Spaltenkopf sortiert, ein weiterer kehrt die Richtung um (Angelo, 03.12.2026). Standard ist
+        // die Spalte „Relevanz“ (die Rangfolge des Core, Titeltreffer vorn); ein Klick darauf stellt sie wieder her.
+        // Nachgeladene und neu geordnete Treffer reihen sich in die gewählte Sortierung ein.
+        sorter.setSortsOnUpdates(true);
+        sorter.setSortKeys(List.of(HitsModel.RELEVANCE_ORDER));
         table.setRowSorter(sorter);
+        table.getColumnModel().getColumn(HitsModel.MODIFIED).setCellRenderer(new TimeRenderer());
+        javax.swing.table.TableColumn relevance = table.getColumnModel().getColumn(HitsModel.RELEVANCE);
+        int relevanceWidth = table.getTableHeader().getFontMetrics(table.getTableHeader().getFont())
+                .stringWidth(model.getColumnName(HitsModel.RELEVANCE) + RELEVANCE_ROOM) + OpenerRenderer.OPENER_WIDTH;
+        relevance.setPreferredWidth(relevanceWidth);
+        relevance.setMaxWidth(relevanceWidth);
         table.getColumnModel().getColumn(HitsModel.EXCERPT).setCellRenderer(excerpts);
         // Ganz vorn der Stern (Angelo 27.11.2026): gefüllt als Favorit, in einer Gruppe in deren Farbe mit Streifen.
         table.getColumnModel().getColumn(HitsModel.TITLE).setCellRenderer(new TitleRenderer());
+        // Ganz rechts der Öffnen-Knopf der Titeltreffer (Angelo 03.12.2026), für alle, die nicht doppelklicken wollen.
+        table.getColumnModel().getColumn(HitsModel.RELEVANCE).setCellRenderer(new OpenerRenderer());
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -626,6 +639,10 @@ public final class SearchView implements View {
                     hitMenu(e);
                 } else if (javax.swing.SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 1 && onStar(e)) {
                     toggleFavorite(hitAt(e));
+                    e.consume();
+                } else if (javax.swing.SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 1
+                        && onOpener(e)) {
+                    open(hitAt(e));
                     e.consume();
                 }
             }
@@ -645,11 +662,12 @@ public final class SearchView implements View {
             @Override
             public void mouseMoved(MouseEvent e) {
                 boolean mark = onMark(e);
-                Cursors.set(table, mark ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                boolean opener = onOpener(e);
+                Cursors.set(table, mark || opener ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
                         : java.awt.Cursor.getDefaultCursor());
                 // Bei einem Nachbarn nennt der Tooltip der Marke die Ausgangsseite (UX-Manager 21.11.2026).
                 String tip = mark ? model.rows.get(table.convertRowIndexToModel(table.rowAtPoint(e.getPoint())))
-                        .markTip() : onStar(e) ? GroupMenu.STAR_TIP : null;
+                        .markTip() : onStar(e) ? GroupMenu.STAR_TIP : opener ? PinnedHits.OPEN_TIP : null;
                 table.setToolTipText(tip);
             }
         });
@@ -770,6 +788,17 @@ public final class SearchView implements View {
         return e.getX() < cell.x + TitleRenderer.STAR_END;
     }
 
+    /** Ob die Maus auf dem Öffnen-Knopf ganz rechts in der Zeile steht; dasselbe Maß wie beim Zeichnen. */
+    private boolean onOpener(MouseEvent e) {
+        int row = table.rowAtPoint(e.getPoint());
+        int column = table.columnAtPoint(e.getPoint());
+        if (row < 0 || column < 0 || table.convertColumnIndexToModel(column) != HitsModel.RELEVANCE) {
+            return false;
+        }
+        java.awt.Rectangle cell = table.getCellRect(row, column, false);
+        return e.getX() >= cell.x + cell.width - OpenerRenderer.OPENER_WIDTH;
+    }
+
     /**
      * Rechtsklick auf einen Treffer: auf dem Stern nur die Gruppen und „Neue Gruppe …“, sonst Öffnen, Favorit und
      * „Gruppe zuordnen“ (Angelo 27.11.2026).
@@ -871,6 +900,55 @@ public final class SearchView implements View {
                     : BorderFactory.createEmptyBorder(0, 2 * PAD
                             + com.aresstack.spaceharvester.app.ui.controls.GroupStripe.WIDTH, 0, 0));
             return this;
+        }
+    }
+
+    /** Platz neben dem Kopf „Relevanz“ für den Sortierpfeil, als Zeichen gemessen. */
+    private static final String RELEVANCE_ROOM = "\u00a0\u00a0\u00a0\u00a0";
+
+    /** Das Änderungsdatum eines Treffers; die Spalte hält den Zeitpunkt, damit sie nach der Zeit sortiert. */
+    static final class TimeRenderer extends javax.swing.table.DefaultTableCellRenderer {
+
+        TimeRenderer() {
+            putClientProperty("html.disable", Boolean.TRUE);
+        }
+
+        @Override
+        protected void setValue(Object value) {
+            setText(Texts.time(value instanceof Instant instant ? instant : null));
+        }
+    }
+
+    /**
+     * Der Rang des Treffers (Spalte „Relevanz“), ganz rechts der Öffnen-Knopf der Titeltreffer
+     * ({@link Glyph#EXPORT}, Tooltip {@link PinnedHits#OPEN_TIP}); ein Klick darauf öffnet, was der Doppelklick öffnet.
+     */
+    static final class OpenerRenderer extends javax.swing.table.DefaultTableCellRenderer {
+
+        private static final int PAD = 4;
+        /** Von rechts bis hierher reicht die Klickfläche des Knopfs. */
+        static final int OPENER_WIDTH = com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.SIZE + 2 * PAD;
+
+        OpenerRenderer() {
+            putClientProperty("html.disable", Boolean.TRUE);
+            setHorizontalAlignment(RIGHT);
+        }
+
+        @Override
+        public java.awt.Component getTableCellRendererComponent(JTable owner, Object value, boolean selected,
+                                                                boolean focus, int row, int column) {
+            super.getTableCellRendererComponent(owner, value, selected, focus, row, column);
+            setBorder(BorderFactory.createEmptyBorder(0, 2, 0, OPENER_WIDTH));
+            return this;
+        }
+
+        @Override
+        protected void paintComponent(java.awt.Graphics g) {
+            super.paintComponent(g);
+            javax.swing.Icon icon = Glyph.EXPORT;
+            int box = com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.SIZE;
+            int x = getWidth() - PAD - box + (box - icon.getIconWidth()) / 2;
+            icon.paintIcon(this, g, x, (getHeight() - icon.getIconHeight()) / 2);
         }
     }
 
@@ -1562,6 +1640,7 @@ public final class SearchView implements View {
         heading.selected(false);
         repeat.setEnabled(true);
         pinned.clear();
+        model.titles(List.of());
         int id = ++titleRequest;
         // Global ist chosenSources() leer (Anfrage über alle); die Titelsuche fragt jede durchsuchte Quelle einzeln.
         Set<String> sources = searchedSources();
@@ -1589,7 +1668,20 @@ public final class SearchView implements View {
                     .stream().filter(hit -> inArea(area, hit)).toList())
                     : java.util.Map.entry(keyCaption, (List<Hit>) tickets);
         }, found -> {
-            if (id == titleRequest) {
+            if (id != titleRequest) {
+                return;
+            }
+            if (PinnedHits.TITLES.equals(found.getKey())) {
+                // Titeltreffer stehen fett ganz vorn in der Liste (Angelo, 03.12.2026), nicht in einem Kasten.
+                Hit selected = selectedHit();
+                List<Hit> done = model.head(batchStart);
+                model.titles(found.getValue());
+                // Vorn eingefügte oder nach vorn geholte Zeilen verschieben die Grenze des laufenden Stapels mit.
+                if (batchStart > 0) {
+                    batchStart = model.endOf(done);
+                }
+                select(selected);
+            } else {
                 pinned.show(found.getKey(), found.getValue());
             }
         }, error -> { });
@@ -1882,7 +1974,7 @@ public final class SearchView implements View {
      */
     record Parked(String query, boolean words, String searchedText, String searchedWords,
                   List<Explorer.Scope> searchedScopes, Set<String> covered, List<Hit> rows, String pinnedTitle,
-                  List<Hit> pinnedHits, String heading, boolean repeatable, String status, java.awt.Color statusColor,
+                  List<Hit> pinnedHits, List<Hit> titleHits, String heading, boolean repeatable, String status, java.awt.Color statusColor,
                   String progress, boolean progressVisible, String end, boolean endVisible,
                   KeywordSearch.Query lastQuery, String nextCursor, String shownCursor,
                   Map<String, KeywordSearch.SourceState> states, boolean incomplete, int batchStart,
@@ -1909,7 +2001,7 @@ public final class SearchView implements View {
         return new Parked(shownText == null ? query.getText() : shownText, words, searchedText, searchedWords,
                 words ? List.copyOf(wordScopes) : searchedScopes == null ? null : List.copyOf(searchedScopes),
                 Set.copyOf(covered),
-                List.copyOf(model.rows), pinned.caption(), pinned.hits(), heading.titleText(), repeat.isEnabled(),
+                List.copyOf(model.rows), pinned.caption(), pinned.hits(), model.titles(), heading.titleText(), repeat.isEnabled(),
                 status.getText(), status.getForeground(), progressText.getText(), progressText.isVisible(),
                 endState.getText(), endState.isVisible(), lastQuery, nextCursor, shownCursor,
                 new LinkedHashMap<>(states), incomplete, batchStart, List.of(tags.getComponents()),
@@ -1986,6 +2078,7 @@ public final class SearchView implements View {
         states.clear();
         incomplete = false;
         batchStart = 0;
+        model.titles(List.of());
         model.set(List.of());
         applyFilter();
         pinned.clear();
@@ -2017,7 +2110,9 @@ public final class SearchView implements View {
         states.putAll(parked.states());
         incomplete = parked.incomplete();
         batchStart = parked.batchStart();
+        model.titles(List.of());
         model.set(parked.rows());
+        model.titles(parked.titleHits());
         applyFilter();
         pinned.show(parked.pinnedTitle(), parked.pinnedHits());
         tags.removeAll();
@@ -2990,6 +3085,9 @@ public final class SearchView implements View {
         more = false;
         feedback.clear();
         pinned.clear();
+        // Eine noch laufende Titelsuche der vorigen Suche darf die Titeltreffer nicht zurückbringen.
+        titleRequest++;
+        model.titles(List.of());
         starting("Adresse wird aufgelöst …");
         searching = Background.start(() -> runtime.workspace().resolveAddress(address), resolution -> {
             if (id != request) {
@@ -3443,7 +3541,7 @@ public final class SearchView implements View {
         run.setEnabled(false);
         feedback.clear();
         starting("Weitere Treffer werden geladen …");
-        int from = model.rows.size();
+        List<Hit> done = model.head(model.rows.size());
         String core = keywordSearchId;
         searching = Background.start(() -> runtime.workspace().keywordSearchIn(core, q, cursor, LIMIT, observer(id)),
                 results -> {
@@ -3455,9 +3553,12 @@ public final class SearchView implements View {
             overlay.setBusy(false);
             run.setEnabled(true);
             shownCursor = cursor;
-            batchStart = from;
+            // Die Grenze des Stapels hängt an den fertigen Zeilen, nicht an einer Zahl: Titeltreffer können
+            // inzwischen Zeilen vorn eingefügt oder vorläufige nach vorn geholt haben.
+            int boundary = model.endOf(done);
+            batchStart = boundary;
             // Die vorläufigen Funde dieses Stapels weichen dem fertigen Stapel in der Rangfolge des Core.
-            model.truncate(from);
+            model.truncate(boundary);
             model.add(hits(results));
             show(q, results);
             track(results.progress());
@@ -3564,7 +3665,7 @@ public final class SearchView implements View {
         refreshing = true;
         int id = request;
         String cursor = shownCursor;
-        int start = batchStart;
+        List<Hit> fixed = model.head(batchStart);
         // Fundstelle 23: dieselbe Suche, darum bietet Neusortieren nur Funde an, die sie noch nicht angeboten hat.
         String core = keywordSearchId;
         Background.run(() -> runtime.workspace().keywordSearchIn(core, q, cursor, LIMIT, null), results -> {
@@ -3573,7 +3674,7 @@ public final class SearchView implements View {
                 return;
             }
             Hit selected = selectedHit();
-            model.reorder(start, hits(results));
+            model.reorder(model.endOf(fixed), hits(results));
             select(selected);
             show(q, results);
             if (progressId == null && !cancelled) {
@@ -4290,16 +4391,92 @@ public final class SearchView implements View {
 
     static final class HitsModel extends AbstractTableModel {
 
-        private static final String[] COLUMNS = {"Titel", "Quelle", "Space", "Auszug", "Geändert"};
+        private static final String[] COLUMNS = {"Titel", "Quelle", "Space", "Auszug", "Geändert", "Relevanz"};
         /** Spalte des Titels, vorn mit dem Stern. */
         static final int TITLE = 0;
+        /** Spalte der Quelle. */
+        static final int SOURCE = 1;
+        /** Spalte des Space. */
+        static final int SPACE = 2;
         /** Spalte des Auszugs, vorn mit der Marke des Treffergrunds. */
         static final int EXCERPT = 3;
+        /** Spalte des Änderungsdatums; hält den Zeitpunkt, damit sie nach der Zeit sortiert. */
+        static final int MODIFIED = 4;
+        /**
+         * Spalte des Rangs (Angelo, 03.12.2026): 1 ist der beste Treffer, so wie der Core sie ordnet, die Titeltreffer
+         * vorn. Ganz rechts mit dem Öffnen-Knopf; nach ihr sortiert die Liste, bis jemand einen anderen Kopf klickt.
+         */
+        static final int RELEVANCE = 5;
+        /** Die Standardsortierung der Liste: nach Relevanz, der beste Treffer oben. */
+        static final javax.swing.RowSorter.SortKey RELEVANCE_ORDER =
+                new javax.swing.RowSorter.SortKey(RELEVANCE, javax.swing.SortOrder.ASCENDING);
         List<Hit> rows = new ArrayList<>();
+        /**
+         * Die Titeltreffer (Angelo, 03.12.2026): kein eigener Kasten, sondern Zeilen der Liste, immer ganz am Anfang
+         * und fett. Kennt die Suche dieselbe Seite, steht ihre Zeile (mit Auszug) dort.
+         */
+        private List<Hit> titles = List.of();
 
         void set(List<Hit> hits) {
             rows = new ArrayList<>(hits);
+            pinTitles();
             fireTableDataChanged();
+        }
+
+        /** Setzt die Titeltreffer; sie stehen ab jetzt vorn in der Liste. */
+        void titles(List<Hit> hits) {
+            List<Hit> previous = titles;
+            titles = List.copyOf(hits);
+            if (!previous.isEmpty()) {
+                // Frühere Titeltreffer, die die Suche selbst nicht fand, gehen mit ihnen.
+                rows.removeIf(row -> previous.contains(row) && indexIn(titles, row) < 0);
+            }
+            pinTitles();
+            fireTableDataChanged();
+        }
+
+        List<Hit> titles() {
+            return titles;
+        }
+
+        /** Die ersten {@code count} Zeilen, um später ihre Grenze mit {@link #endOf(List)} wiederzufinden. */
+        List<Hit> head(int count) {
+            return List.copyOf(rows.subList(0, Math.max(0, Math.min(count, rows.size()))));
+        }
+
+        /**
+         * Wo die mit {@link #head(int)} gemerkten Zeilen jetzt enden: hinter der letzten von ihnen, die Titeltreffer
+         * vorn eingeschlossen. Ohne gemerkte Zeilen 0.
+         */
+        int endOf(List<Hit> head) {
+            int end = 0;
+            for (Hit hit : head) {
+                end = Math.max(end, indexOf(hit) + 1);
+            }
+            return end;
+        }
+
+        /** Ob die Zeile {@code row} ein Titeltreffer ist. */
+        boolean isTitle(int row) {
+            return row >= 0 && row < rows.size() && indexIn(titles, rows.get(row)) >= 0;
+        }
+
+        /** Stellt die Titeltreffer in ihrer Reihenfolge an den Anfang; sonst bleibt die Reihenfolge, wie sie ist. */
+        private void pinTitles() {
+            if (titles.isEmpty()) {
+                return;
+            }
+            List<Hit> next = new ArrayList<>(rows.size() + titles.size());
+            for (Hit title : titles) {
+                int at = indexIn(rows, title);
+                next.add(at >= 0 ? rows.get(at) : title);
+            }
+            for (Hit row : rows) {
+                if (indexIn(titles, row) < 0) {
+                    next.add(row);
+                }
+            }
+            rows = next;
         }
 
         /**
@@ -4347,7 +4524,13 @@ public final class SearchView implements View {
             if (from < rows.size()) {
                 int last = rows.size() - 1;
                 rows = new ArrayList<>(rows.subList(0, Math.max(0, from)));
-                fireTableRowsDeleted(Math.max(0, from), last);
+                int kept = rows.size();
+                pinTitles();
+                if (rows.size() == kept) {
+                    fireTableRowsDeleted(Math.max(0, from), last);
+                } else {
+                    fireTableDataChanged();
+                }
             }
         }
 
@@ -4376,6 +4559,7 @@ public final class SearchView implements View {
             }
             if (!next.equals(rows)) {
                 rows = next;
+                pinTitles();
                 fireTableDataChanged();
             }
         }
@@ -4418,14 +4602,24 @@ public final class SearchView implements View {
         }
 
         @Override
+        public Class<?> getColumnClass(int column) {
+            return switch (column) {
+                case MODIFIED -> Instant.class;
+                case RELEVANCE -> Integer.class;
+                default -> String.class;
+            };
+        }
+
+        @Override
         public Object getValueAt(int row, int column) {
             Hit hit = rows.get(row);
             return switch (column) {
-                case 0 -> hit.title();
-                case 1 -> hit.sourceId();
-                case 2 -> hit.spaceKey();
-                case 3 -> hit.excerpt();
-                default -> Texts.time(hit.modifiedAt());
+                case TITLE -> hit.title();
+                case SOURCE -> hit.sourceId();
+                case SPACE -> hit.spaceKey();
+                case EXCERPT -> hit.excerpt();
+                case MODIFIED -> hit.modifiedAt();
+                default -> row + 1;
             };
         }
     }

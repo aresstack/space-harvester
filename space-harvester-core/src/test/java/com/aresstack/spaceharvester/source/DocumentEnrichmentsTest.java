@@ -19,6 +19,7 @@ import com.aresstack.spaceharvester.application.enrichment.DocumentEnrichments;
 import com.aresstack.spaceharvester.application.enrichment.Enrichment;
 import com.aresstack.spaceharvester.application.enrichment.EnrichmentOutput;
 import com.aresstack.spaceharvester.application.enrichment.EnrichmentProcessor;
+import com.aresstack.spaceharvester.application.enrichment.EnrichmentStore;
 import com.aresstack.spaceharvester.application.enrichment.Enrichments;
 import com.aresstack.spaceharvester.application.enrichment.EnrichmentsAfterSync;
 import com.aresstack.spaceharvester.application.enrichment.InMemoryEnrichmentStore;
@@ -107,6 +108,11 @@ class DocumentEnrichmentsTest {
     }
 
     private DocumentEnrichments documents(boolean enabled, Jobs jobs, List<EnrichmentProcessor> processors) {
+        return documents(enabled, jobs, processors, results);
+    }
+
+    private DocumentEnrichments documents(boolean enabled, Jobs jobs, List<EnrichmentProcessor> processors,
+                                          EnrichmentStore results) {
         Enrichments enrichments = new Enrichments(snapshot -> Optional.empty(), processors, results,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         DocumentEnrichments documents = new DocumentEnrichments(enrichments, jobs, () -> enabled);
@@ -738,6 +744,47 @@ class DocumentEnrichmentsTest {
         assertThat(reads.sections).as("aktuell, am Manifest erkannt").hasValue(0);
         documents.catchUp("wiki", "DEV", List.of("102"), null);
         assertThat(recording.inputs).as("andere Seiten haben keine Anhänge").hasSize(2);
+    }
+
+    /**
+     * Was nach jeder Ernte für jeden Anhang läuft, wenn nichts zu tun ist: Entschieden wird an den Ständen. Kein
+     * Ergebnis wird samt Payload gelesen, weder die des Anhangs noch die der übrigen Anhänge der Seite.
+     */
+    @Test
+    void attachmentsWithCurrentResultsAreRecognizedFromTheirStatesWithoutReadingAResult() {
+        Asset first = stored("a1", "teile.zip", Map.of("eins.txt", "Erster Teil.", "zwei.txt", "Zweiter Teil."));
+        Asset second = stored("a2", "mehr.zip", Map.of("drei.txt", "Dritter Teil."));
+        inventory.add(first);
+        inventory.add(second);
+        documents(true).catchUp("wiki", "DEV", List.of("101"), null);
+        assertThat(recording.inputs).hasSize(3);
+        assertThat(results.findDocuments(PAGE)).hasSize(6);
+        List<String> calls = new ArrayList<>();
+        DocumentEnrichments documents = documents(true, null, List.of(new OutlineProcessor(), recording, pageOnly),
+                observed(results, calls));
+
+        documents.catchUp("wiki", "DEV", List.of("101"), null);
+        documents.indexed(list(), first, extractions);
+        documents.retained(PAGE, Set.of("a1", "a2"));
+
+        assertThat(recording.inputs).as("nichts neu gerechnet").hasSize(3);
+        assertThat(results.findDocuments(PAGE)).as("nichts entfernt").hasSize(6);
+        assertThat(calls).contains("findStatesWithin", "findDocumentStates");
+        assertThat(calls).as("nur Stände gelesen").allSatisfy(call -> assertThat(call)
+                .isIn("findStatesWithin", "findDocumentStates", "findStates", "findState", "flush"));
+    }
+
+    /** Die Ablage hinter einem Beobachter, der jede Methode nennt, die an ihr gerufen wird. */
+    private static EnrichmentStore observed(EnrichmentStore store, List<String> calls) {
+        return (EnrichmentStore) java.lang.reflect.Proxy.newProxyInstance(EnrichmentStore.class.getClassLoader(),
+                new Class<?>[] {EnrichmentStore.class}, (proxy, method, arguments) -> {
+                    calls.add(method.getName());
+                    try {
+                        return method.invoke(store, arguments);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
     }
 
     @Test

@@ -365,8 +365,10 @@ public final class MainWindow implements AppContext.Navigator {
         context.setNavigator(this);
         // Server des Command Deck aus KeePass, über dieselbe Kopplung wie die Wissensquellen; BetaView zusätzlich
         // über den Netzweg der App (Proxy, Zertifikate).
+        com.aresstack.spaceharvester.deck.access.ServerAccounts deckAccounts =
+                new com.aresstack.spaceharvester.app.ui.deck.KeePassServerAccounts(context::keePass);
         commandDeck = new com.aresstack.spaceharvester.app.ui.deck.CommandDeck(
-                new com.aresstack.spaceharvester.app.ui.deck.KeePassServerAccounts(context::keePass),
+                deckAccounts,
                 com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewAccess.of(context),
                 new com.aresstack.spaceharvester.app.ui.deck.AppTerminalTunnel(context));
         commandDeck.folderIndexAction(new LocalFolderIndexAction(context));
@@ -383,6 +385,22 @@ public final class MainWindow implements AppContext.Navigator {
                         java.time.Duration.ofSeconds(30), eakteLog::info,
                         // Abgerissene Dokumente so oft ab dem letzten Byte fortsetzen wie jobs.retry.max-attempts.
                         () -> context.settings() == null ? 0 : context.settings().jobLimits().retry().maxAttempts()));
+        // SQL Lab (ADR 0051): Proxy und TLS-Vertrauen der App. Die Anmeldeverfahren stehen in dieser Liste, das erste
+        // ist die Vorgabe; ihre Zeilen im Formular „Neue Verbindung“ in sqlLabLoginFields. Der API-Schlüssel kommt
+        // bei jedem Verbinden frisch aus KeePass (docs/SUPERSET_LOGIN.md).
+        commandDeck.sqlLab(new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.SqlLabWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.SQLLAB),
+                java.util.List.of(com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin.none(),
+                        new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin(
+                                com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN,
+                                com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN_LABEL,
+                                new com.aresstack.spaceharvester.deck.sqllab.superset.auth.BearerTokenAuthentication(
+                                        com.aresstack.spaceharvester.app.ui.deck.KeePassApiKeys.of(deckAccounts))))));
+        commandDeck.sqlLabLoginFields(java.util.List.of(
+                new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts)));
         // ADR 0035: Dokumentanalyse der E-Akte aus dem laufenden Core, nach jedem (Neu-)Start neu angeschlossen.
         Runnable documentAnalyses = () -> {
             AppRuntime running = context.runtime();
@@ -2445,6 +2463,16 @@ public final class MainWindow implements AppContext.Navigator {
         if (current == AppContext.Section.SEARCH) {
             return;
         }
+        openContainer(sourceId, spaceKey, pageId, title);
+    }
+
+    @Override
+    public boolean treeFiltersSearch() {
+        return current == AppContext.Section.SEARCH;
+    }
+
+    @Override
+    public void openContainer(String sourceId, String spaceKey, String pageId, String title) {
         showSection(AppContext.Section.CONTENT);
         content.openContainer(sourceId, spaceKey, pageId, title);
     }
