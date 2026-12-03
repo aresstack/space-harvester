@@ -109,13 +109,23 @@ class ChatMessageMenuTest {
             assertThat(panel.messageRows()).hasSize(1);
         });
         assertThat(rows).containsExactly(4, 4, 3, 2);
-        assertThat(menus).allSatisfy(texts -> assertThat(texts)
-                .containsExactly(ChatPanel.CONTINUE_HERE, "—", ChatPanel.DELETE_MESSAGE));
+        assertThat(menus.get(0)).containsExactly(ChatPanel.EDIT_MESSAGE, ChatPanel.CONTINUE_HERE, "—",
+                ChatPanel.DELETE_MESSAGE);
+        assertThat(menus.get(1)).containsExactly(ChatPanel.RETRY, ChatPanel.CONTINUE_HERE, "—",
+                ChatPanel.DELETE_MESSAGE);
         assertThat(asked).containsOnly(ChatPanel.DELETE_MESSAGE_QUESTION).hasSize(3);
         assertThat(store.load(folder, chat.id()).messages()).extracting(ChatRecord.Message::text)
                 .containsExactly("Zweite Frage", "Gute Antwort");
         assertThat(opened[1]).isNotEqualTo(opened[0]);
         ChatRecord continued = store.load(folder, opened[1]);
         assertThat(continued.messages()).extracting(ChatRecord.Message::text).containsExactly("Zweite Frage");
+    }
+
+    /** Beim Bearbeiten und erneut Senden stehen die Zeilen „(Anhang: …)“ und „(Verweis: …)“ nicht im Feld. */
+    @Test
+    void editableTextLeavesOutTheMarks() {
+        assertThat(ChatPanel.unmarked("Frage\nzweite Zeile\n\n(Anhang: bericht.pdf)\n(Verweis: Seite)"))
+                .isEqualTo("Frage\nzweite Zeile");
+        assertThat(ChatPanel.unmarked("Nur Text")).isEqualTo("Nur Text");
     }
 }

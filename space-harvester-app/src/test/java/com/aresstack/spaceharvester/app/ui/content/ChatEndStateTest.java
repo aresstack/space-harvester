@@ -10,7 +10,9 @@ import com.aresstack.spaceharvester.app.ui.AppContext;
 import com.aresstack.spaceharvester.app.ui.markdown.AssistantMarkdownMessage;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.aresstack.spaceharvester.app.chat.ChatRecord;
 import java.awt.Component;
+import java.awt.Container;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -23,6 +25,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import javax.swing.JButton;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.AfterEach;
@@ -255,6 +261,100 @@ class ChatEndStateTest {
         } finally {
             release.countDown();
         }
+    }
+
+    /**
+     * „Erneut versuchen“ (Angelo 02.12.2026, wie in ChatGPT) an einer Fehlermeldung: Dieselbe Frage geht noch einmal
+     * hinaus, die neue Antwort ersetzt die Fehlermeldung an derselben Stelle; die Frage steht nur einmal da und der
+     * Entwurf im Eingabefeld bleibt.
+     */
+    @Test
+    void retryReplacesAFailedAnswerInPlace() throws Exception {
+        ChatPanel panel = start((exchange, call) -> {
+            if (call == 0) {
+                byte[] body = "{\"error\":{\"message\":\"nicht erreichbar\"}}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(502, body.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(body);
+                }
+            } else {
+                sse(exchange, content("Zweiter Anlauf."));
+            }
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "502");
+        SwingUtilities.invokeAndWait(() -> {
+            ((JTextComponent) panel.editor()).setText("Entwurf");
+            List<Component> rows = panel.messageRows();
+            menuItem(panel.messageMenu(rows.get(rows.size() - 1)), ChatPanel.RETRY).doClick();
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Zweiter Anlauf.");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(panel.chat().messages()).extracting(ChatRecord.Message::text)
+                    .containsExactly("Was frisst die Giraffe?", "Zweiter Anlauf.");
+            assertThat(panel.messageRows()).hasSize(2);
+            assertThat(((JTextComponent) panel.editor()).getText()).isEqualTo("Entwurf");
+        });
+    }
+
+    /**
+     * „Bearbeiten“ an einer früheren Frage (Angelo 02.12.2026): Der geänderte Text geht neu hinaus; die Frage und alles
+     * danach fallen weg, die neue Antwort steht an ihrer Stelle.
+     */
+    @Test
+    void editingAnEarlierQuestionDiscardsEverythingFromThere() throws Exception {
+        ChatPanel panel = start((exchange, call) -> sse(exchange, content("Antwort " + call + ".")));
+        awaitEnd(panel);
+        SwingUtilities.invokeAndWait(() -> {
+            ((JTextComponent) panel.editor()).setText("Und der Elefant?");
+            panel.send();
+        });
+        awaitEnd(panel);
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(panel.chat().messages()).hasSize(4);
+            JPopupMenu menu = panel.messageMenu(panel.messageRows().get(0));
+            assertThat(menu.getComponent(0)).extracting(item -> ((JMenuItem) item).getText())
+                    .isEqualTo(ChatPanel.EDIT_MESSAGE);
+            menuItem(menu, ChatPanel.EDIT_MESSAGE).doClick();
+            JTextArea field = find(panel, JTextArea.class, "transcript.editMessage");
+            assertThat(field.getText()).isEqualTo("Was frisst die Giraffe?");
+            field.setText("Was frisst das Zebra?");
+            find(panel, JButton.class, "transcript.editSend").doClick();
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Antwort 2.");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(panel.chat().messages()).extracting(ChatRecord.Message::text)
+                    .containsExactly("Was frisst das Zebra?", "Antwort 2.");
+            assertThat(panel.messageRows()).hasSize(2);
+        });
+    }
+
+    private static JMenuItem menuItem(JPopupMenu menu, String text) {
+        for (Component item : menu.getComponents()) {
+            if (item instanceof JMenuItem entry && text.equals(entry.getText())) {
+                assertThat(entry.isEnabled()).as(text).isTrue();
+                return entry;
+            }
+        }
+        throw new AssertionError(text);
+    }
+
+    private static <T extends Component> T find(Container root, Class<T> type, String name) {
+        for (Component child : root.getComponents()) {
+            if (type.isInstance(child) && name.equals(child.getName())) {
+                return type.cast(child);
+            }
+            if (child instanceof Container inner) {
+                try {
+                    return find(inner, type, name);
+                } catch (AssertionError notHere) {
+                    // weiter suchen
+                }
+            }
+        }
+        throw new AssertionError(name);
     }
 
     private void assertEndsVisibly(Behavior behavior, String expected) throws Exception {
