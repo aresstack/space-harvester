@@ -140,6 +140,21 @@ public final class AppContext {
         }
 
         /**
+         * Ob die Auswahl im Explorer gerade nur der Filter der Suche ist (die Suche ist zu sehen); dann öffnet erst der
+         * Doppelklick eine Seite (Angelo, 03.12.2026). Ohne eigene Umsetzung nie.
+         */
+        default boolean treeFiltersSearch() {
+            return false;
+        }
+
+        /**
+         * Doppelklick auf einen Knoten ohne eigenen Inhalt in der Suche: zeigt ihn in der Leseansicht wie
+         * {@link #openContainerFromTree} außerhalb der Suche; ohne eigene Umsetzung nichts.
+         */
+        default void openContainer(String sourceId, String spaceKey, String pageId, String title) {
+        }
+
+        /**
          * Klick auf einen Knoten ohne eigenen Inhalt im Explorer (ein Ordner, {@link
          * com.aresstack.spaceharvester.application.sources.HarvestSource.PageNode.Kind#hasOwnContent()}): Die Mitte
          * zeigt ihn statt der vorher geöffneten Seite, außer in der Suche; ohne eigene Umsetzung nichts.
