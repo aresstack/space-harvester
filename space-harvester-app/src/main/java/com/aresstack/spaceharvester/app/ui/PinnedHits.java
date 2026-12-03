@@ -20,8 +20,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * Abgesetzter Bereich über den Suchtreffern (Angelo, 23.11.2026): oben eine kleine Überschrift („Seite zur Adresse“
- * bzw. „Titeltreffer“), darunter je Seite eine Zeile mit Titel und Ort. Ein Klick wählt die Zeile gelb und zeigt die
+ * Abgesetzter Bereich über den Suchtreffern (Angelo, 23.11.2026): oben eine kleine Überschrift („Seite zur Adresse“,
+ * „Vorgang zum Schlüssel“, „Seite zur Nummer“), darunter je Seite eine Zeile mit Titel und Ort. Ein Klick wählt die Zeile gelb und zeigt die
  * Seite im Baum, ein Doppelklick öffnet sie, wie bei den Treffern darunter. Ohne Seiten ausgeblendet. Nur auf dem EDT.
  *
  * <p>Rechts in jeder Zeile der Favoritenstern der Trefferliste (Angelo, 30.11.2026): Symbol, Klick und Rechtsklick
@@ -31,6 +31,7 @@ import java.util.function.Function;
 final class PinnedHits extends JPanel {
 
     static final String ADDRESS = "Seite zur Adresse";
+    /** Titeltreffer stehen seit 03.12.2026 fett vorn in der Trefferliste, nicht mehr hier (Angelo). */
     static final String TITLES = "Titeltreffer";
     static final String TICKET = "Vorgang zum Schlüssel";
     static final String PAGE_ID = "Seite zur Nummer";
