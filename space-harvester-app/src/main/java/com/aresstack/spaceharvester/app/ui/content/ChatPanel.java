@@ -4014,6 +4014,11 @@ public final class ChatPanel extends JPanel {
             // Schon geschriebener Text bleibt stehen, der Fehler darunter (bricht der Strom mitten ab).
             show(text.isEmpty() ? message : text + "\n\n" + message);
             bubble.markFailed(Comic.RED);
+            if (!detached) {
+                // Wie bei einer fertigen Antwort: Ist der Nutzer unten, rollt der Chat bis unter den Fehlertext mit,
+                // statt nur die rote Fußzeile „Fehler“ zu zeigen (Angelo 03.12.2026).
+                scrollDown();
+            }
             // Eine gescheiterte Antwort wird nicht gespeichert (wie im EAC); die Frage bleibt im Chat.
             boolean shown = !detached;
             finish(null, message.lines().findFirst().orElse(" "));
