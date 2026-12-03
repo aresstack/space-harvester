@@ -15,6 +15,8 @@ class GermanLexiconTest {
     void negationsAndNegatingDeterminers() {
         assertTrue(GermanLexicon.isNegation("Nicht"));
         assertTrue(GermanLexicon.isNegation("niemals"));
+        assertTrue(GermanLexicon.isNegation("Keineswegs"));
+        assertTrue(GermanLexicon.isNegation("keinesfalls"));
         assertFalse(GermanLexicon.isNegation("kein"));
         assertTrue(GermanLexicon.isNegatingDeterminer("keinem"));
         assertFalse(GermanLexicon.isNegatingDeterminer(null));

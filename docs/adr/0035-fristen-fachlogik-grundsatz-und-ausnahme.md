@@ -117,6 +117,73 @@ Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus
   dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).
 - **Prüfsatz.** `IdentifierExtractorTest` enthält erfundene Erlasse in Briefform, je Befund des Reviews einen Fall.
 
+**Nachtrag 03.12.2026, Regex-Stufe in Version 3: Kontowort als Kontogrenze** (Urteil des Architekten vom 03.12.2026
+zu einem Befund der Durchsicht von PR 1993). Zwei Konten, die nur hinter einem Kontowort im Fließtext stehen
+(„Für das Vorschusskonto 0755 1234 …“, nächster Absatz „Für das Vorschusskonto 0755 1235 …“), sind zwei
+Sachverhalte. Blieben sie einer, hingen Buch, Entstehungsjahr und Abschluss der Ausnahmeprüfung an einer gemeinsamen
+Kennung. Die abgeleitete Lesung ist dabei nur ein Beleg für ein weiteres Konto, nie ein Anfang:
+- **Nur die Fließtext-Regel.** Die achtstellige Nummer hinter einem Kontowort zählt als Objektkonto und trennt wie
+  ein beschriftetes Kennzeichen im Fließtext: andere Nummer desselben Kennzeichens, neuer Absatz, Grenze am
+  Absatzanfang. Beschriftete und abgeleitete Nummern zählen dabei gegeneinander, in beide Richtungen. Die Zeilenregel
+  der wiederholten Beschriftung gilt für ein Kontowort nie, und es zählt dort auch nicht als frühere Beschriftung.
+- **Nie ein Anfang.** Ein Kontowort beginnt nie den ersten Sachverhalt und beendet nie den Kopf. Erst die zweite,
+  andere Nummer trennt; der erste Sachverhalt beginnt, wo er sonst beginnt, ohne Anrede und ohne offenen Sachverhalt
+  rückwirkend am Absatz der ersten Nummer.
+- **Nur das eigene Kennzeichen.** Eine abgeleitete Nummer hält nur Grenzen ihres eigenen Kennzeichens auf (zwei
+  Kontonummern im selben Absatz). An den Grenzen der anderen Kennzeichen ändert sie nichts: Steht im neuen Absatz
+  erst ein Kontowort und dann eine andere Bewirtschafternummer, trennt diese wie ohne das Kontowort, und das Konto
+  vom Absatzanfang gehört zum neuen Sachverhalt.
+- **Kein Trennen** bei gleicher Nummer, bei einer Aufzählung in einem Satz, bei zwei Nummern im selben Absatz (sie
+  bleiben ein Widerspruch), bei einer verneinten Nennung und bei einer Nummer, die vorher irgendwo im Dokument hinter
+  einer Beschriftung stand. Die ist ein Rückverweis; steht sie in einem Sachverhalt mit anderem Konto, bleibt der
+  Widerspruch sichtbar und hält in der Liste „Was fehlt“ den Abschluss offen.
+- **Verneinte Nennung: vorangestellt trennt nicht, nachgestellt trennt** (Urteil des Architekten vom 03.12.2026 zu
+  einem Befund der Durchsicht von PR 2008). Steht die Verneinung in ihrem Teilsatz vor der Nennung („Dies gilt nicht
+  für das Vorschusskonto 0755 1235“), ist das Konto nur ausgenommen und beginnt keinen Sachverhalt. Steht sie
+  dahinter („Für das Vorschusskonto 0755 1235 gilt dies nicht“, „Für das Vorschusskonto 0755 1235 dürfen die Beträge
+  nicht über das Ende des Haushaltsjahres hinaus bestehen“), nennt der Satz ein anderes Konto und sagt etwas über
+  dieses Konto aus; es beginnt einen Sachverhalt. Grund: Eine zu viel gezogene Grenze sieht der Benutzer (eigener
+  Sachverhalt, erscheint im Prüfpfad), eine fehlende schreibt die folgenden Angaben still dem falschen Konto zu. Im
+  Zweifel wird deshalb getrennt, solange das Kontowort nie stärker wirkt als die Beschriftung.
+- **Nie stärker als die Beschriftung.** Eine abgeleitete Lesung trennt nie stärker als die beschriftete desselben
+  Kennzeichens. Buchungsstellen sind keine Grenze, also trennt auch die zehnstellige Nummer hinter einem Kontowort
+  nicht. Ob Buchungsstellen Grenzen sein sollen, wäre eine eigene Frage für beide Formen.
+- Die Felder bleiben abgeleitet mit ihrer Bemerkung. Extraktion und `IdentifierExtractor.parts` nutzen dieselben
+  Grenzen, weil beide `DecreeLayout` lesen.
+
+**Nachtrag 03.12.2026, Genehmigung in der Ich-Form** (Regex-Stufe Version 4, Validierung Version 3). Ein Erlass
+genehmigt meist in der Ich-Form. `ApprovalWording.namesGrant` liest deshalb neben den Genehmigungswörtern auch
+„genehmige ich“, „ich bewillige“, „gewähre ich“, „erteile ich“, „stimme ich … zu“, „willige ich … ein“, im Nebensatz
+„zustimme“ und „einwillige“, dazu „bin ich … einverstanden“ und „erkläre ich mich … einverstanden“, jeweils auch in
+der Wir-Form, sowie „keine Bedenken“, „keine Einwände“ und „keine Einwendungen“. Beide Stufen nutzen dieselbe Stelle:
+Die Regex-Stufe setzt damit `GRANTED`, die Validierung bestätigt damit eine „genehmigt“-Angabe der KI.
+- **Keine Entscheidung** ist die Grundform hinter einem Hilfsverb der Möglichkeit, Annahme, Zukunft oder Absicht
+  („kann ich nicht zustimmen“, „können wir genehmigen“, „würden wir genehmigen“, „werden wir genehmigen“), der
+  Nebensatz einer Bedingung oder Frage, auch mit Wörtern vor dem Subjekt („sofern ich zustimme“, „sofern auch ich
+  zustimme“, „ob ich zustimme“, „sofern keine Bedenken bestehen“), und die Erklärung, um die der Satz den Empfänger
+  erst bittet („Bitte bestätigen Sie, dass keine Bedenken bestehen“). Erklärt der Aussteller es selbst („Ich teile
+  mit, dass keine Bedenken bestehen“), bleibt es eine Zustimmung.
+- **Unverändert:** Die Verneinung prüft der Aufrufer („stimme ich nicht zu“ ist keine Genehmigung). Steht im selben
+  Satz ein Antragswort („Ihrem Antrag … stimme ich zu“), bleibt die Regex-Stufe wie beim Genehmigungswort bei „bitte
+  prüfen“.
+- **„Keine Bedenken“ verneint nichts.** Das Verneinungswort gehört dort zur Zustimmung. `Negations` liest es deshalb
+  wie „nicht nur“ nicht als Verneinung; vorher stand an einer solchen Verlängerung die Bemerkung „verneint“. Was eine
+  Verneinung ist, entscheidet jetzt an einer Stelle `Negations`, auch für `IdentifierExtractor.negated`.
+
+**Nachtrag 03.12.2026, verneinte Abweichung** (Regex-Stufe Version 4, Validierung Version 3; Befund der
+automatischen Durchsicht an der Validierung in Version 2). Ein Satz setzt die abweichende Frist nur selbst, wenn er
+wirklich abweicht.
+- **Verneint ist die Abweichung**, wenn eine Verneinung das Abweichungswort in seinem Teilsatz trifft: „Nicht
+  abweichend von Nr. 6, sondern nach der allgemeinen Regel sind die Beträge bis zum … auszugleichen“, „Abweichend von
+  Nr. 6 wird nicht verfahren; die Beträge sind bis zum … auszugleichen“. Die Ausnahme bleibt dann ohne Qualifier mit
+  der Bemerkung „Abweichung verneint, bitte prüfen“, und die Validierung bestätigt dazu keine „genehmigt“-Angabe der
+  KI.
+- **Weiter gilt die Gegenüberstellung zweier Fristen:** Steht die Verneinung hinter dem Abweichungswort und verneint
+  sie nur die bisherige Frist („abweichend von Nr. 6 nicht innerhalb …, sondern spätestens bis zum …“), setzt das
+  Dokument die Frist hinter „sondern“ selbst. Ebenso, wenn die Abweichung erst hinter „sondern“ steht.
+- **Wortliste:** „keineswegs“ und „keinesfalls“ sind Verneinungen (`GermanLexicon`, damit auch für die Satzmerkmale
+  des Parsers).
+
 **Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
 bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
 `IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:
@@ -340,3 +407,23 @@ Oberfläche des Prüfpfads ist Paket 4d.
   „nichts gefunden“.
 - **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
   Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.
+
+## Nachtrag 03.12.2026: dauerhafte Ablage der Fristprüfung (Paket 4c)
+
+- **Ort**: `StoredDeadlineReviews` in der vorhandenen Anreicherungsablage (`EnrichmentStore`), kein PostgreSQL.
+  Schlüssel `fristpruefung:<Ablage>` und Kennung des Dokuments; die Einträge berühren keine Seite einer Wissensquelle.
+- **Inhalt**: `deadline-inputs` (Benutzerangaben und Abschlüsse, ohne ETag) und `deadline-analysis` (fertiges
+  Analyseergebnis, Revision = ETag; eine neue Fassung ersetzt die alte).
+- **Prüfergebnis**: wird nicht zurückgelesen, sondern aus Analyse, Angaben und Abschluss neu berechnet. Es ist
+  deterministisch, und Prüfergebnisse erzeugt nur der Evaluator (ArchUnit). Damit gilt nach dem Neustart dasselbe
+  Ergebnis wie vorher.
+- **Verfall**: Ein anderes ETag ist ein anderes Dokument (Angaben „zu bestätigen“, Abschluss veraltet). Katalogversion
+  und Wissensstand machen einen Abschluss veraltet. Eine Stufe in anderer Version als die gespeicherte macht das
+  Ergebnis veraltet: Hinweis `OUTDATED` und Eintrag „Bitte analysiere das Dokument neu“, nie still weitergeführt.
+- **KI-Freigabe** (ADR 0028): Ein gespeichertes Ergebnis mit Angaben der KI wird nur gezeigt, solange das Dokument
+  freigegeben ist. Ein Entzug (`DeadlineAnalysisService.withdraw`) löscht auch die gespeicherten Ergebnisse der Ablage;
+  Angaben und Abschlüsse des Benutzers bleiben.
+- **Format**: JSON-Baum mit Schema-Angabe (`deadline-inputs/v1`, `deadline-analysis/v1`), nie gebundene Records.
+  Unbekannte Felder werden überlesen, eine unlesbare Angabe fällt allein weg, ein unlesbarer Eintrag gilt als nicht
+  vorhanden (#1737). Inhalte der Dokumente kommen nie ins Log, nur Ablage und Ausnahmeklasse.
+- **Nicht enthalten**: Steckbriefe (Paket 4b2).

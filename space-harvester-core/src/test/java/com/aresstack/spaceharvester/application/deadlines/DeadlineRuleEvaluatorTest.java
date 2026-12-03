@@ -228,19 +228,19 @@ class DeadlineRuleEvaluatorTest {
     @Test
     void anotherIssuerLeavesTheCompetenceOpen() {
         Result result = evaluateIssued(granted(BOOK_ADVANCE, "Die Frist wird bis zum 30.06.2032 verlängert."),
-                "Bewirtschafter 0314");
+                "Bewirtschafter 0991");
         assertThat(result.assessment()).get().isInstanceOfSatisfying(StandardProvisional.class,
                 p -> assertThat(p.candidates()).singleElement().satisfies(c -> {
                     assertThat(c.legalEffect()).isEqualTo(Proof.OPEN);
                     assertThat(c.evidence()).anyMatch(e -> e.startsWith("Genehmigungsbefugnis ungeklärt")
-                            && e.contains("Bewirtschafter 0314"));
+                            && e.contains("Bewirtschafter 0991"));
                 }));
     }
 
     @Test
     void aReportedBmfApprovalMustBeProven() {
         Result result = evaluateIssued(granted(BOOK_CUSTODY,
-                "Mit Genehmigung des BMF wird die Frist bis zum 30.06.2032 verlängert."), "Bewirtschafter 0314");
+                "Mit Genehmigung des BMF wird die Frist bis zum 30.06.2032 verlängert."), "Bewirtschafter 0991");
         assertThat(result.assessment()).get().isInstanceOfSatisfying(StandardProvisional.class,
                 p -> assertThat(p.candidates()).singleElement().satisfies(c -> {
                     assertThat(c.legalEffect()).isEqualTo(Proof.OPEN);

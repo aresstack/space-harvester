@@ -54,6 +54,8 @@ final class Negations {
     /** „nicht nur“, „nicht allein“: keine Verneinung der Sache. */
     private static final Pattern NOT_ONLY = Pattern.compile(
             "(?i)\\G\\s+(?:nur|allein|alleine|ausschließlich|lediglich|bloß)\\b");
+    /** „keine Bedenken“, „keine Einwände“: eine Zustimmung, keine Verneinung der Sache. */
+    private static final Pattern NO_OBJECTION = Pattern.compile("(?i)\\G" + ApprovalWording.OBJECTION_AFTER_NO);
     private static final Pattern CONTRAST = Pattern.compile("(?i)\\bsondern\\b");
 
     private Negations() {
@@ -65,11 +67,25 @@ final class Negations {
      * durchlaufende Gelder“).
      */
     static Reach at(String sentence, int start) {
+        return reach(sentence, start, sentence.length());
+    }
+
+    /**
+     * Ob eine Verneinung die Stelle {@code start} von vorn trifft: Sie steht in deren Teilsatz vor ihr („nicht für
+     * das Vorschusskonto …“). Eine Verneinung dahinter kann etwas anderem gelten („Für das Vorschusskonto … dürfen
+     * die Beträge nicht über … hinaus bestehen“).
+     */
+    static boolean before(String sentence, int start) {
+        return reach(sentence, start, start) == Reach.SAME_CLAUSE;
+    }
+
+    /** Wie {@link #at}; gelesen werden nur die Verneinungen, die vor {@code limit} beginnen. */
+    private static Reach reach(String sentence, int start, int limit) {
         List<int[]> clauses = clauses(sentence);
         int own = clauseOf(clauses, start);
         boolean elsewhere = false;
         Matcher word = WORD.matcher(sentence);
-        while (word.find()) {
+        while (word.find() && word.start() < limit) {
             if (!negates(sentence, word)) {
                 continue;
             }
@@ -80,6 +96,17 @@ final class Negations {
             elsewhere = true;
         }
         return elsewhere ? Reach.ELSEWHERE : Reach.NONE;
+    }
+
+    /** Ob irgendwo im Text eine Verneinung steht; „nicht nur“ und „keine Bedenken“ sind keine. */
+    static boolean any(String text) {
+        Matcher word = WORD.matcher(text);
+        while (word.find()) {
+            if (negates(text, word)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -100,7 +127,8 @@ final class Negations {
         if (!GermanLexicon.isNegation(word.group()) && !GermanLexicon.isNegatingDeterminer(word.group())) {
             return false;
         }
-        return !NOT_ONLY.matcher(sentence).region(word.end(), sentence.length()).find();
+        return !NOT_ONLY.matcher(sentence).region(word.end(), sentence.length()).find()
+                && !NO_OBJECTION.matcher(sentence).region(word.end(), sentence.length()).find();
     }
 
     private static List<int[]> clauses(String sentence) {

@@ -148,6 +148,11 @@ final class OpenAiRequestWriter {
     }
 
     private String roleOf(ChatMessage message) {
+        return roleOf(message, developerRolePolicy);
+    }
+
+    /** Die Rolle einer Nachricht im OpenAI-Format; DEVELOPER nach {@code policy}. Auch für die Responses-Schnittstelle. */
+    static String roleOf(ChatMessage message, DeveloperRolePolicy developerRolePolicy) {
         switch (message.role()) {
             case SYSTEM:
                 return "system";
