@@ -708,6 +708,11 @@ public final class Workspace {
         return harvester.documentAnalyses();
     }
 
+    /** Der annotierte Export aus der Dokumentanalyse (Kopie des PDF mit Kommentaren und Analyseseite), als Auftrag. */
+    public com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports() {
+        return harvester.annotatedExports();
+    }
+
     /**
      * Lese-Ansicht einer Seite ({@code …/pages/{pageId}/reading-view}, #176): gerendertes HTML der Quelle mit den
      * Bildern, die sie zeigt; Rechte und Version prüft der Core.

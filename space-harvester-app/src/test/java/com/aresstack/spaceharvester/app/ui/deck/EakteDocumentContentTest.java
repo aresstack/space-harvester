@@ -1,5 +1,6 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
+import com.aresstack.spaceharvester.application.deadlines.AnnotatedExports;
 import com.aresstack.spaceharvester.application.extraction.DocumentContent;
 import com.aresstack.spaceharvester.application.extraction.DocumentRef;
 import com.aresstack.spaceharvester.deck.eakte.EakteEntry;
@@ -16,9 +17,12 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -81,6 +85,48 @@ class EakteDocumentContentTest {
         assertThat(read.bytes()).isEqualTo(com.aresstack.spaceharvester.deck.eakte.http.FakeOutlookMessage.PDF);
         assertThatThrownBy(() -> content.read(new DocumentRef(EakteBrowser.ORIGIN, entry.href() + EakteBrowser.PART
                 + "9", entry.etag()))).isInstanceOf(IOException.class).hasMessageContaining("keine Anlage");
+    }
+
+    /**
+     * Der Export über eine Mappe liest ein spätes Dokument lange nach der Auflistung: Die Kennung trägt das ETag von
+     * unmittelbar vor dem Lesen, damit das Ergebnis der Analyse zu genau dem gelesenen Inhalt gehört.
+     */
+    @Test
+    void aFolderExportIdentifiesADocumentByTheStateItRead() throws Exception {
+        EakteSession session = connect();
+        EakteEntry folder = session.list(session.rootHref().orElseThrow()).get(10, TimeUnit.SECONDS).stream()
+                .filter(e -> e.name().equals("Arbeitsvorrat")).findFirst().orElseThrow();
+        EakteEntry vorgang = session.list(folder.href()).get(10, TimeUnit.SECONDS).stream()
+                .filter(e -> e.name().equals("Vorgang 4711")).findFirst().orElseThrow();
+        List<DocumentRef> delivered = new ArrayList<>();
+        AtomicInteger checkpoints = new AtomicInteger();
+
+        EakteExports.folder(session, vorgang.href()).walk(new AnnotatedExports.Visitor() {
+            @Override
+            public void document(DocumentRef document, String path, DocumentContent.Content content) {
+                delivered.add(document);
+            }
+
+            @Override
+            public void failed(String path, String reason) {
+                throw new AssertionError(path + ": " + reason);
+            }
+
+            @Override
+            public void checkpoint() {
+                // Der erste Halt liegt vor der Auflistung der Mappe, der zweite zwischen Auflistung und Lesen.
+                if (checkpoints.incrementAndGet() == 2) {
+                    fake.messageEtag("\"4711-2\"");
+                }
+            }
+        });
+
+        assertThat(delivered).singleElement().satisfies(document -> {
+            assertThat(document.id()).endsWith(EakteBrowser.PART + "0");
+            assertThat(document.version()).as("nicht das ETag der Auflistung").isEqualTo("\"4711-2\"");
+        });
+        assertThat(EakteDocumentContent.current(session, vorgang.href() + "gibt-es-nicht.pdf", ""))
+                .as("ein verschwundenes Dokument").isEmpty();
     }
 
     @Test

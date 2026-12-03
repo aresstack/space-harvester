@@ -229,6 +229,8 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
         this.sites = sites;
         this.accounts = accounts;
         setBackground(Comic.SURFACE);
+        // Dateien aus dem Baum in den Chat ziehen (Angelo 03.12.2026), Text wie beim Öffnen.
+        DeckChatDrag.install(explorer, this::chatItem);
 
         // Kopfzeile: links die Reiter, rechts Filter und Sortierung der Liste (wie die Seitenansicht).
         pills.setOpaque(false);
@@ -899,6 +901,27 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
             EditorSession session = editors.open(store, entry.location(), entry.name());
             select(session);
         }
+    }
+
+    /** Herkunft der aus diesem Baum gezogenen Anhänge. */
+    static final String CHAT_ORIGIN = "Dateien";
+
+    /**
+     * Eine Datei als virtueller Dateianhang des Chats (Angelo 03.12.2026); Ordner liefern nichts. Gelesen wird wie beim
+     * Öffnen ({@link #openEntry}): Dokumente über die Vorschau als Text, alles andere über die Ablage des Editors.
+     */
+    com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item chatItem(javax.swing.tree.TreePath path) {
+        Object node = path == null ? null : path.getLastPathComponent();
+        if (!(node instanceof javax.swing.tree.DefaultMutableTreeNode treeNode)
+                || !(treeNode.getUserObject() instanceof FileEntry entry) || entry.directory()) {
+            return null;
+        }
+        DocumentStore reader = preview != null
+                && com.aresstack.spaceharvester.app.deck.DocumentPreviewStore.isDocument(entry.name())
+                ? preview : store;
+        String location = entry.location();
+        return new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item(entry.name(), CHAT_ORIGIN, location,
+                () -> reader.load(location).text());
     }
 
     FileNavigationTree navigationTree() {

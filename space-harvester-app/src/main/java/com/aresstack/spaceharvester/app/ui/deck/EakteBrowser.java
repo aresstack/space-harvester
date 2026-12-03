@@ -19,6 +19,7 @@ import com.aresstack.spaceharvester.deck.editor.EditorSessions;
 import com.aresstack.spaceharvester.deck.eakte.EakteEntry;
 import com.aresstack.spaceharvester.deck.eakte.EakteSession;
 import com.aresstack.spaceharvester.deck.eakte.EakteSessions;
+import com.aresstack.spaceharvester.app.chat.VirtualAttachments;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
@@ -75,11 +76,19 @@ final class EakteBrowser extends JPanel {
     private static final String NO_PREVIEW = "keine";
     private static final String EXTRACTION_CARD = "extraktion";
     private static final String VIEWER_CARD = "viewer";
+    private static final String EXPORTS_CARD = "exporte";
     /** Kennung einer Anlage einer E-Mail: {@code href} der E-Mail, dieses Zeichen, die Nummer der Anlage. */
     static final String PART = "#anlage/";
     static final String PREVIEW = "Vorschau";
     static final String TEXT = "Text";
     static final String EXTRACTION = "Extraktion";
+    static final String EXPORTS = "Exporte";
+    static final String ANNOTATE = "Annotiert exportieren: Kopie des PDFs mit Kommentaren, Textmarker und "
+            + "Analyseseite. Bei einer Mappe alle ihre PDFs. Das Ergebnis steht unter ‚Exporte‘.";
+    static final String ANNOTATE_FOLDER = "Alle PDFs annotiert exportieren";
+    static final String ANNOTATE_DOCUMENT = "Annotiert exportieren";
+    static final String ANNOTATE_MAIL = "PDF-Anlagen annotiert exportieren";
+    static final String EXPORT_FOLDER = "E-Akte annotiert";
     /** Herkunft der Dokumentreferenzen der Extraktion. */
     static final String ORIGIN = "eakte";
 
@@ -108,6 +117,8 @@ final class EakteBrowser extends JPanel {
     private String shownHref;
     /** Solange der Baum seine Auswahl nach einem Umbau nur wiederherstellt: nichts neu laden. */
     private boolean restoring;
+    /** Ein Rechtsklick wählt gerade die Zeile unter der Maus: Die Sicht „Exporte“ bleibt dabei stehen. */
+    private boolean popupSelecting;
     /** Das gezeigte Dokument formatiert, mit den Anhang-Viewern der Leseansicht (Jira, Confluence): PDF, Word, … */
     private AttachmentViewerPanel viewer;
     /** Der Editor der Textansicht des gezeigten Dokuments; {@code null} ohne. */
@@ -131,6 +142,14 @@ final class EakteBrowser extends JPanel {
             new com.aresstack.spaceharvester.app.ui.IconButton(Glyph.COLLAPSE_ALL, "Alle Mappen zuklappen");
     private final SegmentedToggle viewToggle = new SegmentedToggle();
     private final ExtractionView extraction = new ExtractionView(DocumentAnalysisProvider.NONE);
+    private final EakteExportsView exports = new EakteExportsView();
+    private final com.aresstack.spaceharvester.app.ui.IconButton annotate =
+            new com.aresstack.spaceharvester.app.ui.IconButton(ComposerIcons.marker(), ANNOTATE);
+    /** Der annotierte Export und die Ablage, aus der er ein einzelnes Dokument liest; {@code null} ohne Dienst. */
+    private com.aresstack.spaceharvester.application.deadlines.AnnotatedExports exportService;
+    private com.aresstack.spaceharvester.application.extraction.DocumentContent exportContent;
+    /** Wohin die Exporte geschrieben werden: ein Ordner im Ausgabeordner der App; Tests setzen einen eigenen. */
+    java.util.function.Supplier<Path> exportRoot = () -> SaveChooser.directory().resolve(EXPORT_FOLDER);
     private Path temp;
     /** Reiter geschlossen: nichts mehr laden, späte Kopien gleich wieder löschen. */
     private boolean disposed;
@@ -158,8 +177,22 @@ final class EakteBrowser extends JPanel {
             }
         });
         tree.addTreeSelectionListener(event -> selectionChanged());
+        tree.onPopup(event -> {
+            popupSelecting = true;
+            try {
+                tree.selectRowAt(event);
+            } finally {
+                popupSelecting = false;
+            }
+            javax.swing.JPopupMenu menu = contextMenu();
+            if (menu.getComponentCount() > 0) {
+                menu.show(tree, event.getX(), event.getY());
+            }
+        });
         bind(tree, "BACK_SPACE", "up", this::up);
         bind(tree, "ENTER", "open", this::openSelected);
+        // Dokumente und Anlagen in den Chat ziehen (Angelo 03.12.2026), Text wie in der Textansicht.
+        DeckChatDrag.install(tree, this::chatItem);
         previewDelay.setRepeats(false);
 
         previewStage.setOpaque(false);
@@ -168,13 +201,21 @@ final class EakteBrowser extends JPanel {
         none.add(Comic.muted("Dokument im Baum wählen, es erscheint hier"));
         previewStage.add(none, NO_PREVIEW);
         previewStage.add(extraction, EXTRACTION_CARD);
-        viewToggle.segment(PREVIEW).segment(TEXT).segment(EXTRACTION);
-        viewToggle.setToolTipText("Sicht auf das gezeigte Dokument: formatiert (Viewer wie bei den "
-                + "Confluence-Anhängen), als Text oder experimentelle Extraktion");
-        viewToggle.getAccessibleContext().setAccessibleName("Vorschau, Text oder Extraktion");
-        viewToggle.setVisible(false);
+        previewStage.add(exports, EXPORTS_CARD);
+        viewToggle.segment(PREVIEW).segment(TEXT).segment(EXTRACTION).segment(EXPORTS);
+        viewToggle.setToolTipText("Sicht rechts: das gezeigte Dokument formatiert (Viewer wie bei den "
+                + "Confluence-Anhängen), als Text oder als experimentelle Extraktion; „Exporte“ zeigt die "
+                + "annotierten PDFs");
+        viewToggle.getAccessibleContext().setAccessibleName("Vorschau, Text, Extraktion oder Exporte");
         viewToggle.onSelect(view -> showView());
         extraction.onSource(this::showSource);
+        exports.onStatus(this::report);
+        exports.onChange(() -> {
+            int running = exports.running();
+            viewToggle.count(EXPORTS, running, Comic.BLUE, running == 1 ? "Exporte: einer läuft"
+                    : "Exporte: " + running + " laufen", "Exporte: die annotierten PDFs, laufende und fertige");
+        });
+        annotate.addActionListener(e -> annotateSelected());
         extraction.onStatus(note -> {
             if (extractionShown()) {
                 report(note);
@@ -189,7 +230,8 @@ final class EakteBrowser extends JPanel {
 
         // Leiste mit der Lupe unter dem Dokument: die Aktionen, mittig die vorhandene Vorschau als Reiter
         // „Vorschau | Text | Extraktion“ und daneben „Analyse starten“ als Symbolknopf (Angelo 24.11.2026).
-        footTools = DeckBars.tools(
+        // Rechtsbündig „Annotiert exportieren“ (Angelo 03.12.2026): Der Knopf geht immer, er analysiert selbst.
+        footTools = DeckBars.toolsWithCorner(annotate,
                 DeckBars.action(Glyph.REFRESH, "Aktualisieren: gewählte Mappe neu lesen", this::reload),
                 DeckBars.action(ComposerIcons.openExternal(), "Öffnen mit dem zugehörigen Programm (Kopie in einem "
                         + "temporären Ordner, der beim Schließen gelöscht wird)", this::openExternally),
@@ -197,6 +239,112 @@ final class EakteBrowser extends JPanel {
                 viewToggle,
                 extraction.actions());
         extraction.actions().setVisible(false);
+    }
+
+    /**
+     * Schließt den annotierten Export an: den Dienst und die Ablage, aus der er ein einzelnes Dokument liest;
+     * {@code null} trennt ihn. Frühere Exporte liest der Dienst im Hintergrund aus ihrem Ordner. Auf dem EDT.
+     */
+    void exports(com.aresstack.spaceharvester.application.deadlines.AnnotatedExports service,
+                 com.aresstack.spaceharvester.application.extraction.DocumentContent content) {
+        exportService = service;
+        exportContent = content;
+        exports.service(service);
+        if (service != null) {
+            Path root = exportRoot.get();
+            com.aresstack.spaceharvester.app.ui.Background.execute(() -> service.restore(root), () -> { },
+                    error -> { });
+        }
+    }
+
+    /** Die Sicht „Exporte“ dieser Sitzung (für Tests). */
+    EakteExportsView exportsView() {
+        return exports;
+    }
+
+    /** Der Knopf „Annotiert exportieren“ rechts in der Leiste (für Tests). */
+    JComponent annotateButton() {
+        return annotate;
+    }
+
+    /**
+     * „Annotiert exportieren“ für das, was im Baum gewählt ist: ein PDF (auch die Anlage einer E-Mail) allein, bei
+     * einer E-Mail ihre PDF-Anlagen, bei einer Mappe alle ihre PDFs. Startet einen Auftrag, der erst analysiert und
+     * dann die Kopien schreibt, und zeigt „Exporte“.
+     */
+    void annotateSelected() {
+        TreePath path = tree.getSelectionPath();
+        Object node = path == null ? null : path.getLastPathComponent();
+        if (node instanceof Folder folder) {
+            annotateFolder(folder);
+        } else if (selected() != null) {
+            annotateDocument(selected());
+        } else {
+            report(StatusNote.plain("Bitte ein PDF oder eine Mappe wählen"));
+        }
+    }
+
+    private void annotateDocument(EakteEntry entry) {
+        if (EakteExports.pdf(entry.name(), entry.contentType())) {
+            startExport(entry.name(), true, () -> EakteExports.single(exportContent, entry));
+        } else if (EakteExports.mail(entry)) {
+            startExport(entry.name(), false, () -> EakteExports.mail(session, entry));
+        } else {
+            report(new StatusNote("Annotiert exportieren geht bisher nur für PDFs; „" + entry.name()
+                    + "“ ist keins", StatusNote.Tone.WARNING, null, null));
+        }
+    }
+
+    private void annotateFolder(Folder folder) {
+        if (folder.href == null) {
+            report(StatusNote.plain("Die E-Akte ist noch nicht angemeldet"));
+            return;
+        }
+        String href = folder.href;
+        startExport(folder.isRoot() ? "E-Akte" : folder.name, false, () -> EakteExports.folder(session, href));
+    }
+
+    private void startExport(String title, boolean single,
+                             java.util.function.Supplier<com.aresstack.spaceharvester.application.deadlines
+                                     .AnnotatedExports.Documents> documents) {
+        var service = exportService;
+        if (service == null || exportContent == null) {
+            report(new StatusNote("Annotiert exportieren: Der Analysedienst läuft noch nicht",
+                    StatusNote.Tone.WARNING, null, null));
+            return;
+        }
+        Path root = exportRoot.get();
+        // Der Auftrag wird außerhalb des EDT angelegt (das Auftragssystem schreibt ihn fort); gezeigt wird danach.
+        com.aresstack.spaceharvester.app.ui.Background.run(
+                () -> service.start(ORIGIN, title, root, single, documents.get()),
+                run -> {
+                    viewToggle.select(EXPORTS);
+                    showView();
+                    exports.select(run.id());
+                    if (run.state() == com.aresstack.spaceharvester.application.deadlines.AnnotatedExports.State.RUNNING) {
+                        report(StatusNote.plain("Annotierter Export gestartet: „" + title + "“"));
+                    }
+                },
+                error -> report(new StatusNote("Annotierter Export nicht gestartet: "
+                        + EakteSessions.describe(error), StatusNote.Tone.ERROR, null, null)));
+    }
+
+    /** Rechtsklick im Baum: der annotierte Export für die Mappe, das PDF oder die E-Mail darunter. */
+    javax.swing.JPopupMenu contextMenu() {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        TreePath path = tree.getSelectionPath();
+        Object node = path == null ? null : path.getLastPathComponent();
+        EakteEntry entry = selected();
+        String label = node instanceof Folder ? ANNOTATE_FOLDER
+                : entry == null ? null
+                : EakteExports.pdf(entry.name(), entry.contentType()) ? ANNOTATE_DOCUMENT
+                : EakteExports.mail(entry) ? ANNOTATE_MAIL : null;
+        if (label != null) {
+            javax.swing.JMenuItem item = new javax.swing.JMenuItem(label);
+            item.addActionListener(e -> annotateSelected());
+            menu.add(item);
+        }
+        return menu;
     }
 
     /**
@@ -395,6 +543,11 @@ final class EakteBrowser extends JPanel {
     private void showView() {
         boolean extracting = extractionShown();
         extraction.actions().setVisible(shownPreview != null);
+        if (EXPORTS.equals(viewToggle.selected())) {
+            // „Exporte“ gehört zur ganzen E-Akte, nicht zum gezeigten Dokument: auch ohne Dokument zu sehen.
+            previewCards.show(previewStage, EXPORTS_CARD);
+            return;
+        }
         if (shownPreview == null) {
             previewCards.show(previewStage, NO_PREVIEW);
             return;
@@ -532,6 +685,11 @@ final class EakteBrowser extends JPanel {
             visits.add(path);
         }
         if (selected() != null) {
+            if (!popupSelecting && EXPORTS.equals(viewToggle.selected())) {
+                // Ein Dokument im Baum gewählt, während „Exporte“ zu sehen ist: Es soll rechts erscheinen.
+                viewToggle.select(PREVIEW);
+                showView();
+            }
             previewDelay.restart();
         } else {
             previewDelay.stop();
@@ -735,7 +893,6 @@ final class EakteBrowser extends JPanel {
             refreshOutline();
         }
         extraction.show(null);
-        viewToggle.setVisible(false);
         showView();
         editors.close(old);
         deleteQuietly(previewFiles.remove(old));
@@ -869,6 +1026,7 @@ final class EakteBrowser extends JPanel {
         previewDelay.stop();
         dropPreview();
         extraction.close();
+        exports.close();
         if (temp != null) {
             try (Stream<Path> files = Files.walk(temp)) {
                 files.sorted(Comparator.reverseOrder()).forEach(EakteBrowser::deleteQuietly);
@@ -900,6 +1058,41 @@ final class EakteBrowser extends JPanel {
     /** Das gezeigte Dokument (auch eine Anlage), sonst {@code null} (für Tests). */
     EakteEntry shownEntry() {
         return shownPreview == null ? null : selected();
+    }
+
+    // ---- Chat ------------------------------------------------------------------------------------------------------
+
+    /** Herkunft der aus diesem Baum gezogenen Anhänge. */
+    static final String CHAT_ORIGIN = "E-Akte";
+
+    /**
+     * Ein Dokument oder eine Anlage als virtueller Dateianhang des Chats (Angelo 03.12.2026); Mappen liefern nichts.
+     * Gelesen wird erst, wenn das Modell den Anhang anfordert: dasselbe Dokument wie in der Vorschau, derselbe Text wie
+     * in der Textansicht ({@link #preview}).
+     */
+    VirtualAttachments.Item chatItem(TreePath path) {
+        Object node = path == null ? null : path.getLastPathComponent();
+        EakteEntry entry = node instanceof Part part ? part.entry : node instanceof Doc doc ? doc.entry : null;
+        if (entry == null) {
+            return null;
+        }
+        byte[] attachment = parts.get(entry.href()); // Anlage einer E-Mail: schon im Speicher, nicht vom Server
+        return new VirtualAttachments.Item(entry.name(), CHAT_ORIGIN, entry.href(),
+                () -> chatText(entry, attachment), session);
+    }
+
+    /** Liest das Dokument (oder nimmt die Anlage) und gibt den Text der Textansicht; blockiert, nie auf dem EDT. */
+    private String chatText(EakteEntry entry, byte[] part) throws Exception {
+        byte[] bytes = part != null ? part : EakteDocumentContent.await(session.read(entry.href()));
+        Path folder = Files.createTempDirectory("space-harvester-eakte-chat-");
+        Path file = folder.resolve(safeName(entry.name()));
+        try {
+            Files.write(file, bytes);
+            return preview.load(file.toString()).text();
+        } finally {
+            deleteQuietly(file);
+            deleteQuietly(folder);
+        }
     }
 
     // ---- Hilfen ---------------------------------------------------------------------------------------------------
