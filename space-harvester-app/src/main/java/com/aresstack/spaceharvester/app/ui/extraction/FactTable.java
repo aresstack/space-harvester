@@ -38,7 +38,7 @@ final class FactTable {
     private static final int[] WIDTHS = {180, 240, 110, 200};
 
     private final Model model = new Model();
-    private final JTable table = Comic.table(new JTable(model));
+    private final JTable table = Comic.table(new HeadingTable(model));
     private Consumer<SourceReference> onSource;
     private Consumer<String> clipboard = FactTable::systemClipboard;
 
@@ -151,6 +151,56 @@ final class FactTable {
         Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(value), null);
     }
 
+    /**
+     * Eine Tabelle, deren Überschriftzeilen über die ganze Breite laufen (UX-Manager 03.12.2026): Die Zellen zeichnen sie
+     * leer, die Tabelle schreibt den Text danach über alle Spalten.
+     */
+    private static final class HeadingTable extends JTable {
+
+        private final Model rows;
+
+        HeadingTable(Model rows) {
+            super(rows);
+            this.rows = rows;
+        }
+
+        @Override
+        protected void paintComponent(java.awt.Graphics graphics) {
+            super.paintComponent(graphics);
+            java.awt.Graphics2D g = (java.awt.Graphics2D) graphics.create();
+            try {
+                g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setFont(Comic.semiBold(HEADING_SIZE));
+                java.awt.FontMetrics metrics = g.getFontMetrics();
+                java.awt.Rectangle clip = g.getClipBounds();
+                for (int row = 0; row < rows.getRowCount(); row++) {
+                    ExtractionRows.Row shown = rows.row(row);
+                    if (shown == null || !shown.isHeading()) {
+                        continue;
+                    }
+                    java.awt.Rectangle cells = getCellRect(row, 0, true)
+                            .union(getCellRect(row, getColumnCount() - 1, true));
+                    if (clip != null && !clip.intersects(cells)) {
+                        continue;
+                    }
+                    g.setColor(isRowSelected(row) ? getSelectionBackground() : Comic.SURFACE);
+                    g.fillRect(cells.x, cells.y, cells.width, cells.height - 1);
+                    g.setColor(isRowSelected(row) ? getSelectionForeground() : Comic.INK);
+                    int baseline = cells.y + (cells.height - metrics.getHeight()) / 2 + metrics.getAscent();
+                    g.drawString(shown.heading(), cells.x + HEADING_INSET, baseline);
+                }
+            } finally {
+                g.dispose();
+            }
+        }
+    }
+
+    /** Schriftgröße der Überschriftzeilen, wie die Zellen. */
+    private static final float HEADING_SIZE = 13f;
+    /** Linker Abstand der Überschrift, wie der Text der ersten Zelle. */
+    private static final int HEADING_INSET = 2;
+
     /** Zeilen der Tabelle: Überschrift oder Feld. */
     static final class Model extends AbstractTableModel {
 
@@ -189,6 +239,7 @@ final class FactTable {
         public Object getValueAt(int rowIndex, int column) {
             ExtractionRows.Row row = rows.get(rowIndex);
             if (row.isHeading()) {
+                // Die Tabelle schreibt die Überschrift über alle Spalten ({@link HeadingTable}).
                 return column == 0 ? row.heading() : "";
             }
             ExtractedField field = row.field();
@@ -223,7 +274,7 @@ final class FactTable {
                 return this;
             }
             if (shownRow.isHeading()) {
-                setFont(Comic.semiBold(13f));
+                setText("");
                 if (!selected) {
                     setBackground(Comic.SURFACE);
                 }

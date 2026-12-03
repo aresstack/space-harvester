@@ -1945,6 +1945,20 @@ public final class Harvester implements AutoCloseable {
      * liest jeder Abruf und jeder Lauf aus der dann wirksamen Konfiguration; laufende Aufträge enden mit ihren. Proxy
      * und Vertrauen ohne Bundle ({@code network.*}) prüft sie hier und stellt der Katalog beim Aktivieren um.
      */
+    /** Ablagen, die mit diesem Wechsel ihre KI-Freigabe verlieren. */
+    static Set<String> lostReleases(ConfigurationChange change) {
+        AiServiceSettings before = change.previous().ai();
+        AiServiceSettings after = change.next().ai();
+        if (before == null) {
+            return Set.of();
+        }
+        Set<String> lost = new java.util.HashSet<>(before.externalProcessingSources());
+        if (after != null) {
+            lost.removeAll(after.externalProcessingSources());
+        }
+        return Set.copyOf(lost);
+    }
+
     private ConfigurationListener.Preparation prepare(ConfigurationChange change) {
         HarvesterConfiguration next = change.next();
         NetworkSettings network = networkFollows && change.networkChanged() ? next.network() : null;
@@ -2009,6 +2023,11 @@ public final class Harvester implements AutoCloseable {
             }
             // Erst nach dem Tausch: Ab hier fragt jede Berechnung, auch eine schon eingereihte, die neue Freigabe.
             releases.commit();
+            // Dokumentanalysen (etwa der E-Akte) hängen an keiner Seite: Verliert ihre Ablage die Freigabe, fallen ihre
+            // Ergebnisse hier weg (ADR 0028; Angelo 13.11.2026: Entfernen löscht die Ergebnisse).
+            for (String origin : lostReleases(change)) {
+                documentAnalyses.withdraw(origin);
+            }
         };
     }
 

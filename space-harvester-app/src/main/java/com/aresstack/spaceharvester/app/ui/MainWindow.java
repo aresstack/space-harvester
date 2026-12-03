@@ -395,6 +395,20 @@ public final class MainWindow implements AppContext.Navigator {
         // den Wissensquellen. Eine Freigabe für die KI gibt es für E-Akte-Dokumente in der App noch nicht; ohne sie
         // bietet der Prüfpfad keinen Link an, statt ins Leere zu führen.
         commandDeck.reviewActions(new com.aresstack.spaceharvester.app.ui.extraction.ReviewActions() {
+            // Freigabe einer Ablage, nie eines einzelnen Dokuments: das Häkchen der Quelle in den KI-Einstellungen
+            // (Architekt 03.12.2026, ADR 0028/0035). Gesetzt wird nichts; neu analysiert wird per Klick.
+            @Override
+            public boolean canRelease() {
+                return true;
+            }
+
+            @Override
+            public void release(com.aresstack.spaceharvester.application.extraction.DocumentRef document) {
+                show(AppContext.Section.SETTINGS);
+                settings.select(SettingsView.AI);
+                javax.swing.SwingUtilities.invokeLater(() -> settings.aiPanel().showRelease(document.origin()));
+            }
+
             @Override
             public boolean canSetUp(String subject) {
                 return true;

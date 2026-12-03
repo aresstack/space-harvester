@@ -99,6 +99,25 @@ class DeadlineAnalysisServiceTest {
     }
 
     @Test
+    void aWithdrawnReleaseDropsTheResultsOfThatStoreOnly() {
+        DeadlineAnalysisService service = service(true);
+        service.content(content(DECREE));
+        service.startAnalysis(DOC);
+        assertThat(field(service.result(DOC), DEADLINE_EXTENSION, ExtractionOrigin.AI)).isPresent();
+        List<DocumentRef> changes = new CopyOnWriteArrayList<>();
+        service.observe(changes::add);
+
+        service.withdraw("andere-ablage");
+        assertThat(service.result(DOC).state()).as("andere Ablage: bleibt").isEqualTo(AnalysisState.COMPLETED);
+
+        service.withdraw(DOC.origin());
+        assertThat(service.result(DOC).state()).as("KI-Anteil weg, neu nur per Klick")
+                .isEqualTo(AnalysisState.NOT_ANALYZED);
+        assertThat(service.reviews().review(DOC).matters()).isEmpty();
+        assertThat(changes).contains(DOC);
+    }
+
+    @Test
     void theSameJobChecksTheRulesAndListsWhatIsMissing() {
         DeadlineAnalysisService service = service(false);
         service.content(content(DECREE));

@@ -2,6 +2,7 @@ package com.aresstack.spaceharvester.app.ui.extraction;
 
 import com.aresstack.enterpriseai.ui.comic.control.ComposerButton;
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.Cursors;
 import com.aresstack.spaceharvester.app.ui.controls.MessagePlate;
 import com.aresstack.spaceharvester.app.ui.controls.ScrollColumn;
@@ -71,18 +72,22 @@ final class ReviewPanel extends JPanel {
     static final String DOCUMENT_HEADING = "Dokument";
     static final String MISSING_HEADING = "Was fehlt";
     static final String DONE = "Erledigt (%d)";
+    /** Schriftgröße der erledigten Einträge, wie gedämpfter Text. */
+    private static final float DONE_SIZE = 12f;
     static final String STILL_OPEN = "noch %d offen";
     static final String CLOSED = "abgeschlossen";
     static final String STALE = "veraltet";
-    static final String NOTHING_OPEN = "nichts offen";
+    static final String NOT_CHECKED = "Ausnahmen noch nicht geprüft";
     static final String NO_MATTERS = "Die App hat in diesem Dokument keinen Sachverhalt gefunden.";
     static final String CLOSE_TEXT = "Die App kennt nur die abgelegten Unterlagen. Mit der Bestätigung erklärst du, "
             + "dass es keine weitere Ausnahme gibt.";
     static final String CLOSE = "Ausnahmen geprüft";
     static final String CLOSE_TIP = "Bestätigt, dass es keine weitere Ausnahme gibt";
-    static final String NOT_COMPLETE = "Geht erst, wenn nichts mehr fehlt (noch %d offen).";
+    static final String NOT_COMPLETE = "Erst möglich, wenn nichts mehr fehlt";
     static final String CLOSED_BY = "Abgeschlossen von %s am %s · Regelstand %s · Rechtsquellen %s";
+    static final String CLOSED_BY_TIP = "Regelkatalog %s · Stand der Rechtsquellen %s";
     static final String NO_SOURCES = "keine";
+    static final String SOURCES_STAND = "Stand %s";
     static final String MORE = "⋯";
     static final String MORE_TIP = "Weitere Aktionen";
     static final String REOPEN = "Abschluss zurücknehmen …";
@@ -95,10 +100,11 @@ final class ReviewPanel extends JPanel {
             + "prüfen.";
     static final String APPLY = "Übernehmen";
     static final String APPLY_TIP = "Übernimmt die Angabe und prüft sofort neu";
-    static final String FILE = "Ablegen …";
+    static final String FILE = "Ablegen…";
     static final String FILE_TIP = "Unterlage aus der E-Akte oder als Datei ablegen";
-    static final String RELEASE = "Freigeben";
-    static final String RELEASE_TIP = "Öffnet die KI-Freigabe";
+    static final String RELEASE = "Freigabe einstellen";
+    static final String RELEASE_TIP = "Öffnet die KI-Freigaben in den Einstellungen; die Analyse startest du danach "
+            + "neu";
     static final String SET_UP_MODEL = "Modell einrichten";
     static final String SET_UP_SOURCES = "Rechtsquellen-Ablage einrichten";
     static final String SET_UP_TIP = "Öffnet die Einstellungen";
@@ -107,6 +113,7 @@ final class ReviewPanel extends JPanel {
     static final String ADVANCE = "Vorschuss";
     static final String CUSTODY = "Verwahrung";
     static final String SOURCE_TIP = "Klick springt zur Fundstelle";
+    static final String YEAR_PLACEHOLDER = "Jahr";
     static final String OPEN_RESULT = "Frist offen";
     static final String PROVISIONAL = "Frist vorläufig %s";
     static final String CONFIRMED = "Frist %s";
@@ -207,6 +214,10 @@ final class ReviewPanel extends JPanel {
         this.review = Objects.requireNonNull(review, "review");
         this.actions = actions == null ? ReviewActions.NONE : actions;
         rememberDismissal();
+        // Die Seite „Rechtsquelle“ ist erst mit Steckbrief und Ablegen vollständig (4b2); bis dahin kein Umschalter
+        // und immer der Einzelfall (UX-Manager 03.12.2026).
+        boolean legalSourcePage = this.actions.canFile();
+        classification.setVisible(legalSourcePage);
         updating = true;
         try {
             classification.show(review.classification().legalSource() ? LEGAL_SOURCE : SINGLE_CASE);
@@ -225,11 +236,12 @@ final class ReviewPanel extends JPanel {
             rows.add(heading(DOCUMENT_HEADING, ""));
             rows.add(missing("", documentOpen, review.missing().done()));
         }
-        if (review.classification().legalSource()) {
-            FactTable table = table(analysis.sections());
+        if (legalSourcePage && review.classification().legalSource()) {
+            FactTable table = table(analysis.sections(), true);
             rows.add(left(table.embedded()));
         } else if (review.matters().isEmpty()) {
             rows.add(left(Comic.muted(NO_MATTERS)));
+            rows.add(left(table(analysis.sections(), true).embedded()));
         } else {
             Map<String, List<AnalysisSection>> sections = sectionsByMatter(analysis);
             for (DeadlineReview.Matter matter : review.matters()) {
@@ -333,9 +345,11 @@ final class ReviewPanel extends JPanel {
         JPanel panel = new JPanel(new BorderLayout());
         panel.setOpaque(false);
         panel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        int open = review.missing().open().size() + matter.missing().open().size();
+        // Die Zahl entspricht den Zeilen unter „Was fehlt“; abschließen geht erst, wenn auch beim Dokument nichts fehlt.
+        int rowsOpen = matter.missing().open().size();
+        int open = review.missing().open().size() + rowsOpen;
         String state = matter.closed() ? CLOSED : matter.closureStale() ? STALE
-                : open > 0 ? STILL_OPEN.formatted(open) : NOTHING_OPEN;
+                : rowsOpen > 0 ? STILL_OPEN.formatted(rowsOpen) : NOT_CHECKED;
         String title = matter.heading().isEmpty() ? result(matter) : matter.heading() + " · " + result(matter);
         boolean isOpen = expanded.getOrDefault(matter.matterKey(), Boolean.TRUE);
         JButton toggle = Comic.disclosure(title, null);
@@ -354,7 +368,7 @@ final class ReviewPanel extends JPanel {
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
         body.setOpaque(false);
         body.setBorder(BorderFactory.createEmptyBorder(0, INDENT, GAP, 0));
-        FactTable table = table(sections);
+        FactTable table = table(sections, false);
         body.add(left(table.embedded()));
         if (!matter.missing().open().isEmpty() || !matter.missing().done().isEmpty()) {
             body.add(heading(MISSING_HEADING, matter.matterKey()));
@@ -396,6 +410,8 @@ final class ReviewPanel extends JPanel {
         if (matter.closed()) {
             ExceptionCheckClosure closure = matter.closure().orElseThrow();
             JLabel text = Comic.text(closedBy(closure));
+            text.setToolTipText(CLOSED_BY_TIP.formatted(closure.catalogVersion(),
+                    closure.knowledgeGeneration().isEmpty() ? NO_SOURCES : closure.knowledgeGeneration()));
             ComposerButton more = Comic.button(MORE, MORE_TIP);
             more.addActionListener(e -> {
                 JPopupMenu menu = new JPopupMenu();
@@ -409,25 +425,35 @@ final class ReviewPanel extends JPanel {
                 menu.add(reopen);
                 menu.show(more, 0, more.getHeight());
             });
-            panel.add(left(Comic.row(text, more)));
+            panel.add(flush(text, more));
             return panel;
         }
         WrappedText sentence = Comic.wrapped(CLOSE_TEXT, Comic.TEXT, 13f);
         sentence.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(sentence);
-        ComposerButton close = Comic.primary(CLOSE, open > 0 ? NOT_COMPLETE.formatted(open) : CLOSE_TIP);
+        ComposerButton close = Comic.primary(CLOSE, open > 0 ? NOT_COMPLETE : CLOSE_TIP);
         close.setEnabled(open == 0);
         close.addActionListener(e -> listener.close(matter.matterKey()));
-        panel.add(Box.createVerticalStrut(GAP));
-        panel.add(left(Comic.row(close)));
+        panel.add(Box.createVerticalStrut(GAP / 2));
+        panel.add(flush(close));
         return panel;
     }
 
+    /** Die Abschlusszeile, lesbar: die Nummer des Regelstands und den Stand der Rechtsquellen statt Kennungen. */
     static String closedBy(ExceptionCheckClosure closure) {
         String day = DATE.format(LocalDate.ofInstant(closure.closedAt(), ZoneId.systemDefault()));
-        return CLOSED_BY.formatted(closure.closedBy(), day, closure.catalogVersion(),
-                closure.knowledgeGeneration().isEmpty() ? NO_SOURCES : closure.knowledgeGeneration());
+        return CLOSED_BY.formatted(closure.closedBy(), day, readable(closure.catalogVersion()),
+                closure.knowledgeGeneration().isEmpty() ? NO_SOURCES
+                        : SOURCES_STAND.formatted(readable(closure.knowledgeGeneration())));
     }
+
+    /** Die letzte Zahl einer Kennung, etwa 2 aus „public-2“; ohne Zahl die Kennung selbst. */
+    static String readable(String id) {
+        java.util.regex.Matcher number = TRAILING_NUMBER.matcher(id);
+        return number.find() ? number.group(1) : id;
+    }
+
+    private static final java.util.regex.Pattern TRAILING_NUMBER = java.util.regex.Pattern.compile("(\\d+)\\D*$");
 
     // --- Was fehlt ------------------------------------------------------------------------------------------------
 
@@ -472,7 +498,8 @@ final class ReviewPanel extends JPanel {
         JPanel row = new JPanel(new BorderLayout(GAP, 0));
         row.setOpaque(false);
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        row.setBorder(BorderFactory.createEmptyBorder(GAP / 2, 0, GAP / 2, 0));
+        // Satz und Fundstelle gehören zusammen; der Abstand kommt danach, bei allen Zeilen gleich.
+        row.setBorder(BorderFactory.createEmptyBorder(0, 0, GAP, 0));
         JPanel text = new JPanel();
         text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
         text.setOpaque(false);
@@ -486,9 +513,10 @@ final class ReviewPanel extends JPanel {
         row.add(text, BorderLayout.CENTER);
         JComponent action = actionComponent(matterKey, entry);
         if (action != null) {
-            JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, GAP, 0));
+            // Oben bündig: Die Aktion steht auf der Höhe der ersten Zeile des Satzes.
+            JPanel east = new JPanel(new BorderLayout());
             east.setOpaque(false);
-            east.add(action);
+            east.add(action, BorderLayout.NORTH);
             row.add(east, BorderLayout.EAST);
         }
         return row;
@@ -496,10 +524,10 @@ final class ReviewPanel extends JPanel {
 
     private JComponent doneRow(Entry entry) {
         String origin = entry.settledBy().isEmpty() ? "" : " · " + entry.settledBy();
-        JLabel label = Comic.muted(entry.sentence() + origin);
-        label.setAlignmentX(Component.LEFT_ALIGNMENT);
-        label.setToolTipText(entry.sentence() + origin);
-        return label;
+        // Umbrechend statt abgeschnitten (Bild 03.12.2026: lange Sätze endeten mitten im Wort).
+        JComponent text = Comic.wrapped(entry.sentence() + origin, Comic.MUTED, DONE_SIZE);
+        text.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return text;
     }
 
     private JLabel sourceLink(String text, SourceReference source) {
@@ -527,7 +555,7 @@ final class ReviewPanel extends JPanel {
         if (action == null) {
             return null;
         }
-        ComposerButton button = Comic.button(action.text(), action.tip());
+        ComposerButton button = Comic.primary(action.text(), action.tip());
         button.addActionListener(e -> action.run().run());
         return button;
     }
@@ -559,11 +587,11 @@ final class ReviewPanel extends JPanel {
             return null;
         }
         String key = field.documentWide() ? "" : matterKey;
-        ComposerButton apply = Comic.button(APPLY, APPLY_TIP);
+        ComposerButton apply = Comic.primary(APPLY, APPLY_TIP);
         JPanel panel = new JPanel(new FlowLayout(FlowLayout.RIGHT, GAP, 0));
         panel.setOpaque(false);
         if (field == UserInput.Field.ORIGIN_YEAR) {
-            JTextField year = Comic.field(YEAR_COLUMNS);
+            JTextField year = new PlaceholderField(YEAR_COLUMNS, YEAR_PLACEHOLDER);
             year.getAccessibleContext().setAccessibleName(field.label());
             BooleanSupplier valid = () -> validYear(year.getText());
             apply.setEnabled(false);
@@ -629,14 +657,15 @@ final class ReviewPanel extends JPanel {
 
     // --- Bausteine ------------------------------------------------------------------------------------------------
 
-    private FactTable table(List<AnalysisSection> sections) {
+    private FactTable table(List<AnalysisSection> sections, boolean headings) {
         FactTable table = new FactTable(listener::source);
         if (clipboard != null) {
             table.clipboard(clipboard);
         }
         DocumentAnalysis part = new DocumentAnalysis(analysis.document(), analysis.state(), sections, "",
                 analysis.sample(), List.of(), List.of());
-        table.rows(ExtractionRows.rows(part));
+        table.rows(headings ? ExtractionRows.rows(part)
+                : ExtractionRows.rows(part).stream().filter(row -> !row.isHeading()).toList());
         tables.add(table);
         return table;
     }
@@ -648,6 +677,19 @@ final class ReviewPanel extends JPanel {
         label.setBorder(BorderFactory.createEmptyBorder(GAP, 0, GAP / 2, 0));
         label.setName(key);
         return left(label);
+    }
+
+    /** Bausteine nebeneinander, bündig an der linken Kante von Text und Tabelle. */
+    private static JComponent flush(Component... components) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        row.setOpaque(false);
+        for (int i = 0; i < components.length; i++) {
+            if (i > 0) {
+                row.add(Box.createHorizontalStrut(GAP));
+            }
+            row.add(components[i]);
+        }
+        return left(row);
     }
 
     private static JComponent left(JComponent component) {

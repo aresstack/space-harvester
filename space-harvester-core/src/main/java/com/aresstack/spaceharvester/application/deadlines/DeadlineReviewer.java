@@ -40,8 +40,10 @@ import java.util.regex.Pattern;
  */
 public final class DeadlineReviewer {
 
-    static final String AI_NOT_RELEASED = "Die KI ist für dieses Dokument nicht freigegeben. Gelaufen ist nur die "
-            + "Mustersuche.";
+    /**
+     * Ohne Link „Freigeben“: Für Dokumente der E-Akte gibt es in der App keine KI-Freigabe (UX-Manager 03.12.2026).
+     */
+    static final String AI_NOT_RELEASED = "Für dieses Dokument läuft nur die Mustersuche. Die KI liest es nicht.";
     static final String AI_UNAVAILABLE = "Die KI ist nicht gelaufen. Gelaufen ist nur die Mustersuche.";
     static final String AI_PARTIAL = "Die KI hat einen Teil des Dokuments nicht gelesen (%s).";
     static final String KNOWLEDGE_NOT_CONFIGURED = "Noch keine Wissensquelle ist als Rechtsquelle markiert. Ausnahmen "
@@ -51,8 +53,8 @@ public final class DeadlineReviewer {
             + "geführt wird.";
     static final String BOOK_CONFLICT = "Der Text nennt Vorschuss und Verwahrung. Wähle das Buch, in dem das Konto "
             + "geführt wird.";
-    static final String ORIGIN_YEAR_MISSING = "Das Entstehungsjahr fehlt. Ohne es nennt die App nur die abstrakte "
-            + "Frist.";
+    static final String ORIGIN_YEAR_MISSING = "Das Entstehungsjahr fehlt. Ohne das Jahr nennt die App nur die "
+            + "abstrakte Frist.";
     static final String NO_RULE = "Für das Buch „%s“ kennt der Regelkatalog keine Frist.";
     static final String EXCEPTIONS_CONFLICT = "Mehrere Ausnahmen sind nachgewiesen (%s). Welche Vorrang hat, muss "
             + "eine Rechtsquelle klären.";

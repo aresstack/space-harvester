@@ -99,12 +99,15 @@ class ReviewPanelTest {
             for (WhatIsMissing.Entry entry : review.missing().open()) {
                 assertThat(texts).contains(entry.sentence());
             }
-            int open = review.openCount();
-            assertThat(open).isPositive();
-            assertThat(texts).contains(ReviewPanel.STILL_OPEN.formatted(open), ReviewPanel.CLOSE_TEXT);
+            // Die Zahl entspricht den Zeilen unter „Was fehlt“
+            int rows = review.matters().getFirst().missing().open().size();
+            assertThat(rows).isPositive();
+            assertThat(texts).contains(ReviewPanel.STILL_OPEN.formatted(rows), ReviewPanel.CLOSE_TEXT);
             AbstractButton close = button(view.reviewPanel().rows(), ReviewPanel.CLOSE);
             assertThat(close.isEnabled()).isFalse();
-            assertThat(close.getToolTipText()).isEqualTo(ReviewPanel.NOT_COMPLETE.formatted(open));
+            assertThat(close.getToolTipText()).isEqualTo(ReviewPanel.NOT_COMPLETE);
+            // Ohne Ablegen keine halbe Seite „Rechtsquelle“: kein Umschalter
+            assertThat(view.reviewPanel().classification().isVisible()).isFalse();
             // Die Faktentabelle des Sachverhalts steht im Abschnitt
             assertThat(view.reviewPanel().tables()).hasSize(1);
             assertThat(view.reviewPanel().tables().getFirst().rowCount()).isPositive();
@@ -137,8 +140,15 @@ class ReviewPanelTest {
 
     @Test
     void choosingLegalSourceIsAnInputOfTheUser() throws Exception {
+        ReviewActions filing = new ReviewActions() {
+            @Override
+            public boolean canFile() {
+                return true;
+            }
+        };
         SwingUtilities.invokeAndWait(() -> {
-            ExtractionView view = view(ReviewActions.NONE);
+            ExtractionView view = view(filing);
+            assertThat(view.reviewPanel().classification().isVisible()).isTrue();
             view.reviewPanel().classification().select(ReviewPanel.LEGAL_SOURCE);
 
             DeadlineReview review = core.review(DOC);
@@ -168,6 +178,31 @@ class ReviewPanelTest {
             view.reviewPanel().plate().clickClose();
             view.reload();
             assertThat(view.reviewPanel().plate().isVisible()).isFalse();
+        });
+    }
+
+    @Test
+    void releaseLinkOpensTheReleaseOfTheWholeStoreAndSetsNothing() throws Exception {
+        analysis.set(analysis(List.of(new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED,
+                "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen."))));
+        List<DocumentRef> opened = new ArrayList<>();
+        ReviewActions actions = new ReviewActions() {
+            @Override
+            public boolean canRelease() {
+                return true;
+            }
+
+            @Override
+            public void release(DocumentRef document) {
+                opened.add(document);
+            }
+        };
+        SwingUtilities.invokeAndWait(() -> {
+            ExtractionView view = view(actions);
+            view.reviewPanel().plate().clickAction();
+            assertThat(opened).as("öffnet die Freigabe der Ablage des Dokuments").containsExactly(DOC);
+            assertThat(core.review(DOC).missing().open()).as("gesetzt wird nichts")
+                    .anyMatch(entry -> entry.kind() == WhatIsMissing.Kind.AI_NOT_RUN);
         });
     }
 
@@ -213,8 +248,9 @@ class ReviewPanelTest {
             List<String> texts = texts(view.reviewPanel().rows());
             assertThat(texts).contains(ReviewPanel.CLOSED, ReviewPanel.closedBy(closure));
             assertThat(ReviewPanel.closedBy(closure)).isEqualTo(
-                    "Abgeschlossen von tester am 03.12.2026 · Regelstand " + review.catalogVersion()
-                            + " · Rechtsquellen keine");
+                    "Abgeschlossen von tester am 03.12.2026 · Regelstand "
+                            + ReviewPanel.readable(review.catalogVersion()) + " · Rechtsquellen keine");
+            assertThat(ReviewPanel.readable("public-2")).isEqualTo("2");
 
             DeadlineReview.Matter stale = new DeadlineReview.Matter(matter.matterKey(), matter.matterId(),
                     matter.heading(), matter.assessment(), matter.candidates(), WhatIsMissing.NOTHING,
