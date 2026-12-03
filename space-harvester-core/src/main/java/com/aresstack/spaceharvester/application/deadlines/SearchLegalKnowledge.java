@@ -55,24 +55,41 @@ public final class SearchLegalKnowledge implements LegalKnowledgeRepository {
 
     @Override
     public List<LegalHit> search(LegalQuery query, int limit) {
+        return find(query, limit).hits();
+    }
+
+    /**
+     * Unvollständig ist die Suche, wenn nach {@link #MAX_BATCHES} noch Quellen laden oder ein Cursor bleibt, oder
+     * wenn eine Rechtsquelle nicht antwortete oder nicht durchsuchbar ist.
+     */
+    @Override
+    public Found find(LegalQuery query, int limit) {
         Objects.requireNonNull(query, "query");
         Set<String> sources = sources();
         String text = text(query);
         if (sources.isEmpty() || text.isEmpty() || limit < 1 || state() != State.READY) {
-            return List.of();
+            return new Found(List.of(), true);
         }
         int wanted = Math.min(limit, KeywordSearch.MAX_LIMIT);
         KeywordSearch.Query keywords = new KeywordSearch.Query(text, null, sources, Set.of());
         List<KeywordSearch.Hit> hits = new ArrayList<>();
         String cursor = null;
+        KeywordSearch.Results last = null;
+        boolean reached = true;
         for (int batch = 0; batch < MAX_BATCHES && hits.size() < wanted; batch++) {
             KeywordSearch.Results results = search.search(caller.get(), keywords, cursor, wanted - hits.size());
+            last = results;
             hits.addAll(results.hits());
+            reached &= results.sources().stream().filter(state -> sources.contains(state.sourceId()))
+                    .noneMatch(state -> state.status() == KeywordSearch.SourceState.Status.UNAVAILABLE
+                            || state.status() == KeywordSearch.SourceState.Status.NOT_SUPPORTED);
             cursor = results.nextCursor();
             if (cursor == null || (results.complete() && results.hits().isEmpty())) {
                 break;
             }
         }
+        boolean finished = last == null || (last.loading() == 0 && (last.complete() || last.nextCursor() == null));
+        // Genug Treffer zählt als vollständig: Mehr als die gewollten würden ohnehin nicht genommen.
         List<LegalHit> out = new ArrayList<>();
         for (int i = 0; i < hits.size() && out.size() < wanted; i++) {
             KeywordSearch.Hit hit = hits.get(i);
@@ -82,7 +99,7 @@ public final class SearchLegalKnowledge implements LegalKnowledgeRepository {
             out.add(new LegalHit(hit.sourceId(), hit.pageId(), hit.version(), hit.title(), "", "",
                     hit.snippet(), Kind.UNKNOWN, null, null, 1.0 - (double) i / hits.size(), provenance(hit)));
         }
-        return List.copyOf(out);
+        return new Found(out, reached && (finished || hits.size() >= wanted));
     }
 
     private Set<String> sources() {

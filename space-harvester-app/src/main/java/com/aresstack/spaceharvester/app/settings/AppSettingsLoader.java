@@ -1086,7 +1086,9 @@ public final class AppSettingsLoader {
                 problems), baseUrl, credentials, options, clientCertificate, text(get(source, "trust-bundle"), problems),
                 !Boolean.FALSE.equals(optionalFlag(get(source, "show-in-explorer"), id + ".show-in-explorer", problems)),
                 !Boolean.FALSE.equals(optionalFlag(get(source, "include-in-global-search"),
-                        id + ".include-in-global-search", problems)));
+                        id + ".include-in-global-search", problems)),
+                Boolean.TRUE.equals(optionalFlag(get(source, SourceDraft.LEGAL_SOURCE),
+                        id + "." + SourceDraft.LEGAL_SOURCE, problems)));
         String color = text(get(source, "color"), problems);
         if (color != null && !color.isBlank() && !SourceDraft.validColor(color)) {
             problems.add(label + ": color ist keine Farbe der Form #RRGGBB; die Quelle bekommt die Farbe ihrer Art");

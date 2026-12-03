@@ -304,3 +304,26 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
   Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).
+
+## Nachtrag 03.12.2026: Rechtsquelle markieren, Treffer in die Auswertung (Paket 4b1)
+
+- **Markierung**: `SourceSettingsConfig.legalSource`, in der Datei `legal-source: true` (Standard aus, dann keine
+  Zeile). In Einstellungen › Wissensquellen als Zeile „Rechtsquelle Ja/Nein“ wie „Im Wissensbaum anzeigen“ und „In
+  globale Suche einbeziehen“. Rechtsquellen bleiben normale Wissensquellen ohne eigenen Index.
+- **Suche**: `DeadlineReviews` fragt je Sachverhalt `SearchLegalKnowledge` (vorhandene Stichwortsuche, nur markierte
+  Quellen) mit den normalisierten Kennzeichen (Bewirtschafternummer, Objektkonto, Buchungsstelle, Haushaltsstelle) und
+  dem Buch, höchstens fünf Treffer. Ohne Kennzeichen wird nicht gesucht. Grenze: Die Stichwortsuche verknüpft Wörter
+  mit ODER; gesucht wird darum nur die zusammengeschriebene Ziffernfolge. Eine Rechtsquelle, die das Kennzeichen mit
+  Leerzeichen schreibt („9099 0000 11“), wird so nicht gefunden; einzelne Ziffernblöcke als Suchwörter brächten fast
+  jedes Dokument als Treffer. Der Evaluator sucht nie selbst; die Treffer
+  kommen über `Request.legalHits`.
+- **Treffer**: immer ein offener Kandidat (`rechtsquelle:<Quelle>/<Dokument>`, alle drei Merkmale offen), nie ein
+  Beleg. In der Liste „Was fehlt“: „Die Rechtsquelle „…“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine
+  Ausnahme regelt.“ Solange er offen ist, geht kein Abschluss; erledigen lässt er sich erst mit dem bestätigten
+  Steckbrief aus 4b2.
+- **Vollständigkeit**: `LegalKnowledgeRepository.find` sagt, ob die Suche alle markierten Quellen ganz durchsucht hat.
+  Laden Quellen noch, antworten sie nicht oder sind ihre Seiten nicht durchsuchbar, steht beim Sachverhalt „Die Suche
+  in den Rechtsquellen ist nicht vollständig …“, und es geht kein Abschluss; ein leeres Ergebnis heißt dann nicht
+  „nichts gefunden“.
+- **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
+  Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.
