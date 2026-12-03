@@ -19,6 +19,7 @@ import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.jobs.Jobs;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Die Dokumentanalyse der Fristen-Fachlogik (ADR 0035, Abschnitte 2–4) hinter {@link DocumentAnalysisProvider}: liest
@@ -43,7 +45,8 @@ import java.util.function.Consumer;
  * </ol>
  * Ergebnisse liegen nur im Speicher ({@link InMemoryDocumentAnalyses}) und gehen per Beobachter hinaus (ADR 0027).
  * Ein Fehler der KI macht das Ergebnis nur teilweise; scheitert das Lesen, bleibt das bisherige Ergebnis mit Grund.
- * Hier werden keine Regeln angewandt.
+ * Die Stufen wenden keine Regeln an. Hinter ihnen prüft {@link DeadlineReviews} im selben Auftrag je Sachverhalt mit
+ * {@link DeadlineRuleEvaluator} und legt das Prüfergebnis samt Liste „Was fehlt“ ab (ADR 0035, Nachtrag Paket 4a).
  */
 public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
 
@@ -67,6 +70,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     private final ExtractionStage validator;
     private final BiPredicate<String, String> mayProcess;
     private final InMemoryDocumentAnalyses results = new InMemoryDocumentAnalyses();
+    private final DeadlineReviews reviews;
     private final Set<DocumentRef> running = ConcurrentHashMap.newKeySet();
     private volatile DocumentContent content = DocumentContent.NONE;
     private volatile UnaryOperator<DocumentContent.Content> recognition = UnaryOperator.identity();
@@ -83,6 +87,25 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     public DeadlineAnalysisService(Jobs jobs, String owner, DocumentText texts, ExtractionStage regex,
                                    ExtractionStage ai, ExtractionStage validator,
                                    BiPredicate<String, String> mayProcess) {
+        this(jobs, owner, texts, regex, ai, validator, mayProcess,
+                new DeadlineRuleEvaluator(new PublicDeadlineRules()), new InMemoryDeadlineReviewStore(),
+                LegalKnowledgeRepository.NONE::state, () -> "", Clock.systemDefaultZone());
+    }
+
+    /**
+     * @param evaluator           die Regelauswertung je Sachverhalt hinter den drei Stufen
+     * @param store               Ablage für Benutzerangaben, Abschlüsse und Prüfergebnisse
+     * @param knowledge           Zustand des Rechtswissens
+     * @param knowledgeGeneration Stand des Rechtswissens
+     * @param clock               Zeitpunkt von Angaben und Abschlüssen
+     */
+    public DeadlineAnalysisService(Jobs jobs, String owner, DocumentText texts, ExtractionStage regex,
+                                   ExtractionStage ai, ExtractionStage validator,
+                                   BiPredicate<String, String> mayProcess, DeadlineRuleEvaluator evaluator,
+                                   DeadlineReviewStore store, Supplier<LegalKnowledgeRepository.State> knowledge,
+                                   Supplier<String> knowledgeGeneration, Clock clock) {
+        this.reviews = new DeadlineReviews(new DeadlineReviewer(evaluator), store, results::result, knowledge,
+                knowledgeGeneration, clock);
         this.jobs = Objects.requireNonNull(jobs, "jobs");
         this.owner = Objects.requireNonNull(owner, "owner");
         this.texts = Objects.requireNonNull(texts, "texts");
@@ -261,7 +284,23 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
                 facts = FieldMerge.merge(facts, checked);
             }
         }
-        return results.record(withState(facts, AnalysisState.COMPLETED, notes));
+        DocumentAnalysis completed = results.record(withState(facts, AnalysisState.COMPLETED, notes));
+        context.checkpoint();
+        // ADR 0035, Nachtrag Paket 4a: je Sachverhalt die Regelauswertung, im selben Auftrag.
+        context.phase("deadline-rules", "Regeln prüfen");
+        try {
+            reviews.refresh(completed);
+        } catch (RuntimeException e) {
+            // Ein Fehler der Prüfung entwertet die Extraktion nicht: Die Analyse bleibt abgeschlossen.
+            LOG.log(System.Logger.Level.WARNING, "Regelprüfung gescheitert ({0}, {1})", document.origin(),
+                    e.getClass().getSimpleName());
+        }
+        return completed;
+    }
+
+    /** Die Fristprüfung: Prüfergebnis, Liste „Was fehlt“, Benutzerangaben und Abschluss. */
+    public DeadlineReviews reviews() {
+        return reviews;
     }
 
     private DocumentContent.Content fetch(JobContext context, DocumentContent source, DocumentRef document) {

@@ -1438,7 +1438,14 @@ public final class Harvester implements AutoCloseable {
                             }),
                     new com.aresstack.spaceharvester.application.deadlines.ExtractionValidator(
                             com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor::parts),
-                    withdrawn::mayProcess);
+                    withdrawn::mayProcess,
+                    // Paket 4a: Regelauswertung hinter den drei Stufen. Rechtsquellen markieren kommt mit 4b1, die
+                    // dauerhafte Ablage mit 4c; bis dahin „keine Rechtsquellen“ und Arbeitsspeicher.
+                    new com.aresstack.spaceharvester.application.deadlines.DeadlineRuleEvaluator(
+                            new com.aresstack.spaceharvester.application.deadlines.PublicDeadlineRules()),
+                    new com.aresstack.spaceharvester.application.deadlines.InMemoryDeadlineReviewStore(),
+                    com.aresstack.spaceharvester.application.deadlines.LegalKnowledgeRepository.NONE::state,
+                    () -> "", clock);
             // Texterkennung (Angelo 03.12.2026): sitzt im Textbereich; die Analyse liest die erkannte Kopie, wenn es
             // eine gibt, und vermerkt das.
             this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(

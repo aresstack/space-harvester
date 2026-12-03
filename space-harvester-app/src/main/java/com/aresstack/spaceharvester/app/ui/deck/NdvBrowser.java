@@ -261,6 +261,8 @@ final class NdvBrowser extends JPanel {
         // Klick öffnet sie, ihre Objekte hängen direkt darunter. Ein Klick auf ein Objekt öffnet den Quelltext.
         tree = new NdvLibraryTree(state.expandedTypes(), state::expandedTypes);
         tree.details(showDetails);
+        // Objekte in den Chat ziehen (Angelo 03.12.2026), Quelltext wie im Editor; Bibliotheken und Gruppen nicht.
+        DeckChatDrag.install(tree, this::chatItem);
         tree.onExpand(path -> {
             if (!tree.rebuilding() && NdvLibraryTree.item(path) instanceof NdvLibraryTree.Library lib
                     && !lib.name().equals(library)) {
@@ -522,6 +524,19 @@ final class NdvBrowser extends JPanel {
     }
 
     /** Die Ablage dieser Sitzung im gemeinsamen Editor. */
+    /** Herkunft der aus diesem Baum gezogenen Anhänge. */
+    static final String CHAT_ORIGIN = "NDV";
+
+    /** Ein Objekt als virtueller Dateianhang des Chats (Angelo 03.12.2026), gelesen über die Ablage des Editors. */
+    com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item chatItem(javax.swing.tree.TreePath path) {
+        if (!(NdvLibraryTree.item(path) instanceof NdvObject object)) {
+            return null;
+        }
+        String location = store.register(object);
+        return new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item(NdvDocumentStore.name(object),
+                CHAT_ORIGIN, location, () -> store.load(location).text(), store);
+    }
+
     NdvDocumentStore store() {
         return store;
     }
