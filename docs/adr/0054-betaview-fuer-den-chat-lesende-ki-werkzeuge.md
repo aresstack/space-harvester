@@ -27,15 +27,46 @@ Angelo, 03.12.2026, 23:22 bis 23:30 MEZ, und 04.12.2026, 00:10 bis 00:12 MEZ:
   die Ergebnisse dann auch angucken dürfen.“
 - Der Server führt je Benutzer offene Reiter, die sich aufstauen. Die KI achtet darauf, oder der Benutzer schließt.
 
+## Was BetaView anbietet
+
+Angelo, 04.12.2026, 00:17 MEZ: Herauszufinden, wie BetaView funktioniert und was es anbietet, ist Aufgabe des
+Architekten. Quellen sind die Herstellerunterlagen des Listenarchivs in der Ausgabe von Software AG („Adabas Audit
+Data Retrieval“ mit „Beta Browser“, die Hostoberfläche desselben Produkts) und der Protokollcode aus MainframeMate.
+
+Belegt aus den Unterlagen:
+
+- **Ein Listentyp ist im Produkt selbst festgelegt: Form, Extension und Report.** Eine Liste wird über
+  `form.extension.report` benannt, bei einer Liste ohne Report ist Report leer. Dazu gibt es je Typ viele
+  Generationen mit Einlesedatum und Uhrzeit. Die vielen gleichartigen Treffer sind also Generationen desselben Typs.
+- Die Trefferliste zeigt je Generation Datum, Uhrzeit, Form, Extension, Report, Status, Notiz, dazu Jobname und
+  Seitenzahl. Sie ist nach Datum absteigend sortiert, die neueste Generation steht oben.
+- Die Auswahl verlangt immer einen Zeitraum: die letzten Stunden oder Tage, oder Anfang und Ende mit Datum und
+  Uhrzeit. Form, Extension, Report und Jobname nehmen Masken: `*` für beliebig viele Zeichen, `%` für genau eines.
+  Weitere Kriterien: Ordner, Zeichenfolge im Titel, Notizen, Liste oder Report, online, archiviert.
+- Ein vollständiges Verzeichnis aller Typen gibt es im Produkt: die Tabelle der Listen- und Reportdefinitionen. Sie
+  ist eine Verwaltungsfunktion der Hostoberfläche mit eigener Berechtigung.
+- Rechte hängen an Funktion und `form.extension.report`. Ein Benutzer erreicht nur, wofür er berechtigt ist.
+- Eine Obergrenze für die Zahl der Treffer nennen die Unterlagen nicht.
+
+Belegt aus dem Protokollcode (Weboberfläche, wie MainframeMate sie benutzt): Auswahlmaske eines Favoriten mit den
+Feldern Form, Extension, Report, Jobname, Ordner, Reiter, Titel, Empfänger, Zeitraum und Status; Ergebnisliste;
+gespeicherte Suchen; Lesezeichen; Dokument mit Seiten, Eigenschaften, Notizen und Textsuche; offene Reiter.
+
+Nicht belegt: ob die Weboberfläche die Tabelle der Listendefinitionen anbietet (im Protokollcode kommt sie nicht
+vor); ob sie `%` annimmt; was sie bei sehr vielen Treffern tut; was die Unterlagen unter Empfänger verstehen (das
+Wort kommt in den gelesenen Seiten nicht vor). Deshalb liest `betaview_ueberblick` die Auswahlmaske vom echten Server
+und gibt wieder, welche Felder und Auswahlwerte sie tatsächlich hat, statt nur die im Programm hinterlegten zu nennen.
+
 ## Der Gedanke
 
-BetaView kennt keine Abfrage „welche Listentypen gibt es“. Es kennt nur die Suche mit Filtern, und eine Suche liefert
-Exemplare, keine Typen. Was einen Typ ausmacht (Form, Report, Jobname, ein Titelmuster oder eine Kombination), steht
-vorher nicht fest. Es ist ein Urteil über die Daten.
+Die Weboberfläche hat, soweit belegt, keine Abfrage „welche Listentypen gibt es“. Sie hat die Suche mit Filtern, und
+eine Suche liefert Generationen, keine Typen. Was ein Typ ist, steht aber fest: die Kombination aus Form, Extension
+und Report. Die Aufgabe der ersten Stufe ist damit genau umrissen: alle verschiedenen Kombinationen finden, die in
+einem Zeitraum vorkommen.
 
-Die Typen ergeben sich deshalb nur so: viele kleine Suchen, bei denen gleichartige Treffer zusammenfallen, und ein
-Gedächtnis dafür, was schon gefunden und was schon abgesucht ist. Das Urteilen und Steuern macht die KI. Das Zählen,
-Zusammenfassen und Merken nimmt ihr das Programm ab. Daraus folgen genau drei Bausteine:
+Das geht nur so: viele kleine Suchen, bei denen die Generationen eines Typs zusammenfallen, und ein Gedächtnis
+dafür, was schon gefunden und was schon abgesucht ist. Das Steuern macht die KI. Das Zählen, Zusammenfassen und
+Merken nimmt ihr das Programm ab. Daraus folgen genau drei Bausteine:
 
 1. eine Suche, die **verdichtet** antwortet statt Zeile für Zeile,
 2. Mittel, den Bestand **in Ausschnitte zu zerschneiden**,
@@ -45,7 +76,7 @@ Zusammenfassen und Merken nimmt ihr das Programm ab. Daraus folgen genau drei Ba
 
 | Werkzeug | Wozu die KI es braucht |
 | --- | --- |
-| `betaview_ueberblick` | Wissen, womit sich der Bestand zerschneiden lässt: alle Filterfelder mit Bedeutung und erlaubten Werten (`FilterPatterns`, das Vokabular der Installation), gespeicherte Suchen, Zeiträume bis hinunter zu Stunden und Minuten (`SearchFilter.Period`), der Platzhalter `*`. |
+| `betaview_ueberblick` | Wissen, womit sich der Bestand zerschneiden lässt: die Felder und Auswahlwerte der Auswahlmaske, vom Server gelesen, dazu die im Programm hinterlegten Bedeutungen (`FilterPatterns`), gespeicherte Suchen, Zeiträume bis hinunter zu Stunden und Minuten (`SearchFilter.Period`), die Masken `*` und `%`, und dass ein Typ aus Form, Extension und Report besteht. |
 | `betaview_suchen` | Einen Ausschnitt ansehen, verdichtet. |
 | `betaview_liste_lesen` | Ein Exemplar lesen, um zu verstehen, was die Liste ist und an wen sie geht. |
 | `betaview_in_liste_suchen` | In einem Exemplar gezielt nach einem Begriff suchen (Textsuche des Servers). |
@@ -61,12 +92,13 @@ Ausgabe ohne `zeilen`:
 - der angewandte Filter und die Zahl der gelesenen Zeilen,
 - je Spalte: wie viele verschiedene Werte, und die Werte mit ihrer Häufigkeit,
 - die Gruppen über die Spalten aus `verdichten_nach`: Anzahl, frühester und spätester Zeitstempel, ein Beispieltreffer
-  mit Kennung. Fehlt `verdichten_nach`, verdichtet das Werkzeug über alle Spalten, deren Wert sich nicht in jeder
-  Zeile unterscheidet, und nennt sie,
+  mit Kennung. Fehlt `verdichten_nach`, verdichtet das Werkzeug nach Form, Extension und Report, also nach dem Typ.
+  Hat die Ergebnisliste diese Spalten nicht, verdichtet es über alle Spalten, deren Wert sich nicht in jeder Zeile
+  unterscheidet, und nennt sie,
 - der Text, den die Ergebnisseite außerhalb der Tabelle zeigt (Trefferzahl, Blättern).
 
-Tausend gleichartige Datensätze sind so eine Zeile. An den Spaltenwerten sieht die KI, welche Spalten den Bestand in
-wenige Gruppen teilen, also Kandidaten für das Merkmal eines Typs sind. Am Text außerhalb der Tabelle sieht sie, ob
+Tausend Generationen eines Typs sind so eine Zeile, mit Anzahl, Zeitspanne und Jobname. Die Spaltenwerte zeigen der
+KI, womit sie weiter schneiden kann, etwa die Anfangsstücke der Extension. Am Text außerhalb der Tabelle sieht sie, ob
 der Ausschnitt ganz gelesen ist. Ist er es nicht, schneidet sie kleiner. Blättern durch große Trefferlisten wird
 nicht gebaut, weil es dem Ziel widerspricht.
 
@@ -101,9 +133,9 @@ Die Regeln des Werkzeugsatzes geben es dem Modell vor.
 1. Überblick holen. Gibt es schon eine Typenliste, sie lesen und dort fortsetzen.
 2. Mit einem kleinen Ausschnitt beginnen (enger Zeitraum).
 3. Zeigt die Seite mehr Treffer an, als gelesen wurden: kleiner schneiden, mit kürzerem Zeitraum oder einem
-   Anfangsstück mit `*` in Form, Jobname, Report oder Titel.
-4. Aus den Spaltenwerten ablesen, welche Spalten die Treffer in wenige Gruppen teilen, und danach verdichten.
-5. Jede Gruppe, die noch nicht in der Typenliste steht, ist ein Kandidat. Ein Beispiel lesen, dann als Typ eintragen.
+   Anfangsstück mit `*` in Extension, Form, Report oder Jobname.
+4. Die Ausgabe ist nach Form, Extension und Report verdichtet: Jede Zeile ist ein Typ mit seinen Generationen.
+5. Jeden Typ, der noch nicht in der Typenliste steht, eintragen und seine neueste Generation als Beispiel lesen.
    Ein bekannter Typ wird nicht erneut gelesen.
 6. Den Ausschnitt als abgesucht vermerken, den nächsten nehmen.
 7. Am Ende sagen, welche Ausschnitte abgesucht sind und welche nicht. „Alle Typen“ behauptet die KI nur für das,
@@ -153,9 +185,11 @@ Kurz, weil es Mittel und nicht Zweck ist. Quelle ist jeweils der Code auf develo
 
 ## Was nur das echte BetaView zeigt
 
-- Welche Spalten die Ergebnisliste hat und welche davon einen Typ tragen. Das Werkzeug setzt nichts davon voraus,
-  es zeigt die Spalten, die kommen.
+- Ob die Ergebnisliste der Weboberfläche die Spalten Form, Extension und Report führt wie die Hostoberfläche. Fehlen
+  sie, verdichtet das Werkzeug über die Spalten, die kommen, und sagt das.
 - Was die Ergebnisseite außerhalb der Tabelle über die Trefferzahl sagt. Das Werkzeug gibt den Text weiter, wie er ist.
-- Ob andere Favoriten andere Filterfelder haben als die in `FilterPatterns` beschriebenen.
+- Welche Felder und Auswahlwerte die Auswahlmaske wirklich hat. `betaview_ueberblick` liest sie vom Server.
+- Ob die Weboberfläche die Tabelle der Listendefinitionen anbietet. Wenn ja, ist sie der kürzeste Weg zur
+  vollständigen Typenliste und wird als eigenes Lesewerkzeug nachgezogen.
 
 Gegen das echte BetaView kann nur Angelo im latest prüfen. Die App läuft nicht auf dem Entwicklungsrechner.
