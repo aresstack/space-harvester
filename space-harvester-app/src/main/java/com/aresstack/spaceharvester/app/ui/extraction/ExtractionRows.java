@@ -112,6 +112,7 @@ public final class ExtractionRows {
             case REGEX -> "Muster im Text";
             case AI -> "KI";
             case DERIVED -> "abgeleitet aus anderen Angaben";
+            case USER -> "Angabe von dir";
         };
         return "Herkunft: " + origin + (field.verified() ? " · Fundstelle geprüft" : " · unbestätigt");
     }

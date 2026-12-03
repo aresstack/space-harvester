@@ -116,6 +116,19 @@ class DeadlineRuleEvaluatorTest {
     }
 
     @Test
+    void aProvenExceptionKeepsTheOpenCandidatesBesideIt() {
+        // D3 (Urteil Paket 4a): Nichts fällt weg, wenn eine Ausnahme belegt ist.
+        Result result = evaluate(matter(fact(BOOK, BOOK_ADVANCE), fact(ACCOUNT_CATEGORY, CATEGORY_PASS_THROUGH),
+                field(DEADLINE_EXTENSION, "bis 30.06.2032", FieldStatus.EXPLICIT, true, Qualifier.REQUESTED)),
+                2030, State.READY, null);
+        assertThat(result.assessment()).get().isInstanceOf(DeviationConfirmed.class);
+        assertThat(result.candidates()).extracting(c -> c.exception().id())
+                .containsExactlyInAnyOrder("rib-6-durchlaufend", "bho-60-1-einwilligung");
+        assertThat(result.candidates()).filteredOn(c -> !c.proven()).singleElement()
+                .satisfies(c -> assertThat(c.legalEffect()).isEqualTo(Proof.NOT_PROVEN));
+    }
+
+    @Test
     void aRequestedExtensionIsNoApproval() {
         Result result = evaluate(matter(fact(BOOK, BOOK_ADVANCE), field(DEADLINE_EXTENSION, "bis 30.06.2032",
                 FieldStatus.EXPLICIT, true, Qualifier.REQUESTED)), 2030, State.READY, null);
