@@ -24,7 +24,6 @@ final class CsrfToken {
     private static final String REFERER = "Referer";
     /** Methoden, die nichts ändern: Für sie verlangt Superset kein CSRF-Token (RFC 9110, sichere Methoden). */
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
-    private static final int UNAUTHORIZED = 401;
     private static final int NOT_FOUND = 404;
 
     /** Übersetzt einen gescheiterten Abruf in die Meldung des Verfahrens. */
@@ -45,8 +44,9 @@ final class CsrfToken {
     private volatile boolean unknown;
 
     /**
-     * @param renewLogin erneuert die Anmeldung, wenn der Server den Abruf mit HTTP 401 ablehnt; {@code true}, wenn
-     *                   das gelungen ist. Das ist keine Wiederholung von SQL: Die schreibende Anfrage, für die das
+     * @param renewLogin erneuert die Anmeldung, wenn der Server beim Abruf eine Anmeldung verlangt (HTTP 401, eine
+     *                   Weiterleitung zur Anmeldeseite oder deren HTML statt JSON); {@code true}, wenn das
+     *                   gelungen ist. Das ist keine Wiederholung von SQL: Die schreibende Anfrage, für die das
      *                   CSRF-Token geholt wird, ist noch nicht gesendet
      */
     CsrfToken(SecurityApi security, BooleanSupplier renewLogin, Failure failure) {
@@ -103,7 +103,7 @@ final class CsrfToken {
                 unknown = true;
                 return;
             }
-            if (mayRenew && failed.getCode() == UNAUTHORIZED && renewLogin.getAsBoolean()) {
+            if (mayRenew && SessionFailures.loginRequired(failed) && renewLogin.getAsBoolean()) {
                 fetch(false);
                 return;
             }

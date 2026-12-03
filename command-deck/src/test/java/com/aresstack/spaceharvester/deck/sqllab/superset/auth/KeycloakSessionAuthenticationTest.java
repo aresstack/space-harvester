@@ -255,6 +255,31 @@ class KeycloakSessionAuthenticationTest {
     }
 
     @Test
+    void aSessionThatExpiredBeforeTheFirstSqlIsRenewedWhileFetchingTheCsrfToken() throws Exception {
+        oauth.redirectUnknown(true);
+        try (SqlLabConnection connection = connect()) {
+            oauth.expireSessions();
+
+            assertThat(connection.executor().execute(run("SELECT 1"), progress -> { }).rows()).hasSize(1);
+        }
+
+        assertThat(oauth.executed()).as("das SQL ging genau einmal hinaus, erst nach der neuen Anmeldung")
+                .isEqualTo(1);
+        assertThat(keycloak.passwordPosts()).isEqualTo(1);
+    }
+
+    @Test
+    void aSessionThatExpiredBeforeTheFirstSqlIsAlsoRenewedAfterHttp401() throws Exception {
+        try (SqlLabConnection connection = connect()) {
+            oauth.expireSessions();
+
+            assertThat(connection.executor().execute(run("SELECT 1"), progress -> { }).rows()).hasSize(1);
+        }
+
+        assertThat(oauth.executed()).isEqualTo(1);
+    }
+
+    @Test
     void whenKeycloakForgotTheUserThePasswordIsReadFreshAndSentOnce() throws Exception {
         try (SqlLabConnection connection = connect()) {
             oauth.expireSessions();

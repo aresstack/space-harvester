@@ -52,9 +52,7 @@ final class SessionFailures {
             return rejected.apply(doing + ": " + wording.unauthorized() + " (HTTP " + status + ")");
         }
         if (status >= FIRST_REDIRECT && status < FIRST_CLIENT_ERROR) {
-            String target = failed.getResponseHeaders() == null ? ""
-                    : failed.getResponseHeaders().firstValue(SessionReplies.LOCATION).orElse("");
-            if (target.toLowerCase(Locale.ROOT).contains(SessionReplies.LOGIN_MARK)) {
+            if (sentToLogin(failed)) {
                 return rejected.apply(doing + ": Der Server leitet zur Anmeldeseite weiter (HTTP " + status
                         + "); " + wording.sentToLogin());
             }
@@ -71,6 +69,39 @@ final class SessionFailures {
         }
         return new SqlLabException(status >= FIRST_SERVER_ERROR ? Reason.SERVER : Reason.REJECTED,
                 doing + ": Der Server antwortet mit HTTP " + status, failed);
+    }
+
+    /**
+     * Ob der Server mit dieser Antwort auf einen eigenen Aufruf eine Anmeldung verlangt: HTTP 401, eine
+     * Weiterleitung zur Anmeldeseite oder deren HTML statt JSON. Dieselben Fälle, die {@link #refused} als
+     * abgelehnte Anmeldung meldet.
+     */
+    static boolean loginRequired(ApiException failed) {
+        int status = failed.getCode();
+        if (status <= 0) {
+            return noJson(failed);
+        }
+        return status == UNAUTHORIZED
+                || status >= FIRST_REDIRECT && status < FIRST_CLIENT_ERROR && sentToLogin(failed);
+    }
+
+    private static boolean sentToLogin(ApiException failed) {
+        String target = failed.getResponseHeaders() == null ? ""
+                : failed.getResponseHeaders().firstValue(SessionReplies.LOCATION).orElse("");
+        return target.toLowerCase(Locale.ROOT).contains(SessionReplies.LOGIN_MARK);
+    }
+
+    /** Der Rumpf war kein JSON; Abbruch, Frist und TLS gehen vor (sie sind kein Urteil über die Anmeldung). */
+    private static boolean noJson(ApiException failed) {
+        for (Throwable cause = failed.getCause(); cause != null; cause = cause.getCause()) {
+            if (known("", cause, failed) != null) {
+                return false;
+            }
+            if (cause instanceof JacksonException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static IOException transport(String doing, ApiException failed, Wording wording) {
