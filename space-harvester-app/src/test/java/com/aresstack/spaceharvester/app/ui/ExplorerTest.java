@@ -676,6 +676,9 @@ class ExplorerTest {
                     if (method.getName().equals("openFromTree")) {
                         opened.add((String) args[1]);
                     }
+                    if (method.getName().equals("treeFiltersSearch")) {
+                        return false; // nicht in der Suche: der Doppelklick klappt
+                    }
                     return null;
                 }));
         SwingUtilities.invokeAndWait(() -> {
