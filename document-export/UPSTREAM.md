@@ -76,6 +76,11 @@ Nicht aus dem Enterprise AI Client, sondern hier entstanden (ADR 0035, Nachtrag 
 - **PdfAnnotator**: bringt das Ergebnis einer Analyse als Annotationen an einer Kopie des Original-PDFs an
   (Unterstreichung mit Kommentar je belegter Angabe, Textmarker je Schlagwort, Analyseseite am Ende mit Sprüngen).
   Ein PDF ohne Text, mit Kennwort oder verschlüsselt bleibt unverändert und wird mit Grund gemeldet.
+- **DocxAnnotator**: dasselbe für Word-Dokumente (`.docx`) mit Apache POI: Word-Kommentar und farbige Unterstreichung
+  je belegter Angabe, Hervorhebung je Schlagwort, Analyse am Ende auf einer neuen Seite mit Sprung per Textmarke.
+  Auftrag und Ergebnis sind die des `PdfAnnotator`. Vorhandene Formatierung bleibt, die Kopie trägt keine
+  Änderungsmarken; ein Dokument ohne Text oder mit Kennwort bleibt unverändert. Erkennt am Inhalt auch ein altes
+  `.doc`, liest es aber nicht.
 - **PassageLocator**, **PdfPageText**: Fundstelle im Seitentext und ihre Lage auf der Seite; aus der PDF-Anzeige der
   App hierher verschoben, damit Anzeige und Export dieselbe Stelle treffen.
 

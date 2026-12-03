@@ -35,12 +35,19 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationHighlight;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationUnderline;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.poifs.filesystem.POIFSFileSystem;
+import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
+import org.apache.poi.xwpf.usermodel.XWPFComment;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -69,6 +76,7 @@ class AnnotatedExportsTest {
             "Es handelt sich um durchlaufende Gelder der Werft.",
             "Fuer das Nachbarkonto fallen keine durchlaufenden Gelder an.");
     private static final List<String> LETTER = List.of("Einladung zum Hafenfest", "Beginn ist um zehn Uhr am Kai.");
+    private static final String WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
     private final Jobs jobs = new Jobs(new InMemoryJobStore(), Runnable::run,
             new JobLimits(2, 5, Duration.ofHours(1)), Clock.systemUTC());
@@ -105,13 +113,37 @@ class AnnotatedExportsTest {
         }
     }
 
+    private static byte[] docx(List<String> lines) {
+        try (XWPFDocument document = new XWPFDocument()) {
+            lines.forEach(line -> document.createParagraph().createRun().setText(line));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Ein OLE2-Behälter mit einem Eintrag: so sieht ein altes .doc aus und so ein verschlüsseltes .docx. */
+    private static byte[] container(String entry) {
+        try (POIFSFileSystem container = new POIFSFileSystem()) {
+            container.createDocument(new ByteArrayInputStream(new byte[64]), entry);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            container.writeFilesystem(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static DocumentRef ref(String name) {
         return new DocumentRef("eakte", "/akte/" + name, "\"etag-1\"");
     }
 
     private static void deliver(AnnotatedExports.Visitor visitor, String path, byte[] bytes) {
         String name = path.substring(path.lastIndexOf('/') + 1);
-        visitor.document(ref(path), path, new DocumentContent.Content(name, "application/pdf", bytes));
+        visitor.document(ref(path), path, new DocumentContent.Content(name,
+                name.endsWith(".pdf") ? "application/pdf" : WORD_TYPE, bytes));
     }
 
     private static String text(Path pdf) throws IOException {
@@ -164,6 +196,51 @@ class AnnotatedExportsTest {
             assertThat(job.state()).isEqualTo(JobState.COMPLETED);
             assertThat(job.sourceId()).isEqualTo("eakte");
         });
+    }
+
+    @Test
+    void wordDocumentsAreAnnotatedLikePdfsAndAnOldDocIsReportedNotSkipped() throws IOException {
+        exports.start("eakte", "Mappe: Kasse", root, false, visitor -> {
+            deliver(visitor, "Vermerk Nordkai.docx", docx(DECREE));
+            deliver(visitor, "Einladung.docx", docx(LETTER));
+            deliver(visitor, "Alt/Vermerk 1998.doc", container("WordDocument"));
+            deliver(visitor, "Geheim.docx", container("EncryptedPackage"));
+            deliver(visitor, "Leer.docx", docx(List.of()));
+            deliver(visitor, "Tabelle.docx", "keines von beiden".getBytes(StandardCharsets.UTF_8));
+        });
+
+        AnnotatedExports.Run run = exports.runs().get(0);
+        assertThat(run.state()).isEqualTo(AnnotatedExports.State.DONE);
+        assertThat(run.entries()).extracting(AnnotatedExports.Entry::outcome).containsExactly(
+                AnnotatedExports.Outcome.ANNOTATED, AnnotatedExports.Outcome.NOTHING_FOUND,
+                AnnotatedExports.Outcome.UNSUPPORTED, AnnotatedExports.Outcome.PROTECTED,
+                AnnotatedExports.Outcome.NO_TEXT, AnnotatedExports.Outcome.FAILED);
+        AnnotatedExports.Entry annotated = run.entries().get(0);
+        assertThat(annotated.file()).as("die Kopie bleibt ein Word-Dokument")
+                .isEqualTo(run.folder().resolve("Vermerk Nordkai (annotiert).docx")).exists();
+        assertThat(annotated.facts()).isPositive();
+        assertThat(annotated.keywords()).isGreaterThanOrEqualTo(3);
+        try (XWPFDocument document = new XWPFDocument(Files.newInputStream(annotated.file()))) {
+            assertThat(document.getComments()).extracting(XWPFComment::getText)
+                    .anySatisfy(comment -> assertThat(comment).contains("Bewirtschafternummer").contains("03140421"));
+            assertThat(document.getParagraphs()).extracting(XWPFParagraph::getText)
+                    .contains(PdfAnnotator.ANALYSIS_TITLE);
+        }
+        assertThat(run.entries().get(1).reason()).isEqualTo(AnnotatedExports.NOTHING_FOUND);
+        assertThat(run.entries().get(2).reason()).isEqualTo(AnnotatedExports.OLD_WORD);
+        assertThat(run.entries().get(2).file()).isNull();
+        assertThat(run.entries().get(5).reason()).isEqualTo(AnnotatedExports.UNKNOWN_FORMAT);
+        assertThat(run.files()).as("nur das Dokument mit Fund bekommt eine Kopie").hasSize(1);
+        assertThat(text(run.overview().get())).contains("6 Dokumente geprüft").contains("Nicht unterstützt: 1")
+                .contains("Vermerk 1998.doc").contains("nicht unterstützt").contains("Bitte als .docx speichern");
+    }
+
+    @Test
+    void anEmptyFolderRunSaysWhichKindsItLookedFor() throws IOException {
+        exports.start("eakte", "Leere Mappe", root, false, visitor -> { });
+
+        assertThat(text(exports.runs().get(0).overview().get())).contains("0 Dokumente geprüft")
+                .contains(AnnotatedExports.NOTHING_THERE);
     }
 
     @Test
@@ -309,6 +386,7 @@ class AnnotatedExportsTest {
         exports.start("eakte", "Mappe Kasse", root, false, visitor -> {
             deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE));
             deliver(visitor, "Post/Vermerk Suedkai.pdf", pdf(DECREE));
+            deliver(visitor, "Post/Vermerk Westkai.docx", docx(DECREE));
         });
         AnnotatedExports later = new AnnotatedExports(jobs, "tester", analyses, CLOCK);
 
@@ -322,7 +400,8 @@ class AnnotatedExportsTest {
                     .atZone(java.time.ZoneId.systemDefault()).toInstant());
             assertThat(run.single()).isFalse();
             assertThat(run.entries()).extracting(AnnotatedExports.Entry::path).containsExactly(
-                    "Post/Vermerk Suedkai (annotiert).pdf", "Vermerk Nordkai (annotiert).pdf");
+                    "Post/Vermerk Suedkai (annotiert).pdf", "Post/Vermerk Westkai (annotiert).docx",
+                    "Vermerk Nordkai (annotiert).pdf");
             assertThat(run.overview()).isPresent();
         });
     }
@@ -342,18 +421,18 @@ class AnnotatedExportsTest {
 
     @Test
     void theCopyKeepsItsPlaceAndNeverOverwrites() throws IOException {
-        Path first = AnnotatedExports.target(root, "Post/Mail: Januar.eml/Anlage?.PDF");
+        Path first = AnnotatedExports.target(root, "Post/Mail: Januar.eml/Anlage?.PDF", ".pdf");
         Files.createDirectories(first.getParent());
         Files.writeString(first, "x");
 
-        Path second = AnnotatedExports.target(root, "Post/Mail: Januar.eml/Anlage?.PDF");
+        Path second = AnnotatedExports.target(root, "Post/Mail: Januar.eml/Anlage?.PDF", ".pdf");
 
         assertThat(root.relativize(first).toString().replace('\\', '/'))
                 .isEqualTo("Post/Mail_ Januar.eml/Anlage_ (annotiert).pdf");
         assertThat(second.getFileName().toString()).isEqualTo("Anlage_ (annotiert) 2.pdf");
     }
 
-    /** Liest den Text eines PDF wie die Textextraktion der App und zählt die Aufrufe. */
+    /** Liest den Text eines PDF oder Word-Dokuments wie die Textextraktion der App und zählt die Aufrufe. */
     private static final class PdfText implements DocumentText {
 
         final AtomicInteger extractions = new AtomicInteger();
@@ -376,6 +455,14 @@ class AnnotatedExportsTest {
         @Override
         public Extracted extract(String title, String mediaType, byte[] content) {
             extractions.incrementAndGet();
+            if (WORD_TYPE.equals(mediaType)) {
+                try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(content));
+                     XWPFWordExtractor extractor = new XWPFWordExtractor(document)) {
+                    return new Extracted(extractor.getText(), false);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
             try (PDDocument document = Loader.loadPDF(content)) {
                 return new Extracted(new PDFTextStripper().getText(document), false);
             } catch (IOException e) {

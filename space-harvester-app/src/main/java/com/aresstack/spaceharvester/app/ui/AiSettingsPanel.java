@@ -1380,7 +1380,10 @@ final class AiSettingsPanel {
         return row;
     }
 
-    /** Je konfigurierte Quelle ein Häkchen mit ihrem Anzeigenamen; ohne Quellen eine Zeile Text. */
+    /**
+     * Je konfigurierte Quelle ein Häkchen mit ihrem Anzeigenamen, ohne Quellen eine Zeile Text; darunter immer die
+     * E-Akte, die das Command Deck immer anbietet (Architekt 03.12.2026, ADR 0035 Abschnitt 2: Quelle {@code eakte}).
+     */
     private void renderReleased(AppSettings settings, List<String> ids) {
         released.removeAll();
         releaseBoxes.clear();
@@ -1390,18 +1393,28 @@ final class AiSettingsPanel {
         }
         for (AppSettings.SourceEntry source : sources) {
             String title = source.config().title();
-            javax.swing.JCheckBox box = Comic.checkBox(title == null || title.isBlank() ? source.id() : title);
-            box.putClientProperty("sourceId", source.id());
-            box.setSelected(ids.contains(source.id()));
-            // Nur ein angefasstes Häkchen überschreibt die Datei; sonst gilt, was das Quellenformular inzwischen
-            // dort eingetragen hat.
-            box.addActionListener(e -> box.putClientProperty(TOUCHED, Boolean.TRUE));
-            releaseBoxes.add(box);
-            released.add(box);
+            addReleaseBox(title == null || title.isBlank() ? source.id() : title, source.id(), ids);
         }
+        addReleaseBox(EAKTE_TITLE, EAKTE_RELEASE, ids);
         released.revalidate();
         released.repaint();
     }
+
+    private void addReleaseBox(String title, String sourceId, List<String> ids) {
+        javax.swing.JCheckBox box = Comic.checkBox(title);
+        box.putClientProperty("sourceId", sourceId);
+        box.setSelected(ids.contains(sourceId));
+        // Nur ein angefasstes Häkchen überschreibt die Datei; sonst gilt, was das Quellenformular inzwischen dort
+        // eingetragen hat.
+        box.addActionListener(e -> box.putClientProperty(TOUCHED, Boolean.TRUE));
+        releaseBoxes.add(box);
+        released.add(box);
+    }
+
+    /** Kennung der E-Akte in {@code ai.external-processing-sources}. */
+    static final String EAKTE_RELEASE = com.aresstack.spaceharvester.app.ui.deck.EakteWorkspace.ORIGIN;
+    /** Anzeigename der E-Akte bei den Freigaben. */
+    static final String EAKTE_TITLE = "E-Akte";
 
     /** Markiert ein Häkchen der Freigabe, das jemand angeklickt hat. */
     private static final String TOUCHED = "space-harvester.touched";
@@ -1440,7 +1453,7 @@ final class AiSettingsPanel {
         }
         List<String> names = new ArrayList<>();
         for (String id : ids) {
-            String name = id;
+            String name = EAKTE_RELEASE.equals(id) ? EAKTE_TITLE : id;
             if (settings != null) {
                 for (AppSettings.SourceEntry source : settings.sources()) {
                     if (source.id().equals(id) && source.config().title() != null && !source.config().title().isBlank()) {
@@ -1450,7 +1463,8 @@ final class AiSettingsPanel {
             }
             names.add(name);
         }
-        int total = settings == null ? ids.size() : settings.sources().size();
+        // Die E-Akte steht immer zur Wahl (renderReleased).
+        int total = settings == null ? ids.size() : settings.sources().size() + 1;
         return ids.size() + " von " + Texts.count(total, "Quelle", "Quellen") + ": " + String.join(", ", names);
     }
 

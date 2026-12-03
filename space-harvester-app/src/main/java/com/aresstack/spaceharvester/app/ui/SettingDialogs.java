@@ -1537,7 +1537,7 @@ final class SettingDialogs {
         return new SourceDraft(d.id(), d.type(), d.title(), d.baseUrl(), d.directory(), d.include(), authType,
                 username, variable, certificateType, certificatePath, certificatePasswordVariable, alias, thumbprint,
                 trustBundle, d.extraOptions(), d.baseUrlType(), d.showInExplorer(), d.includeInGlobalSearch(),
-                d.color());
+                d.color(), d.legalSource());
     }
 
     private static JPanel row(JTextField field, ComposerButton button) {
