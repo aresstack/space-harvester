@@ -255,6 +255,12 @@ final class AiSettingsPanel {
      * „Binärdiagnose …“ im FTP-Kontextmenü und ihre Werkzeuge im Chat) und das Modell dafür, in einer Zeile.
      */
     final javax.swing.JCheckBox diagnosisEnabled = Comic.checkBox(DIAGNOSIS_TEXT);
+    static final String RESPONSES_API_LABEL = "Schnittstelle";
+    static final String RESPONSES_API_TEXT = "Responses-Schnittstelle verwenden";
+    static final String RESPONSES_API_HINT = "Chat über /responses statt /chat/completions; für gpt-oss auf vLLM, "
+            + "wenn Werkzeugaufrufe nicht ankommen. Ohne Häkchen wie bisher";
+    /** Häkchen „Responses-Schnittstelle verwenden“, nur bei OpenAI-kompatiblen Diensten (Standard aus). */
+    final javax.swing.JCheckBox responsesApi = Comic.checkBox(RESPONSES_API_TEXT);
     final JTextField diagnosisModel = Comic.field(24);
     final TokenLengthBox diagnosisMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS, TOKENS_LIKE_CHAT);
@@ -620,6 +626,7 @@ final class AiSettingsPanel {
         rows.add(LOAD_TIMEOUT_LABEL, loadTimeout, LOAD_TIMEOUT_HINT);
         rows.add(LOAD_POLL_LABEL, loadPollInterval, LOAD_POLL_HINT);
         rows.add("API-Key", apiKey, " ");
+        rows.add(RESPONSES_API_LABEL, responsesApi, RESPONSES_API_HINT);
         modelRows.add("Modelle", loadModels, "Fragt die Modelle beim Dienst ab und wählt die Vorzugsmodelle vor; andere über das Auswahlmenü rechts");
         modelRows.add("Text-Modell", modelRow(Comic.fieldWithButton(chatModel, pickChat), chatMaxTokens,
                 stepThinking, "Text-Modell", CHAT_MAX_TOKENS_HELP), null);
@@ -880,6 +887,7 @@ final class AiSettingsPanel {
         // Die Vorbelegung steht sichtbar im Feld (Angelo 26.11.2026: „vorbelegen, GPT OSS“).
         diagnosisModel.setText(current.diagnosisSettings().model());
         diagnosisEnabled.setSelected(current.diagnosisSettings().on());
+        responsesApi.setSelected(Boolean.TRUE.equals(current.responsesApi()));
         summaryTimeout.value(current.timeouts().summaryTimeout());
         labelTimeout.value(current.timeouts().labelTimeout());
         expansionTimeout.value(current.timeouts().expansionTimeout());
@@ -986,6 +994,7 @@ final class AiSettingsPanel {
         rows.visible(access, !ollama);
         rows.visible(entryRow, !ollama && keePassChosen());
         rows.visible(apiKey, !ollama);
+        rows.visible(responsesApi, !ollama);
         // Die Kontextlänge gilt für jeden Dienst: bei Ollama gesendet, sonst nur für die Textmenge des Chats.
         rows.hint(contextTokens, ollama ? CONTEXT_TOKENS_HINT : CONTEXT_TOKENS_REMOTE_HINT);
         rows.visible(loadTimeout, ollama);
@@ -1226,7 +1235,8 @@ final class AiSettingsPanel {
                         own(expansionTimeout, AiServiceSettings.Timeouts.DEFAULT_EXPANSION)),
                 new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()),
                 embeddingBatch.getText(),
-                new AiDraft.Use(recognitionModel.getText(), recognitionMaxTokens.text(), recognitionThinking.level()));
+                new AiDraft.Use(recognitionModel.getText(), recognitionMaxTokens.text(), recognitionThinking.level()),
+                !ollamaChosen() && responsesApi.isSelected());
     }
 
     /** Die Frist eines Felds; die Vorgabe oder 0 heißt nichts eingestellt ({@code null}), dann gilt die des Core. */

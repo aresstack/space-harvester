@@ -224,7 +224,7 @@ tasks.named('test') {
     maxHeapSize = '2g'
     // Echttest des Chats mit Werkzeugen (ADR 0033) gegen einen Ollama-Server, nur auf Anfrage:
     // -PchatLiveOllama=http://localhost:11434 [-PchatLiveModel=gemma4:12b] [-PchatLiveNoToolsModel=qwen2.5-coder:1.5b-base]
-    ['chatLiveOllama', 'chatLiveOpenAi', 'chatLiveModel', 'chatLiveNoToolsModel', 'chatLiveContext', 'chatLiveSlides', 'chatLiveChapters', 'chatLiveEffort'].each { name ->
+    ['chatLiveOllama', 'chatLiveOpenAi', 'chatLiveModel', 'chatLiveNoToolsModel', 'chatLiveContext', 'chatLiveSlides', 'chatLiveChapters', 'chatLiveEffort', 'chatLiveResponses'].each { name ->
         if (project.hasProperty(name)) {
             systemProperty "chat.live.${name.substring('chatLive'.length()).uncapitalize()}", project.property(name)
         }
