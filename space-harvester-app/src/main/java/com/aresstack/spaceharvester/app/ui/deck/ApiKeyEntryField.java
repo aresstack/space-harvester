@@ -20,12 +20,12 @@ import javax.swing.JPanel;
  * Eintrag zu wählen; gemerkt wird sein Titel, nie der Schlüssel. Gelesen wird der Schlüssel erst beim Verbinden, von
  * {@link KeePassApiKeys}.
  */
-final class ApiKeyEntryField {
+public final class ApiKeyEntryField implements SqlLabLoginField {
 
     /** Kennung des Anmeldeverfahrens; unter ihr merkt sich das Formular die Auswahl. */
-    static final String LOGIN = "api-key";
+    public static final String LOGIN = "api-key";
     /** Name des Verfahrens in der Auswahl. */
-    static final String LOGIN_LABEL = "API-Schlüssel";
+    public static final String LOGIN_LABEL = "API-Schlüssel";
     static final String LABEL = "KeePass-Eintrag";
     static final String HINT = "Kennwortfeld: der API-Schlüssel. URL-Feld: die Adresse des Superset-Servers.";
     static final String MISSING = "KeePass-Eintrag mit dem API-Schlüssel fehlt";
@@ -38,7 +38,7 @@ final class ApiKeyEntryField {
     /** Die Ablehnung, deren Grund im Formular schon zu lesen war; nur sie darf „Verbinden“ übergehen. */
     private LoginGuard.Failure shownFailure;
 
-    ApiKeyEntryField(ServerAccounts accounts) {
+    public ApiKeyEntryField(ServerAccounts accounts) {
         this.accounts = accounts;
         entry.setEditable(true);
         field.setOpaque(false);
@@ -52,19 +52,23 @@ final class ApiKeyEntryField {
         choose(KeePassApiKeys.savedEntry());
     }
 
+    @Override
     public String login() {
         return LOGIN;
     }
 
+    @Override
     public String label() {
         return LABEL;
     }
 
+    @Override
     public JComponent field() {
         return field;
     }
 
     /** Die Zeile erscheint: die Einträge aus KeePass lesen, im Hintergrund. */
+    @Override
     public void shown() {
         hint.setText(READING);
         Background.run(accounts::accounts, this::entries, this::unreadable);
@@ -76,6 +80,7 @@ final class ApiKeyEntryField {
      * ohne Formular (Wechsel in den Bereich) es nicht von selbst wieder. Wer den Grund gesehen hat und „Verbinden“
      * drückt, hat die Daten geprüft und darf es versuchen ({@link LoginGuard}).
      */
+    @Override
     public Optional<String> accept() {
         String title = entryTitle();
         if (title.isEmpty()) {
