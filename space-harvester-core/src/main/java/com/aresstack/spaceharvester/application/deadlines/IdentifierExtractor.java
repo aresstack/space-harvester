@@ -71,7 +71,7 @@ import static com.aresstack.spaceharvester.application.deadlines.FlowText.flat;
 public final class IdentifierExtractor implements ExtractionStage {
 
     /** Steigt, wenn sich die Muster ändern; Ergebnisse der alten Version gelten dann als veraltet. */
-    public static final Processor PROCESSOR = new Processor("deadline-regex", "2");
+    public static final Processor PROCESSOR = new Processor("deadline-regex", "3");
 
     private static final String LINE_VALUE = "(\\S[^\\n]*?)\\s*$";
 
@@ -503,15 +503,16 @@ public final class IdentifierExtractor implements ExtractionStage {
         private void addAccountWords(List<Range> ranges, List<ExtractedField> fields) {
             for (Range range : ranges) {
                 for (NumberHit hit : numbers(ACCOUNT_WORD, text, range.start(), range.end())) {
-                    boolean object = hit.digits().length() == ACCOUNT_DIGITS;
-                    if (!object && hit.digits().length() != BOOKING_DIGITS) {
+                    Optional<String> key = AccountNumbers.wordKey(hit);
+                    if (key.isEmpty()) {
                         continue;
                     }
+                    boolean object = key.get().equals(OBJECT_ACCOUNT);
                     String word = text.substring(hit.labelStart(), hit.labelEnd());
                     String note = object ? "achtstellige Nummer hinter „" + word + "“, als Objektkonto gelesen"
                             : "zehnstellige Nummer hinter „" + word + "“, als Buchungsstelle gelesen";
-                    ExtractedField field = field(object ? OBJECT_ACCOUNT : BOOKING_POINT,
-                            object ? "Objektkonto" : "Buchungsstelle", hit.digits(), hit.raw(),
+                    ExtractedField field = field(key.get(), object ? "Objektkonto" : "Buchungsstelle", hit.digits(),
+                            hit.raw(),
                             source(range.section(), hit.start(), hit.end(), hit.raw()))
                             .withStatus(FieldStatus.DERIVED);
                     FieldMerge.add(fields, field.withNote(hit.wrapped() ? note + ", " + NOTE_WRAPPED : note));

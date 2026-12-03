@@ -65,11 +65,25 @@ final class Negations {
      * durchlaufende Gelder“).
      */
     static Reach at(String sentence, int start) {
+        return reach(sentence, start, sentence.length());
+    }
+
+    /**
+     * Ob eine Verneinung die Stelle {@code start} von vorn trifft: Sie steht in deren Teilsatz vor ihr („nicht für
+     * das Vorschusskonto …“). Eine Verneinung dahinter kann etwas anderem gelten („Für das Vorschusskonto … dürfen
+     * die Beträge nicht über … hinaus bestehen“).
+     */
+    static boolean before(String sentence, int start) {
+        return reach(sentence, start, start) == Reach.SAME_CLAUSE;
+    }
+
+    /** Wie {@link #at}; gelesen werden nur die Verneinungen, die vor {@code limit} beginnen. */
+    private static Reach reach(String sentence, int start, int limit) {
         List<int[]> clauses = clauses(sentence);
         int own = clauseOf(clauses, start);
         boolean elsewhere = false;
         Matcher word = WORD.matcher(sentence);
-        while (word.find()) {
+        while (word.find() && word.start() < limit) {
             if (!negates(sentence, word)) {
                 continue;
             }
