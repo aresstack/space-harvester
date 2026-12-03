@@ -12,7 +12,7 @@ package com.aresstack.spaceharvester.deck.betaview;
  * @param id          {@code ssIDForm}, leer ohne
  */
 public record SavedSearch(String name, String description, String action, String tokenName, String tokenValue,
-                          String id) {
+                          String id) implements SearchOrigin {
 
     public SavedSearch {
         name = clean(name);
