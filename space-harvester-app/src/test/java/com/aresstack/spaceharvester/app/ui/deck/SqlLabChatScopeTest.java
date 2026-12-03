@@ -75,7 +75,7 @@ class SqlLabChatScopeTest {
         SwingUtilities.invokeAndWait(() -> {
             assertThat(java.util.Arrays.stream(deck.navigation().getComponents())
                     .map(c -> ((AbstractButton) c).getAccessibleContext().getAccessibleName()).toList())
-                    .endsWith("E-Akte", "SQL Lab");
+                    .endsWith("E-Akte", "SQL Lab", "OpenMetadata");
             assertThat(deck.area()).isEqualTo(DeckArea.SQLLAB);
             assertThat(deck.sqlLab().homeLines()).containsExactly("nicht verbunden");
             assertThat(CommandDeck.chatHints(DeckArea.SQLLAB).hint()).contains("ausführen kannst nur du");

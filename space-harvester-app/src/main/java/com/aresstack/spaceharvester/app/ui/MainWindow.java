@@ -408,6 +408,14 @@ public final class MainWindow implements AppContext.Navigator {
                                         .KeycloakSessionAuthentication(
                                         com.aresstack.spaceharvester.app.ui.deck.KeePassKeycloakAccounts
                                                 .of(deckAccounts), sqlLabLoginLog::info)))));
+        // OpenMetadata (ADR 0052): Proxy und TLS-Vertrauen der App, nur lesend. Gebaut ist nur „Ohne Anmeldung“; ein
+        // Verfahren kommt als weiterer OpenMetadataLogin in diese Liste, sobald feststeht, was der Server verlangt.
+        commandDeck.openMetadata(new com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.OpenMetadataWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.OPENMETADATA),
+                java.util.List.of(com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataLogin.none())));
         commandDeck.sqlLabLoginFields(java.util.List.of(
                 new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts),
                 new com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField(deckAccounts)));
