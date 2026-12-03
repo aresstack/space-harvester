@@ -2,12 +2,12 @@ package com.aresstack.spaceharvester.app.ui.markdown;
 
 import com.aresstack.spaceharvester.app.ui.controls.Cursors;
 import com.aresstack.spaceharvester.app.ui.controls.ViewerWheel;
+import com.aresstack.spaceharvester.application.diagrams.VectorDiagram;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -23,10 +23,6 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RenderingHints;
-import java.awt.Toolkit;
-import java.awt.datatransfer.DataFlavor;
-import java.awt.datatransfer.Transferable;
-import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
@@ -44,6 +40,10 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
  *
  * <p>Fläche: weiß wie die Overlay-Platte. Das Farbfeld färbt Fläche UND Platte gemeinsam, der Regler blendet
  * die Fläche bis zur Platte aus. Tasten: + / − / 0 (einpassen).</p>
+ *
+ * <p>draw.io-Diagramme und SVG-Grafiken zeichnet er wie der Bildbetrachter der Leseansicht als Vektor
+ * ({@link VectorDiagram}): bei jedem Zoom neu und damit scharf, auch über die Breite des Rasterbilds hinaus. Kopieren
+ * und Speichern liefern sie in Exportgröße ({@link VectorDiagram#export}), nicht in der eingepassten Größe.</p>
  */
 public final class MermaidViewerPanel extends JPanel {
 
@@ -58,6 +58,8 @@ public final class MermaidViewerPanel extends JPanel {
     private final String diagramCode;
     private final MermaidImageRenderer renderer;
     private final String kindLabel;
+    /** Liefert das SVG eines draw.io-Diagramms oder einer SVG-Grafik (rechnet, nie auf dem EDT); sonst {@code null}. */
+    private final java.util.concurrent.Callable<String> svg;
     private final Canvas canvas = new Canvas();
     private final JLabel info = new JLabel(" ", SwingConstants.CENTER);
     private final JLayeredPane layers = new JLayeredPane();
@@ -79,7 +81,17 @@ public final class MermaidViewerPanel extends JPanel {
     /** @param kindLabel Art der Grafik für Infozeile und Fehleransicht, etwa „Mermaid-Diagramm“ oder „SVG-Grafik“ */
     public MermaidViewerPanel(String diagramCode, MermaidImageRenderer renderer, BufferedImage initial,
                               String kindLabel) {
+        this(diagramCode, renderer, initial, kindLabel, null);
+    }
+
+    /**
+     * @param svg liefert das SVG der Grafik (draw.io, SVG), aus dem der Betrachter bei jedem Zoom als Vektor zeichnet;
+     *            {@code null} (Mermaid) oder nicht als Vektor lesbar: das Rasterbild in hoher Auflösung wie bisher
+     */
+    public MermaidViewerPanel(String diagramCode, MermaidImageRenderer renderer, BufferedImage initial,
+                              String kindLabel, java.util.concurrent.Callable<String> svg) {
         super(new BorderLayout(0, 0));
+        this.svg = svg;
         this.kindLabel = kindLabel == null ? "Mermaid-Diagramm" : kindLabel;
         if (renderer == null) {
             throw new IllegalArgumentException("renderer must not be null");
@@ -146,7 +158,7 @@ public final class MermaidViewerPanel extends JPanel {
             busy.setVisible(false);
             canvas.setStaticImage(initial);
             updateInfo();
-            rerenderHighRes();
+            sharpen();
         } else {
             renderAsync();
         }
@@ -317,9 +329,20 @@ public final class MermaidViewerPanel extends JPanel {
                 }
                 canvas.setStaticImage(image);
                 updateInfo();
-                rerenderHighRes();
+                sharpen();
             }
         }.execute();
+    }
+
+    /**
+     * Nach dem ersten Bild: eine Grafik mit SVG als Vektor (scharf bei jedem Zoom), sonst und wenn das SVG sich nicht
+     * lesen lässt das Rasterbild in hoher Auflösung.
+     */
+    private void sharpen() {
+        DiagramVector.load(svg, vector -> {
+            canvas.setVector(vector);
+            updateInfo();
+        }, this::rerenderHighRes);
     }
 
     private void rerenderHighRes() {
@@ -360,28 +383,17 @@ public final class MermaidViewerPanel extends JPanel {
     }
 
     private void updateInfo() {
-        BufferedImage image = canvas.staticImage;
-        String dims = image != null ? "  (" + image.getWidth() + " × " + image.getHeight() + ")" : "";
+        String dims = canvas.imgW > 0
+                ? "  (" + Math.round(canvas.imgW) + " × " + Math.round(canvas.imgH) + ")" : "";
         info.setText(kindLabel + dims + "  |  Zoom: " + canvas.getZoomPercent() + " %");
     }
 
     private void copyImage() {
-        BufferedImage image = canvas.staticImage;
-        if (image == null) {
-            return;
-        }
-        try {
-            Toolkit.getDefaultToolkit().getSystemClipboard()
-                    .setContents(new ImageTransferable(image), null);
-        } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, "Das Diagramm konnte nicht kopiert werden: " + ex.getMessage(),
-                    "Kopieren fehlgeschlagen", JOptionPane.WARNING_MESSAGE);
-        }
+        DiagramVector.copy(this, canvas.vector, canvas.staticImage, canvas.zoom);
     }
 
     private void saveImage() {
-        BufferedImage image = canvas.staticImage;
-        if (image == null) {
+        if (canvas.vector == null && canvas.staticImage == null) {
             return;
         }
         JFileChooser chooser = com.aresstack.spaceharvester.app.ui.controls.SaveChooser.create("diagramm.png");
@@ -393,12 +405,7 @@ public final class MermaidViewerPanel extends JPanel {
         if (!target.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
             target = new File(target.getParentFile(), target.getName() + ".png");
         }
-        try {
-            javax.imageio.ImageIO.write(image, "png", target);
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Das Diagramm konnte nicht gespeichert werden: " + ex.getMessage(),
-                    "Speichern fehlgeschlagen", JOptionPane.WARNING_MESSAGE);
-        }
+        DiagramVector.save(this, target, canvas.vector, canvas.staticImage, canvas.zoom);
     }
 
     // ------------------------------------------------------------------ inner parts
@@ -406,8 +413,10 @@ public final class MermaidViewerPanel extends JPanel {
     /** The canvas: fit-to-view, cursor-anchored zoom, pan, and the configurable surface. */
     private static final class Canvas extends JPanel {
         private BufferedImage staticImage;
-        private int imgW;
-        private int imgH;
+        /** Die Vektorzeichnung (draw.io, SVG); dann zeichnet die Fläche bei jedem Zoom aus ihr statt aus dem Bild. */
+        private VectorDiagram vector;
+        private double imgW;
+        private double imgH;
         private double zoom = 1.0;
         double offsetX;
         double offsetY;
@@ -437,7 +446,26 @@ public final class MermaidViewerPanel extends JPanel {
             repaint();
         }
 
+        /**
+         * Zeichnet ab jetzt aus dem Vektor. Der Ausschnitt bleibt, wo er ist: Der Zoom wird auf die Eigengröße des
+         * Vektors umgerechnet, damit das Bild beim Wechsel vom Rasterbild nicht springt.
+         */
+        void setVector(VectorDiagram drawing) {
+            if (imgW > 0 && drawing.width() > 0) {
+                zoom = zoom * imgW / drawing.width();
+            }
+            boolean hadView = imgW > 0;
+            this.vector = drawing;
+            this.imgW = drawing.width();
+            this.imgH = drawing.height();
+            if (!hadView) {
+                resetView();
+            }
+            repaint();
+        }
+
         void setStaticImage(BufferedImage img) {
+            this.vector = null;
             this.staticImage = img;
             this.imgW = img != null ? img.getWidth() : 0;
             this.imgH = img != null ? img.getHeight() : 0;
@@ -448,7 +476,7 @@ public final class MermaidViewerPanel extends JPanel {
         void resetView() {
             zoom = 1.0;
             if (imgW > 0 && imgH > 0 && getWidth() > 0 && getHeight() > 0) {
-                zoom = Math.min(getWidth() / (double) imgW, getHeight() / (double) imgH);
+                zoom = Math.min(getWidth() / imgW, getHeight() / imgH);
                 offsetX = (getWidth() - imgW * zoom) / 2.0;
                 offsetY = (getHeight() - imgH * zoom) / 2.0;
                 fitted = true;
@@ -500,6 +528,13 @@ public final class MermaidViewerPanel extends JPanel {
                 g2.setColor(new Color(surface.getRed(), surface.getGreen(), surface.getBlue(),
                         Math.round(opacityPercent * 255 / 100f)));
                 g2.fillRect(0, 0, getWidth(), getHeight());
+            }
+            if (vector != null) {
+                // Bei jedem Zoom neu aus dem Vektor gezeichnet wie im Bildbetrachter: scharf in jeder Größe.
+                g2.translate(offsetX, offsetY);
+                vector.paint(g2, zoom);
+                g2.dispose();
+                return;
             }
             if (staticImage == null) {
                 g2.dispose();
@@ -586,33 +621,6 @@ public final class MermaidViewerPanel extends JPanel {
             g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
             g2.dispose();
             super.paintComponent(g);
-        }
-    }
-
-    /** Exposes the diagram to the clipboard as an image. */
-    private static final class ImageTransferable implements Transferable {
-        private final BufferedImage image;
-
-        ImageTransferable(BufferedImage image) {
-            this.image = image;
-        }
-
-        @Override
-        public DataFlavor[] getTransferDataFlavors() {
-            return new DataFlavor[] {DataFlavor.imageFlavor};
-        }
-
-        @Override
-        public boolean isDataFlavorSupported(DataFlavor flavor) {
-            return DataFlavor.imageFlavor.equals(flavor);
-        }
-
-        @Override
-        public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
-            if (!DataFlavor.imageFlavor.equals(flavor)) {
-                throw new UnsupportedFlavorException(flavor);
-            }
-            return image;
         }
     }
 

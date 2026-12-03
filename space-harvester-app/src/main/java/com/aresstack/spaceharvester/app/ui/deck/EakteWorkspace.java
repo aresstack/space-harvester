@@ -71,6 +71,8 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
     /** Dokumentanalyse für die Extraktion jedes Browsers (ADR 0035); ohne Analysedienst nichts. */
     private com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider analyses =
             com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE;
+    /** Der annotierte Export für jeden Browser; {@code null} ohne Analysedienst. */
+    private com.aresstack.spaceharvester.application.deadlines.AnnotatedExports exports;
 
     /**
      * @param accounts Zugänge aus KeePass (dieselbe Kopplung wie die anderen Bereiche, aber ein eigener Eintrag)
@@ -93,6 +95,8 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
         center.setOpaque(false);
         center.add(formHolder, FORM);
         footTools.setOpaque(false);
+        // Die Zeile der Sitzung reicht bis zum rechten Rand: dort steht „Annotiert exportieren“ (DeckBars.toolsWithCorner).
+        footTools.putClientProperty(com.aresstack.spaceharvester.app.ui.View.TOOLS_FILL, Boolean.TRUE);
         JPanel none = new JPanel();
         none.setOpaque(false);
         footTools.add(none, FORM);
@@ -175,6 +179,15 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
         browserOf.values().forEach(browser -> browser.extraction().provider(analyses));
     }
 
+    /**
+     * Der annotierte Export für alle vorhandenen und künftigen Browser (Angelo 03.12.2026): Knopf rechts in der Leiste,
+     * Rechtsklick im Baum und die Sicht „Exporte“; {@code null} trennt ihn. Auf dem EDT.
+     */
+    public void exports(com.aresstack.spaceharvester.application.deadlines.AnnotatedExports service) {
+        exports = service;
+        browserOf.values().forEach(browser -> browser.exports(service, service == null ? null : content()));
+    }
+
     /** Die E-Akte als Ablage der Dokumentanalyse: liest über die angemeldeten Sitzungen. */
     public com.aresstack.spaceharvester.application.extraction.DocumentContent content() {
         return new EakteDocumentContent(sessions);
@@ -203,6 +216,9 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
         EakteBrowser browser = new EakteBrowser(session, previews, previewStore, favorites);
         if (analyses != com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE) {
             browser.extraction().provider(analyses);
+        }
+        if (exports != null) {
+            browser.exports(exports, content());
         }
         browser.onStatus(note -> {
             if (selected == session) {

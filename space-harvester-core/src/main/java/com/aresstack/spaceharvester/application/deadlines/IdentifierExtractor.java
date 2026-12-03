@@ -69,14 +69,14 @@ public final class IdentifierExtractor implements ExtractionStage {
                     "(?im)^\\s*(?:Datum\\s*:?|[\\p{L}][\\p{L} .\\-]*,)\\s*(" + IdentifierNormalizer.DATE_TEXT + ")\\s*$"),
                     raw -> IdentifierNormalizer.germanDate(raw).map(Object::toString)));
 
-    private static final Pattern BOOK_ADVANCE_WORD = Pattern.compile("(?i)\\bVorschu(?:ss|ß)buch(?:es|s)?\\b");
-    private static final Pattern BOOK_CUSTODY_WORD = Pattern.compile("(?i)\\bVerwahr(?:ungs)?buch(?:es|s)?\\b");
+    static final Pattern BOOK_ADVANCE_WORD = Pattern.compile("(?i)\\bVorschu(?:ss|ß)buch(?:es|s)?\\b");
+    static final Pattern BOOK_CUSTODY_WORD = Pattern.compile("(?i)\\bVerwahr(?:ungs)?buch(?:es|s)?\\b");
     private static final Pattern SECTION_WORD = Pattern.compile("(?i)\\bAbschnitt\\s+(\\d+)");
     private static final Pattern SUBSECTION_WORD = Pattern.compile("(?i)\\bUnterabschnitt\\s+(\\d+)");
     private static final Pattern SECTION_HEADING = Pattern.compile("(?i)^(?:\\d+\\.?\\s*)?(?:Unter)?abschnitt\\s+\\d+");
     /** „Beschriftung: Wert“; solche Zeilen gehören zu keinem Satz. */
     private static final Pattern LABEL_LINE = Pattern.compile("^\\s*[\\p{L}][\\p{L} .\\-/]{1,40}:\\s*\\S");
-    private static final Pattern PASS_THROUGH = Pattern.compile("(?i)\\bdurchlaufende[n]?\\s+Geld(?:er|ern)\\b");
+    static final Pattern PASS_THROUGH = Pattern.compile("(?i)\\bdurchlaufende[n]?\\s+Geld(?:er|ern)\\b");
     /** Zeilen mit Dokumentbeschriftung beginnen nie einen Sachverhalt, auch wenn ein Buch darin steht. */
     private static final Pattern DOCUMENT_LINE = Pattern.compile(
             "(?i)^\\s*(?:Betreff|Bezug|Geschäftszeichen|Aktenzeichen|GZ|Az)\\b");
@@ -90,7 +90,7 @@ public final class IdentifierExtractor implements ExtractionStage {
     private static final Pattern DEADLINE_END_DATE = Pattern.compile(
             "(?i)\\b(?:bis\\s+(?:spätestens\\s+)?(?:zum|am)?|spätestens\\s+(?:zum|am|bis\\s+zum)?)\\s*"
                     + "(" + IdentifierNormalizer.DATE_TEXT + ")");
-    private static final Pattern EXTENSION = Pattern.compile("(?i)\\b(?:verlänger\\p{L}*|fristverlänger\\p{L}*)");
+    static final Pattern EXTENSION = Pattern.compile("(?i)\\b(?:verlänger\\p{L}*|fristverlänger\\p{L}*)");
     private static final Pattern PAYMENT_REFERENCE = Pattern.compile(
             "(?i)\\b(?:je(?:de[rsn]?)?\\s+(?:einzelne[nr]?\\s+)?(?:zahlung|buchung|betrag)|einzelne[nr]?\\s+(?:zahlung|buchung|betr\\p{L}+))\\b");
     private static final Pattern ACCOUNT_REFERENCE = Pattern.compile("(?i)\\b(?:das|des|dem)\\s+(?:gesamte[nm]?\\s+)?konto\\b");
@@ -374,7 +374,7 @@ public final class IdentifierExtractor implements ExtractionStage {
         return Optional.empty();
     }
 
-    private static boolean negated(String sentence) {
+    static boolean negated(String sentence) {
         Matcher word = WORD.matcher(sentence);
         while (word.find()) {
             if (GermanLexicon.isNegation(word.group()) || GermanLexicon.isNegatingDeterminer(word.group())) {

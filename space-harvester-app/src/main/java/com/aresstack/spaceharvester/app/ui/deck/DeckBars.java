@@ -25,6 +25,8 @@ public final class DeckBars {
     public static final int FOOT_HEIGHT = Comic.FOOT_HEIGHT;
     private static final int SIDE = 12;
     private static final int GAP = 12;
+    /** Abstand zwischen den Bedienelementen einer Werkzeugzeile. */
+    private static final int TOOL_GAP = 6;
 
     private DeckBars() {
     }
@@ -120,12 +122,87 @@ public final class DeckBars {
 
     /** Zeile aus Bedienelementen für {@link FootTools}, mittig wie die Umschalter im Space Harvester. */
     public static JPanel tools(Component... parts) {
-        JPanel row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 6, 0));
+        JPanel row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, TOOL_GAP, 0));
         row.setOpaque(false);
         for (Component part : parts) {
             row.add(part);
         }
         return row;
+    }
+
+    /**
+     * Wie {@link #tools}, dazu {@code corner} rechtsbündig am Rand der Leiste (Angelo 03.12.2026: der Knopf
+     * „Annotiert exportieren“ der E-Akte). Die Zeile füllt dafür den Platz rechts der Lupe
+     * ({@code View.TOOLS_FILL}); die übrigen Bedienelemente bleiben mittig. Alle sind direkte Kinder der Zeile.
+     */
+    public static JPanel toolsWithCorner(JComponent corner, Component... parts) {
+        JPanel row = new JPanel(new CornerRow(corner));
+        row.setOpaque(false);
+        row.putClientProperty(com.aresstack.spaceharvester.app.ui.View.TOOLS_FILL, Boolean.TRUE);
+        for (Component part : parts) {
+            row.add(part);
+        }
+        row.add(corner);
+        return row;
+    }
+
+    /** Alles außer {@code corner} als Gruppe mittig mit {@link #TOOL_GAP} Abstand, {@code corner} rechts am Rand. */
+    private record CornerRow(JComponent corner) implements LayoutManager {
+
+        @Override
+        public void addLayoutComponent(String name, Component component) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component component) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            int width = 0;
+            int height = 0;
+            for (Component child : parent.getComponents()) {
+                if (child.isVisible()) {
+                    Dimension wanted = child.getPreferredSize();
+                    width += wanted.width + TOOL_GAP;
+                    height = Math.max(height, wanted.height);
+                }
+            }
+            return new Dimension(width, height);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            return new Dimension(0, preferredLayoutSize(parent).height);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+            int height = parent.getHeight();
+            int right = parent.getWidth();
+            if (corner.isVisible()) {
+                Dimension wanted = corner.getPreferredSize();
+                int own = Math.min(height, wanted.height);
+                corner.setBounds(Math.max(0, right - wanted.width), (height - own) / 2, wanted.width, own);
+                right -= wanted.width + TOOL_GAP;
+            }
+            int group = -TOOL_GAP;
+            for (Component child : parent.getComponents()) {
+                if (child != corner && child.isVisible()) {
+                    group += child.getPreferredSize().width + TOOL_GAP;
+                }
+            }
+            // Mittig in der ganzen Zeile, aber nie unter den Knopf rechts.
+            int x = Math.max(0, Math.min((parent.getWidth() - group) / 2, right - group));
+            for (Component child : parent.getComponents()) {
+                if (child != corner && child.isVisible()) {
+                    Dimension wanted = child.getPreferredSize();
+                    int own = Math.min(height, wanted.height);
+                    child.setBounds(x, (height - own) / 2, wanted.width, own);
+                    x += wanted.width + TOOL_GAP;
+                }
+            }
+        }
     }
 
     private static JPanel bar(JComponent main, JComponent east, int height, boolean head) {

@@ -19,7 +19,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.stream.Collectors;
 
 import static com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKeys.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -204,6 +206,53 @@ class AiFactExtractorTest {
     void enumeratedValuesAreWrittenLikeTheRegexStage() {
         assertThat(AiFactExtractor.normalize(ACCOUNT_CATEGORY, " Durchlaufende  Gelder ")).isEqualTo(CATEGORY_PASS_THROUGH);
         assertThat(AiFactExtractor.normalize(BOOK, "Vorschuss")).isEqualTo("vorschuss");
+    }
+
+    @Test
+    void theInstructionOffersExactlyTheCategoriesOfTheRuleCatalog() {
+        Set<String> used = new PublicDeadlineRules().rules().stream().flatMap(r -> r.categories().stream())
+                .collect(Collectors.toSet());
+        assertThat(PublicDeadlineRules.CATEGORIES.keySet()).as("jede Kategorie einer Regel, keine weitere")
+                .containsExactlyInAnyOrderElementsOf(used);
+        PublicDeadlineRules.CATEGORIES.keySet().forEach(category ->
+                assertThat(AiFactExtractor.INSTRUCTION).contains("- " + category + ": "));
+        assertThat(AiFactExtractor.INSTRUCTION).contains("Erlaubte Kategorien").doesNotContain("Sicherheitsleistung");
+    }
+
+    @Test
+    void categoriesAreMappedOnlyOntoTheCatalog() {
+        assertThat(AiFactExtractor.normalize(ACCOUNT_CATEGORY, "sockelbetrag-geldstelle"))
+                .isEqualTo(PublicDeadlineRules.CATEGORY_BASE_AMOUNT);
+        assertThat(AiFactExtractor.normalize(ACCOUNT_CATEGORY, "Beschlagnahmte Gelder in Straf- und Bußgeldverfahren"))
+                .isEqualTo(PublicDeadlineRules.CATEGORY_SEIZED);
+        assertThat(AiFactExtractor.normalize(ACCOUNT_CATEGORY, "ungeklaerte Einzahlung"))
+                .isEqualTo(PublicDeadlineRules.CATEGORY_UNCLEARED);
+        assertThat(AiFactExtractor.normalize(ACCOUNT_CATEGORY, " Sicherheitsleistung ")).isEqualTo("Sicherheitsleistung");
+        assertThat(AiFactExtractor.category("Sicherheitsleistung")).isEmpty();
+    }
+
+    @Test
+    void anUnknownCategoryStaysVisibleWithAHint() {
+        FakeModel model = new FakeModel("""
+                {"facts":[
+                 {"key":"konto.kategorie","value":"Durchlaufende Gelder","quote":"1. Verwahrungsbuch"},
+                 {"key":"konto.kategorie","value":"Sondervermögen","quote":"1. Verwahrungsbuch","note":"vermutet"}
+                ]}""");
+        AiFactExtractor ai = new AiFactExtractor(model, null, 12_000, input -> List.of(PARTS.get(0)));
+
+        AnalysisSection account = section(ai.extract(input(), DocumentAnalysis.notAnalyzed(DOC)), "sachverhalt-1",
+                SECTION_ACCOUNT);
+
+        assertThat(account.fields()).filteredOn(f -> f.key().equals(ACCOUNT_CATEGORY)).hasSize(2);
+        ExtractedField known = account.fields().stream().filter(f -> f.value().equals(CATEGORY_PASS_THROUGH))
+                .findFirst().orElseThrow();
+        assertThat(known.label()).isEqualTo("Kategorie");
+        assertThat(known.note()).isEmpty();
+        ExtractedField unknown = account.fields().stream().filter(f -> f.value().equals("Sondervermögen"))
+                .findFirst().orElseThrow();
+        assertThat(unknown.label()).isEqualTo(AiFactExtractor.UNKNOWN_CATEGORY);
+        assertThat(unknown.note()).startsWith("vermutet; ").contains("steht nicht im Regelkatalog")
+                .contains(PublicDeadlineRules.VERSION);
     }
 
     private static final class FakeModel implements StepModel {
