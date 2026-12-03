@@ -387,6 +387,7 @@ public final class MainWindow implements AppContext.Navigator {
         Runnable documentAnalyses = () -> {
             AppRuntime running = context.runtime();
             commandDeck.documentAnalyses(running == null ? null : running.workspace().documentAnalyses());
+            commandDeck.annotatedExports(running == null ? null : running.workspace().annotatedExports());
         };
         documentAnalyses.run();
         context.onChange(ignored -> documentAnalyses.run());

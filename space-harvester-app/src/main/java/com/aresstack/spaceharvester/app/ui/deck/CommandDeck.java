@@ -806,6 +806,14 @@ public final class CommandDeck {
         eakte.analyses(service);
     }
 
+    /**
+     * Der annotierte Export der E-Akte aus dem laufenden Core (Knopf, Rechtsklick und Sicht „Exporte“); {@code null}
+     * trennt ihn. Auf dem EDT.
+     */
+    public void annotatedExports(com.aresstack.spaceharvester.application.deadlines.AnnotatedExports service) {
+        eakte.exports(service);
+    }
+
     public FtpSessions ftpSessions() {
         return ftpSessions;
     }

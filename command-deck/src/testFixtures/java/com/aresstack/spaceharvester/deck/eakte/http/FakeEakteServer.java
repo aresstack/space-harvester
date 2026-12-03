@@ -100,6 +100,7 @@ public final class FakeEakteServer implements AutoCloseable {
     private volatile boolean foreignFormAction;
     /** Der nächste Abruf der Nachricht reißt nach einem Viertel ab (abgerissene WLAN-Verbindung). */
     private final java.util.concurrent.atomic.AtomicBoolean breakMessage = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile String messageEtag = "\"4711-1\"";
     private final List<String> messageRanges = new CopyOnWriteArrayList<>();
 
     public FakeEakteServer() throws IOException {
@@ -165,6 +166,12 @@ public final class FakeEakteServer implements AutoCloseable {
     /** Der nächste Abruf der Nachricht reißt nach einem Viertel ab; danach beantwortet der Server Range mit 206. */
     public FakeEakteServer breakMessageOnce() {
         breakMessage.set(true);
+        return this;
+    }
+
+    /** Die Nachricht trägt ab jetzt dieses ETag, als hätte jemand sie geändert. */
+    public FakeEakteServer messageEtag(String etag) {
+        messageEtag = etag;
         return this;
     }
 
@@ -253,7 +260,7 @@ public final class FakeEakteServer implements AutoCloseable {
         }
         if (exchange.getRequestMethod().equals("GET") && key.equals(MESSAGE_PATH)) {
             exchange.getResponseHeaders().add("Content-Type", MESSAGE_TYPE);
-            exchange.getResponseHeaders().add("ETag", "\"4711-1\"");
+            exchange.getResponseHeaders().add("ETag", messageEtag);
             String range = exchange.getRequestHeaders().getFirst("Range");
             messageRanges.add(range == null ? "-" : range);
             if (breakMessage.compareAndSet(true, false)) {
@@ -316,7 +323,7 @@ public final class FakeEakteServer implements AutoCloseable {
         return xml.append("</d:multistatus>").toString();
     }
 
-    private static String response(String key) {
+    private String response(String key) {
         boolean folder = key.endsWith("/");
         StringBuilder href = new StringBuilder(WEBDAV);
         for (String segment : key.split("/")) {
@@ -332,7 +339,7 @@ public final class FakeEakteServer implements AutoCloseable {
             return "<d:response><d:href>" + href + "</d:href><d:propstat><d:prop><d:resourcetype/>"
                     + "<d:iscollection>0</d:iscollection><d:getcontentlength>" + MESSAGE.length
                     + "</d:getcontentlength><d:getcontenttype>" + MESSAGE_TYPE + "</d:getcontenttype>"
-                    + "<d:creationdate>2026-11-20T08:15:00Z</d:creationdate><d:getetag>\"4711-1\"</d:getetag>"
+                    + "<d:creationdate>2026-11-20T08:15:00Z</d:creationdate><d:getetag>" + messageEtag + "</d:getetag>"
                     + "<f:COOSYSTEM_1_1_objaddress xmlns:f=\"urn:fabasoft:erfunden\">" + MESSAGE_ADDRESS
                     + "</f:COOSYSTEM_1_1_objaddress><d:getlastmodified>Mon, 23 Nov 2026 15:00:00 GMT</d:getlastmodified>"
                     + "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat><d:propstat><d:prop>"

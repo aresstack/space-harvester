@@ -6,6 +6,7 @@ import com.aresstack.spaceharvester.provingground.player.JUnitExport;
 import com.aresstack.spaceharvester.provingground.player.JavaTestClass;
 import com.aresstack.spaceharvester.provingground.run.ProjectRunner;
 import com.aresstack.spaceharvester.app.ui.controls.MessagePlate;
+import com.aresstack.spaceharvester.app.ui.controls.RememberedShare;
 import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
 import javax.swing.JFileChooser;
 import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;

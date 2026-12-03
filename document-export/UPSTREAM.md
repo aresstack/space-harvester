@@ -69,6 +69,16 @@ Stand `aresstack/enterprise-ai-client@7b719e31007edf8888dca60986bff238d01e7608` 
 Verbesserungen, die beiden Seiten nützen (Textmarken, `<br>`, leere Kopfzeile, Speicher), gehören auch in den
 Enterprise AI Client; dort ändert sie ein eigener PR, nicht dieses Modul.
 
+## Eigene Klassen ohne Upstream
+
+Nicht aus dem Enterprise AI Client, sondern hier entstanden (ADR 0035, Nachtrag 03.12.2026):
+
+- **PdfAnnotator**: bringt das Ergebnis einer Analyse als Annotationen an einer Kopie des Original-PDFs an
+  (Unterstreichung mit Kommentar je belegter Angabe, Textmarker je Schlagwort, Analyseseite am Ende mit Sprüngen).
+  Ein PDF ohne Text, mit Kennwort oder verschlüsselt bleibt unverändert und wird mit Grund gemeldet.
+- **PassageLocator**, **PdfPageText**: Fundstelle im Seitentext und ihre Lage auf der Seite; aus der PDF-Anzeige der
+  App hierher verschoben, damit Anzeige und Export dieselbe Stelle treffen.
+
 ## Abhängigkeiten
 
 Apache POI `poi-ooxml` (hier 5.5.1, upstream 5.2.3 wegen der Tika-Bindung) und flexmark 0.62.2 mit Tabellen,
