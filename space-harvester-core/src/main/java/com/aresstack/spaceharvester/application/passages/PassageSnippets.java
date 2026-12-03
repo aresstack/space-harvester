@@ -37,6 +37,11 @@ public final class PassageSnippets implements PageTextIndex {
     /** Wörter wie der {@code StandardAnalyzer} des Index sie ungefähr zerlegt: Buchstaben und Ziffern, klein. */
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final Pattern SPACES = Pattern.compile("\\s+");
+    /**
+     * Zeichen, die {@link String#toLowerCase(Locale)} nicht einzeln klein schreibt: „İ“ wird zu zwei Zeichen, „Σ“
+     * hängt von seiner Stelle im Wort ab.
+     */
+    private static final String SPECIAL_CASED = "\u0130\u03A3";
 
     private final PageTextIndex index;
     private final Function<PageKey, List<Enrichment>> stored;
@@ -48,6 +53,17 @@ public final class PassageSnippets implements PageTextIndex {
     public PassageSnippets(PageTextIndex index, Function<PageKey, List<Enrichment>> stored) {
         this.index = Objects.requireNonNull(index, "index");
         this.stored = Objects.requireNonNull(stored, "stored");
+    }
+
+    /**
+     * Über der Ablage der Anreicherungen: liest je Treffer nur das Ergebnis der Absätze, nicht alle Ergebnisse der
+     * Seite samt den Vektoren ihres Embeddings.
+     */
+    public static PassageSnippets over(PageTextIndex index,
+                                       com.aresstack.spaceharvester.application.enrichment.EnrichmentStore store) {
+        Objects.requireNonNull(store, "store");
+        return new PassageSnippets(index, key -> store.find(key, PassageProcessor.ID).map(List::of)
+                .orElse(List.of()));
     }
 
     @Override
@@ -149,6 +165,7 @@ public final class PassageSnippets implements PageTextIndex {
     static Optional<Choice> choose(String text, List<PassageSegmentation.Passage> passages, Set<String> terms) {
         Choice best = null;
         int bestScore = 0;
+        String[] wanted = terms.toArray(String[]::new);
         for (int position = 0; position < passages.size(); position++) {
             PassageSegmentation.Passage passage = passages.get(position);
             if (passage.end() > text.length()) {
@@ -158,8 +175,9 @@ public final class PassageSnippets implements PageTextIndex {
             int first = -1;
             Matcher word = WORD.matcher(text).region(passage.start(), passage.end());
             while (word.find()) {
-                if (terms.contains(word.group().toLowerCase(Locale.ROOT))) {
-                    found.add(word.group().toLowerCase(Locale.ROOT));
+                String term = term(text, word.start(), word.end(), terms, wanted);
+                if (term != null) {
+                    found.add(term);
                     if (first < 0) {
                         first = word.start();
                     }
@@ -171,6 +189,38 @@ public final class PassageSnippets implements PageTextIndex {
             }
         }
         return Optional.ofNullable(best);
+    }
+
+    /**
+     * Das Suchwort, das dem Wort {@code text[start, end)} klein geschrieben gleicht, oder {@code null}; ohne das Wort
+     * zu kopieren. Vorher entstanden für jedes Wort des ganzen Textes Kopien, je Treffer und Suche ein Mehrfaches des
+     * Textes. Verglichen wird Zeichen für Zeichen, wie {@link String#toLowerCase(Locale)} mit {@link Locale#ROOT}
+     * klein schreibt. Nur mit einem Zeichen, das dort anders behandelt wird ({@link #SPECIAL_CASED}) oder außerhalb der
+     * Grundebene liegt, entscheidet wie bisher die klein geschriebene Kopie.
+     */
+    private static String term(String text, int start, int end, Set<String> terms, String[] wanted) {
+        for (int i = start; i < end; i++) {
+            char c = text.charAt(i);
+            if (Character.isSurrogate(c) || SPECIAL_CASED.indexOf(c) >= 0) {
+                String lower = text.substring(start, end).toLowerCase(Locale.ROOT);
+                return terms.contains(lower) ? lower : null;
+            }
+        }
+        for (String term : wanted) {
+            if (term.length() == end - start && sameLowercase(text, start, term)) {
+                return term;
+            }
+        }
+        return null;
+    }
+
+    private static boolean sameLowercase(String text, int start, String term) {
+        for (int i = 0; i < term.length(); i++) {
+            if (Character.toLowerCase(text.charAt(start + i)) != term.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Der gewählte Absatz, seine Nummer in der Seite und die erste Fundstelle. */

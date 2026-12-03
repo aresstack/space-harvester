@@ -938,15 +938,20 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
         return -1;
     }
 
-    /** Zeichenposition des ersten Worts im Text, das eines der Suchwörter ist, sonst -1. */
+    /**
+     * Zeichenposition des ersten Worts im Text, das eines der Suchwörter ist, sonst -1. Verglichen wird im Puffer des
+     * Analyzers: Vorher entstand für jedes Wort bis zur Fundstelle eine Zeichenkette, bei einem Fund nur im Titel für
+     * jedes Wort des ganzen Textes.
+     */
     private int firstToken(String text, Set<String> terms) {
+        String[] wanted = terms.toArray(String[]::new);
         try (TokenStream tokens = analyzer.tokenStream(TEXT, text)) {
             CharTermAttribute term = tokens.addAttribute(CharTermAttribute.class);
             OffsetAttribute offset = tokens.addAttribute(OffsetAttribute.class);
             tokens.reset();
             int found = -1;
             while (tokens.incrementToken()) {
-                if (terms.contains(term.toString())) {
+                if (isOneOf(term, wanted)) {
                     found = offset.startOffset();
                     break;
                 }
@@ -956,6 +961,15 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
         } catch (IOException e) {
             return -1;
         }
+    }
+
+    private static boolean isOneOf(CharTermAttribute term, String[] wanted) {
+        for (String word : wanted) {
+            if (word.length() == term.length() && word.contentEquals(term)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String id(PageKey key) {

@@ -34,6 +34,24 @@ public abstract class EnrichmentStoreContract {
         assertThat(store.find(PAGE).get(1)).isEqualTo(replaced);
     }
 
+    /** Ein Ergebnis allein: dasselbe wie in der Liste der Seite, nie das eines Dokuments oder einer anderen Seite. */
+    @Test
+    void oneResultOfAPageIsFoundByItsProcessor() {
+        EnrichmentStore store = store();
+        Enrichment outline = ok(PAGE, "outline", "1", "{\"words\":1}");
+        Enrichment passages = ok(PAGE, "passages", "1", "{\"page\":true}");
+        store.save(outline);
+        store.save(passages);
+        store.save(ok(OTHER, "acronyms", "1", "{}"));
+        store.save(document(DocumentKey.attachment(PAGE, "a1"), 0, "navigation"));
+
+        assertThat(store.find(PAGE, "passages")).contains(passages);
+        assertThat(store.find(PAGE, "outline")).contains(outline);
+        assertThat(store.find(PAGE, "acronyms")).as("nur auf der anderen Seite").isEmpty();
+        assertThat(store.find(PAGE, "navigation")).as("nur am Anhang").isEmpty();
+        assertThat(store.find(new PageKey("wiki", "999"), "outline")).isEmpty();
+    }
+
     @Test
     void everyFieldSurvivesARoundTrip() {
         EnrichmentStore store = store();

@@ -16,6 +16,15 @@ public interface EnrichmentStore {
     /** Alle Ergebnisse einer Seite, aufsteigend nach {@link Enrichment#processorId()}. */
     List<Enrichment> find(PageKey key);
 
+    /**
+     * Das Ergebnis eines Prozessors für eine Seite, ohne die Ergebnisse der anderen zu lesen. Für alles, was je Treffer
+     * nur ein Ergebnis braucht (etwa die Absätze für den Auszug): {@link #find(PageKey)} liest jedes Ergebnis der Seite
+     * samt Payload, also auch alle Vektoren ihres Embeddings.
+     */
+    default java.util.Optional<Enrichment> find(PageKey key, String processorId) {
+        return find(key).stream().filter(found -> processorId.equals(found.processorId())).findFirst();
+    }
+
     /** Entfernt alle Ergebnisse einer Seite samt ihren Dokumenten, z. B. wenn die Seite aus dem Cache entfernt wurde. */
     void removeAll(PageKey key);
 

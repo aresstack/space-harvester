@@ -324,6 +324,26 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         }
     }
 
+    /** Nur das eine Ergebnis über seine Kennung; die übrigen Ergebnisse der Seite bleiben ungelesen. */
+    @Override
+    public java.util.Optional<Enrichment> find(PageKey key, String processorId) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(processorId, "processorId");
+        requireOpen();
+        try {
+            IndexSearcher searcher = searchers.acquire();
+            try {
+                TopDocs top = searcher.search(new TermQuery(new Term(ID, id(key, processorId))), 1);
+                return top.scoreDocs.length == 0 ? java.util.Optional.empty()
+                        : java.util.Optional.of(enrichment(searcher.storedFields().document(top.scoreDocs[0].doc)));
+            } finally {
+                searchers.release(searcher);
+            }
+        } catch (IOException e) {
+            throw new PageCacheException("Anreicherungsablage " + path + " kann nicht gelesen werden", e);
+        }
+    }
+
     @Override
     public List<Enrichment> find(PageKey key) {
         Objects.requireNonNull(key, "key");

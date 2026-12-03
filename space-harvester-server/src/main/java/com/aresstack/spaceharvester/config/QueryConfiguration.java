@@ -199,7 +199,7 @@ class QueryConfiguration {
         PageTextIndex index = texts.getIfAvailable();
         EnrichmentStore enrichments = store.getIfAvailable();
         PageTextIndex snippets = index == null || enrichments == null ? index
-                : new PassageSnippets(index, enrichments::find);
+                : PassageSnippets.over(index, enrichments);
         return new KeywordSearch(catalog, access, snippets, prefetch, maxQueries,
                 excerpts(reranker.getIfUnique(), excerptRanking), selection(selectionValue, loadsValue), runs,
                 findings, sourceId -> live.current().sync().override(sourceId)

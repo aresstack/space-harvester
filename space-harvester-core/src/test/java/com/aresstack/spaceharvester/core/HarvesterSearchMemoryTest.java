@@ -17,15 +17,24 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Arbeitsspeicher der Schlagwortsuche bei großen Seiten: Eine Suche, deren Funde schon im Cache liegen, liest die
- * gespeicherten Originale nicht noch einmal. Vorher lud sie je Fund das ganze Original, nur um dessen Version mit der
- * des Fundes zu vergleichen, und kopierte es dabei mehrfach; mit kleinen Seiten fiel das nicht auf.
+ * gespeicherten Originale nicht noch einmal und fordert für den Auszug je Fund kein Vielfaches seines Textes an.
+ * Vorher lud sie je Fund das ganze Original, nur um dessen Version mit der des Fundes zu vergleichen, und für den
+ * Auszug alle Analysen der Seite, eine Kopie des Textes und zwei Kopien je Wort; mit kleinen Seiten fiel das nicht auf.
  */
 class HarvesterSearchMemoryTest {
 
     private static final int PAGES = 8;
     private static final int REPEATS = 5;
     /** Text je Seite, groß gegen alles, was eine Suche sonst je Fund braucht (Kopfdaten, Auszug). */
-    private static final String BODY = "<p>" + "Nachtlauf startet um zwei. ".repeat(40_000) + "</p>";
+    private static final String BODY = "<p>" + "Der Dienst startet um zwei. ".repeat(40_000) + "Nachtlauf.</p>";
+    /**
+     * So oft darf eine Suche den Text ihrer Funde anfordern. Gemessen ist das Sechsfache: Sie liest den Text zweimal
+     * (Fenster des Volltextindex, Absatz für den Auszug), jedes Mal als Bytes und als Zeichenkette, und der Server
+     * dieses Tests durchsucht seine Seiten im selben Prozess. Vor dem 03.12.2026 war es mehr als das Zwanzigfache:
+     * alle Analysen der Seite, eine Kopie des Textes für die Prüfsumme und Zeichenketten für jedes Wort des Textes,
+     * im Auszug wie beim Suchen der Fundstelle.
+     */
+    private static final int TEXT_COPIES = 8;
     private static final FakeConfluence CONFLUENCE = new FakeConfluence();
     private static final FakeConfluenceServer SERVER;
 
@@ -55,7 +64,7 @@ class HarvesterSearchMemoryTest {
     }
 
     @Test
-    void aRepeatedSearchDoesNotReadTheStoredOriginalsOfItsHitsAgain() {
+    void aRepeatedSearchAsksForLittleMoreThanTheTextOfItsHits() {
         try (Harvester harvester = Harvester.builder().searchWait(LOADED)
                 .source(new SourceSettingsConfig("wiki", "confluence", "Wiki", SERVER.baseUrl(),
                         SourceSettingsConfig.Auth.anonymous(), Map.of("connectTimeoutMillis", "2000")))
@@ -77,7 +86,7 @@ class HarvesterSearchMemoryTest {
 
             long originals = (long) PAGES * BODY.length();
             assertThat(used).as("%d Byte für die Suche, %d Byte in den Originalen ihrer Funde", used, originals)
-                    .isLessThan(originals);
+                    .isLessThan(originals * TEXT_COPIES);
         }
     }
 

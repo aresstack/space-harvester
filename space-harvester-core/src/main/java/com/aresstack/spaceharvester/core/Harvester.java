@@ -1033,7 +1033,7 @@ public final class Harvester implements AutoCloseable {
             // K5a: vorgeschlagene Synonyme bestätigter Fachbegriffe, nur mit der Suchmethode „Synonyme der Fachbegriffe“.
             this.glossarySynonyms = new GlossarySynonyms(glossary, termRelations);
             this.keywordSearch = new KeywordSearch(catalog, access,
-                    new PassageSnippets(textIndex, enrichmentStore::find), prefetch, builder.discoveryQueries,
+                    PassageSnippets.over(textIndex, enrichmentStore), prefetch, builder.discoveryQueries,
                     excerpts, builder.selection(), runLog, findings,
                     sourceId -> prefetchFollows
                             ? this.settings.sync().override(sourceId).effectivePrefetch(this.settings.search().prefetchHits())
