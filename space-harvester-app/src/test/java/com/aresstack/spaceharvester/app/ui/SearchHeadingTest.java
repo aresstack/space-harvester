@@ -110,8 +110,18 @@ class SearchHeadingTest {
         assertThat(model.rows).as("auch nach neuen Stapeln immer ganz vorn").containsExactly(title, b, c, a);
         model.titles(List.of());
         assertThat(model.rows).as("ohne Titeltreffer gehen nur die reinen Titelzeilen").containsExactly(b, c, a);
-        int shift = model.titleShift();
-        model.titles(List.of(title));
-        assertThat(model.titleShift() - shift).as("eine Zeile vorn eingefügt").isEqualTo(1);
+
+        // Codex-Befund PR 2033: Ein Titeltreffer holt eine vorläufige Zeile nach vorn; die Grenze des Stapels hängt an
+        // den fertigen Zeilen, sonst ginge beim Kürzen ein fertiger Treffer verloren.
+        SearchView.HitsModel batch = new SearchView.HitsModel();
+        SearchView.Hit d = new SearchView.Hit("s", "4", "D", "DEV", "vorläufig", null);
+        batch.set(List.of(a, b));
+        List<SearchView.Hit> done = batch.head(batch.rows.size());
+        batch.append(List.of(c, d));
+        batch.titles(List.of(new SearchView.Hit("s", "4", "D", "DEV", "", null)));
+        assertThat(batch.rows).containsExactly(d, a, b, c);
+        batch.truncate(batch.endOf(done));
+        assertThat(batch.rows).as("fertige Treffer bleiben, nur der vorläufige c geht").containsExactly(d, a, b);
+        assertThat(batch.endOf(List.of())).isZero();
     }
 }
