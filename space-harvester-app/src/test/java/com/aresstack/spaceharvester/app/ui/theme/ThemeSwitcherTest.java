@@ -66,4 +66,42 @@ class ThemeSwitcherTest {
             AskAiTheme.removeChangeListener(listener);
         }
     }
+
+    /**
+     * Ein Wechsel des Farbschemas lässt die Comic-Trenner stehen: Vorher setzte {@code updateComponentTreeUI} den
+     * Standard-Teiler des Look-and-feel ein, und die Sperre des zugeklappten Chats ging verloren.
+     */
+    @Test
+    void switchingThemesKeepsTheComicDividersAndTheirLock() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JPanel root = new javax.swing.JPanel(new java.awt.BorderLayout());
+            javax.swing.JSplitPane chat = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT,
+                    new javax.swing.JLabel("Arbeitsfläche"), new javax.swing.JLabel("Chat"));
+            com.aresstack.spaceharvester.app.ui.controls.ComicDivider.install(chat);
+            com.aresstack.spaceharvester.app.ui.controls.ComicDivider.draggable(chat, false);
+            com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane left =
+                    new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
+                            new javax.swing.JLabel("Baum"), chat, 280);
+            javax.swing.JSplitPane plain = new javax.swing.JSplitPane();
+            root.add(left, java.awt.BorderLayout.CENTER);
+            root.add(plain, java.awt.BorderLayout.SOUTH);
+            javax.swing.plaf.SplitPaneUI chatUi = chat.getUI();
+            javax.swing.plaf.SplitPaneUI leftUi = left.getUI();
+            javax.swing.plaf.SplitPaneUI plainUi = plain.getUI();
+            javax.swing.JTextField field = new javax.swing.JTextField("Text");
+            ((javax.swing.JComponent) chat.getRightComponent()).add(field);
+            javax.swing.plaf.TextUI fieldUi = field.getUI();
+
+            ThemeSwitcher.refreshTree(root);
+
+            assertThat(chat.getUI()).isSameAs(chatUi);
+            assertThat(left.getUI()).isSameAs(leftUi);
+            assertThat(com.aresstack.spaceharvester.app.ui.controls.ComicDivider.draggable(chat)).isFalse();
+            assertThat(((javax.swing.plaf.basic.BasicSplitPaneUI) chat.getUI()).getDivider().getCursor().getType())
+                    .isEqualTo(java.awt.Cursor.DEFAULT_CURSOR);
+            // Alles andere bekommt wie bisher die Darstellung des Look-and-feel neu, auch innerhalb der Teilungen.
+            assertThat(plain.getUI()).isNotSameAs(plainUi);
+            assertThat(field.getUI()).isNotSameAs(fieldUi);
+        });
+    }
 }

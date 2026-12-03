@@ -4,12 +4,18 @@ import com.aresstack.enterpriseai.ui.comic.theme.AskAiTheme;
 import com.aresstack.enterpriseai.ui.comic.theme.ComicTheme;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Comic;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
+import javax.swing.JMenu;
 import javax.swing.JMenuBar;
+import javax.swing.JPopupMenu;
+import javax.swing.JSplitPane;
 import javax.swing.SwingUtilities;
 
 /**
@@ -55,16 +61,57 @@ public final class ThemeSwitcher {
     }
 
     private static void refresh(Window window) {
-        SwingUtilities.updateComponentTreeUI(window);
+        refreshTree(window);
         if (window instanceof JFrame) {
             JMenuBar menuBar = ((JFrame) window).getJMenuBar();
             if (menuBar != null) {
-                SwingUtilities.updateComponentTreeUI(menuBar);
+                refreshTree(menuBar);
             }
         }
         window.invalidate();
         window.validate();
         window.repaint();
+    }
+
+    /**
+     * Frischt die Darstellung von {@code root} und allem darin auf wie {@link SwingUtilities#updateComponentTreeUI},
+     * lässt aber die Comic-Teilungen ({@link #keepsOwnUi}) mit ihrer Darstellung stehen: {@code updateUI} setzte dort
+     * den Standard-Teiler des Look-and-feel ein, und mit dem Comic-Trenner gingen Linie, Griff, Lücken für die
+     * Knopfleisten und die Sperre des zugeklappten Chats verloren. Ihre Farben sind lebend und folgen dem neuen
+     * Theme beim nächsten Zeichnen; ihr Inhalt wird wie überall aufgefrischt.
+     */
+    static void refreshTree(Component root) {
+        refreshComponent(root);
+        root.invalidate();
+        root.validate();
+        root.repaint();
+    }
+
+    private static void refreshComponent(Component component) {
+        if (component instanceof JComponent jc) {
+            if (!keepsOwnUi(jc)) {
+                jc.updateUI();
+            }
+            JPopupMenu popup = jc.getComponentPopupMenu();
+            if (popup != null) {
+                refreshComponent(popup);
+            }
+        }
+        Component[] children = component instanceof JMenu menu ? menu.getMenuComponents()
+                : component instanceof Container container ? container.getComponents() : null;
+        if (children != null) {
+            for (Component child : children) {
+                refreshComponent(child);
+            }
+        }
+    }
+
+    /** Ob die Teilung den Comic-Trenner trägt, den {@code updateUI} durch den des Look-and-feel ersetzen würde. */
+    static boolean keepsOwnUi(JComponent component) {
+        return component instanceof com.aresstack.enterpriseai.ui.comic.control.ComicSplitPane
+                || component instanceof JSplitPane pane
+                && pane.getUI() instanceof javax.swing.plaf.basic.BasicSplitPaneUI basic
+                && basic.getDivider() instanceof com.aresstack.spaceharvester.app.ui.controls.ComicDivider;
     }
 
     /** Die Namen der wählbaren Themes: Vorgabe zuerst, die übrigen nach ihrer Bezeichnung. */
