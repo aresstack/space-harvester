@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.application.deadlines;
 import com.aresstack.spaceharvester.ai.ModelRetry;
 import com.aresstack.spaceharvester.application.assets.DocumentText;
 import com.aresstack.spaceharvester.application.extraction.AnalysisSection;
+import com.aresstack.spaceharvester.application.extraction.AnalysisState;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.AnalysisNote;
 import com.aresstack.spaceharvester.application.extraction.DocumentContent;
@@ -50,6 +51,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -367,13 +369,71 @@ class AnnotatedExportsTest {
                 field("Stichtag", new SourceReference("", 0, 0, "Frist bis 31.12.2026")),
                 field("Aussteller", new SourceReference("", 0, 0, 5, 10, "Frist"))))));
 
-        List<PdfAnnotator.Fact> facts = AnnotationPlan.of("Vermerk.pdf", analysis, read).facts();
+        DeadlineReview nothing = DeadlineReview.none(document);
+        List<PdfAnnotator.Fact> facts = AnnotationPlan.of("Vermerk.pdf", analysis, read, nothing).facts();
 
         assertThat(facts).extracting(PdfAnnotator.Fact::occurrence).containsExactly(
                 new PdfAnnotator.Occurrence(2, 2), PdfAnnotator.Occurrence.UNKNOWN, new PdfAnnotator.Occurrence(1, 2));
-        assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "").facts())
+        assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "", nothing).facts())
                 .as("ohne den Text der Analyse ist keine Stelle bekannt")
                 .allSatisfy(fact -> assertThat(fact.occurrence()).isEqualTo(PdfAnnotator.Occurrence.UNKNOWN));
+    }
+
+    @Test
+    void theOpenPointsOfTheAnalysisPageAreTheListOfTheReview() throws IOException {
+        exports.start("eakte", "Vermerk Nordkai.pdf", root, true,
+                visitor -> deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE)));
+
+        AnnotatedExports.Entry entry = exports.runs().get(0).entries().get(0);
+        assertThat(entry.outcome()).isEqualTo(AnnotatedExports.Outcome.ANNOTATED);
+        DeadlineReview review = analyses.reviews().review(ref("Vermerk Nordkai.pdf"));
+        assertThat(review.matters()).as("der Vermerk nennt ein Konto").isNotEmpty();
+        assertThat(review.openCount()).isPositive();
+        String page = text(entry.file());
+        // Dieselben Sätze wie in der Extraktionsansicht: erst die des Dokuments, dann je Sachverhalt mit Namen davor.
+        review.missing().open().forEach(open -> assertThat(page).contains(open.sentence()));
+        review.matters().forEach(matter -> matter.missing().open().forEach(open -> assertThat(page)
+                .contains(matter.heading() + AnnotationPlan.MATTER_JOIN + open.sentence())));
+        assertThat(page).contains(DeadlineReviewer.AI_NOT_RELEASED)
+                .as("was als offener Punkt dasteht, steht nicht noch einmal unter den Hinweisen")
+                .doesNotContain("nur die Mustersuche ist gelaufen");
+        // Für die Abnahme (nur mit SCREENSHOTS_DIR): die Kopie mit der Analyseseite als Datei.
+        String shots = System.getenv("SCREENSHOTS_DIR");
+        if (shots != null && !shots.isBlank()) {
+            Files.copy(entry.file(), Path.of(shots, "analyseseite.pdf"), StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    @Test
+    void thePlanTakesOpenPointsFromTheReviewAndDerivesNoneItself() {
+        DocumentRef document = ref("Vermerk.pdf");
+        AnalysisNote released = new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED, "nicht freigegeben", null);
+        AnalysisNote recognized = new AnalysisNote(AnalysisNote.Code.TEXT_RECOGNIZED, "Text aus der Erkennung", null);
+        ExtractedField missing = new ExtractedField("buch", "Buch", "", "", FieldStatus.NOT_FOUND,
+                ExtractionOrigin.REGEX, null, true, SourceReference.NONE, Qualifier.NONE, "", "");
+        DocumentAnalysis analysis = new DocumentAnalysis(document, AnalysisState.COMPLETED,
+                List.of(new AnalysisSection("Fristen", List.of(missing))), "", false, List.of(released, recognized),
+                List.of());
+        WhatIsMissing.Entry notRun = WhatIsMissing.Entry.open(WhatIsMissing.Kind.AI_NOT_RUN, "Die KI lief nicht.",
+                SourceReference.NONE, WhatIsMissing.Remedy.RELEASE, AnalysisNote.Code.AI_NOT_RELEASED.name());
+        WhatIsMissing.Entry year = WhatIsMissing.Entry.open(WhatIsMissing.Kind.INFORMATION_MISSING,
+                "Das Entstehungsjahr fehlt.", SourceReference.NONE, WhatIsMissing.Remedy.INPUT, "");
+        DeadlineReview review = new DeadlineReview(document,
+                new DeadlineReview.Classification(UserInput.SINGLE_CASE, false, ""),
+                new WhatIsMissing(List.of(notRun), List.of()),
+                List.of(new DeadlineReview.Matter("kz:1", "1", "Konto 1", Optional.empty(), List.of(),
+                        new WhatIsMissing(List.of(year), List.of()), Optional.empty(), false)), "", "");
+
+        PdfAnnotator.Request plan = AnnotationPlan.of("Vermerk.pdf", analysis, "", review);
+
+        assertThat(plan.open()).containsExactly("Die KI lief nicht.", "Konto 1: Das Entstehungsjahr fehlt.");
+        assertThat(plan.hints()).as("der Hinweis zur Freigabe steht schon bei den offenen Punkten")
+                .containsExactly("Text aus der Erkennung");
+        assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "", DeadlineReview.none(document)).open())
+                .as("ohne Prüfergebnis leitet der Plan nichts selbst ab").isEmpty();
+        assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "", DeadlineReview.none(document)).hints())
+                .as("ohne offenen Punkt bleibt der Hinweis stehen").containsExactly("nicht freigegeben",
+                        "Text aus der Erkennung");
     }
 
     private static ExtractedField field(String label, SourceReference source) {

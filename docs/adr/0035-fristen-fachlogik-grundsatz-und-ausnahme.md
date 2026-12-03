@@ -345,6 +345,13 @@ wurden, nicht unter den Aufträgen.
   nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
   speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
   Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
+- **Offene Punkte sind die Liste „Was fehlt“** (nach Paket 4d): Die Analyseseite leitet die offenen Punkte nicht mehr
+  selbst aus den Feldern ab. `AnnotationPlan.of(title, analysis, text, review)` übernimmt die offenen Einträge des
+  Prüfergebnisses (`DeadlineReview`), erst die des Dokuments, dann je Sachverhalt mit dessen Namen davor, mit denselben
+  Sätzen wie in der Extraktionsansicht. Der Auftrag prüft dafür frisch (`DeadlineReviews.review`), wie die Ansicht
+  beim Öffnen. Ein Hinweis der Analyse, der schon als offener Punkt dasteht (`DeadlineReviewer.listed`), erscheint
+  nicht noch einmal unter den Hinweisen. Scheitert die Prüfung, scheitert der Export dieses Dokuments mit dem Grund;
+  eine Kopie ohne die offenen Punkte wäre irreführend.
 
 ## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
 
@@ -377,10 +384,10 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Speicher-Port** `DeadlineReviewStore` mit `InMemoryDeadlineReviewStore`; die dauerhafte Ablage folgt mit 4c.
 - **Rechtswissen**: bis 4b1 ist keine Quelle als Rechtsquelle markierbar; der Harvester gibt `NOT_CONFIGURED`, die
   Liste nennt das, und eine Standardfrist bleibt vorläufig.
-- **Annotierter Export**: bleibt in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
+- **Annotierter Export**: blieb in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
   Ableitung). Der Export ist heute schon sichtbar; mit der Liste stünden darin Punkte, die erst mit 4b1 (Rechtsquelle
   markieren) und 4d (Angaben eingeben) erledigt werden können, und Kandidaten aus einer Extraktion ohne Verneinung am
-  Satz. Der Umbau auf die Liste kommt als eigener PR mit 4d, wenn 4b1 und B6/B7/B14 auf develop sind.
+  Satz. Der Umbau auf die Liste kam als eigener PR nach 4d (siehe Nachtrag „annotierter Export“).
 - **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
   Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).

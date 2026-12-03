@@ -170,9 +170,7 @@ public final class DeadlineReviewer {
             } else if (note.code() == AnalysisNote.Code.AI_UNAVAILABLE) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, note.text().isBlank() ? AI_UNAVAILABLE : note.text(),
                         SourceReference.NONE, Remedy.SETUP, note.code().name()));
-            } else if (note.code() == AnalysisNote.Code.AI_PARTIAL
-                    && !ExtractionValidator.PROCESSOR.equals(note.processor())) {
-                // Ein ungelesener Teil kann die Ausnahme enthalten; verworfene Angaben ohne Beleg dagegen nicht.
+            } else if (note.code() == AnalysisNote.Code.AI_PARTIAL && listed(note)) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, AI_PARTIAL.formatted(note.text()), SourceReference.NONE,
                         Remedy.REANALYZE, note.code().name()));
             }
@@ -207,6 +205,19 @@ public final class DeadlineReviewer {
                     issuer, legalSearch, profiles));
         }
         return new DeadlineReview(document, classification, documentMissing, matters, catalogVersion(), generation);
+    }
+
+    /**
+     * Ob ein Hinweis der Analyse als offener Punkt des Dokuments in der Liste steht. Wer die Liste neben den Hinweisen
+     * zeigt (annotierter Export), lässt einen solchen Hinweis weg, damit dasselbe nicht zweimal dasteht.
+     */
+    static boolean listed(AnalysisNote note) {
+        return switch (note.code()) {
+            case AI_NOT_RELEASED, OUTDATED, AI_UNAVAILABLE -> true;
+            // Ein ungelesener Teil kann die Ausnahme enthalten; verworfene Angaben ohne Beleg dagegen nicht.
+            case AI_PARTIAL -> !ExtractionValidator.PROCESSOR.equals(note.processor());
+            case TEXT_TRUNCATED, TEXT_RECOGNIZED -> false;
+        };
     }
 
     private DeadlineReview.Matter matter(DocumentRef document, String matterKey, List<AnalysisSection> sections,
