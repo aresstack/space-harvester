@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui;
 import com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts;
 import com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value;
 import com.aresstack.spaceharvester.deck.betaview.http.HttpBetaViewServer;
+import com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,6 +25,7 @@ class DeckTimeoutsTest {
         assertThat(timeouts.get(Value.FTP_CHAT)).isEqualTo(Duration.ofSeconds(120));
         assertThat(timeouts.get(Value.EAKTE_DOCUMENT)).isEqualTo(Duration.ofSeconds(120));
         assertThat(timeouts.get(Value.BETAVIEW)).isEqualTo(HttpBetaViewServer.DEFAULT_TIMEOUT);
+        assertThat(timeouts.get(Value.SQLLAB)).isEqualTo(SupersetSqlLabServer.DEFAULT_TIMEOUT);
     }
 
     @Test

@@ -38,6 +38,7 @@ public final class DeadlineReviews {
     private final LegalSourceProfiles profiles;
     private final Clock clock;
     private final Listeners<Consumer<DocumentRef>> listeners = new Listeners<>("Fristprüfungen");
+    private volatile Function<String, String> sourceNames = origin -> "";
 
     /**
      * @param reviewer            die eine Stelle, an der die Liste entsteht
@@ -70,6 +71,14 @@ public final class DeadlineReviews {
     }
 
     /**
+     * Nennt den Namen einer Ablage zur Anzeige ({@link DocumentRef#origin()} → etwa „E-Akte“, leer wenn unbekannt).
+     * Der Satz zur fehlenden KI-Freigabe nennt ihn, denn freigegeben wird die ganze Ablage; {@code null} trennt.
+     */
+    public void sourceNames(Function<String, String> names) {
+        this.sourceNames = names == null ? origin -> "" : names;
+    }
+
+    /**
      * Prüft ein Analyseergebnis, legt das Prüfergebnis ab und meldet es. Ein nicht abgeschlossenes Ergebnis ergibt
      * ein leeres Prüfergebnis. Blockiert kurz.
      */
@@ -81,7 +90,8 @@ public final class DeadlineReviews {
                 matterKey -> store.closure(document.origin(), document.id(), matterKey),
                 state == null ? LegalKnowledgeRepository.State.NOT_CONFIGURED : state, generation(),
                 query -> knowledge.find(query, LEGAL_HITS),
-                hit -> profiles.profile(hit.sourceId(), hit.documentId()).filter(p -> p.describes(hit)));
+                hit -> profiles.profile(hit.sourceId(), hit.documentId()).filter(p -> p.describes(hit)),
+                sourceNames.apply(document.origin()));
         // Nur Änderungen melden: Ein Beobachter, der nach der Meldung liest, löst sonst die nächste Meldung aus.
         boolean changed = !store.review(document).filter(review::equals).isPresent();
         store.save(review);

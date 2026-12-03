@@ -128,6 +128,8 @@ dependencies {
     testImplementation testFixtures(project(':enterprise-ai-sources'))
     // Kleines MaltParser-Testmodell (nicht das GSD-Modell) für den Adapter-Test
     testImplementation testFixtures(project(':nlp-parser'))
+    // Architekturregeln der App (SQL Lab: Der Chat erreicht keinen Weg zur Ausführung, ADR 0051)
+    testImplementation libs.archunit.junit5
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation sourceSets.launcher.output
 

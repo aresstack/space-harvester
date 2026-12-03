@@ -1,0 +1,180 @@
+// Superset-REST-Client (ADR 0051): vollständig aus der offiziellen OpenAPI-Spezifikation von Apache Superset erzeugt.
+// Die Spezifikation liegt versioniert unter spec/ (Herkunft und Austausch: spec/README.md). Der Build erzeugt den
+// Client bei jedem Lauf neu nach build/generated; erzeugter Code steht nie im Repository und wird nie von Hand
+// geändert. Handgeschrieben ist nur src/ (Formular-Rümpfe ohne Apache HttpClient, siehe templates/README.md).
+// Technische Infrastruktur: Fachmodell und Oberfläche sehen diese Klassen nicht, nur der Adapter
+// com.aresstack.spaceharvester.deck.sqllab.superset in :command-deck.
+plugins {
+    id 'java-library'
+}
+
+description = 'Java-Client für die REST-API von Apache Superset, erzeugt aus der versionierten OpenAPI-Spezifikation.'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+configurations {
+    // Der OpenAPI Generator läuft als eigenes Programm (JavaExec): ein einziges JAR, das alles enthält. Nichts davon
+    // gelangt in den Klassenpfad des Clients oder des Build-Skripts. resolveDependencies (Wurzel-build.gradle) lädt es
+    // mit, damit der Build danach ohne Netz läuft (CI-Cache, Offline-ZIP).
+    openapiGenerator {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+}
+
+dependencies {
+    openapiGenerator libs.openapi.generator.cli
+
+    // Der erzeugte Client nennt ObjectMapper und die Jackson-Annotationen in seiner öffentlichen Schnittstelle.
+    api libs.jackson.databind
+    // @Nonnull/@Nullable/@Generated des erzeugten Codes
+    api libs.jakarta.annotation.api
+
+    testImplementation platform(libs.junit.bom)
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation platform(libs.spring.boot.dependencies)
+    testImplementation 'org.assertj:assertj-core'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Andere Spezifikation ausprobieren, ohne das Repository zu ändern: -PsupersetSpec=<Datei>. Dauerhaft tauschen:
+// spec/openapi.json ersetzen und spec/README.md nachziehen.
+def supersetSpec = providers.gradleProperty('supersetSpec')
+        .map { rootProject.file(it) }
+        .orElse(layout.projectDirectory.file('spec/openapi.json').asFile)
+def supersetTemplates = layout.projectDirectory.dir('templates')
+
+def clientPackage = 'com.aresstack.spaceharvester.superset.client'
+// Einstellungen des Generators (Generator java, Bibliothek native = java.net.http). Begründung je Zeile in ADR 0051.
+def generatorProperties = [
+        // Jackson 3 wie der Core; Gson kennt die Bibliothek native nicht
+        useJackson3                            : 'true',
+        openApiNullable                        : 'false',
+        useJakartaEe                           : 'true',
+        // kein Zeitstempel im erzeugten Code: gleiche Eingabe, gleiche Ausgabe
+        hideGenerationTimestamp                : 'true',
+        dateLibrary                            : 'java8',
+        annotationLibrary                      : 'none',
+        documentationProvider                  : 'none',
+        useBeanValidation                      : 'false',
+        // Felder, die die Spezifikation nicht kennt, bleiben in den Modellen erhalten (Serverfassung unbekannt)
+        disallowAdditionalPropertiesIfNotPresent: 'false',
+        // Paket der handgeschriebenen Formular-Rümpfe (templates/README.md, Abweichung 1)
+        formSupportPackage                     : 'com.aresstack.spaceharvester.superset.form',
+]
+
+// Dateioperationen zur Ausführungszeit, ohne Task.project (Konfigurations-Cache)
+interface BuildServices {
+    @javax.inject.Inject
+    FileSystemOperations getFiles()
+}
+def buildServices = objects.newInstance(BuildServices)
+
+// Ein Generatorlauf in das genannte Verzeichnis. Zweimal registriert: für den Client und für die Gegenprobe der
+// Reproduzierbarkeit.
+def registerGeneration = { String taskName, String outputName, String purpose ->
+    def outputDir = layout.buildDirectory.dir("generated/${outputName}")
+    tasks.register(taskName, JavaExec) {
+        group = 'build'
+        description = purpose
+        inputs.file(supersetSpec).withPropertyName('spec').withPathSensitivity(PathSensitivity.NONE)
+        inputs.dir(supersetTemplates).withPropertyName('templates').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property('generatorProperties', generatorProperties)
+        inputs.property('clientPackage', clientPackage)
+        outputs.dir(outputDir)
+        classpath = configurations.openapiGenerator
+        mainClass = 'org.openapitools.codegen.OpenAPIGenerator'
+        // Der Generator meldet jede geschriebene Datei und die bekannten Formfehler der Spezifikation; im
+        // Build-Protokoll steht das nur, wenn der Lauf scheitert.
+        def output = new ByteArrayOutputStream()
+        standardOutput = output
+        errorOutput = output
+        ignoreExitValue = true
+        def target = outputDir.get().asFile
+        doFirst {
+            // Reste eines früheren Laufs (entfallene Modelle einer anderen Spezifikation) dürfen nicht stehen bleiben.
+            buildServices.files.delete { delete target }
+        }
+        args 'generate',
+                '--generator-name', 'java',
+                '--library', 'native',
+                '--input-spec', supersetSpec.get().absolutePath,
+                '--output', target.absolutePath,
+                '--template-dir', supersetTemplates.asFile.absolutePath,
+                '--invoker-package', clientPackage,
+                '--api-package', "${clientPackage}.api",
+                '--model-package', "${clientPackage}.model",
+                // Die offizielle Spezifikation hat drei bekannte Formfehler (Antwortschemata ohne items); der
+                // Generator kommt damit zurecht, seine strenge Vorprüfung nicht.
+                '--skip-validate-spec',
+                '--global-property', 'apiTests=false,modelTests=false,apiDocs=false,modelDocs=false',
+                '--additional-properties', generatorProperties.collect { key, value -> "${key}=${value}" }.join(',')
+        doLast {
+            if (executionResult.get().exitValue != 0 || !new File(target, 'src/main/java').isDirectory()) {
+                throw new GradleException("Der OpenAPI Generator hat keinen Client erzeugt:\n${output}")
+            }
+        }
+    }
+}
+
+def generateSupersetClient = registerGeneration('generateSupersetClient', 'superset-client',
+        'Erzeugt den Superset-Client aus spec/openapi.json (ohne Netz).')
+def generateSupersetClientAgain = registerGeneration('generateSupersetClientAgain', 'superset-client-check',
+        'Erzeugt den Superset-Client ein zweites Mal, als Gegenprobe der Reproduzierbarkeit.')
+
+def generatedSources = generateSupersetClient.map { new File(it.outputs.files.singleFile, 'src/main/java') }
+sourceSets.main.java.srcDir(generatedSources)
+
+// Gleiche Eingabe, gleiche Ausgabe: zwei unabhängige Läufe müssen Datei für Datei dasselbe liefern.
+def verifyReproducible = tasks.register('verifySupersetClientReproducible') {
+    group = 'verification'
+    description = 'Prüft, dass zwei Generatorläufe denselben Client liefern.'
+    def first = generateSupersetClient.map { it.outputs.files.singleFile }
+    def second = generateSupersetClientAgain.map { it.outputs.files.singleFile }
+    inputs.dir(first).withPropertyName('first')
+    inputs.dir(second).withPropertyName('second')
+    def marker = layout.buildDirectory.file('reports/superset-client-reproducible.txt')
+    outputs.file(marker)
+    doLast {
+        def digest = { File root ->
+            def sums = new TreeMap<String, String>()
+            root.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+                sums[root.toPath().relativize(file.toPath()).toString().replace('\\', '/')] =
+                        java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString()
+            }
+            sums
+        }
+        def left = digest(first.get())
+        def right = digest(second.get())
+        def differing = (left.keySet() + right.keySet()).findAll { left[it] != right[it] }
+        if (!differing.isEmpty()) {
+            throw new GradleException("Die Client-Generierung ist nicht reproduzierbar, abweichende Dateien: ${differing.take(10)}")
+        }
+        marker.get().asFile.text = "${left.size()} Dateien, zwei Läufe gleich\n"
+    }
+}
+
+tasks.named('check') {
+    dependsOn verifyReproducible
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    // Die Tests vergleichen den erzeugten Client mit der Spezifikation, aus der er stammt.
+    def specFile = supersetSpec
+    def sources = generatedSources
+    inputs.file(specFile).withPropertyName('spec').withPathSensitivity(PathSensitivity.NONE)
+    doFirst {
+        systemProperty 'superset.spec', specFile.get().absolutePath
+        systemProperty 'superset.generated.sources', sources.get().absolutePath
+    }
+}

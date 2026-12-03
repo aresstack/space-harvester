@@ -121,8 +121,6 @@ final class ReviewPanel extends JPanel {
     static final String RELEASE = "Freigabe einstellen";
     static final String RELEASE_TIP = "Öffnet die KI-Freigaben in den Einstellungen. Die Analyse startest du danach "
             + "neu.";
-    /** Satz, wenn die Quelle des Dokuments ein Häkchen bei den KI-Freigaben hat (UX-Manager 03.12.2026). */
-    static final String NOT_RELEASED = "Die %s ist für die KI nicht freigegeben. Gelaufen ist nur die Mustersuche.";
     static final String SET_UP_MODEL = "Modell einrichten";
     static final String SET_UP_SOURCES = "Rechtsquellen-Ablage einrichten";
     static final String SET_UP_TIP = "Öffnet die Einstellungen";
@@ -336,14 +334,11 @@ final class ReviewPanel extends JPanel {
     }
 
     /**
-     * Der Satz eines Eintrags. Kann die App die Freigabe öffnen, nennt er die Quelle, denn sie gilt für die ganze
-     * Quelle, nicht je Dokument (UX-Manager 03.12.2026); sonst der Satz des Prüfergebnisses.
+     * Der Satz eines Eintrags, wie der Core ihn liefert: der Befund und dahinter die Aufforderung. Den Namen der
+     * Ablage im Satz zur KI-Freigabe setzt die Fristprüfung, damit Ansicht und annotierter Export dasselbe sagen.
      */
-    private String sentence(Entry entry) {
-        if (entry.remedy() == WhatIsMissing.Remedy.RELEASE && actions.canRelease() && review != null) {
-            return NOT_RELEASED.formatted(actions.releaseTitle(review.document()));
-        }
-        return entry.sentence();
+    private static String sentence(Entry entry) {
+        return entry.full();
     }
 
     private void showOnPlate(String sentence, String actionText, Runnable action) {

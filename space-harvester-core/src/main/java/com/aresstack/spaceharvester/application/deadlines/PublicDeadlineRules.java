@@ -163,6 +163,21 @@ public final class PublicDeadlineRules implements DeadlineRuleCatalog {
                 Set.of(), Set.of(), "Bewi-Bund Nr. 5.5 Abs. 3, S. 23");
     }
 
+    /**
+     * Der Name einer Kategorie zur Anzeige: ihre Bedeutung ohne den Verweis auf die Fundstelle in Klammern, etwa
+     * „durchlaufende Gelder“. Ein Wert, der nicht im Katalog steht, bleibt, wie er ist.
+     */
+    public static String categoryName(String category) {
+        String description = CATEGORIES.get(category);
+        return description == null ? category : nameOf(description);
+    }
+
+    /** Die Bedeutung ohne den Verweis auf die Fundstelle in Klammern. */
+    static String nameOf(String description) {
+        int cut = description.indexOf(" (");
+        return cut < 0 ? description : description.substring(0, cut);
+    }
+
     private static Map<String, String> categories() {
         Map<String, String> categories = new LinkedHashMap<>();
         categories.put(CATEGORY_PASS_THROUGH, "durchlaufende Gelder (Nr. 6 und Nr. 8)");

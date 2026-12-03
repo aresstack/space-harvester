@@ -345,6 +345,25 @@ wurden, nicht unter den Aufträgen.
   nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
   speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
   Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
+- **Offene Punkte sind die Liste „Was fehlt“** (nach Paket 4d): Die Analyseseite leitet die offenen Punkte nicht mehr
+  selbst aus den Feldern ab. `AnnotationPlan.of(title, analysis, text, review)` übernimmt die offenen Einträge des
+  Prüfergebnisses (`DeadlineReview`), erst die des Dokuments, dann je Sachverhalt mit dessen Namen davor, mit denselben
+  Sätzen wie in der Extraktionsansicht. Der Auftrag prüft dafür frisch (`DeadlineReviews.review`), wie die Ansicht
+  beim Öffnen. Ein Hinweis der Analyse, der schon als offener Punkt dasteht (`DeadlineReviewer.listed`), erscheint
+  nicht noch einmal unter den Hinweisen. Scheitert die Prüfung, scheitert der Export dieses Dokuments mit dem Grund;
+  eine Kopie ohne die offenen Punkte wäre irreführend.
+- **Befund und Aufforderung** (UX-Manager, 03.12.2026): Ein Eintrag der Liste hat zwei Teile, den Befund als
+  sachlichen Satz ohne Anrede (`WhatIsMissing.Entry.sentence`) und, wo der Benutzer etwas tun soll, die Aufforderung
+  als eigenen Satz (`request`, etwa „Lege die Genehmigung ab.“). Extraktionsansicht und Chat zeigen beide
+  (`full()`), der annotierte Export nur den Befund: Die Kopie geht an jemanden, dem die Anrede nicht gilt. Es bleibt
+  eine Quelle der Sätze.
+- **Der Satz zur KI-Freigabe nennt die Ablage** („Die E-Akte ist für die KI nicht freigegeben.“): Freigegeben wird die
+  ganze Ablage, nicht das Dokument. Den Namen liefert die angeschlossene Ablage (`DocumentContent.name`), die
+  Fristprüfung setzt ihn in den Satz; Ansicht und Export zeigen so denselben. Ohne Namen bleibt der Satz „für dieses
+  Dokument“.
+- **Anzeigewerte** (`ShownValues`): Buch, Kategorie und Datum stehen in Ansicht, Export und den Sätzen der
+  Fristprüfung mit dem Wort für Menschen („Verwahrung“, „durchlaufende Gelder“, TT.MM.JJJJ), nie mit der
+  gespeicherten Kennung. Der Name einer Kategorie kommt aus dem Regelkatalog (`PublicDeadlineRules.categoryName`).
 
 ## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
 
@@ -377,10 +396,10 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Speicher-Port** `DeadlineReviewStore` mit `InMemoryDeadlineReviewStore`; die dauerhafte Ablage folgt mit 4c.
 - **Rechtswissen**: bis 4b1 ist keine Quelle als Rechtsquelle markierbar; der Harvester gibt `NOT_CONFIGURED`, die
   Liste nennt das, und eine Standardfrist bleibt vorläufig.
-- **Annotierter Export**: bleibt in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
+- **Annotierter Export**: blieb in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
   Ableitung). Der Export ist heute schon sichtbar; mit der Liste stünden darin Punkte, die erst mit 4b1 (Rechtsquelle
   markieren) und 4d (Angaben eingeben) erledigt werden können, und Kandidaten aus einer Extraktion ohne Verneinung am
-  Satz. Der Umbau auf die Liste kommt als eigener PR mit 4d, wenn 4b1 und B6/B7/B14 auf develop sind.
+  Satz. Der Umbau auf die Liste kam als eigener PR nach 4d (siehe Nachtrag „annotierter Export“).
 - **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
   Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).

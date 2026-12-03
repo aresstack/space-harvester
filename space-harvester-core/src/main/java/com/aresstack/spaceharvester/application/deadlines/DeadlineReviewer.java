@@ -40,10 +40,15 @@ import java.util.regex.Pattern;
  */
 public final class DeadlineReviewer {
 
+    // Jeder Eintrag hat einen Befund ohne Anrede und, wo der Benutzer etwas tun soll, eine Aufforderung als eigenen
+    // Satz (*_REQUEST). Ansicht und Chat zeigen beide, der annotierte Export nur den Befund (UX-Manager 03.12.2026).
     static final String AI_NOT_RELEASED = "Die KI ist für dieses Dokument nicht freigegeben. Gelaufen ist nur die "
             + "Mustersuche.";
-    static final String OUTDATED = "Das gespeicherte Ergebnis stammt von einer früheren Version der Analyse. Bitte "
-            + "analysiere das Dokument neu.";
+    /** Freigegeben wird die ganze Ablage, nicht das Dokument; kennt die Prüfung ihren Namen, nennt der Satz ihn. */
+    static final String AI_SOURCE_NOT_RELEASED = "Die %s ist für die KI nicht freigegeben. Gelaufen ist nur die "
+            + "Mustersuche.";
+    static final String OUTDATED = "Das gespeicherte Ergebnis stammt von einer früheren Version der Analyse.";
+    static final String OUTDATED_REQUEST = "Bitte analysiere das Dokument neu.";
     static final String AI_UNAVAILABLE = "Die KI ist nicht gelaufen. Gelaufen ist nur die Mustersuche.";
     static final String AI_PARTIAL = "Die KI hat einen Teil des Dokuments nicht gelesen (%s).";
     static final String KNOWLEDGE_NOT_CONFIGURED = "Noch keine Wissensquelle ist als Rechtsquelle markiert. Ausnahmen "
@@ -51,32 +56,33 @@ public final class DeadlineReviewer {
     static final String KNOWLEDGE_EMPTY = "Die Rechtsquellen sind markiert, aber noch nicht eingelesen.";
     static final String BOOK_MISSING = "Im Text steht nicht, ob das Konto im Vorschussbuch oder im Verwahrungsbuch "
             + "geführt wird.";
-    static final String BOOK_CONFLICT = "Der Text nennt Vorschuss und Verwahrung. Wähle das Buch, in dem das Konto "
-            + "geführt wird.";
+    static final String BOOK_CONFLICT = "Der Text nennt Vorschuss und Verwahrung.";
+    static final String BOOK_CONFLICT_REQUEST = "Wähle das Buch, in dem das Konto geführt wird.";
     static final String ORIGIN_YEAR_MISSING = "Das Entstehungsjahr fehlt. Ohne das Jahr nennt die App nur die "
             + "abstrakte Frist.";
     static final String NO_RULE = "Für das Buch „%s“ kennt der Regelkatalog keine Frist.";
     static final String EXCEPTIONS_CONFLICT = "Mehrere Ausnahmen sind nachgewiesen (%s). Welche Vorrang hat, muss "
             + "eine Rechtsquelle klären.";
-    static final String TO_CONFIRM = "Deine Angabe %s „%s“ gehört zu einer früheren Fassung des Dokuments. Bitte "
-            + "bestätige sie.";
+    static final String TO_CONFIRM = "Die eingegebene Angabe %s „%s“ gehört zu einer früheren Fassung des Dokuments.";
+    static final String TO_CONFIRM_REQUEST = "Bitte bestätige sie.";
     static final String RELATION_OPEN = "Nicht belegt, dass %s diesen Sachverhalt betrifft.";
     static final String EFFECT_OPEN = "Nicht belegt, dass %s zum Entstehungsjahr galt.";
     static final String EFFECT_NOT_PROVEN = "%s galt zum maßgeblichen Zeitpunkt nicht.";
     static final String LEGAL_EFFECT_OPEN = "Nicht belegt, dass %s die Standardfrist verdrängt.";
-    static final String REQUESTED_ONLY = "Die Fristverlängerung ist nur beantragt. Ein Antrag ist keine Genehmigung, "
-            + "lege die Genehmigung ab.";
-    static final String GRANT_CLAIMED = "Eine Genehmigung des Bundesministeriums der Finanzen (BMF) wird nur erwähnt. "
-            + "Lege die Genehmigung selbst ab.";
+    static final String REQUESTED_ONLY = "Die Fristverlängerung ist nur beantragt. Ein Antrag ist keine Genehmigung.";
+    static final String REQUESTED_ONLY_REQUEST = "Lege die Genehmigung ab.";
+    static final String GRANT_CLAIMED = "Eine Genehmigung des Bundesministeriums der Finanzen (BMF) wird nur erwähnt.";
+    static final String GRANT_CLAIMED_REQUEST = "Lege die Genehmigung selbst ab.";
     static final String ISSUER_UNPROVEN = "Nicht belegt, wer die Verlängerung ausspricht. Wirksam ist sie nur vom "
             + "Bundesministerium der Finanzen (BMF).";
     static final String ISSUER_NOT_COMPETENT = "Die Verlängerung spricht nicht das Bundesministerium der Finanzen "
             + "(BMF) aus. Wirksam ist sie nur mit dessen Genehmigung.";
     static final String LEGAL_SEARCH_INCOMPLETE = "Die Suche in den Rechtsquellen ist nicht vollständig: Quellen "
-            + "laden noch oder antworten nicht. Öffne das Dokument später erneut.";
+            + "laden noch oder antworten nicht.";
+    static final String LEGAL_SEARCH_INCOMPLETE_REQUEST = "Öffne das Dokument später erneut.";
     static final String LEGAL_SEARCH_INCOMPLETE_SUBJECT = "rechtsquellen-unvollstaendig";
-    static final String LEGAL_HIT = "Die Rechtsquelle „%s“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine "
-            + "Ausnahme regelt.";
+    static final String LEGAL_HIT = "Die Rechtsquelle „%s“ nennt Kennzeichen dieses Sachverhalts.";
+    static final String LEGAL_HIT_REQUEST = "Prüfe, ob sie eine Ausnahme regelt.";
     static final String FIELD_CONFLICT = "%s: Der Text macht widersprüchliche Angaben (%s).";
     static final String FIELD_UNVERIFIED = "%s: Die KI nennt „%s“, die Stelle im Text ist nicht bestätigt.";
     static final String FIELD_NOT_FOUND = "%s steht nicht im Text.";
@@ -150,6 +156,22 @@ public final class DeadlineReviewer {
                                  Function<LegalKnowledgeRepository.LegalQuery,
                                          LegalKnowledgeRepository.Found> legalSearch,
                                  Function<LegalKnowledgeRepository.LegalHit, Optional<LegalSourceProfile>> profiles) {
+        return review(analysis, inputs, closures, knowledge, knowledgeGeneration, legalSearch, profiles, "");
+    }
+
+    /**
+     * Das Prüfergebnis; der Satz zur fehlenden KI-Freigabe nennt die Ablage.
+     *
+     * @param sourceName Name der Ablage des Dokuments zur Anzeige, etwa „E-Akte“; leer, wenn unbekannt. Freigegeben
+     *                   wird die ganze Ablage, nicht das einzelne Dokument (ADR 0028, Nachtrag zu ADR 0035)
+     */
+    public DeadlineReview review(DocumentAnalysis analysis, List<UserInput> inputs,
+                                 Function<String, Optional<ExceptionCheckClosure>> closures,
+                                 LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
+                                 Function<LegalKnowledgeRepository.LegalQuery,
+                                         LegalKnowledgeRepository.Found> legalSearch,
+                                 Function<LegalKnowledgeRepository.LegalHit, Optional<LegalSourceProfile>> profiles,
+                                 String sourceName) {
         Objects.requireNonNull(analysis, "analysis");
         Objects.requireNonNull(profiles, "profiles");
         Objects.requireNonNull(legalSearch, "legalSearch");
@@ -162,17 +184,18 @@ public final class DeadlineReviewer {
         List<Entry> documentDone = new ArrayList<>();
         for (AnalysisNote note : analysis.notes()) {
             if (note.code() == AnalysisNote.Code.AI_NOT_RELEASED) {
-                documentOpen.add(Entry.open(Kind.AI_NOT_RUN, AI_NOT_RELEASED, SourceReference.NONE, Remedy.RELEASE,
+                documentOpen.add(Entry.open(Kind.AI_NOT_RUN, sourceName == null || sourceName.isBlank()
+                                ? AI_NOT_RELEASED : AI_SOURCE_NOT_RELEASED.formatted(sourceName),
+                        SourceReference.NONE, Remedy.RELEASE,
                         note.code().name()));
             } else if (note.code() == AnalysisNote.Code.OUTDATED) {
-                documentOpen.add(Entry.open(Kind.OUTDATED, OUTDATED, SourceReference.NONE, Remedy.REANALYZE,
+                documentOpen.add(Entry.open(Kind.OUTDATED, OUTDATED, OUTDATED_REQUEST, SourceReference.NONE,
+                        Remedy.REANALYZE,
                         note.code().name()));
             } else if (note.code() == AnalysisNote.Code.AI_UNAVAILABLE) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, note.text().isBlank() ? AI_UNAVAILABLE : note.text(),
                         SourceReference.NONE, Remedy.SETUP, note.code().name()));
-            } else if (note.code() == AnalysisNote.Code.AI_PARTIAL
-                    && !ExtractionValidator.PROCESSOR.equals(note.processor())) {
-                // Ein ungelesener Teil kann die Ausnahme enthalten; verworfene Angaben ohne Beleg dagegen nicht.
+            } else if (note.code() == AnalysisNote.Code.AI_PARTIAL && listed(note)) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, AI_PARTIAL.formatted(note.text()), SourceReference.NONE,
                         Remedy.REANALYZE, note.code().name()));
             }
@@ -207,6 +230,19 @@ public final class DeadlineReviewer {
                     issuer, legalSearch, profiles));
         }
         return new DeadlineReview(document, classification, documentMissing, matters, catalogVersion(), generation);
+    }
+
+    /**
+     * Ob ein Hinweis der Analyse als offener Punkt des Dokuments in der Liste steht. Wer die Liste neben den Hinweisen
+     * zeigt (annotierter Export), lässt einen solchen Hinweis weg, damit dasselbe nicht zweimal dasteht.
+     */
+    static boolean listed(AnalysisNote note) {
+        return switch (note.code()) {
+            case AI_NOT_RELEASED, OUTDATED, AI_UNAVAILABLE -> true;
+            // Ein ungelesener Teil kann die Ausnahme enthalten; verworfene Angaben ohne Beleg dagegen nicht.
+            case AI_PARTIAL -> !ExtractionValidator.PROCESSOR.equals(note.processor());
+            case TEXT_TRUNCATED, TEXT_RECOGNIZED -> false;
+        };
     }
 
     private DeadlineReview.Matter matter(DocumentRef document, String matterKey, List<AnalysisSection> sections,
@@ -248,7 +284,8 @@ public final class DeadlineReviewer {
                 ? legalQuery(evaluated).map(legalSearch).orElse(null) : null;
         List<LegalKnowledgeRepository.LegalHit> hits = found == null ? List.of() : found.hits();
         if (found != null && !found.complete()) {
-            open.add(Entry.open(Kind.LEGAL_SOURCES_EMPTY, LEGAL_SEARCH_INCOMPLETE, SourceReference.NONE,
+            open.add(Entry.open(Kind.LEGAL_SOURCES_EMPTY, LEGAL_SEARCH_INCOMPLETE, LEGAL_SEARCH_INCOMPLETE_REQUEST,
+                    SourceReference.NONE,
                     Remedy.CHECK, LEGAL_SEARCH_INCOMPLETE_SUBJECT));
         }
         DeadlineRuleEvaluator.Result result = evaluator.evaluate(new DeadlineRuleEvaluator.Request(document, matter,
@@ -267,14 +304,16 @@ public final class DeadlineReviewer {
                         Remedy.INPUT, UserInput.Field.ORIGIN_YEAR.name()));
             } else if (missing.startsWith("regel:")) {
                 String bookName = missing.substring("regel:".length());
-                open.add(Entry.open(Kind.DOCUMENT_MISSING, NO_RULE.formatted(bookName), SourceReference.NONE,
+                open.add(Entry.open(Kind.DOCUMENT_MISSING, NO_RULE.formatted(ShownValues.book(bookName)),
+                        SourceReference.NONE,
                         Remedy.DOCUMENT, missing));
             }
         }
         List<String> exceptionConflicts = new ArrayList<>();
         for (String conflict : result.conflicts()) {
             if (conflict.equals(DeadlineFieldKeys.BOOK)) {
-                open.add(Entry.open(Kind.CONFLICT, BOOK_CONFLICT, location(fields, DeadlineFieldKeys.BOOK),
+                open.add(Entry.open(Kind.CONFLICT, BOOK_CONFLICT, BOOK_CONFLICT_REQUEST,
+                        location(fields, DeadlineFieldKeys.BOOK),
                         Remedy.INPUT, UserInput.Field.BOOK.name()));
             } else if (conflict.startsWith("ausnahme:")) {
                 exceptionConflicts.add(conflict.substring("ausnahme:".length()));
@@ -287,7 +326,7 @@ public final class DeadlineReviewer {
         for (ExceptionEvidence candidate : result.candidates()) {
             if (candidate.proven()) {
                 if (exceptionConflicts.isEmpty()) {
-                    done.add(new Entry(Kind.PROOF_MISSING, PROVEN.formatted(name(candidate)),
+                    done.add(new Entry(Kind.PROOF_MISSING, PROVEN.formatted(name(candidate)), "",
                             location(fields, candidate), Remedy.DOCUMENT, candidate.exception().id(),
                             SETTLED_BY_SOURCE.formatted(name(candidate))));
                 }
@@ -295,6 +334,7 @@ public final class DeadlineReviewer {
             }
             if (candidate.exception().id().startsWith(DeadlineRuleEvaluator.LEGAL_HIT)) {
                 open.add(Entry.open(Kind.PROOF_MISSING, LEGAL_HIT.formatted(candidate.exception().legalBasis()),
+                        LEGAL_HIT_REQUEST,
                         SourceReference.NONE, Remedy.CHECK, candidate.exception().id()));
                 continue;
             }
@@ -388,16 +428,21 @@ public final class DeadlineReviewer {
             sentences.add(EFFECT_NOT_PROVEN.formatted(name));
         }
         Kind kind = Kind.PROOF_MISSING;
+        String request = "";
         if (candidate.legalEffect() == Proof.NOT_PROVEN) {
             sentences.add(REQUESTED_ONLY);
+            request = REQUESTED_ONLY_REQUEST;
             kind = Kind.DOCUMENT_MISSING;
         } else if (candidate.legalEffect() == Proof.OPEN) {
-            sentences.add(legalEffect(candidate, name));
+            String effect = legalEffect(candidate, name);
+            sentences.add(effect);
+            request = GRANT_CLAIMED.equals(effect) ? GRANT_CLAIMED_REQUEST : "";
         }
-        return Entry.open(kind, String.join(" ", sentences), location(fields, candidate), Remedy.DOCUMENT,
+        return Entry.open(kind, String.join(" ", sentences), request, location(fields, candidate), Remedy.DOCUMENT,
                 candidate.exception().id());
     }
 
+    /** Der Befund zur Rechtswirkung eines offenen Kandidaten. */
     private static String legalEffect(ExceptionEvidence candidate, String name) {
         for (String evidence : candidate.evidence()) {
             if (evidence.equals(DeadlineRuleEvaluator.GRANT_CLAIMED)) {
@@ -547,11 +592,12 @@ public final class DeadlineReviewer {
 
     private static Entry toConfirm(UserInput input) {
         return Entry.open(Kind.INFORMATION_MISSING, TO_CONFIRM.formatted(input.field().label(), input.shownValue()),
+                TO_CONFIRM_REQUEST,
                 SourceReference.NONE, Remedy.INPUT, input.field().name());
     }
 
     private static Entry userDone(UserInput input) {
-        return new Entry(Kind.INFORMATION_MISSING, USER_VALUE.formatted(input.field().label(), input.shownValue()),
+        return new Entry(Kind.INFORMATION_MISSING, USER_VALUE.formatted(input.field().label(), input.shownValue()), "",
                 SourceReference.NONE, Remedy.INPUT, input.field().name(), SETTLED_BY_USER);
     }
 }

@@ -34,6 +34,14 @@ public interface DocumentContent {
     Content read(DocumentRef document) throws Exception;
 
     /**
+     * Name der Ablage {@code origin} zur Anzeige, etwa „E-Akte“; leer, wenn diese Ablage sie nicht kennt. Sätze über
+     * die Ablage als Ganzes nennen ihn, etwa der zur KI-Freigabe (ADR 0028: freigegeben wird die Ablage).
+     */
+    default String name(String origin) {
+        return "";
+    }
+
+    /**
      * Gelesener Inhalt.
      *
      * @param title     Dateiname oder Titel, Hinweis auf das Format und zur Anzeige

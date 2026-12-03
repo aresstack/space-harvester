@@ -38,6 +38,11 @@ final class EakteDocumentContent implements DocumentContent {
     }
 
     @Override
+    public String name(String origin) {
+        return EakteBrowser.ORIGIN.equals(origin) ? EakteBrowser.SIDE_KIND : "";
+    }
+
+    @Override
     public Content read(DocumentRef document) throws Exception {
         List<EakteSession> connected = connected();
         if (connected.isEmpty()) {
