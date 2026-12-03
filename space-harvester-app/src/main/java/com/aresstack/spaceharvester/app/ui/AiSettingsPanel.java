@@ -243,6 +243,13 @@ final class AiSettingsPanel {
     final ThinkingBox sourceCodeThinking = new ThinkingBox();
     final ComposerButton pickSourceCode = Comic.button("▼", "Modell für Quellcode-Analysen aus der Liste des Dienstes "
             + "wählen");
+    /** Texterkennung (Angelo 03.12.2026): liest PDFs ohne Textebene im Text-Reiter, etwa Granite-Docling. */
+    final JTextField recognitionModel = Comic.field(24);
+    final TokenLengthBox recognitionMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
+            AiServiceSettings.DEFAULT_RECOGNITION_MAX_TOKENS);
+    final ThinkingBox recognitionThinking = new ThinkingBox();
+    final ComposerButton pickRecognition = Comic.button("▼", "Modell für die Texterkennung aus der Liste des Dienstes "
+            + "wählen (Modelle, die Text aus Bildern lesen)");
     /**
      * Diagnose per KI (Angelo 26.11.2026): Schalter für alle KI-Erweiterungen der Fehler- und Datenanalyse (etwa
      * „Binärdiagnose …“ im FTP-Kontextmenü und ihre Werkzeuge im Chat) und das Modell dafür, in einer Zeile.
@@ -657,6 +664,8 @@ final class AiSettingsPanel {
                 deadlineMaxTokens, deadlineThinking, DEADLINE_LABEL, DEADLINE_HELP), null);
         modelRows.add(SOURCE_CODE_LABEL, modelRow(Comic.fieldWithButton(sourceCodeModel, pickSourceCode),
                 sourceCodeMaxTokens, sourceCodeThinking, SOURCE_CODE_LABEL, SOURCE_CODE_HELP), null);
+        modelRows.add(RECOGNITION_LABEL, modelRow(Comic.fieldWithButton(recognitionModel, pickRecognition),
+                recognitionMaxTokens, recognitionThinking, RECOGNITION_LABEL, RECOGNITION_HELP), null);
         diagnosisEnabled.setToolTipText(DIAGNOSIS_TIP);
         modelRows.add(DIAGNOSIS_LABEL, leading(diagnosisEnabled, modelRow(Comic.fieldWithButton(diagnosisModel,
                 pickDiagnosis), diagnosisMaxTokens, diagnosisThinking, DIAGNOSIS_LABEL, DIAGNOSIS_HELP)), null);
@@ -782,6 +791,7 @@ final class AiSettingsPanel {
         pickImagePlan.setEnabled(false);
         pickDeadline.setEnabled(false);
         pickSourceCode.setEnabled(false);
+        pickRecognition.setEnabled(false);
         pickDiagnosis.setEnabled(false);
         pickPodcastSpeech.setEnabled(false);
         pickReadAloud.setEnabled(false);
@@ -800,6 +810,7 @@ final class AiSettingsPanel {
         pickImagePlan.addActionListener(e -> pick(pickImagePlan, imagePlanModel, AiModel.CHAT));
         pickDeadline.addActionListener(e -> pick(pickDeadline, deadlineModel, AiModel.CHAT));
         pickSourceCode.addActionListener(e -> pick(pickSourceCode, sourceCodeModel, AiModel.CHAT));
+        pickRecognition.addActionListener(e -> pick(pickRecognition, recognitionModel, AiModel.DOCUMENT_OCR));
         pickDiagnosis.addActionListener(e -> pick(pickDiagnosis, diagnosisModel, AiModel.CHAT));
         pickPodcastSpeech.addActionListener(e -> pick(pickPodcastSpeech, podcastSpeechModel, AiModel.TTS));
         pickReadAloud.addActionListener(e -> pick(pickReadAloud, readAloudModel, AiModel.TTS));
@@ -864,6 +875,7 @@ final class AiSettingsPanel {
         showUse(current.imagePlan(), imagePlanModel, imagePlanMaxTokens, imagePlanThinking);
         showUse(current.deadline(), deadlineModel, deadlineMaxTokens, deadlineThinking);
         showUse(current.sourceCode(), sourceCodeModel, sourceCodeMaxTokens, sourceCodeThinking);
+        showUse(current.recognition(), recognitionModel, recognitionMaxTokens, recognitionThinking);
         showUse(current.diagnosis(), diagnosisModel, diagnosisMaxTokens, diagnosisThinking);
         // Die Vorbelegung steht sichtbar im Feld (Angelo 26.11.2026: „vorbelegen, GPT OSS“).
         diagnosisModel.setText(current.diagnosisSettings().model());
@@ -1213,7 +1225,8 @@ final class AiSettingsPanel {
                         own(labelTimeout, AiServiceSettings.Timeouts.DEFAULT_LABEL),
                         own(expansionTimeout, AiServiceSettings.Timeouts.DEFAULT_EXPANSION)),
                 new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()),
-                embeddingBatch.getText());
+                embeddingBatch.getText(),
+                new AiDraft.Use(recognitionModel.getText(), recognitionMaxTokens.text(), recognitionThinking.level()));
     }
 
     /** Die Frist eines Felds; die Vorgabe oder 0 heißt nichts eingestellt ({@code null}), dann gilt die des Core. */
@@ -2099,6 +2112,16 @@ final class AiSettingsPanel {
             + "\n\n" + TOKENS_HELP_TAIL + "\n\nMit eigenem Modell Standard "
             + AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS + " Tokens, Nachdenken wie beim Text-Modell. Schlüssel in der Konfigurationsdatei: space-harvester.ai.source-code-model, "
             + ".source-code-max-tokens und .source-code-thinking.";
+    static final String RECOGNITION_LABEL = "Texterkennung";
+    static final String RECOGNITION_HELP = "Dieses Modell liest PDFs ohne Textebene (gescannte Briefe, als Bild "
+            + "verschickte Anhänge): Im Text-Reiter steht dann „Texterkennung starten“, jede Seite ohne Text geht als "
+            + "Bild an das Modell, und der erkannte Text liegt danach unsichtbar über dem Bild. Extraktion, Export und "
+            + "Chat lesen ihn von dort. Granite-Docling (granite-docling) liefert den Text mit seiner Stelle auf der "
+            + "Seite; jedes andere Modell mit Bildeingabe schreibt nur ab (Stelle dann ungefähr). Leer: keine "
+            + "Texterkennung.\n\n" + TOKENS_HELP_TAIL + "\n\nStandard "
+            + AiServiceSettings.DEFAULT_RECOGNITION_MAX_TOKENS + " Tokens je Seite, denkt nicht. Schlüssel in der "
+            + "Konfigurationsdatei: space-harvester.ai.recognition-model, .recognition-max-tokens und "
+            + ".recognition-thinking.";
     static final String DEADLINE_LABEL = "Fristen";
     static final String DEADLINE_HELP = "Dieses Modell liest Erlasse und Verfügungen für die Fristenprüfung: Konten, "
             + "Fristaussagen, Ausnahmen, Antrag oder Genehmigung, jeweils mit wörtlichem Zitat. Leer: das Text-Modell."
@@ -2367,6 +2390,7 @@ final class AiSettingsPanel {
         pickImagePlan.setEnabled(false);
         pickDeadline.setEnabled(false);
         pickSourceCode.setEnabled(false);
+        pickRecognition.setEnabled(false);
         pickDiagnosis.setEnabled(false);
         pickPodcastSpeech.setEnabled(false);
         pickReadAloud.setEnabled(false);
@@ -2499,6 +2523,7 @@ final class AiSettingsPanel {
         pickImagePlan.setEnabled(!choices(AiModel.CHAT).isEmpty());
         pickDeadline.setEnabled(!choices(AiModel.CHAT).isEmpty());
         pickSourceCode.setEnabled(!choices(AiModel.CHAT).isEmpty());
+        pickRecognition.setEnabled(!choices(AiModel.DOCUMENT_OCR).isEmpty());
         pickDiagnosis.setEnabled(!choices(AiModel.CHAT).isEmpty());
         pickPodcastSpeech.setEnabled(!choices(AiModel.TTS).isEmpty());
         pickReadAloud.setEnabled(!choices(AiModel.TTS).isEmpty());

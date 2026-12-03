@@ -708,6 +708,16 @@ public final class Workspace {
         return harvester.documentAnalyses();
     }
 
+    /** Die Texterkennung für PDFs ohne Textebene (Zeile „Texterkennung“); sitzt im Text-Reiter. */
+    public com.aresstack.spaceharvester.application.recognition.TextRecognition textRecognition() {
+        return harvester.textRecognition();
+    }
+
+    /** Die KI-Freigabe je Quelle und Seite (ADR 0028). */
+    public com.aresstack.spaceharvester.application.release.AiRelease aiRelease() {
+        return harvester.aiRelease();
+    }
+
     /** Der annotierte Export aus der Dokumentanalyse (Kopie des PDF mit Kommentaren und Analyseseite), als Auftrag. */
     public com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports() {
         return harvester.annotatedExports();

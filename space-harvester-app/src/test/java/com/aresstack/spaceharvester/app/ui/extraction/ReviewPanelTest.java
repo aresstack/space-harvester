@@ -196,9 +196,16 @@ class ReviewPanelTest {
             public void release(DocumentRef document) {
                 opened.add(document);
             }
+
+            @Override
+            public String releaseTitle(DocumentRef document) {
+                return "E-Akte";
+            }
         };
         SwingUtilities.invokeAndWait(() -> {
             ExtractionView view = view(actions);
+            assertThat(view.reviewPanel().plate().sentence()).as("nennt die Quelle")
+                    .isEqualTo("Die E-Akte ist für die KI nicht freigegeben. Gelaufen ist nur die Mustersuche.");
             view.reviewPanel().plate().clickAction();
             assertThat(opened).as("öffnet die Freigabe der Ablage des Dokuments").containsExactly(DOC);
             assertThat(core.review(DOC).missing().open()).as("gesetzt wird nichts")

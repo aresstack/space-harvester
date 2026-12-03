@@ -103,8 +103,10 @@ final class ReviewPanel extends JPanel {
     static final String FILE = "Ablegen…";
     static final String FILE_TIP = "Unterlage aus der E-Akte oder als Datei ablegen";
     static final String RELEASE = "Freigabe einstellen";
-    static final String RELEASE_TIP = "Öffnet die KI-Freigaben in den Einstellungen; die Analyse startest du danach "
-            + "neu";
+    static final String RELEASE_TIP = "Öffnet die KI-Freigaben in den Einstellungen. Die Analyse startest du danach "
+            + "neu.";
+    /** Satz, wenn die Quelle des Dokuments ein Häkchen bei den KI-Freigaben hat (UX-Manager 03.12.2026). */
+    static final String NOT_RELEASED = "Die %s ist für die KI nicht freigegeben. Gelaufen ist nur die Mustersuche.";
     static final String SET_UP_MODEL = "Modell einrichten";
     static final String SET_UP_SOURCES = "Rechtsquellen-Ablage einrichten";
     static final String SET_UP_TIP = "Öffnet die Einstellungen";
@@ -286,8 +288,19 @@ final class ReviewPanel extends JPanel {
             return;
         }
         Action action = action(entry.get());
-        showOnPlate(entry.get().sentence(), action == null ? null : action.text(),
+        showOnPlate(sentence(entry.get()), action == null ? null : action.text(),
                 action == null ? null : action.run());
+    }
+
+    /**
+     * Der Satz eines Eintrags. Kann die App die Freigabe öffnen, nennt er die Quelle, denn sie gilt für die ganze
+     * Quelle, nicht je Dokument (UX-Manager 03.12.2026); sonst der Satz des Prüfergebnisses.
+     */
+    private String sentence(Entry entry) {
+        if (entry.remedy() == WhatIsMissing.Remedy.RELEASE && actions.canRelease() && review != null) {
+            return NOT_RELEASED.formatted(actions.releaseTitle(review.document()));
+        }
+        return entry.sentence();
     }
 
     private void showOnPlate(String sentence, String actionText, Runnable action) {
@@ -500,15 +513,16 @@ final class ReviewPanel extends JPanel {
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
         // Satz und Fundstelle gehören zusammen; der Abstand kommt danach, bei allen Zeilen gleich.
         row.setBorder(BorderFactory.createEmptyBorder(0, 0, GAP, 0));
-        JPanel text = new JPanel();
-        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+        // Satz oben, die Fundstelle direkt darunter; Platz, den die Zeile mehr hat, bleibt unter beiden.
+        JPanel text = new JPanel(new BorderLayout());
         text.setOpaque(false);
-        WrappedText sentence = Comic.wrapped(entry.sentence(), Comic.TEXT, 13f);
-        sentence.setAlignmentX(Component.LEFT_ALIGNMENT);
-        text.add(sentence);
+        text.add(Comic.wrapped(sentence(entry), Comic.TEXT, 13f), BorderLayout.NORTH);
         String where = ExtractionRows.source(entry.location());
         if (!where.isEmpty()) {
-            text.add(sourceLink(where, entry.location()));
+            JPanel below = new JPanel(new BorderLayout());
+            below.setOpaque(false);
+            below.add(sourceLink(where, entry.location()), BorderLayout.NORTH);
+            text.add(below, BorderLayout.CENTER);
         }
         row.add(text, BorderLayout.CENTER);
         JComponent action = actionComponent(matterKey, entry);
@@ -523,9 +537,11 @@ final class ReviewPanel extends JPanel {
     }
 
     private JComponent doneRow(Entry entry) {
-        String origin = entry.settledBy().isEmpty() ? "" : " · " + entry.settledBy();
+        // Kein Satzpunkt vor dem Mittelpunkt (UX-Manager 03.12.2026).
+        String sentence = entry.settledBy().isEmpty() ? entry.sentence()
+                : entry.sentence().replaceFirst("\\.$", "") + " · " + entry.settledBy();
         // Umbrechend statt abgeschnitten (Bild 03.12.2026: lange Sätze endeten mitten im Wort).
-        JComponent text = Comic.wrapped(entry.sentence() + origin, Comic.MUTED, DONE_SIZE);
+        JComponent text = Comic.wrapped(sentence, Comic.MUTED, DONE_SIZE);
         text.setAlignmentX(Component.LEFT_ALIGNMENT);
         return text;
     }

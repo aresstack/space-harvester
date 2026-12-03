@@ -118,6 +118,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 
 | Konstante | Wert | Stand | Kategorie (vorläufig) | Behandlung |
 |---|---|---|---|---|
+| `AccountNumbers.NUMBERING_MAX_DIGITS` | `2` | fest; Mustersuche der Fristen: eine ein- oder zweistellige Zahl mit Punkt am Zeilenanfang hinter einer Beschriftung gilt als Nummerierung („1. Vorschussbuch“), nicht als Kennzeichen | Technische Invariante | im Code belassen |
 | `AcronymProcessor.MAX_ACRONYMS` | `500` | fest | Bestandsgrenze | beseitigen |
 | `AcronymProcessor.MAX_OCCURRENCES` | `5000` | fest | Bestandsgrenze | beseitigen |
 | `AcronymResolution.BATCH` | `20` | fest | Stapel-/Seitengröße | einstellbar |
@@ -138,6 +139,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_DEADLINE_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_EMBEDDING_BATCH` | `32` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
+| `AiServiceSettings.DEFAULT_RECOGNITION_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
 | `FlowLabels.Layout.DEFAULT` | `140` / `600` / `44` Zeichen | Vorgabe | Lesbarkeit der Diagrammknoten | Einstellungen › Diagramme |
 | `AiServiceSettings.DEFAULT_IMAGE_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
@@ -199,6 +201,8 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ConnectionProbe.MAX_HEADER_BYTES` | `16 * 1024` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
 | `ContentListing.DEFAULT_MAX_RESPONSE_BYTES` | `32L * 1024 * 1024` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `ContentListing.MAX_LIMIT` | `PageSearch.MAX_LIMIT` | fest | Stapel-/Seitengröße | einstellbar |
+| `DecreeLayout.FIRST_PAGE_CHARS` | `4000` | fest; Mustersuche der Fristen: Die Anrede eines Briefs und das Inhaltsverzeichnis einer Vorschrift werden nur am Anfang des Dokuments gesucht. Steht die Anrede später, endet der Kopf wie bei einem Text ohne Anrede am ersten Sachverhalt; abgeschnitten wird nichts | Technische Invariante | im Code belassen |
+| `DecreeLayout.HEADING_MAX_CHARS` | `100` | fest; Mustersuche der Fristen: eine längere Zeile gilt als Text und beginnt keinen Sachverhalt (dieselbe Zahl stand vorher ohne Namen im Code) | Technische Invariante | im Code belassen |
 | `DelegatedConfluenceHttp.MAX_BYTES` | `1024 * 1024` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `DiagramComposer.ATTEMPTS` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `DiagramComposer.MAX_ELEMENTS` | `5` | fest | Modellkontext | aus Modellfähigkeit ableiten |
@@ -711,6 +715,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `MarkdownExportWriter.MAX_LEVEL` | `6` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
 | `PdfExportWriter.MAX_PAGES` | `20_000` | fest | Bestandsgrenze | beseitigen |
 | `PdfSlidesWriter.MAX_PAGE_HEIGHT` | `1400f` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
+| `PdfTextLayer.MAX_LINES_PER_BLOCK` | `400` | fest | Invariante/Darstellung | im Code belassen |
 
 ### `mainframe-languages`
 

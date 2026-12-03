@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
+import java.util.function.UnaryOperator;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -56,6 +57,8 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     /** Angabe im Auftrag: Titel, nur zur Anzeige in der Auftragsliste. */
     public static final String TITLE_PARAMETER = "document.title";
 
+    static final String RECOGNIZED_NOTE = "Der Text stammt aus der Texterkennung, nicht aus dem Dokument selbst. "
+            + "Lesefehler sind möglich, bitte Kennzeichen und Daten am Original prüfen.";
     static final String AFTER_RESTART = "Nach dem Neustart nicht fortgesetzt: Analyseergebnisse liegen nur im Speicher";
     private static final System.Logger LOG = System.getLogger(DeadlineAnalysisService.class.getName());
 
@@ -70,6 +73,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     private final DeadlineReviews reviews;
     private final Set<DocumentRef> running = ConcurrentHashMap.newKeySet();
     private volatile DocumentContent content = DocumentContent.NONE;
+    private volatile UnaryOperator<DocumentContent.Content> recognition = UnaryOperator.identity();
 
     /**
      * @param jobs       das Auftragssystem
@@ -117,6 +121,22 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
                         e.getClass().getName());
             }
         }
+    }
+
+    /**
+     * Schließt die Texterkennung an ({@code TextRecognition::apply}): Hat ein PDF eine erkannte Kopie, liest die Analyse
+     * deren Text und vermerkt das ({@link AnalysisNote.Code#TEXT_RECOGNIZED}). {@code null}: unverändert.
+     */
+    public void recognition(UnaryOperator<DocumentContent.Content> recognition) {
+        this.recognition = recognition == null ? UnaryOperator.identity() : recognition;
+    }
+
+    /**
+     * Der Stand, den die Analyse liest: die erkannte Kopie, falls es eine gibt, sonst {@code read}. Wer neben der
+     * Analyse dieselben Bytes braucht (annotierter Export), holt sie hier, damit Text und Fundstellen zusammenpassen.
+     */
+    public DocumentContent.Content recognized(DocumentContent.Content read) {
+        return read == null ? null : recognition.apply(read);
     }
 
     /** Schließt die Ablage an, aus der Dokumente gelesen werden (die App: E-Akte); {@code null} trennt sie. */
@@ -183,7 +203,8 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     void analyze(JobContext context, DocumentContent source, DocumentRef document) throws Exception {
         context.discovered(1);
         try {
-            run(context, text(context, document, fetch(context, source, document)));
+            DocumentContent.Content read = fetch(context, source, document);
+            run(context, text(context, document, read), read.recognized());
             context.processed(1);
             context.written(1);
         } catch (CancellationException | JobCancelledException e) {
@@ -217,9 +238,9 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
      * @throws JobFailedException    wenn kein Text lesbar ist oder die Analyse scheitert; das Ergebnis trägt den Grund
      * @throws JobCancelledException wenn der Auftrag abgebrochen wird
      */
-    Analyzed analyzeWithin(JobContext context, DocumentRef document, DocumentContent.Content read) {
+    Analyzed analyzeWithin(JobContext context, DocumentRef document, DocumentContent.Content given) {
         Objects.requireNonNull(document, "document");
-        Objects.requireNonNull(read, "read");
+        DocumentContent.Content read = recognized(Objects.requireNonNull(given, "read"));
         DocumentAnalysis known = result(document);
         if (known.state() == AnalysisState.COMPLETED) {
             return new Analyzed(known, text(context, document, read).text());
@@ -228,7 +249,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         results.record(DocumentAnalysis.inProgress(document));
         try {
             AnalysisInput input = text(context, document, read);
-            return new Analyzed(run(context, input), input.text());
+            return new Analyzed(run(context, input, read.recognized()), input.text());
         } catch (CancellationException | JobCancelledException e) {
             results.record(DocumentAnalysis.failed(document, "Abgebrochen"));
             throw e;
@@ -242,14 +263,16 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     }
 
     /** Die drei Stufen auf einem gelesenen Text; legt Teilergebnis und Ergebnis ab und liefert das Ergebnis. */
-    private DocumentAnalysis run(JobContext context, AnalysisInput input) {
+    private DocumentAnalysis run(JobContext context, AnalysisInput input, boolean recognized) {
         DocumentRef document = input.document();
         context.checkpoint();
         DocumentAnalysis facts = regex.extract(input, DocumentAnalysis.notAnalyzed(document));
         // Teilergebnis sofort: Die Regex-Stufe ist schnell, die KI kann dauern.
-        results.record(withState(facts, AnalysisState.IN_PROGRESS, List.of()));
+        List<AnalysisNote> readNotes = recognized
+                ? List.of(new AnalysisNote(AnalysisNote.Code.TEXT_RECOGNIZED, RECOGNIZED_NOTE)) : List.of();
+        results.record(withState(facts, AnalysisState.IN_PROGRESS, readNotes));
         context.checkpoint();
-        List<AnalysisNote> notes = new ArrayList<>();
+        List<AnalysisNote> notes = new ArrayList<>(readNotes);
         if (!mayProcess.test(document.origin(), document.id())) {
             notes.add(new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED,
                     "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen.",
@@ -293,7 +316,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     private DocumentContent.Content fetch(JobContext context, DocumentContent source, DocumentRef document) {
         context.phase("document", "Dokument lesen");
         try {
-            DocumentContent.Content read = source.read(document);
+            DocumentContent.Content read = recognition.apply(source.read(document));
             context.checkpoint();
             return read;
         } catch (CancellationException | JobCancelledException e) {

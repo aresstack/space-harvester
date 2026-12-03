@@ -54,6 +54,8 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
     private final ButtonGroup pillGroup = new ButtonGroup();
     private final Map<EakteSession, ComposerToggleButton> pillOf = new LinkedHashMap<>();
     private final Map<EakteSession, EakteBrowser> browserOf = new LinkedHashMap<>();
+    /** Die Favoriten (Stern im Baum), gemeinsam für alle Verbindungen; jede zeigt die ihres Servers. */
+    private final EakteFavorites favorites = new EakteFavorites();
     private final ComposerToggleButton newPill;
     private final CardLayout cards = new CardLayout();
     private final JPanel center = new JPanel(cards);
@@ -233,7 +235,7 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
         pillGroup.add(pill);
         pills.add(pill, pills.getComponentCount() - 1);
         pillOf.put(session, pill);
-        EakteBrowser browser = new EakteBrowser(session, previews, previewStore);
+        EakteBrowser browser = new EakteBrowser(session, previews, previewStore, favorites);
         if (analyses != com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE) {
             browser.extraction().provider(analyses);
         }
@@ -376,6 +378,11 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
 
     EakteBrowser browser(EakteSession session) {
         return browserOf.get(session);
+    }
+
+    /** Die Favoriten aller Verbindungen. */
+    EakteFavorites favorites() {
+        return favorites;
     }
 
     EakteConnectForm form() {

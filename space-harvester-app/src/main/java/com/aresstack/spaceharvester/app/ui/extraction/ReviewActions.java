@@ -20,8 +20,13 @@ public interface ReviewActions {
         return false;
     }
 
-    /** Öffnet die KI-Freigabe (ADR 0028), damit der Benutzer das Dokument bzw. die Ablage freigibt. */
+    /** Öffnet die KI-Freigabe (ADR 0028), damit der Benutzer die Ablage des Dokuments freigibt. */
     default void release(DocumentRef document) {
+    }
+
+    /** Name der Quelle des Dokuments bei den KI-Freigaben, etwa „E-Akte“. */
+    default String releaseTitle(DocumentRef document) {
+        return document.origin();
     }
 
     /**

@@ -450,12 +450,12 @@ public final class DeadlineReviewer {
     }
 
     private static Entry toConfirm(UserInput input) {
-        return Entry.open(Kind.INFORMATION_MISSING, TO_CONFIRM.formatted(input.field().label(), input.value()),
+        return Entry.open(Kind.INFORMATION_MISSING, TO_CONFIRM.formatted(input.field().label(), input.shownValue()),
                 SourceReference.NONE, Remedy.INPUT, input.field().name());
     }
 
     private static Entry userDone(UserInput input) {
-        return new Entry(Kind.INFORMATION_MISSING, USER_VALUE.formatted(input.field().label(), input.value()),
+        return new Entry(Kind.INFORMATION_MISSING, USER_VALUE.formatted(input.field().label(), input.shownValue()),
                 SourceReference.NONE, Remedy.INPUT, input.field().name(), SETTLED_BY_USER);
     }
 }

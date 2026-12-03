@@ -399,7 +399,14 @@ public final class MainWindow implements AppContext.Navigator {
             // (Architekt 03.12.2026, ADR 0028/0035). Gesetzt wird nichts; neu analysiert wird per Klick.
             @Override
             public boolean canRelease() {
+                // Das Häkchen „E-Akte“ steht immer bei den Freigaben (AiSettingsPanel.renderReleased).
                 return true;
+            }
+
+            @Override
+            public String releaseTitle(com.aresstack.spaceharvester.application.extraction.DocumentRef document) {
+                return AiSettingsPanel.EAKTE_RELEASE.equals(document.origin()) ? AiSettingsPanel.EAKTE_TITLE
+                        : document.origin();
             }
 
             @Override

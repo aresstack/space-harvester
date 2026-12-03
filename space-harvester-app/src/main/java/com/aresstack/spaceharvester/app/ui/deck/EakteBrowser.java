@@ -17,6 +17,7 @@ import com.aresstack.spaceharvester.deck.editor.DocumentStore;
 import com.aresstack.spaceharvester.deck.editor.EditorSession;
 import com.aresstack.spaceharvester.deck.editor.EditorSessions;
 import com.aresstack.spaceharvester.deck.eakte.EakteEntry;
+import com.aresstack.spaceharvester.deck.eakte.EakteLink;
 import com.aresstack.spaceharvester.deck.eakte.EakteSession;
 import com.aresstack.spaceharvester.deck.eakte.EakteSessions;
 import com.aresstack.spaceharvester.app.chat.VirtualAttachments;
@@ -127,6 +128,9 @@ final class EakteBrowser extends JPanel {
     private boolean viewerShows;
     static final String FOLDERS = "Ordner";
     static final String OUTLINE = "Gliederung";
+    static final String FAVORITES = "Favoriten";
+    static final String COPY_LINK = "Link kopieren";
+    static final String OPEN_IN_BROWSER = "Im Browser öffnen";
     /** Art der Seitenleiste für die Kette ({@link com.aresstack.spaceharvester.app.ui.controls.SideViews#kind}). */
     static final String SIDE_KIND = "E-Akte";
     private final com.aresstack.spaceharvester.app.ui.controls.SideCards leftCards =
@@ -159,12 +163,40 @@ final class EakteBrowser extends JPanel {
     private boolean revisiting;
     /** „Speichern unter“: Ziel wählen (Dialog im Ausgabeordner der App); Tests setzen ein festes Ziel. */
     Function<String, Optional<Path>> saveTarget = this::chooseTarget;
+    /** Die Favoriten des Bereichs (Stern im Baum), geteilt mit den anderen Sitzungen. */
+    private final EakteFavorites favorites;
+    /** Die Favoriten dieses Servers als Perle der Seitenleiste; ein Klick zeigt den Eintrag im Baum. */
+    private final com.aresstack.spaceharvester.app.ui.controls.FavoritesList favoritesList =
+            new com.aresstack.spaceharvester.app.ui.controls.FavoritesList(
+                    "Noch keine Favoriten: mit dem Stern an einer Mappe oder einem Dokument merken");
+    private final Runnable favoritesChanged = this::showFavorites;
+    /** Was „Link kopieren“ in die Zwischenablage legt und „Im Browser öffnen“ öffnet; Tests fangen es ab. */
+    Consumer<String> clipboard = text -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+            .setContents(new java.awt.datatransfer.StringSelection(text), null);
+    Consumer<java.net.URI> browser = uri -> {
+        try {
+            java.awt.Desktop.getDesktop().browse(uri);
+        } catch (IOException | RuntimeException e) {
+            report(new StatusNote("Browser lässt sich nicht öffnen: " + EakteSessions.describe(e),
+                    StatusNote.Tone.ERROR, null, null));
+        }
+    };
+    /** Wartet, bis eine Mappe gelesen ist ({@code DAV:href} → was danach geschieht); für das Öffnen eines Favoriten. */
+    private final Map<Folder, List<Runnable>> afterLoad = new HashMap<>();
+    /**
+     * Zählt die Navigationen: Jedes Öffnen eines Favoriten und jede Wahl im Baum durch den Nutzer erhöht ihn. Ein
+     * Favorit, dessen Mappe noch gelesen wird, macht danach nur weiter, wenn inzwischen nichts anderes gewählt wurde.
+     */
+    private int navigation;
+    /** Solange ein Favorit selbst im Baum wählt: zählt nicht als neue Navigation. */
+    private boolean revealing;
 
-    EakteBrowser(EakteSession session, EditorSessions editors, DocumentStore preview) {
+    EakteBrowser(EakteSession session, EditorSessions editors, DocumentStore preview, EakteFavorites favorites) {
         super(new BorderLayout());
         this.session = session;
         this.editors = editors;
         this.preview = preview;
+        this.favorites = favorites;
         setOpaque(false);
 
         treeModel.setAsksAllowsChildren(true);
@@ -177,6 +209,30 @@ final class EakteBrowser extends JPanel {
             }
         });
         tree.addTreeSelectionListener(event -> selectionChanged());
+        // Der Stern an Mappe und Dokument wie in den anderen Bereichen (Angelo 03.12.2026); die Wurzel und die
+        // Anlagen einer E-Mail haben keine eigene Adresse und bekommen keinen.
+        tree.stars(new com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars() {
+            @Override
+            public boolean starrable(Object node) {
+                return linkable(node) != null;
+            }
+
+            @Override
+            public boolean favorite(Object node) {
+                String href = linkable(node);
+                return href != null && favorites.contains(session.profile(), href);
+            }
+
+            @Override
+            public void toggle(Object node) {
+                toggleFavorite(node);
+            }
+
+            @Override
+            public String tip(Object node) {
+                return favorite(node) ? "Favorit entfernen" : "Als Favorit merken";
+            }
+        });
         tree.onPopup(event -> {
             popupSelecting = true;
             try {
@@ -329,7 +385,10 @@ final class EakteBrowser extends JPanel {
                         + EakteSessions.describe(error), StatusNote.Tone.ERROR, null, null)));
     }
 
-    /** Rechtsklick im Baum: der annotierte Export für die Mappe, das PDF oder die E-Mail darunter. */
+    /**
+     * Rechtsklick im Baum: der annotierte Export für die Mappe, das PDF oder die E-Mail darunter, dann „Link kopieren“
+     * und „Im Browser öffnen“.
+     */
     javax.swing.JPopupMenu contextMenu() {
         javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
         TreePath path = tree.getSelectionPath();
@@ -344,6 +403,7 @@ final class EakteBrowser extends JPanel {
             item.addActionListener(e -> annotateSelected());
             menu.add(item);
         }
+        addLinkItems(menu);
         return menu;
     }
 
@@ -412,6 +472,12 @@ final class EakteBrowser extends JPanel {
                         com.aresstack.spaceharvester.app.ui.deck.editor.EditorIcons.outline(),
                         "Gliederung: die Überschriften des gezeigten Dokuments", false),
                 new com.aresstack.spaceharvester.app.ui.controls.SideHead(OUTLINE, null), outline);
+        // Überall eine Favoriten-Perle (Angelo 28.11.2026), hier die mit dem Stern gemerkten Mappen und Dokumente.
+        leftCards.card(new com.aresstack.spaceharvester.app.ui.controls.SideViews.View(FAVORITES, Glyph.STAR,
+                        "Favoriten: gemerkte Mappen und Dokumente (Stern im Baum)", false),
+                new com.aresstack.spaceharvester.app.ui.controls.SideHead(FAVORITES, null), favoritesList);
+        favorites.onChange(favoritesChanged);
+        showFavorites();
         // Die Knöpfe links in der Fußleiste gehören zu den Ordnern.
         JPanel folderTools = com.aresstack.spaceharvester.app.ui.controls.SideFoot.buttons(collapseAll);
         leftCards.onShown(() -> folderTools.setVisible(FOLDERS.equals(leftCards.shown())));
@@ -684,6 +750,9 @@ final class EakteBrowser extends JPanel {
         if (path != null && !revisiting) {
             visits.add(path);
         }
+        if (!revealing) {
+            navigation++; // eigene Wahl im Baum: ein noch laufender Favorit springt nicht mehr dazwischen
+        }
         if (selected() != null) {
             if (!popupSelecting && EXPORTS.equals(viewToggle.selected())) {
                 // Ein Dokument im Baum gewählt, während „Exporte“ zu sehen ist: Es soll rechts erscheinen.
@@ -723,10 +792,11 @@ final class EakteBrowser extends JPanel {
         }
         session.list(folder.href).whenComplete((entries, error) -> SwingUtilities.invokeLater(() -> {
             folder.loading = false;
+            List<Runnable> waiting = afterLoad.remove(folder);
             if (error != null) {
                 folder.error = EakteSessions.describe(error);
                 treeModel.nodeChanged(folder);
-                if (folder == chosenFolder()) {
+                if (folder == chosenFolder() || waiting != null) {
                     report(new StatusNote(label(folder) + ": " + folder.error, StatusNote.Tone.ERROR, null, null));
                 }
                 return;
@@ -739,11 +809,20 @@ final class EakteBrowser extends JPanel {
             treeModel.nodeStructureChanged(folder);
             if (chosenPath != null && chosenPath.getLastPathComponent() instanceof DefaultMutableTreeNode still
                     && (still == folder || still.isNodeAncestor(folder))) {
-                tree.setSelectionPath(chosenPath);
+                boolean before = revealing;
+                revealing = true; // die Auswahl kommt nur wieder, das ist keine neue Navigation
+                try {
+                    tree.setSelectionPath(chosenPath);
+                } finally {
+                    revealing = before;
+                }
             }
             if (folder == chosenFolder()) {
                 tree.expandPath(new TreePath(folder.getPath()));
                 showEntries(folder, sorted);
+            }
+            if (waiting != null && !disposed) {
+                waiting.forEach(Runnable::run);
             }
         }));
     }
@@ -791,9 +870,17 @@ final class EakteBrowser extends JPanel {
         shownEditor = editor;
         viewerShows = DeckFileViewer.shows(entry.name());
         editor.readOnlyView(); // ganze Fläche fürs Dokument; gesucht wird nur mit der Lupe des Deck
-        previewStage.add(editor, opened.location());
+        // Der Text-Reiter kümmert sich um die Texterkennung von PDFs ohne Textebene (Angelo 03.12.2026); danach zeigt
+        // auch die Vorschau die erkannte Kopie, damit sich dort Text markieren lässt.
+        previewStage.add(new TextRecognitionPane(editor, file, entry.name(), ORIGIN, entry.href(), "E-Akte", opened)
+                .onRecognized(() -> {
+                    if (entry.href().equals(shownHref)) {
+                        previewSelected();
+                    }
+                }), opened.location());
         // Gemeinsamer Viewer für lokale Dateien im Deck (wie im Bereich Dateien); Umschalter unten in der Leiste
-        DeckFileViewer fileViewer = new DeckFileViewer(file, entry.name(), null);
+        DeckFileViewer fileViewer = new DeckFileViewer(TextRecognitionPane.viewable(file, entry.name()),
+                entry.name(), null);
         viewer = fileViewer.viewer();
         viewer.detachFooter(); // Speichern/Öffnen stehen schon in der Fußleiste des Deck
         viewer.onHeadings(this::refreshOutline);
@@ -883,7 +970,8 @@ final class EakteBrowser extends JPanel {
         shownHref = null;
         shownEditor = null;
         for (Component component : previewStage.getComponents()) {
-            if (component instanceof DocumentEditor || component instanceof DeckFileViewer) {
+            if (component instanceof DocumentEditor || component instanceof DeckFileViewer
+                    || component instanceof TextRecognitionPane) {
                 previewStage.remove(component);
             }
         }
@@ -1023,6 +1111,8 @@ final class EakteBrowser extends JPanel {
     /** Schließt die Vorschau und löscht den temporären Ordner dieser Sitzung (Reiter zu, Programmende). */
     void dispose() {
         disposed = true;
+        favorites.removeListener(favoritesChanged);
+        afterLoad.clear();
         previewDelay.stop();
         dropPreview();
         extraction.close();
@@ -1058,6 +1148,185 @@ final class EakteBrowser extends JPanel {
     /** Das gezeigte Dokument (auch eine Anlage), sonst {@code null} (für Tests). */
     EakteEntry shownEntry() {
         return shownPreview == null ? null : selected();
+    }
+
+    // ---- Favoriten und Links -------------------------------------------------------------------------------------
+
+    /**
+     * {@code DAV:href} eines Knotens mit eigener Adresse (Mappe außer der Wurzel, Dokument; bei einer Anlage die
+     * E-Mail), sonst {@code null}.
+     */
+    private static String linkable(Object node) {
+        if (node instanceof Folder folder) {
+            return folder.isRoot() ? null : folder.href;
+        }
+        if (node instanceof Doc doc) {
+            return doc.entry.href();
+        }
+        return null;
+    }
+
+    private void toggleFavorite(Object node) {
+        String href = linkable(node);
+        if (href == null) {
+            return;
+        }
+        boolean folder = node instanceof Folder;
+        String name = folder ? ((Folder) node).name : ((Doc) node).entry.name();
+        boolean marked = favorites.toggle(session.profile(), href, folder, name);
+        report(StatusNote.plain(marked ? "Als Favorit gemerkt: „" + name + "“" : "Favorit entfernt: „" + name + "“"));
+    }
+
+    /** Die Favoriten dieses Servers in die Perle; der Baum zeichnet die Sterne neu. */
+    private void showFavorites() {
+        favoritesList.show(favorites.of(session.profile()).stream()
+                .map(favorite -> new com.aresstack.spaceharvester.app.ui.controls.FavoritesList.Entry(favorite.name(),
+                        favorite.link().url(), () -> reveal(favorite.link().href(), favorite.name())))
+                .toList());
+        tree.repaint();
+    }
+
+    /** Die Favoriten-Perle (für Tests). */
+    com.aresstack.spaceharvester.app.ui.controls.FavoritesList favoritesList() {
+        return favoritesList;
+    }
+
+    /** Für Tests: der Stern am Knoten des Eintrags {@code href} umschalten, wie ein Klick. */
+    void toggleFavorite(String href) {
+        java.util.Enumeration<javax.swing.tree.TreeNode> all = root.depthFirstEnumeration();
+        while (all.hasMoreElements()) {
+            Object node = all.nextElement();
+            if (EakteLink.same(linkable(node), href)) {
+                toggleFavorite(node);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Zeigt den Eintrag {@code href} im Baum: liest von der Wurzel aus nur die Mappen auf dem Weg (je eine mit
+     * {@code PROPFIND Depth: 1}), klappt sie auf und wählt die Mappe bzw. das Dokument, das dann rechts erscheint.
+     * Gibt es ihn unter der Adresse nicht mehr (umbenannt, verschoben, gelöscht), sagt das die Statuszeile; der Favorit
+     * bleibt.
+     */
+    void reveal(String href, String name) {
+        if (root.href == null) {
+            report(new StatusNote("„" + name + "“: Die E-Akte ist noch nicht angemeldet", StatusNote.Tone.WARNING,
+                    null, null));
+            return;
+        }
+        if (!EakteLink.within(href, root.href)) {
+            report(new StatusNote("„" + name + "“ liegt nicht unter der WebDAV-Wurzel dieser Verbindung",
+                    StatusNote.Tone.ERROR, null, null));
+            return;
+        }
+        report(StatusNote.plain("Öffne „" + name + "“ …"));
+        walk(root, href, name, ++navigation);
+    }
+
+    private void walk(Folder folder, String href, String name, int step) {
+        if (step != navigation || disposed) {
+            return; // inzwischen anders gewählt: dieser Favorit wird nicht mehr geöffnet
+        }
+        if (EakteLink.same(folder.href, href)) {
+            choose(folder);
+            return;
+        }
+        if (!folder.loaded || !listing.containsKey(folder.href)) {
+            whenLoaded(folder, () -> walk(folder, href, name, step));
+            return;
+        }
+        for (int i = 0; i < folder.getChildCount(); i++) {
+            Object child = folder.getChildAt(i);
+            if (child instanceof Doc doc && EakteLink.same(doc.entry.href(), href)) {
+                choose(doc);
+                return;
+            }
+            if (child instanceof Folder sub && EakteLink.within(href, sub.href)) {
+                tree.expandPath(new TreePath(folder.getPath()));
+                walk(sub, href, name, step);
+                return;
+            }
+        }
+        boolean hidden = listing.getOrDefault(folder.href, List.of()).stream()
+                .anyMatch(entry -> EakteLink.same(entry.href(), href));
+        report(new StatusNote(hidden ? "„" + name + "“ ist durch „Titel filtern …“ ausgeblendet"
+                : "„" + name + "“ gibt es unter dieser Adresse nicht mehr (umbenannt, verschoben oder gelöscht?)",
+                StatusNote.Tone.WARNING, null, null));
+    }
+
+    /** Liest die Mappe und macht danach weiter; ein Lesefehler steht schon in der Statuszeile. */
+    private void whenLoaded(Folder folder, Runnable then) {
+        afterLoad.computeIfAbsent(folder, key -> new ArrayList<>()).add(then);
+        if (!folder.loading) {
+            listing.remove(folder.href);
+            load(folder);
+        }
+    }
+
+    private void choose(DefaultMutableTreeNode node) {
+        TreePath path = new TreePath(node.getPath());
+        revealing = true;
+        try {
+            tree.expandPath(path.getParentPath());
+            tree.setSelectionPath(path);
+            tree.scrollPathToVisible(path);
+        } finally {
+            revealing = false;
+        }
+        leftCards.show(FOLDERS);
+    }
+
+    /** Rechtsklick im Baum: „Link kopieren“ und „Im Browser öffnen“ für Mappe und Dokument (Angelo 03.12.2026). */
+    private void addLinkItems(javax.swing.JPopupMenu menu) {
+        TreePath path = tree.getSelectionPath();
+        String href = path == null ? null : linkable(path.getLastPathComponent());
+        if (href != null) {
+            if (menu.getComponentCount() > 0) {
+                menu.addSeparator();
+            }
+            javax.swing.JMenuItem copy = new javax.swing.JMenuItem(COPY_LINK);
+            copy.setToolTipText("Die WebDAV-Adresse in die Zwischenablage (der echte Link, ohne „"
+                    + EakteLink.PREFIX + "“)");
+            copy.addActionListener(e -> copyLink());
+            menu.add(copy);
+            javax.swing.JMenuItem open = new javax.swing.JMenuItem(OPEN_IN_BROWSER);
+            open.setToolTipText("Öffnet die WebDAV-Adresse im Browser; dort meldet man sich selbst an");
+            open.addActionListener(e -> openInBrowser());
+            menu.add(open);
+        }
+    }
+
+    /** Der Link des gewählten Eintrags (Mappe, Dokument; bei einer Anlage ihre E-Mail), sonst {@code null}. */
+    EakteLink selectedLink() {
+        TreePath path = tree.getSelectionPath();
+        Object node = path == null ? null : path.getLastPathComponent();
+        if (node instanceof Part part) {
+            node = part.getParent();
+        }
+        String href = linkable(node);
+        return href == null ? null : EakteLink.of(session.profile(), href);
+    }
+
+    /** „Link kopieren“: der echte Link ohne Präfix. */
+    void copyLink() {
+        EakteLink link = selectedLink();
+        if (link == null) {
+            report(StatusNote.plain("Bitte eine Mappe oder ein Dokument wählen"));
+            return;
+        }
+        clipboard.accept(link.url());
+        report(StatusNote.plain("Link kopiert: " + link.url()));
+    }
+
+    /** „Im Browser öffnen“: die WebDAV-Adresse des gewählten Eintrags. */
+    void openInBrowser() {
+        EakteLink link = selectedLink();
+        if (link == null) {
+            report(StatusNote.plain("Bitte eine Mappe oder ein Dokument wählen"));
+            return;
+        }
+        browser.accept(link.address());
     }
 
     // ---- Chat ------------------------------------------------------------------------------------------------------
