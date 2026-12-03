@@ -17,6 +17,8 @@ public record AnalysisNote(Code code, String text, Processor processor) {
     public enum Code {
         /** Der Dokumenttext war abgeschnitten. */
         TEXT_TRUNCATED,
+        /** Der Text stammt aus der Texterkennung (Kopie mit Textebene), nicht aus dem Dokument selbst. */
+        TEXT_RECOGNIZED,
         /** Die KI war nicht erreichbar; nur deterministische Extraktion. */
         AI_UNAVAILABLE,
         /** Die KI lieferte nur einen Teil. */

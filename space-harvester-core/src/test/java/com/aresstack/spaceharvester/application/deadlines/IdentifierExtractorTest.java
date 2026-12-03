@@ -12,6 +12,7 @@ import com.aresstack.spaceharvester.application.passages.OpenNlpSentenceSegmente
 import com.aresstack.spaceharvester.application.passages.SentenceSegmenter;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Optional;
 
 import static com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKeys.*;
@@ -47,6 +48,61 @@ class IdentifierExtractorTest {
             Es handelt sich um durchlaufende Gelder.
             Die Verwahrung darf nicht über das Ende des zweiten folgenden Haushaltsjahres hinaus bestehen.
             Die Verlängerung wird hiermit genehmigt.
+            """;
+
+    /**
+     * Ein Erlass in Briefform mit dem Aufbau einer echten Seite: Absenderblock, Datum allein in der Zeile, Betreff
+     * ohne Beschriftung mit Kennzeichen darin, eine Nummer über das Zeilenende, Silbentrennung, Nummern in Klammern,
+     * Sachbuchkontonummer in eigener Zeile.
+     */
+    private static final String LETTER = """
+            ABDRUCK
+
+            Bundesministerium
+            für Beispielwesen
+
+            Bundesministerium für Beispielwesen, 00000 Musterstadt
+            Nur per E-Mail
+
+            Musterbehörde
+            - Referat M 1 -
+
+            Beispielstraße 1
+            00000 Musterstadt
+            Bearbeitet von:
+            N. N.
+            Referat: Z 9
+            Tel. +49 00 00 000-0000
+            postfach@example.invalid
+            www.example.invalid
+            14. August 2026
+
+            Vorschuss- und Verwahrungskonten;
+            Einrichtung Einzelvorschusskonto 07 55 1234 (VO-BSP) bei der Bewirtschafternummer 099 12
+            345 (Musterbehörde)
+            Bezug: Ihr Antrag vom 3. August 2026;
+            Rundschreiben vom 5. Mai 2022 - Z 9 - H 4711/22/10002 :001 (2022/0123456) –
+
+            GZ: Z 9 - H 4711/26/10001 :001
+            DOK: ABC.1234.200.1.7654321
+            Seite 1 von 2
+            (bei Antwort bitte GZ und DOK angeben)
+
+            Sehr geehrte Damen und Herren,
+
+            ich habe die Kasse gebeten, für die bewirtschaftende Stelle Musterbehörde mit der
+            Bewirtschafternummer 099 12 345 im Vorschussbuch im Abschnitt 3 (9099 0000 55) Unter-
+            abschnitt 5 (07 55 1234) ein Einzelvorschusskonto mit der Sachbuchkontonummer
+
+            099 12 345/07 55 1234
+
+            bei der Musterkasse einzurichten.
+
+            Das Vorschusskonto 07 55 1234 darf nur für hinterlegte Sicherheiten genutzt werden.
+
+            Ein Vorschuss ist so schnell wie möglich, grundsätzlich im Haushaltsjahr seiner Entstehung
+            auszugleichen. Bei den hinterlegten Sicherheiten handelt es sich um durchlaufende Gelder
+            gem. Nr. 2.4 VO/VW-RiB. Nur die Erstattungen sind als Ausgaben im Haushalt zu buchen.
             """;
 
     private final IdentifierExtractor extractor = new IdentifierExtractor(SENTENCES);
@@ -185,6 +241,14 @@ class IdentifierExtractorTest {
                 .isTrue();
         assertThat(IdentifierExtractor.isDeadlineSentence("Das Konto muss innerhalb eines Monats ausgeglichen werden."))
                 .isTrue();
+        assertThat(IdentifierExtractor.isDeadlineSentence(
+                "Umbuchungen können nur innerhalb des gleichen Sachbuchs vorgenommen werden."))
+                .as("innerhalb ohne Zeiteinheit ist kein Fristsignal").isFalse();
+        assertThat(IdentifierExtractor.isDeadlineSentence(
+                "Der Ausgleich erfolgt spätestens zwei Jahre nach der Buchung.")).as("Regelverb statt Modalverb")
+                .isTrue();
+        assertThat(IdentifierExtractor.isDeadlineSentence("Diese Regelung gilt bis zum 31.12.2028."))
+                .as("Geltungsdauer, keine Frist").isFalse();
     }
 
     @Test
@@ -196,6 +260,489 @@ class IdentifierExtractorTest {
                 .isEqualTo("TEXT_TRUNCATED"));
     }
 
+    // --- Erlass in Briefform ---------------------------------------------------------------------------------
+
+    @Test
+    void theHeadOfALetterEndsAtTheSalutation() {
+        DocumentAnalysis result = extract(LETTER);
+
+        AnalysisSection document = section(result, "", SECTION_DOCUMENT);
+        assertThat(value(document, FILE_REFERENCE)).as("trotz Kennzeichen im Betreff").contains(
+                "Z 9 - H 4711/26/10001 :001");
+        assertThat(value(document, DOK_ID)).as("Kennung mit Buchstaben").contains("ABC.1234.200.1.7654321");
+        assertThat(value(document, DOCUMENT_DATE)).as("Datum allein in der Zeile").contains("2026-08-14");
+        assertThat(value(document, DIVISION)).contains("Z 9");
+        ExtractedField subject = field(document, SUBJECT).orElseThrow();
+        assertThat(subject.value()).as("Absatz vor dem Bezug").isEqualTo("Vorschuss- und Verwahrungskonten; Einrichtung"
+                + " Einzelvorschusskonto 07 55 1234 (VO-BSP) bei der Bewirtschafternummer 099 12 345 (Musterbehörde)");
+        assertThat(subject.status()).as("ohne Beschriftung nur abgeleitet").isEqualTo(FieldStatus.DERIVED);
+        assertThat(fields(document, REFERENCED_DOCUMENT)).extracting(ExtractedField::value).containsExactly(
+                "Ihr Antrag vom 3. August 2026",
+                "Rundschreiben vom 5. Mai 2022 - Z 9 - H 4711/22/10002 :001 (2022/0123456)");
+        assertThat(fields(document, DOCUMENT_CLASS)).as("ein Einzelfall wird nicht eingeordnet").isEmpty();
+    }
+
+    @Test
+    void theBodyOfALetterIsOneMatterWithAllItsIdentifiers() {
+        DocumentAnalysis result = extract(LETTER);
+
+        assertThat(matterIds(result)).as("Betreff, Silbentrennung und Kontowort beginnen keinen Sachverhalt")
+                .containsExactly("sachverhalt-1");
+        AnalysisSection account = section(result, "sachverhalt-1", SECTION_ACCOUNT);
+        assertThat(account.fields()).noneMatch(f -> f.status() == FieldStatus.CONFLICT);
+        assertThat(fields(account, MANAGER_NUMBER)).extracting(ExtractedField::value).containsExactly("09912345");
+        assertThat(value(account, BOOK)).contains(BOOK_ADVANCE);
+        assertThat(value(account, SECTION)).contains("3");
+        ExtractedField subsection = field(account, SUBSECTION).orElseThrow();
+        assertThat(subsection.value()).as("Silbentrennung am Zeilenende").isEqualTo("5");
+        assertThat(LETTER.substring(subsection.source().start(), subsection.source().end()))
+                .as("Fundstelle gilt im Originaltext").isEqualTo("Unter-\nabschnitt 5");
+        ExtractedField bookingPoint = field(account, BOOKING_POINT).orElseThrow();
+        assertThat(bookingPoint.value()).as("Nummer in Klammern hinter dem Abschnitt").isEqualTo("9099000055");
+        assertThat(bookingPoint.status()).isEqualTo(FieldStatus.DERIVED);
+        ExtractedField objectAccount = field(account, OBJECT_ACCOUNT).orElseThrow();
+        assertThat(objectAccount.value()).as("Nummer hinter dem Kontowort").isEqualTo("07551234");
+        assertThat(objectAccount.status()).isEqualTo(FieldStatus.DERIVED);
+        assertThat(objectAccount.note()).contains("Vorschusskonto");
+        assertThat(value(account, LEDGER_ACCOUNT)).as("Wert in eigener Zeile").contains("0991234507551234");
+        assertThat(value(account, ACCOUNT_CATEGORY)).contains(CATEGORY_PASS_THROUGH);
+    }
+
+    @Test
+    void theFrameworkRuleWithoutSignalWordIsADeadlineStatement() {
+        DocumentAnalysis result = extract(LETTER);
+
+        assertThat(fields(section(result, "sachverhalt-1", SECTION_DEADLINES), DEADLINE_STATEMENT))
+                .extracting(ExtractedField::value)
+                .anyMatch(value -> value.startsWith("Ein Vorschuss ist so schnell wie möglich, grundsätzlich im"
+                        + " Haushaltsjahr seiner Entstehung auszugleichen."));
+    }
+
+    @Test
+    void thePartsOfALetterAreTheHeadWithTheSalutationAndTheBody() {
+        List<DocumentPart> parts = IdentifierExtractor.parts(new AnalysisInput(DOC, "", "", LETTER, false));
+
+        assertThat(parts).extracting(DocumentPart::matterId).containsExactly("", "sachverhalt-1");
+        assertThat(parts.get(0).of(LETTER)).contains("GZ: Z 9").contains("Sehr geehrte").doesNotContain("ich habe");
+        assertThat(parts.get(1).of(LETTER)).startsWith("ich habe die Kasse gebeten").endsWith("zu buchen.\n");
+    }
+
+    @Test
+    void aNumberRunningOverTheLineEndIsReadWhole() {
+        String text = """
+                Betreff: Einrichtung eines Kontos bei der Bewirtschafternummer 099 12
+                345 (Musterbehörde)
+
+                Sehr geehrte Damen und Herren,
+
+                das Konto wird im Vorschussbuch geführt.
+                """;
+
+        ExtractedField manager = field(section(extract(text), "sachverhalt-1", SECTION_ACCOUNT), MANAGER_NUMBER)
+                .orElseThrow();
+        assertThat(manager.value()).as("nicht nach fünf Ziffern abgeschnitten").isEqualTo("09912345");
+        assertThat(manager.note()).contains("Zeilenende");
+        assertThat(manager.source().section()).isEqualTo("Betreff");
+        assertThat(text.substring(manager.source().start(), manager.source().end())).isEqualTo("099 12\n345");
+    }
+
+    @Test
+    void aSecondAccountInANewParagraphStartsANewMatter() {
+        DocumentAnalysis result = extract("""
+                Musterstadt, 27. Juli 2026
+                Betreff: Einrichtung von Konten
+
+                Sehr geehrte Damen und Herren,
+
+                für die Bewirtschafternummer 0991 2345 wird im Vorschussbuch ein Konto eingerichtet.
+
+                Für die Bewirtschafternummer 0991 2346 wird im Verwahrungsbuch ein Konto eingerichtet. Es handelt
+                sich um durchlaufende Gelder.
+
+                Die Bewirtschafternummer 0991 2346 bleibt unverändert.
+                """);
+
+        assertThat(matterIds(result)).as("dieselbe Nummer noch einmal ist kein dritter Sachverhalt")
+                .containsExactly("sachverhalt-1", "sachverhalt-2");
+        AnalysisSection first = section(result, "sachverhalt-1", SECTION_ACCOUNT);
+        AnalysisSection second = section(result, "sachverhalt-2", SECTION_ACCOUNT);
+        assertThat(value(first, MANAGER_NUMBER)).contains("09912345");
+        assertThat(value(first, BOOK)).contains(BOOK_ADVANCE);
+        assertThat(value(first, ACCOUNT_CATEGORY)).isEmpty();
+        assertThat(value(second, MANAGER_NUMBER)).contains("09912346");
+        assertThat(value(second, BOOK)).contains(BOOK_CUSTODY);
+        assertThat(value(second, ACCOUNT_CATEGORY)).contains(CATEGORY_PASS_THROUGH);
+    }
+
+    @Test
+    void aShortLetterIsAMatterIfItsSubjectNamesTheTopicButAnInvoiceIsNot() {
+        DocumentAnalysis decree = extract("""
+                Betreff: Verwahrungen;
+                hier: Verlängerung der Ausgleichsfrist
+                Bezug: Ihr Antrag vom 12.03.2026
+
+                Sehr geehrte Damen und Herren,
+
+                die Frist wird bis zum 30.06.2028 verlängert.
+                """);
+        DocumentAnalysis invoice = extract("""
+                Musterfirma GmbH
+                Musterstadt, 27. Juli 2026
+
+                Sehr geehrte Damen und Herren,
+
+                für die Lieferung berechnen wir 1.200,00 EUR. Der Betrag ist innerhalb von 14 Tagen zu zahlen.
+                """);
+
+        assertThat(field(section(decree, "sachverhalt-1", SECTION_DEADLINES), DEADLINE_EXTENSION).orElseThrow()
+                .qualifier()).as("verbindlich ausgesprochen").isEqualTo(Qualifier.GRANTED);
+        assertThat(matterIds(invoice)).as("kein Konto, kein Vorschuss, keine Verwahrung").isEmpty();
+        assertThat(value(section(invoice, "", SECTION_DOCUMENT), DOCUMENT_DATE)).contains("2026-07-27");
+    }
+
+    // --- Kopf ------------------------------------------------------------------------------------------------
+
+    @Test
+    void anIndentedLabelOfTheHeadEndsTheSubject() {
+        DocumentAnalysis result = extract("""
+                Betreff: Vorschusskonto der Musterbehörde
+                   Geschäftszeichen: Z 9 - H 4711/26/10001 :001
+                   Datum: 14. August 2026
+
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                """);
+
+        AnalysisSection document = section(result, "", SECTION_DOCUMENT);
+        assertThat(value(document, SUBJECT)).contains("Vorschusskonto der Musterbehörde");
+        assertThat(value(document, FILE_REFERENCE)).contains("Z 9 - H 4711/26/10001 :001");
+        assertThat(value(document, DOCUMENT_DATE)).contains("2026-08-14");
+    }
+
+    @Test
+    void subjectAndReferencesRunOverSeveralLines() {
+        DocumentAnalysis result = extract("""
+                Bundesministerium für Beispielwesen
+                Musterstadt, den 27. Juli 2026
+                Betreff: Ausnahme von der Ausgleichsfrist für das Konto
+                         im Vorschussbuch;
+                         hier: Ausgleichsfristen
+                Bezug:   Erlass vom 12.03.2025 – Z 9 - H 4711/25/10003
+                         Rundschreiben vom 02.01.2026
+                Anlagen: 2
+
+                1. Verwahrungsbuch, Abschnitt 3
+                Objektkonto: 8817 2299
+                """);
+
+        AnalysisSection document = section(result, "", SECTION_DOCUMENT);
+        assertThat(value(document, DOCUMENT_DATE)).as("Datum mit „den“").contains("2026-07-27");
+        assertThat(value(document, SUBJECT)).as("das Buch im Betreff beendet den Kopf nicht")
+                .contains("Ausnahme von der Ausgleichsfrist für das Konto im Vorschussbuch; hier: Ausgleichsfristen");
+        assertThat(fields(document, REFERENCED_DOCUMENT)).extracting(ExtractedField::value).containsExactly(
+                "Erlass vom 12.03.2025 – Z 9 - H 4711/25/10003", "Rundschreiben vom 02.01.2026");
+        assertThat(matterIds(result)).containsExactly("sachverhalt-1");
+        assertThat(value(section(result, "sachverhalt-1", SECTION_ACCOUNT), BOOK)).contains(BOOK_CUSTODY);
+    }
+
+    // --- Sachverhalte und Kennzeichen ------------------------------------------------------------------------
+
+    @Test
+    void aWrappedLineNamingTheBookIsNoHeading() {
+        DocumentAnalysis result = extract("""
+                Bewirtschafternummer: 0991 2345
+                Die Beträge werden nach Abstimmung mit der Kasse im
+                Vorschussbuch, Abschnitt 4, Unterabschnitt 6
+                geführt und dort einzeln nachgewiesen.
+                Buchungsstelle: 9099 0000 55
+                """);
+
+        assertThat(matterIds(result)).containsExactly("sachverhalt-1");
+        AnalysisSection account = section(result, "sachverhalt-1", SECTION_ACCOUNT);
+        assertThat(value(account, MANAGER_NUMBER)).contains("09912345");
+        assertThat(value(account, BOOKING_POINT)).contains("9099000055");
+        assertThat(value(account, SECTION)).as("aus dem Satz, der das Buch nennt").contains("4");
+        assertThat(value(account, SUBSECTION)).contains("6");
+    }
+
+    @Test
+    void enumeratedNumbersAreAllReadWithoutConflict() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Die Buchungen erfolgen bei Buchungsstelle 9070 0000 97 und 9071 0000 96.
+                """);
+
+        assertThat(fields(section(result, "sachverhalt-1", SECTION_ACCOUNT), BOOKING_POINT))
+                .allMatch(f -> f.status() == FieldStatus.EXPLICIT)
+                .extracting(ExtractedField::value).containsExactly("9070000097", "9071000096");
+    }
+
+    @Test
+    void aFillerWordAndAnAccountWordLeadToTheNumber() {
+        DocumentAnalysis result = extract("""
+                1. Verwahrungsbuch
+                Das zugehörige Objektkonto lautet 8817 2201. Das Sammelverwahrkonto 9099 0000 55 bleibt bestehen.
+                """);
+
+        AnalysisSection account = section(result, "sachverhalt-1", SECTION_ACCOUNT);
+        ExtractedField objectAccount = field(account, OBJECT_ACCOUNT).orElseThrow();
+        assertThat(objectAccount.value()).isEqualTo("88172201");
+        assertThat(objectAccount.status()).isEqualTo(FieldStatus.EXPLICIT);
+        ExtractedField bookingPoint = field(account, BOOKING_POINT).orElseThrow();
+        assertThat(bookingPoint.value()).isEqualTo("9099000055");
+        assertThat(bookingPoint.status()).as("die Stellenzahl ordnet zu").isEqualTo(FieldStatus.DERIVED);
+        assertThat(bookingPoint.note()).contains("zehnstellige");
+    }
+
+    @Test
+    void aValueInTheLineBelowItsLabelIsReadAndBelongsToNoSentence() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Bewirtschafternummer
+                0991 2345
+                Objektkonto:
+                8817 2201
+                Die Beträge sind bis zum 31.03.2028 auszugleichen.
+                """);
+
+        AnalysisSection account = section(result, "sachverhalt-1", SECTION_ACCOUNT);
+        assertThat(value(account, MANAGER_NUMBER)).contains("09912345");
+        assertThat(value(account, OBJECT_ACCOUNT)).contains("88172201");
+        assertThat(value(section(result, "sachverhalt-1", SECTION_DEADLINES), DEADLINE_STATEMENT))
+                .as("ohne die Kontoangaben davor").contains("Die Beträge sind bis zum 31.03.2028 auszugleichen.");
+    }
+
+    @Test
+    void aNumberingOrADateBelowALabelIsNoIdentifier() {
+        DocumentAnalysis result = extract("""
+                Bewirtschafternummer: 0991 2345
+                Die Beträge stehen im Vorschussbuch unter dem genannten Objektkonto
+                31.12.2026 noch offen. Zuständig bleibt die Stelle mit der Buchungsstelle
+                1. die Kasse, 2. die bewirtschaftende Stelle.
+                """);
+
+        AnalysisSection account = section(result, "sachverhalt-1", SECTION_ACCOUNT);
+        assertThat(value(account, OBJECT_ACCOUNT)).as("ein Datum ist kein Objektkonto").isEmpty();
+        assertThat(value(account, BOOKING_POINT)).as("eine Nummerierung ist keine Buchungsstelle").isEmpty();
+    }
+
+    @Test
+    void anEllipsisNamesBothBooks() {
+        DocumentAnalysis result = extract("""
+                Bewirtschafternummer: 0991 2345
+                Die Beträge werden im Vorschuss- oder Verwahrungsbuch geführt.
+                """);
+
+        assertThat(fields(section(result, "sachverhalt-1", SECTION_ACCOUNT), BOOK)).hasSize(2)
+                .allMatch(f -> f.status() == FieldStatus.CONFLICT);
+    }
+
+    // --- Verneinung ------------------------------------------------------------------------------------------
+
+    @Test
+    void aNegationCountsOnlyInTheClauseOfTheTerm() {
+        DocumentAnalysis negated = extract("""
+                1. Verwahrungsbuch
+                Objektkonto: 8817 2299
+                Es handelt sich nach Prüfung der vorgelegten Unterlagen nicht um
+                durchlaufende Gelder im Sinne der Nr. 6 VO/VW-RiB.
+                """);
+        DocumentAnalysis elsewhere = extract("""
+                1. Verwahrungsbuch
+                Objektkonto: 8817 2299
+                Da es sich um durchlaufende Gelder handelt, ist kein Ausgleich im laufenden Haushaltsjahr nötig.
+                """);
+        DocumentAnalysis enumerated = extract("""
+                1. Verwahrungsbuch
+                Objektkonto: 8817 2299
+                Es handelt sich nicht um Vorschüsse, durchlaufende Gelder oder Sicherheitsleistungen.
+                """);
+
+        assertThat(value(section(negated, "sachverhalt-1", SECTION_ACCOUNT), ACCOUNT_CATEGORY))
+                .as("Verneinung in der Zeile davor").isEmpty();
+        assertThat(value(section(enumerated, "sachverhalt-1", SECTION_ACCOUNT), ACCOUNT_CATEGORY))
+                .as("die Verneinung reicht über das Komma der Aufzählung").isEmpty();
+        ExtractedField category = field(section(elsewhere, "sachverhalt-1", SECTION_ACCOUNT), ACCOUNT_CATEGORY)
+                .orElseThrow();
+        assertThat(category.value()).as("fremde Verneinung im Nachsatz").isEqualTo(CATEGORY_PASS_THROUGH);
+        assertThat(category.note()).contains("anderen Teilsatz");
+    }
+
+    @Test
+    void theDecreeSettingADeviatingDeadlineItselfCountsAsGranted() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Die Beträge sind abweichend von Nr. 6 VO/VW-RiB nicht innerhalb des Haushaltsjahres ihrer Entstehung,
+                sondern jeweils für jede einzelne Zahlung spätestens bis zum 31.03.2028 auszugleichen.
+                """);
+
+        AnalysisSection deadlines = section(result, "sachverhalt-1", SECTION_DEADLINES);
+        ExtractedField statement = field(deadlines, DEADLINE_STATEMENT).orElseThrow();
+        assertThat(statement.note()).as("die Pflicht besteht").contains("sondern").doesNotContain("verneint");
+        assertThat(value(deadlines, DEADLINE_END)).contains("2028-03-31");
+        assertThat(value(deadlines, DEADLINE_REFERENCE)).contains(REFERS_TO_PAYMENT);
+        ExtractedField exception = field(deadlines, DEADLINE_EXCEPTION).orElseThrow();
+        assertThat(exception.qualifier()).isEqualTo(Qualifier.GRANTED);
+        assertThat(exception.group()).as("gehört zur Fristaussage desselben Satzes").isEqualTo(statement.group());
+        assertThat(exception.note()).contains("setzt die abweichende Frist selbst");
+    }
+
+    // --- Ausnahme und Geltung --------------------------------------------------------------------------------
+
+    @Test
+    void exceptionsAndValidityAreReadWithoutModalVerb() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Der Ausgleich erfolgt für jede einzelne Zahlung spätestens zwei Jahre nach ihrer Buchung.
+
+                Von dieser Frist ausgenommen sind Sicherheitsleistungen.
+
+                Diese Ausnahme gilt bis zum 31.12.2028.
+                """);
+
+        AnalysisSection deadlines = section(result, "sachverhalt-1", SECTION_DEADLINES);
+        assertThat(fields(deadlines, DEADLINE_STATEMENT)).extracting(ExtractedField::value)
+                .containsExactly("Der Ausgleich erfolgt für jede einzelne Zahlung spätestens zwei Jahre nach ihrer"
+                        + " Buchung.");
+        ExtractedField exception = fields(deadlines, DEADLINE_EXCEPTION).get(0);
+        assertThat(fields(deadlines, DEADLINE_EXCEPTION)).as("der Geltungssatz ist keine zweite Ausnahme").hasSize(1);
+        assertThat(exception.value()).isEqualTo("Von dieser Frist ausgenommen sind Sicherheitsleistungen.");
+        assertThat(exception.qualifier()).as("weder beantragt noch genehmigt").isEqualTo(Qualifier.NONE);
+        ExtractedField validUntil = field(section(result, "", SECTION_DOCUMENT), VALID_UNTIL).orElseThrow();
+        assertThat(validUntil.value()).isEqualTo("2028-12-31");
+        assertThat(validUntil.source().section()).isEqualTo("1. Vorschussbuch");
+    }
+
+    @Test
+    void anExceptionIsGrantedOnlyByAnUnnegatedDecision() {
+        DocumentAnalysis result = extract("""
+                1. Verwahrungsbuch
+                Objektkonto: 8817 2299
+                Das Bundesministerium für Beispielwesen hat der Ausnahme von der Frist zugestimmt.
+
+                2. Verwahrungsbuch
+                Objektkonto: 8817 2298
+                Die Ausnahme von der Frist wurde beantragt.
+
+                3. Verwahrungsbuch
+                Objektkonto: 8817 2297
+                Der Ausnahme von der Frist wird nicht zugestimmt.
+
+                4. Vorschussbuch
+                Objektkonto: 8817 2296
+                Abweichend von Nr. 6 VO/VW-RiB können die Beträge spätestens bis zum 31.03.2028 ausgeglichen werden.
+
+                5. Vorschussbuch
+                Objektkonto: 8817 2295
+                Abweichend von Nr. 6 VO/VW-RiB sind die Beträge nicht bis zum 31.03.2028 auszugleichen.
+                """);
+
+        assertThat(exception(result, 1).qualifier()).isEqualTo(Qualifier.GRANTED);
+        assertThat(exception(result, 2).qualifier()).as("Antrag ist nie Genehmigung").isEqualTo(Qualifier.REQUESTED);
+        assertThat(exception(result, 3).qualifier()).as("abgelehnt").isEqualTo(Qualifier.NONE);
+        assertThat(exception(result, 3).note()).contains("bitte prüfen");
+        assertThat(exception(result, 4).qualifier()).as("nur eine Möglichkeit").isEqualTo(Qualifier.NONE);
+        assertThat(exception(result, 5).qualifier()).as("die abweichende Frist ist verneint").isEqualTo(Qualifier.NONE);
+        assertThat(exception(result, 5).note()).contains("verneint");
+    }
+
+    @Test
+    void aReportOfADeviationSetsNoDeadline() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Abweichend von der Regel wurden die Beträge spätestens bis zum 31.03.2025 ausgeglichen.
+                """);
+
+        ExtractedField exception = exception(result, 1);
+        assertThat(exception.qualifier()).as("ein Bericht regelt nichts").isEqualTo(Qualifier.NONE);
+        assertThat(exception.note()).doesNotContain("setzt die abweichende Frist selbst");
+    }
+
+    @Test
+    void aNegatedValidityNamesNoEnd() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Die Regelung gilt nicht bis zum 31.12.2028.
+
+                Die Regelung gilt nicht bis zum Ablauf des Jahres 2028.
+                """);
+
+        assertThat(result.sections().stream().flatMap(section -> section.fields().stream())
+                .filter(f -> f.key().equals(VALID_UNTIL)).toList()).as("„gilt nicht bis“ ist kein Ende").isEmpty();
+    }
+
+    @Test
+    void validityUntilTheEndOfAYearIsDerived() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Die Regelung gilt bis zum Ablauf des Jahres 2028.
+                """);
+
+        ExtractedField validUntil = field(section(result, "", SECTION_DOCUMENT), VALID_UNTIL).orElseThrow();
+        assertThat(validUntil.value()).isEqualTo("2028-12-31");
+        assertThat(validUntil.status()).isEqualTo(FieldStatus.DERIVED);
+    }
+
+    // --- Dokumentart -----------------------------------------------------------------------------------------
+
+    @Test
+    void aRegulationWithATableOfContentsIsNoSingleCase() {
+        String regulation = """
+                Bestimmungen über Vorschüsse und Verwahrungen
+
+                Inhaltsverzeichnis
+                1. Vorschussbuch
+                2. Verwahrungsbuch
+
+                1. Vorschussbuch
+                Ein Vorschuss ist spätestens bis zum Ende des zweiten Haushaltsjahres auszugleichen.
+
+                2. Verwahrungsbuch
+                Eine Verwahrung darf nicht über das Ende des zweiten Haushaltsjahres hinaus bestehen.
+                """;
+        DocumentAnalysis result = extract(regulation);
+
+        assertThat(matterIds(result)).as("keine Sachverhalte aus Überschriften einer Vorschrift").isEmpty();
+        ExtractedField kind = field(section(result, "", SECTION_DOCUMENT), DOCUMENT_CLASS).orElseThrow();
+        assertThat(kind.value()).isEqualTo(CLASS_REFERENCE);
+        assertThat(kind.status()).isEqualTo(FieldStatus.DERIVED);
+        assertThat(kind.note()).contains("Inhaltsverzeichnis");
+        assertThat(IdentifierExtractor.parts(new AnalysisInput(DOC, "", "", regulation, false))).isEmpty();
+    }
+
+    @Test
+    void manyHeadingsWithoutAnyAccountAreARegulationButNotWithAnAccount() {
+        String headings = """
+                Abschnitt 1
+                In diesen Abschnitt gehören Vorschüsse an Beschäftigte.
+
+                Abschnitt 2
+                In diesen Abschnitt gehören Vorschüsse an Dritte.
+
+                Abschnitt 3
+                In diesen Abschnitt gehören durchlaufende Gelder.
+
+                Abschnitt 4
+                In diesen Abschnitt gehören Sicherheitsleistungen.
+
+                Abschnitt 5
+                In diesen Abschnitt gehören sonstige Verwahrungen.
+                """;
+
+        DocumentAnalysis regulation = extract(headings);
+        DocumentAnalysis decree = extract(headings + "Bewirtschafternummer: 0991 2345\n");
+
+        assertThat(matterIds(regulation)).isEmpty();
+        assertThat(value(section(regulation, "", SECTION_DOCUMENT), DOCUMENT_CLASS)).contains(CLASS_REFERENCE);
+        assertThat(matterIds(decree)).as("mit einem Konto ein Einzelfall").hasSize(5);
+        assertThat(decree.sections()).noneMatch(s -> s.fields().stream().anyMatch(f -> f.key().equals(DOCUMENT_CLASS)));
+    }
+
     private DocumentAnalysis extract(String text) {
         return extractor.extract(new AnalysisInput(DOC, "Erlass", "text/plain", text, false),
                 DocumentAnalysis.notAnalyzed(DOC));
@@ -205,6 +752,21 @@ class IdentifierExtractorTest {
         return result.sections().stream().filter(s -> s.matterId().equals(matterId) && s.title().equals(title))
                 .findFirst().orElseThrow(() -> new AssertionError("kein Abschnitt " + matterId + "/" + title
                         + " in " + result.sections()));
+    }
+
+    /** Die Ausnahme im n-ten Sachverhalt (ab 1). */
+    private static ExtractedField exception(DocumentAnalysis result, int matter) {
+        return field(section(result, "sachverhalt-" + matter, SECTION_DEADLINES), DEADLINE_EXCEPTION).orElseThrow();
+    }
+
+    /** Die Kennungen der Sachverhalte in Lesereihenfolge, jede einmal. */
+    private static List<String> matterIds(DocumentAnalysis result) {
+        return result.sections().stream().map(AnalysisSection::matterId).filter(id -> !id.isEmpty()).distinct()
+                .toList();
+    }
+
+    private static List<ExtractedField> fields(AnalysisSection section, String key) {
+        return section.fields().stream().filter(f -> f.key().equals(key)).toList();
     }
 
     private static Optional<ExtractedField> field(AnalysisSection section, String key) {

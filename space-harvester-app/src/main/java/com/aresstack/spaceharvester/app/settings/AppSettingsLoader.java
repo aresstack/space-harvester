@@ -1302,7 +1302,7 @@ public final class AppSettingsLoader {
                 use(ai, "diagnosis", problems), optionalFlag(get(ai, AiServiceSettings.DIAGNOSIS_ENABLED),
                         "space-harvester.ai." + AiServiceSettings.DIAGNOSIS_ENABLED, problems),
                 timeouts(ai, problems), use(ai, "source-code", problems),
-                text(get(ai, AiServiceSettings.EMBEDDING_BATCH), problems));
+                text(get(ai, AiServiceSettings.EMBEDDING_BATCH), problems), use(ai, "recognition", problems));
         if (draft.empty()) {
             return AppSettings.AiSettings.NONE;
         }
@@ -1316,7 +1316,7 @@ public final class AppSettingsLoader {
                 draft.imageModel(), draft.imageTokens(), draft.visionLevel(), draft.imageLevel(),
                 draft.summary().use(), draft.summaryPlan().use(), draft.podcast().use(), draft.imagePlan().use(),
                 draft.deadline().use(), draft.speech(), draft.diagnosisSettings(), draft.timeouts(),
-                draft.sourceCode().use(), draft.embeddingBatchCount());
+                draft.sourceCode().use(), draft.embeddingBatchCount(), draft.recognition().use());
     }
 
     /**
