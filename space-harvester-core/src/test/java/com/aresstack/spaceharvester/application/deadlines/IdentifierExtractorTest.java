@@ -374,6 +374,273 @@ class IdentifierExtractorTest {
         assertThat(value(second, ACCOUNT_CATEGORY)).contains(CATEGORY_PASS_THROUGH);
     }
 
+    // --- Kontowort: Beleg für ein weiteres Konto, nie ein Anfang ----------------------------------------------
+
+    @Test
+    void twoAccountWordsInTwoParagraphsAreTwoMatters() {
+        String text = letter("""
+                für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1235 sind die Beträge spätestens bis zum 30.06.2027 auszugleichen.
+                """);
+        DocumentAnalysis result = extract(text);
+
+        assertThat(matterIds(result)).containsExactly("sachverhalt-1", "sachverhalt-2");
+        ExtractedField first = field(section(result, "sachverhalt-1", SECTION_ACCOUNT), OBJECT_ACCOUNT).orElseThrow();
+        ExtractedField second = field(section(result, "sachverhalt-2", SECTION_ACCOUNT), OBJECT_ACCOUNT).orElseThrow();
+        assertThat(first.value()).isEqualTo("07551234");
+        assertThat(second.value()).isEqualTo("07551235");
+        assertThat(first.status()).as("kein Widerspruch mehr, aber weiter abgeleitet").isEqualTo(FieldStatus.DERIVED);
+        assertThat(second.status()).isEqualTo(FieldStatus.DERIVED);
+        assertThat(second.note()).contains("achtstellige Nummer hinter „Vorschusskonto“");
+        assertThat(value(section(result, "sachverhalt-1", SECTION_DEADLINES), DEADLINE_END)).contains("2027-03-31");
+        assertThat(value(section(result, "sachverhalt-2", SECTION_DEADLINES), DEADLINE_END)).contains("2027-06-30");
+
+        List<DocumentPart> parts = IdentifierExtractor.parts(new AnalysisInput(DOC, "", "", text, false));
+        assertThat(parts).extracting(DocumentPart::matterId).containsExactly("", "sachverhalt-1", "sachverhalt-2");
+        assertThat(parts.get(1).of(text)).as("der erste beginnt wie bisher nach der Anrede")
+                .startsWith("für das Vorschusskonto 0755 1234");
+        assertThat(parts.get(2).of(text)).startsWith("Für das Vorschusskonto 0755 1235");
+    }
+
+    @Test
+    void withoutSalutationTheFirstMatterBeginsAtTheParagraphOfTheFirstAccountWord() {
+        String text = """
+                Vermerk
+                Geschäftszeichen: Z 9 - H 4711/26/10002
+
+                Zur Abwicklung der Konten gilt Folgendes.
+                Für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1235 sind die Beträge spätestens bis zum 30.06.2027 auszugleichen.
+                """;
+
+        List<DocumentPart> parts = IdentifierExtractor.parts(new AnalysisInput(DOC, "", "", text, false));
+
+        assertThat(parts).extracting(DocumentPart::matterId).containsExactly("", "sachverhalt-1", "sachverhalt-2");
+        assertThat(parts.get(0).of(text)).startsWith("Vermerk").doesNotContain("Zur Abwicklung");
+        assertThat(parts.get(1).of(text)).as("rückwirkend am Absatz der ersten Nummer")
+                .startsWith("Zur Abwicklung der Konten");
+        assertThat(parts.get(2).of(text)).startsWith("Für das Vorschusskonto 0755 1235");
+        assertThat(value(section(extract(text), "", SECTION_DOCUMENT), FILE_REFERENCE)).as("der Kopf bleibt lesbar")
+                .contains("Z 9 - H 4711/26/10002");
+    }
+
+    @Test
+    void aSingleAccountWordNeitherOpensAMatterNorEndsTheHead() {
+        DocumentAnalysis note = extract("""
+                Vermerk
+
+                Das Vorschusskonto 0755 1234 wird weiter geführt.
+
+                Das Vorschusskonto 0755 1234 ist bis zum 31.03.2027 auszugleichen.
+                """);
+        assertThat(matterIds(note)).as("ohne Anrede, Überschrift und Beschriftung wie bisher kein Sachverhalt")
+                .isEmpty();
+
+        String text = """
+                Vermerk
+
+                Das Vorschusskonto 0755 1234 wird weiter geführt.
+
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                """;
+        List<DocumentPart> parts = IdentifierExtractor.parts(new AnalysisInput(DOC, "", "", text, false));
+        assertThat(parts).extracting(DocumentPart::matterId).containsExactly("", "sachverhalt-1");
+        assertThat(parts.get(0).of(text)).as("das Kontowort bleibt im Kopf").contains("Vorschusskonto 0755 1234");
+        assertThat(fields(section(extract(text), "sachverhalt-1", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .extracting(ExtractedField::value).containsExactly("88172201");
+    }
+
+    @Test
+    void anAccountWordDoesNotSeparateWithoutProofOfAnotherAccount() {
+        assertThat(matterIds(extract(letter("""
+                für das Vorschusskonto 0755 1234 gilt die Frist bis zum 31.03.2027.
+
+                Das Vorschusskonto 0755 1234 darf nur für hinterlegte Sicherheiten genutzt werden.
+                """)))).as("dieselbe Nummer").containsExactly("sachverhalt-1");
+        assertThat(matterIds(extract(letter("""
+                für das Vorschusskonto 0755 1234 und 0755 1235 gilt die Frist bis zum 31.03.2027.
+                """)))).as("Aufzählung in einem Satz").containsExactly("sachverhalt-1");
+        assertThat(matterIds(extract(letter("""
+                für das Vorschusskonto 0755 1234 gilt die Frist bis zum 31.03.2027.
+
+                Dies gilt nicht für das Vorschusskonto 0755 1235.
+                """)))).as("verneinte Nennung").containsExactly("sachverhalt-1");
+        DocumentAnalysis otherIdentifier = extract(letter("""
+                für das Verwahrkonto 9099 0000 55 gilt die Frist bis zum 31.03.2027.
+
+                Das Vorschusskonto 0755 1234 darf nur für hinterlegte Sicherheiten genutzt werden.
+                """));
+        assertThat(matterIds(otherIdentifier)).as("zehnstellig, dann achtstellig: zwei Kennzeichen eines Kontos")
+                .containsExactly("sachverhalt-1");
+        assertThat(section(otherIdentifier, "sachverhalt-1", SECTION_ACCOUNT).fields())
+                .noneMatch(f -> f.status() == FieldStatus.CONFLICT);
+
+        DocumentAnalysis sameParagraph = extract(letter("""
+                das Vorschusskonto 0755 1234 wird weiter geführt.
+                Das Vorschusskonto 0755 1235 wird neu eingerichtet.
+                """));
+        assertThat(matterIds(sameParagraph)).containsExactly("sachverhalt-1");
+        assertThat(fields(section(sameParagraph, "sachverhalt-1", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .as("zwei Nummern im selben Absatz bleiben ein Widerspruch").hasSize(2)
+                .allMatch(f -> f.status() == FieldStatus.CONFLICT);
+    }
+
+    @Test
+    void anAccountWordHoldsUpOnlyBoundariesOfItsOwnIdentifier() {
+        DocumentAnalysis result = extract(letter("""
+                für die Bewirtschafternummer 0991 2345 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Das Vorschusskonto 0755 1234 wird weiter geführt.
+                Für die Bewirtschafternummer 0991 2346 sind die Beträge spätestens bis zum 30.06.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1299 sind die Beträge spätestens bis zum 30.09.2027 auszugleichen.
+                """));
+
+        assertThat(matterIds(result)).as("die andere Bewirtschafternummer trennt wie ohne das Kontowort davor")
+                .containsExactly("sachverhalt-1", "sachverhalt-2", "sachverhalt-3");
+        assertThat(fields(section(result, "sachverhalt-1", SECTION_ACCOUNT), MANAGER_NUMBER))
+                .extracting(ExtractedField::value).containsExactly("09912345");
+        AnalysisSection second = section(result, "sachverhalt-2", SECTION_ACCOUNT);
+        assertThat(fields(second, MANAGER_NUMBER)).extracting(ExtractedField::value).containsExactly("09912346");
+        assertThat(fields(second, OBJECT_ACCOUNT)).as("der Absatzanfang gehört zum neuen Sachverhalt")
+                .extracting(ExtractedField::value).containsExactly("07551234");
+        assertThat(value(section(result, "sachverhalt-2", SECTION_DEADLINES), DEADLINE_END)).contains("2027-06-30");
+        assertThat(fields(section(result, "sachverhalt-3", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .as("das Konto vom Absatzanfang zählt für den neuen Sachverhalt weiter")
+                .extracting(ExtractedField::value).containsExactly("07551299");
+    }
+
+    @Test
+    void aProhibitionBehindAnAccountWordDoesNotNegateTheAccount() {
+        DocumentAnalysis result = extract(letter("""
+                für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1235 dürfen die Beträge nicht über das Ende des Haushaltsjahres 2027
+                hinaus bestehen.
+                """));
+
+        assertThat(matterIds(result)).as("verneint ist das Bestehenbleiben, nicht das Konto")
+                .containsExactly("sachverhalt-1", "sachverhalt-2");
+        assertThat(fields(section(result, "sachverhalt-2", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .extracting(ExtractedField::value).containsExactly("07551235");
+        assertThat(field(section(result, "sachverhalt-2", SECTION_DEADLINES), DEADLINE_STATEMENT).orElseThrow().value())
+                .as("das Verbot ist die Fristaussage des zweiten Kontos").contains("0755 1235");
+    }
+
+    @Test
+    void aNegationBehindTheAccountWordSeparatesOneBeforeItDoesNot() {
+        assertThat(matterIds(extract(letter("""
+                für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1235 gilt dies nicht.
+                """)))).as("nachgestellt: der Satz sagt etwas über ein anderes Konto")
+                .containsExactly("sachverhalt-1", "sachverhalt-2");
+        assertThat(matterIds(extract(letter("""
+                für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Dies gilt nicht für das Vorschusskonto 0755 1235.
+                """)))).as("vorangestellt: das Konto ist nur ausgenommen").containsExactly("sachverhalt-1");
+    }
+
+    @Test
+    void tenDigitNumbersBehindAccountWordsNeverSeparate() {
+        DocumentAnalysis result = extract(letter("""
+                für das Verwahrkonto 9099 0000 55 gilt die Frist bis zum 31.03.2027.
+
+                Für das Verwahrkonto 9099 0000 66 gilt die Frist bis zum 30.06.2027.
+                """));
+
+        assertThat(matterIds(result)).as("wie zwei beschriftete Buchungsstellen: keine Grenze")
+                .containsExactly("sachverhalt-1");
+        assertThat(fields(section(result, "sachverhalt-1", SECTION_ACCOUNT), BOOKING_POINT))
+                .extracting(ExtractedField::value).containsExactly("9099000055", "9099000066");
+    }
+
+    @Test
+    void labelledAndDerivedNumbersOfOneIdentifierSeparateInBothDirections() {
+        DocumentAnalysis labelledFirst = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Die Beträge sind spätestens bis zum 31.03.2027 auszugleichen.
+
+                Das Vorschusskonto 0755 1234 darf nur für hinterlegte Sicherheiten genutzt werden.
+                """);
+        assertThat(matterIds(labelledFirst)).containsExactly("sachverhalt-1", "sachverhalt-2");
+        assertThat(fields(section(labelledFirst, "sachverhalt-1", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .extracting(ExtractedField::value).containsExactly("88172201");
+        assertThat(fields(section(labelledFirst, "sachverhalt-2", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .extracting(ExtractedField::value).containsExactly("07551234");
+
+        DocumentAnalysis derivedFirst = extract(letter("""
+                für das Vorschusskonto 0755 1234 gilt die Frist bis zum 31.03.2027.
+
+                Für das Objektkonto 8817 2201 gilt die Frist bis zum 30.06.2027.
+                """));
+        assertThat(matterIds(derivedFirst)).containsExactly("sachverhalt-1", "sachverhalt-2");
+        assertThat(fields(section(derivedFirst, "sachverhalt-1", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .extracting(ExtractedField::value).containsExactly("07551234");
+        assertThat(fields(section(derivedFirst, "sachverhalt-2", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .extracting(ExtractedField::value).containsExactly("88172201");
+    }
+
+    @Test
+    void anAccountWordIsNoLabelThatALineCouldRepeat() {
+        DocumentAnalysis sameNumber = extract("""
+                1. Vorschussbuch
+                Das Vorschusskonto 0755 1234 wird weiter geführt.
+
+                Objektkonto: 0755 1234
+                Die Beträge sind spätestens bis zum 31.03.2027 auszugleichen.
+                """);
+        assertThat(matterIds(sameNumber)).as("dieselbe Nummer, erst im Text, dann beschriftet")
+                .containsExactly("sachverhalt-1");
+        assertThat(section(sameNumber, "sachverhalt-1", SECTION_ACCOUNT).fields())
+                .noneMatch(f -> f.status() == FieldStatus.CONFLICT);
+
+        DocumentAnalysis otherNumber = extract("""
+                1. Vorschussbuch
+                Das Vorschusskonto 0755 1234 wird weiter geführt.
+
+                Objektkonto: 8817 2201
+                Die Beträge sind spätestens bis zum 31.03.2027 auszugleichen.
+                """);
+        assertThat(matterIds(otherNumber)).as("die Zeilenregel gilt nur für eine wiederholte Beschriftung")
+                .containsExactly("sachverhalt-1");
+        assertThat(fields(section(otherNumber, "sachverhalt-1", SECTION_ACCOUNT), OBJECT_ACCOUNT)).hasSize(2)
+                .allMatch(f -> f.status() == FieldStatus.CONFLICT);
+    }
+
+    @Test
+    void aNumberAlreadyNamedBehindALabelIsABackReference() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Die Beträge sind spätestens bis zum 31.03.2027 auszugleichen.
+
+                2. Verwahrungsbuch
+                Objektkonto: 8817 2299
+                Die Beträge sind spätestens bis zum 30.06.2027 auszugleichen.
+
+                Das Vorschusskonto 8817 2201 bleibt davon unberührt.
+                """);
+        assertThat(matterIds(result)).as("kein dritter Sachverhalt").containsExactly("sachverhalt-1", "sachverhalt-2");
+        assertThat(fields(section(result, "sachverhalt-2", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .as("der Widerspruch bleibt sichtbar").hasSize(2).allMatch(f -> f.status() == FieldStatus.CONFLICT);
+
+        assertThat(matterIds(extract("""
+                Betreff: Einrichtung eines Kontos bei der Bewirtschafternummer 0991 2345
+
+                Sehr geehrte Damen und Herren,
+
+                für das Vorschusskonto 0755 1234 gilt die Frist bis zum 31.03.2027.
+
+                Das Vorschusskonto 0991 2345 ist damit vollständig abgewickelt.
+                """))).as("auch hinter einer anderen Beschriftung, hier im Betreff").containsExactly("sachverhalt-1");
+    }
+
     @Test
     void aShortLetterIsAMatterIfItsSubjectNamesTheTopicButAnInvoiceIsNot() {
         DocumentAnalysis decree = extract("""
@@ -741,6 +1008,11 @@ class IdentifierExtractorTest {
         assertThat(value(section(regulation, "", SECTION_DOCUMENT), DOCUMENT_CLASS)).contains(CLASS_REFERENCE);
         assertThat(matterIds(decree)).as("mit einem Konto ein Einzelfall").hasSize(5);
         assertThat(decree.sections()).noneMatch(s -> s.fields().stream().anyMatch(f -> f.key().equals(DOCUMENT_CLASS)));
+    }
+
+    /** Ein erfundener Brief zu Vorschusskonten mit diesem Text nach der Anrede. */
+    private static String letter(String body) {
+        return "Betreff: Abwicklung von Vorschusskonten\n\nSehr geehrte Damen und Herren,\n\n" + body;
     }
 
     private DocumentAnalysis extract(String text) {
