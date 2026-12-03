@@ -135,7 +135,23 @@ public final class DeadlineReviewer {
                                  LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
                                  Function<LegalKnowledgeRepository.LegalQuery,
                                          LegalKnowledgeRepository.Found> legalSearch) {
+        return review(analysis, inputs, closures, knowledge, knowledgeGeneration, legalSearch,
+                hit -> Optional.empty());
+    }
+
+    /**
+     * Das Prüfergebnis mit Treffern und ihren bestätigten Steckbriefen (Paket 4b2).
+     *
+     * @param profiles der bestätigte Steckbrief zu einem Treffer, sonst leer
+     */
+    public DeadlineReview review(DocumentAnalysis analysis, List<UserInput> inputs,
+                                 Function<String, Optional<ExceptionCheckClosure>> closures,
+                                 LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
+                                 Function<LegalKnowledgeRepository.LegalQuery,
+                                         LegalKnowledgeRepository.Found> legalSearch,
+                                 Function<LegalKnowledgeRepository.LegalHit, Optional<LegalSourceProfile>> profiles) {
         Objects.requireNonNull(analysis, "analysis");
+        Objects.requireNonNull(profiles, "profiles");
         Objects.requireNonNull(legalSearch, "legalSearch");
         DocumentRef document = analysis.document();
         if (analysis.state() != AnalysisState.COMPLETED) {
@@ -185,7 +201,7 @@ public final class DeadlineReviewer {
         List<DeadlineReview.Matter> matters = new ArrayList<>();
         for (Map.Entry<String, List<AnalysisSection>> group : byKey(grouped).entrySet()) {
             matters.add(matter(document, group.getKey(), group.getValue(), inputs, closures, knowledge, generation,
-                    issuer, legalSearch));
+                    issuer, legalSearch, profiles));
         }
         return new DeadlineReview(document, classification, documentMissing, matters, catalogVersion(), generation);
     }
@@ -196,7 +212,9 @@ public final class DeadlineReviewer {
                                          LegalKnowledgeRepository.State knowledge, String generation,
                                          Optional<String> issuer,
                                          Function<LegalKnowledgeRepository.LegalQuery,
-                                                 LegalKnowledgeRepository.Found> legalSearch) {
+                                                 LegalKnowledgeRepository.Found> legalSearch,
+                                         Function<LegalKnowledgeRepository.LegalHit,
+                                                 Optional<LegalSourceProfile>> profiles) {
         List<ExtractedField> fields = new ArrayList<>();
         sections.forEach(section -> fields.addAll(section.fields()));
         String heading = sections.stream().map(AnalysisSection::matter).filter(m -> !m.isEmpty()).findFirst()
@@ -232,7 +250,8 @@ public final class DeadlineReviewer {
         }
         DeadlineRuleEvaluator.Result result = evaluator.evaluate(new DeadlineRuleEvaluator.Request(document, matter,
                 yearConfirmed ? Optional.of(year.get().year()) : Optional.empty(), knowledge, generation, closure,
-                issuer, hits == null ? List.of() : hits));
+                issuer, hits == null ? List.of() : hits,
+                hits == null ? List.of() : hits.stream().map(profiles).flatMap(Optional::stream).toList()));
 
         for (String missing : result.missing()) {
             if (missing.equals(DeadlineFieldKeys.BOOK)) {
@@ -309,7 +328,7 @@ public final class DeadlineReviewer {
     }
 
     /** Kennzeichen, nach denen in den Rechtsquellen gesucht wird. */
-    private static final List<String> IDENTIFIER_KEYS = List.of(DeadlineFieldKeys.MANAGER_NUMBER,
+    static final List<String> IDENTIFIER_KEYS = List.of(DeadlineFieldKeys.MANAGER_NUMBER,
             DeadlineFieldKeys.OBJECT_ACCOUNT, DeadlineFieldKeys.BOOKING_POINT, DeadlineFieldKeys.BUDGET_ITEM);
 
     /** Widersprüche, unbestätigte Angaben der KI und nicht Gefundenes aus den Feldern des Sachverhalts. */

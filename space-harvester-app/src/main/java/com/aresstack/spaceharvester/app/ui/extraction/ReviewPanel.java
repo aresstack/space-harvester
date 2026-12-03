@@ -12,6 +12,8 @@ import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.ExceptionCheckClosure;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKeys;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineReview;
+import com.aresstack.spaceharvester.application.deadlines.LegalKnowledgeRepository;
+import com.aresstack.spaceharvester.application.deadlines.LegalSourceProfile;
 import com.aresstack.spaceharvester.application.deadlines.MatterKeys;
 import com.aresstack.spaceharvester.application.deadlines.UserInput;
 import com.aresstack.spaceharvester.application.deadlines.WhatIsMissing;
@@ -19,6 +21,7 @@ import com.aresstack.spaceharvester.application.deadlines.WhatIsMissing.Entry;
 import com.aresstack.spaceharvester.application.extraction.AnalysisNote;
 import com.aresstack.spaceharvester.application.extraction.AnalysisSection;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
+import com.aresstack.spaceharvester.application.extraction.DocumentRef;
 import com.aresstack.spaceharvester.application.extraction.ExtractedField;
 import com.aresstack.spaceharvester.application.extraction.SourceReference;
 
@@ -101,6 +104,18 @@ final class ReviewPanel extends JPanel {
     static final String APPLY_TIP = "Übernimmt die Angabe und prüft sofort neu";
     static final String FILE = "Ablegen…";
     static final String FILE_TIP = "Unterlage aus der E-Akte oder als Datei ablegen";
+    static final String FILE_FROM_EAKTE = "Aus der E-Akte …";
+    static final String FILE_FROM_DISK = "Datei …";
+    static final String EAKTE_HINT = "Wähle die Unterlage im Baum der E-Akte und dann im Kontextmenü „Als "
+            + "Rechtsquelle ablegen“.";
+    static final String FILE_AS_LEGAL_SOURCE = "Als Rechtsquelle ablegen";
+    static final String FILE_AS_LEGAL_SOURCE_TIP = "Kopiert das Dokument in die Rechtsquellen-Ablage, liest es ein "
+            + "und bestätigt den Steckbrief";
+    static final String NO_FILING_TARGET = "Es gibt noch keine Rechtsquellen-Ablage: eine Ordner-Quelle, die als "
+            + "Rechtsquelle markiert ist.";
+    static final String FILING_TARGET = "Ablage: %s";
+    static final String FILING = "Wird abgelegt …";
+    static final String PROFILE_HEADING = "Steckbrief";
     static final String RELEASE = "Freigabe einstellen";
     static final String RELEASE_TIP = "Öffnet die KI-Freigaben in den Einstellungen. Die Analyse startest du danach "
             + "neu.";
@@ -140,6 +155,9 @@ final class ReviewPanel extends JPanel {
 
         /** Fragt vor dem Zurücknehmen nach; {@code true} nur nach „Ja“. */
         boolean confirm(String title, String question);
+
+        /** Ein Satz für den Benutzer in der Statuszeile, etwa nach dem Ablegen. */
+        void status(String text);
     }
 
     private final Listener listener;
@@ -161,6 +179,10 @@ final class ReviewPanel extends JPanel {
     private DocumentAnalysis analysis;
     private DeadlineReview review;
     private Consumer<String> clipboard;
+    /** Der Steckbrief in Arbeit; bleibt über ein neues Prüfergebnis desselben Dokuments erhalten. */
+    private ProfileForm profileForm;
+    private DocumentRef profileDocument;
+    private String filedNote = "";
 
     ReviewPanel(Listener listener) {
         super(new BorderLayout());
@@ -191,6 +213,9 @@ final class ReviewPanel extends JPanel {
 
     /** Neues Dokument: Weggeklicktes und Aufgeklapptes gelten nicht mehr. */
     void reset() {
+        profileForm = null;
+        profileDocument = null;
+        filedNote = "";
         dismissed.clear();
         expanded.clear();
         doneExpanded.clear();
@@ -215,8 +240,8 @@ final class ReviewPanel extends JPanel {
         this.review = Objects.requireNonNull(review, "review");
         this.actions = actions == null ? ReviewActions.NONE : actions;
         rememberDismissal();
-        // Die Seite „Rechtsquelle“ ist erst mit Steckbrief und Ablegen vollständig (4b2); bis dahin kein Umschalter
-        // und immer der Einzelfall (UX-Manager 03.12.2026).
+        // Die Seite „Rechtsquelle“ gibt es nur, wo die App ablegen kann (Steckbrief und Ablegen, 4b2); sonst kein
+        // Umschalter und immer der Einzelfall (UX-Manager 03.12.2026).
         boolean legalSourcePage = this.actions.canFile();
         classification.setVisible(legalSourcePage);
         updating = true;
@@ -238,8 +263,7 @@ final class ReviewPanel extends JPanel {
             rows.add(missing("", documentOpen, review.missing().done()));
         }
         if (legalSourcePage && review.classification().legalSource()) {
-            FactTable table = table(analysis.sections(), true);
-            rows.add(left(table.embedded()));
+            rows.add(legalSourcePage());
         } else if (review.matters().isEmpty()) {
             rows.add(left(Comic.muted(NO_MATTERS)));
             rows.add(left(table(analysis.sections(), true).embedded()));
@@ -564,6 +588,74 @@ final class ReviewPanel extends JPanel {
         return link;
     }
 
+    /**
+     * Die Seite „Rechtsquelle“ (UX 2): statt der Sachverhalte der Steckbrief als Formular, vorbefüllt aus der
+     * Extraktion, darunter „Als Rechtsquelle ablegen“. Ohne eingerichtete Ablage ist der Knopf aus, daneben
+     * „Rechtsquellen-Ablage einrichten“.
+     */
+    private JComponent legalSourcePage() {
+        if (profileForm == null || !review.document().equals(profileDocument)) {
+            profileForm = new ProfileForm(LegalSourceProfile.draft(analysis));
+            profileDocument = review.document();
+            filedNote = "";
+        }
+        ProfileForm form = profileForm;
+        JPanel page = new JPanel();
+        page.setLayout(new BoxLayout(page, BoxLayout.Y_AXIS));
+        page.setOpaque(false);
+        page.setAlignmentX(Component.LEFT_ALIGNMENT);
+        page.add(heading(PROFILE_HEADING, ""));
+        form.setAlignmentX(Component.LEFT_ALIGNMENT);
+        page.add(form);
+        Optional<String> target = actions.filingTarget();
+        ComposerButton file = Comic.primary(FILE_AS_LEGAL_SOURCE, FILE_AS_LEGAL_SOURCE_TIP);
+        WrappedText note = Comic.wrapped(filedNote.isEmpty()
+                ? target.map(FILING_TARGET::formatted).orElse(NO_FILING_TARGET) : filedNote, Comic.MUTED, DONE_SIZE);
+        Runnable update = () -> {
+            file.setEnabled(target.isPresent() && form.facts().isPresent() && !FILING.equals(filedNote));
+            file.setToolTipText(form.problem().isEmpty() ? FILE_AS_LEGAL_SOURCE_TIP : form.problem());
+        };
+        form.onChange(update);
+        update.run();
+        DocumentRef document = review.document();
+        file.addActionListener(e -> form.facts().ifPresent(facts -> {
+            filedNote = FILING;
+            note.setText(FILING);
+            update.run();
+            actions.fileAsLegalSource(document, facts, message -> {
+                filedNote = message;
+                note.setText(message);
+                update.run();
+                listener.status(message);
+            });
+        }));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        buttons.setOpaque(false);
+        buttons.add(file);
+        if (target.isEmpty() && actions.canSetUp(LegalKnowledgeRepository.State.NOT_CONFIGURED.name())) {
+            buttons.add(javax.swing.Box.createHorizontalStrut(GAP));
+            ComposerButton setUp = Comic.button(SET_UP_SOURCES, SET_UP_TIP);
+            setUp.addActionListener(e -> actions.setUp(LegalKnowledgeRepository.State.NOT_CONFIGURED.name()));
+            buttons.add(setUp);
+        }
+        page.add(flush(buttons));
+        note.setAlignmentX(Component.LEFT_ALIGNMENT);
+        page.add(note);
+        return page;
+    }
+
+    /** „Ablegen…“: Auswahl aus der E-Akte oder einer Datei (UX 4). */
+    private void fileMenu(JComponent anchor) {
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem eakte = new JMenuItem(FILE_FROM_EAKTE);
+        eakte.addActionListener(e -> listener.status(EAKTE_HINT));
+        menu.add(eakte);
+        JMenuItem disk = new JMenuItem(FILE_FROM_DISK);
+        disk.addActionListener(e -> actions.fileFromDisk(listener::status));
+        menu.add(disk);
+        menu.show(anchor, 0, anchor.getHeight());
+    }
+
     /** Genau eine Aktion je Art des Eintrags; ohne mögliche Aktion keine (die Fundstelle bleibt). */
     private JComponent actionComponent(String matterKey, Entry entry) {
         if (entry.remedy() == WhatIsMissing.Remedy.INPUT) {
@@ -574,15 +666,18 @@ final class ReviewPanel extends JPanel {
             return null;
         }
         ComposerButton button = Comic.primary(action.text(), action.tip());
-        button.addActionListener(e -> action.run().run());
+        if (entry.remedy() == WhatIsMissing.Remedy.DOCUMENT) {
+            button.addActionListener(e -> fileMenu(button));
+        } else {
+            button.addActionListener(e -> action.run().run());
+        }
         return button;
     }
 
     /** Die Aktion eines Eintrags ohne Eingabe; {@code null}, wenn die App sie nicht anbieten kann. */
     private Action action(Entry entry) {
         return switch (entry.remedy()) {
-            case DOCUMENT -> actions.canFile()
-                    ? new Action(FILE, FILE_TIP, () -> actions.file(review.document(), entry)) : null;
+            case DOCUMENT -> actions.canFile() ? new Action(FILE, FILE_TIP, () -> { }) : null;
             case RELEASE -> actions.canRelease()
                     ? new Action(RELEASE, RELEASE_TIP, () -> actions.release(review.document())) : null;
             case SETUP -> actions.canSetUp(entry.subject())

@@ -2,7 +2,11 @@ package com.aresstack.spaceharvester.app.ui.extraction;
 
 import com.aresstack.spaceharvester.application.deadlines.LegalKnowledgeRepository;
 import com.aresstack.spaceharvester.application.deadlines.WhatIsMissing;
+import com.aresstack.spaceharvester.application.deadlines.LegalSourceProfile;
 import com.aresstack.spaceharvester.application.extraction.DocumentRef;
+
+import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Was der Prüfpfad außerhalb der Extraktionsansicht anstößt (ADR 0035, Paket 4d): Einstellungen öffnen und eine
@@ -42,13 +46,29 @@ public interface ReviewActions {
     default void setUp(String subject) {
     }
 
-    /** Ob eine Unterlage abgelegt werden kann. */
+    /**
+     * Ob die App Rechtsquellen ablegen kann (Paket 4b2): Dann gibt es den Umschalter „Einzelfall | Rechtsquelle“, die
+     * Seite mit dem Steckbrief und „Ablegen…“ in den Zeilen.
+     */
     default boolean canFile() {
         return false;
     }
 
-    /** Legt eine Unterlage zu diesem Eintrag ab (Auswahl aus der E-Akte oder einer Datei). */
-    default void file(DocumentRef document, WhatIsMissing.Entry entry) {
+    /** Name der eingerichteten Rechtsquellen-Ablage (Ordner-Quelle mit Markierung); leer, solange es keine gibt. */
+    default Optional<String> filingTarget() {
+        return Optional.empty();
+    }
+
+    /**
+     * Legt das Dokument mit seinem bestätigten Steckbrief als Rechtsquelle ab: kopiert es in den Ordner der Ablage und
+     * liest genau diese Datei ein, mit diesem einen Klick. Kehrt sofort zurück; {@code done} bekommt auf dem EDT den
+     * Satz für den Benutzer.
+     */
+    default void fileAsLegalSource(DocumentRef document, LegalSourceProfile.Facts facts, Consumer<String> done) {
+    }
+
+    /** Wie {@link #fileAsLegalSource}, für eine Datei, die der Benutzer wählt; den Steckbrief trägt er dabei ein. */
+    default void fileFromDisk(Consumer<String> done) {
     }
 
     /**

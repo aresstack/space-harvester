@@ -70,6 +70,8 @@ public final class ExtractionView extends JPanel {
     private final ReviewPanel reviewPanel = new ReviewPanel(new ReviewListener());
     private ReviewAccess reviews = ReviewAccess.NONE;
     private ReviewActions reviewActions = ReviewActions.NONE;
+    /** Dokument, das der Benutzer per Kontextmenü als Rechtsquelle ablegen will; seine Einordnung folgt beim Laden. */
+    private DocumentRef legalSourceWanted;
     private Subscription reviewSubscription = Subscription.NONE;
     /** Das gezeigte Prüfergebnis; {@code null}, solange der Prüfpfad nicht zu sehen ist. */
     private DeadlineReview review;
@@ -410,6 +412,14 @@ public final class ExtractionView extends JPanel {
         facts.rows(ExtractionRows.rows(result));
         if (review != null) {
             reviewPanel.show(result, review, reviewActions);
+            if (review.document().equals(legalSourceWanted)) {
+                legalSourceWanted = null;
+                if (!review.classification().legalSource()) {
+                    // „Als Rechtsquelle ablegen“ ist die Wahl des Benutzers: als seine Einordnung angeben (UX 2).
+                    act(document -> reviews.enter(document, "", UserInput.Field.CLASSIFICATION,
+                            UserInput.LEGAL_SOURCE));
+                }
+            }
         }
         start.setEnabled(canAnalyze && result != null && result.state() != AnalysisState.IN_PROGRESS);
         start.setToolTipText(canAnalyze ? START : START_LATER);
@@ -443,6 +453,29 @@ public final class ExtractionView extends JPanel {
         }
         String text = cause.getMessage();
         return text == null || text.isBlank() ? cause.getClass().getSimpleName() : text;
+    }
+
+    /** Ob die App Rechtsquellen ablegen kann ({@link ReviewActions#canFile()}). */
+    public boolean canFile() {
+        return reviews.connected() && reviewActions.canFile();
+    }
+
+    /**
+     * Zeigt beim Dokument die Seite „Rechtsquelle“ mit dem Steckbrief, sobald seine Analyse fertig ist (Kontextmenü
+     * „Als Rechtsquelle ablegen“ im Baum). Ohne fertige Analyse startet der Benutzer sie wie sonst per Klick.
+     */
+    public void wantLegalSource(DocumentRef document) {
+        legalSourceWanted = Objects.requireNonNull(document, "document");
+        if (review != null) {
+            apply(analysis, canStart, review);
+        }
+    }
+
+    /** Ein Satz in der Statuszeile der Extraktion. */
+    private void say(String text) {
+        currentStatus = StatusNote.plain(text);
+        status.show(currentStatus);
+        statusObserver.accept(currentStatus);
     }
 
     private record Loaded(DocumentAnalysis analysis, boolean canAnalyze, DeadlineReview review) {
@@ -481,6 +514,11 @@ public final class ExtractionView extends JPanel {
         @Override
         public boolean confirm(String title, String question) {
             return Dialogs.confirm(ExtractionView.this, title, question);
+        }
+
+        @Override
+        public void status(String text) {
+            say(text);
         }
     }
 

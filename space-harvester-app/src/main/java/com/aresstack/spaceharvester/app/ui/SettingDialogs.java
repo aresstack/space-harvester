@@ -69,7 +69,7 @@ import java.util.function.Supplier;
  *
  * <p>Übernehmen startet die Quellen neu. Laufen Aufträge, fragt {@link Dialogs#restartAllowed} vorher nach.
  */
-final class SettingDialogs {
+public final class SettingDialogs {
 
     static final String TRUST_TITLE = "Serverzertifikate prüfen";
     static final String TRUST_NETWORK = "Wie für alle Quellen";
@@ -1776,19 +1776,19 @@ final class SettingDialogs {
     }
 
     /** Beschriftung, Feld und graue Hinweiszeile je Zeile; Zeilen lassen sich ausblenden. */
-    static final class Rows extends JPanel {
+    public static final class Rows extends JPanel {
 
         private record Row(JLabel label, JComponent field, javax.swing.text.JTextComponent hint) {
         }
 
         private final List<Row> rows = new ArrayList<>();
 
-        Rows() {
+        public Rows() {
             super(new GridBagLayout());
             setOpaque(false);
         }
 
-        void add(String text, JComponent field, String hint) {
+        public void add(String text, JComponent field, String hint) {
             int y = rows.size() * 2;
             JLabel label = Comic.formLabel(text);
             GridBagConstraints left = new GridBagConstraints();
