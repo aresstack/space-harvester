@@ -1692,7 +1692,9 @@ public final class PageDetailPanel extends JPanel {
         }
         com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact = artifactPage.artifact();
         String project = artifactPage.projectId();
-        String wanted = artifact == null ? null : project + '\n' + artifact.id() + '\n' + artifact.revision();
+        // Der Titel zählt mit: Umbenennen behält die Revision, der Podcast nennt aber den neuen Titel.
+        String wanted = artifact == null ? null
+                : project + '\n' + artifact.id() + '\n' + artifact.revision() + '\n' + artifact.title();
         if (java.util.Objects.equals(wanted, artifactPodcastFor)) {
             return;
         }
@@ -1712,22 +1714,19 @@ public final class PageDetailPanel extends JPanel {
         });
     }
 
-    /** Das Schriftstück des Artefakts für den Podcast. Liest beim Buch Dateien, nie auf dem EDT. */
+    /**
+     * Das Schriftstück des Artefakts für den Podcast: immer sein jetziger Text, auch beim Buch, das im Reiter bearbeitet
+     * sein kann; ein Buch behält den Schlüssel seines Ordners. Liest Dateien, nie auf dem EDT.
+     */
     private com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book writing(String projectId,
             com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact) {
         if (artifact.id().startsWith(com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore.BOOK)) {
             String folder = context.bookArtifacts().folderOf(projectId, artifact.id());
-            java.nio.file.Path data = context.settings() == null || context.settings().storage() == null ? null
-                    : context.settings().storage().dataDirectory();
-            if (folder != null && data != null) {
-                String name = context.favorites().folder(folder).map(com.aresstack.spaceharvester.app.ui.Favorites.Folder::name).orElse(artifact.title());
-                java.util.Optional<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book> book =
-                        com.aresstack.spaceharvester.app.research.BookEditions.latest(data, folder).map(edition ->
-                                new com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book(folder, name,
-                                        edition.book()));
-                if (book.isPresent()) {
-                    return book.get();
-                }
+            if (folder != null) {
+                String name = context.favorites().folder(folder)
+                        .map(com.aresstack.spaceharvester.app.ui.Favorites.Folder::name).orElse(artifact.title());
+                return new com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book(folder, name,
+                        artifact.document().markdown());
             }
         }
         return com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book.document(projectId, artifact.id(),
