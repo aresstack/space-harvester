@@ -40,6 +40,39 @@ class ExtractionValidatorTest {
     }
 
     @Test
+    void aQuoteInTheFirstPersonConfirmsAGrant() {
+        ExtractedField granted = check("Der Verlängerung der Frist bis zum 30.06.2028 stimme ich zu.",
+                DEADLINE_EXTENSION, "bis 30.06.2028", Qualifier.GRANTED);
+        assertThat(granted.verified()).as("die übliche Form einer Genehmigung im Erlass").isTrue();
+        assertThat(granted.note()).isEmpty();
+
+        ExtractedField refused = check("Der Verlängerung der Frist stimme ich nicht zu.", DEADLINE_EXTENSION,
+                "Verlängerung", Qualifier.GRANTED);
+        assertThat(refused.verified()).isFalse();
+
+        ExtractedField noObjection = check("Gegen die Verlängerung der Frist bis zum 30.06.2028 bestehen keine"
+                + " Bedenken.", DEADLINE_EXTENSION, "bis 30.06.2028", Qualifier.GRANTED);
+        assertThat(noObjection.verified()).as("„keine Bedenken“ stimmt zu und verneint nichts").isTrue();
+        assertThat(noObjection.note()).isEmpty();
+
+        ExtractedField onlyPossible = check("Der Verlängerung der Frist kann ich zustimmen.", DEADLINE_EXTENSION,
+                "Verlängerung", Qualifier.GRANTED);
+        assertThat(onlyPossible.verified()).as("die Grundform entscheidet nichts").isFalse();
+        assertThat(onlyPossible.note()).isEqualTo("Zitat nennt keine Genehmigung");
+    }
+
+    @Test
+    void aQuoteThatOnlyAssumesOrAsksForConsentConfirmsNoGrant() {
+        assertThat(check("Eine Verlängerung der Frist würden wir genehmigen.", DEADLINE_EXTENSION, "Verlängerung",
+                Qualifier.GRANTED).note()).as("Annahme").isEqualTo("Zitat nennt keine Genehmigung");
+        assertThat(check("Die Verlängerung der Frist gilt nur, sofern auch ich zustimme.", DEADLINE_EXTENSION,
+                "Verlängerung", Qualifier.GRANTED).note()).as("Bedingung").isEqualTo("Zitat nennt keine Genehmigung");
+        assertThat(check("Bitte bestätigen Sie, dass gegen die Verlängerung der Frist keine Bedenken bestehen.",
+                DEADLINE_EXTENSION, "Verlängerung", Qualifier.GRANTED).note()).as("erbetene Erklärung")
+                .isEqualTo("Zitat nennt keine Genehmigung");
+    }
+
+    @Test
     void aNegationInAnotherClauseKeepsTheStatementButNotTheGrant() {
         String quote = "Die Verlängerung wird genehmigt, soweit das Konto nicht überzogen wird.";
 
@@ -113,6 +146,26 @@ class ExtractionValidatorTest {
                 + " ausgeglichen werden.", DEADLINE_EXCEPTION, "bis 31.03.2028", Qualifier.GRANTED);
         assertThat(possible.verified()).as("ein Möglichkeitswort setzt nichts").isFalse();
         assertThat(possible.note()).isEqualTo("Zitat nennt keine Genehmigung");
+    }
+
+    @Test
+    void aDeniedDeviationConfirmsNoDeadlineOfTheDocument() {
+        ExtractedField denied = check("Nicht abweichend von Nr. 6 VO/VW-RiB, sondern nach der allgemeinen Regel sind"
+                + " die Beträge bis zum 31.03.2028 auszugleichen.", DEADLINE_EXCEPTION, "bis 31.03.2028",
+                Qualifier.GRANTED);
+        assertThat(denied.verified()).as("der Satz wendet die allgemeine Regel an").isFalse();
+        assertThat(denied.note()).contains(ExtractionValidator.NOTE_NEGATED)
+                .doesNotContain(IdentifierExtractor.NOTE_OWN_DEADLINE);
+
+        ExtractedField notApplied = check("Abweichend von Nr. 6 VO/VW-RiB wird nicht verfahren; die Beträge sind bis"
+                + " zum 31.03.2028 auszugleichen.", DEADLINE_EXCEPTION, "bis 31.03.2028", Qualifier.GRANTED);
+        assertThat(notApplied.verified()).isFalse();
+        assertThat(notApplied.note()).contains(ExtractionValidator.NOTE_NEGATED);
+
+        ExtractedField behindContrast = check("Die Beträge sind nicht innerhalb von sechs Monaten, sondern abweichend"
+                + " von Nr. 6 VO/VW-RiB spätestens bis zum 31.03.2028 auszugleichen.", DEADLINE_EXCEPTION,
+                "bis 31.03.2028", Qualifier.GRANTED);
+        assertThat(behindContrast.verified()).as("die Abweichung steht hinter „sondern“ und gilt").isTrue();
     }
 
     @Test

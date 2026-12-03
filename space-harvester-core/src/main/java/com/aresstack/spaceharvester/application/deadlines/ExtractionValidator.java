@@ -41,7 +41,7 @@ import static com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKe
  */
 public final class ExtractionValidator implements ExtractionStage {
 
-    public static final Processor PROCESSOR = new Processor("deadline-validation", "2");
+    public static final Processor PROCESSOR = new Processor("deadline-validation", "3");
 
     /** Angaben, die ein verneintes Zitat ins Gegenteil verkehrt; eine Fristaussage darf dagegen verneint sein. */
     private static final Set<String> NEGATABLE = Set.of(ACCOUNT_CATEGORY, DEADLINE_EXTENSION, DEADLINE_EXCEPTION);
