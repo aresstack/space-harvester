@@ -45,12 +45,6 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
     private StatusNote status = StatusNote.plain(" ");
     private java.util.function.Consumer<StatusNote> onStatus = note -> { };
     private boolean tabsFetched;
-    /**
-     * Ob der Chat in dieser Verbindung suchen und Listen lesen darf (ADR 0054): je Verbindung, Standard aus, gemerkt in
-     * den BetaView-Einstellungen; die Werkzeuge prüfen es bei jedem Aufruf.
-     */
-    final javax.swing.JCheckBox chatAllowed = com.aresstack.spaceharvester.app.ui.Comic.checkBox(
-            BetaViewChatPermission.LABEL);
 
     SessionPanel(BetaViewSession session, Prompts prompts, Runnable logout) {
         super(new BorderLayout());
@@ -59,14 +53,6 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
         setOpaque(false);
         search = new SearchPane(this);
         documents = new DocumentPane(this);
-        chatAllowed.setSelected(BetaViewChatPermission.allowed(session.profile()));
-        chatAllowed.setToolTipText("Mit Häkchen sucht der Chat selbst in BetaView und liest Listen, nur lesend; ohne "
-                + "sieht er nur die Ansicht. Gilt für " + session.profile().label() + ".");
-        chatAllowed.addActionListener(e -> BetaViewChatPermission.allow(session.profile(), chatAllowed.isSelected()));
-        JPanel chatRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 12, 4));
-        chatRow.setOpaque(false);
-        chatRow.add(chatAllowed);
-        search.add(chatRow, BorderLayout.SOUTH);
         // Zweigeteilt wie im Space Harvester (Angelo 24.11.2026): unter der Suche die Fußleiste der Seitenleiste, unter
         // den Dokumenten die Leiste mit der Lupe.
         // Die Reiter der Seitenleiste stehen in der Knopfleiste auf ihrem Trenner (Angelo 28.11.2026): die Suche ist

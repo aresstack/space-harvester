@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.app.chat;
 
 import com.aresstack.spaceharvester.ai.AiChat;
+import com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools;
 import com.aresstack.spaceharvester.app.runtime.ModelBudget;
 import com.aresstack.spaceharvester.deck.betaview.BetaViewResearch;
 import com.aresstack.spaceharvester.deck.betaview.BetaViewSession;
@@ -10,42 +11,41 @@ import com.aresstack.spaceharvester.deck.betaview.InfoLine;
 import com.aresstack.spaceharvester.deck.betaview.ResultTable;
 import com.aresstack.spaceharvester.deck.betaview.SavedSearch;
 import com.aresstack.spaceharvester.deck.betaview.SearchFilter;
+import com.aresstack.spaceharvester.deck.betaview.SelectionMask;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Die Werkzeuge des Bereichs BetaView (ADR 0054): einen Überblick über Filter und gespeicherte Suchen holen, suchen,
- * Treffer gruppieren, eine Liste seitenweise lesen und im Dokument suchen. Nur lesen, technisch gesperrt: Alles läuft
- * über {@link BetaViewResearch}, die keine schreibende Aktion anbietet. Das Modell sieht nie Servernummern, nur
- * Kennungen ({@code S1}, {@code S1-7}).
+ * Die Werkzeuge des Bereichs BetaView (ADR 0054): einen Überblick über Filter und gespeicherte Suchen holen, einen
+ * Ausschnitt des Bestands verdichtet ansehen, eine Liste seitenweise lesen und im Dokument suchen. Damit findet die KI
+ * die Listentypen selbst, durch viele kleine Suchen, und führt sie in der Typenliste (ein Dokument-Artefakt über die
+ * vorhandenen Dokumentwerkzeuge). Nur lesen, technisch gesperrt: Alles läuft über {@link BetaViewResearch}, die keine
+ * schreibende Aktion anbietet. Das Modell sieht nie Servernummern, nur Kennungen ({@code S1}, {@code S1-7}).
  *
- * <p>Gilt nur, solange der Benutzer es für diese Verbindung erlaubt (Häkchen im BetaView-Bereich, bei jedem Aufruf
- * geprüft) und die beim Senden gewählte Sitzung noch gewählt und angemeldet ist. Am Ende der Frage schließt die
+ * <p>Gilt, solange die beim Senden gewählte Sitzung noch gewählt und angemeldet ist. Am Ende der Frage schließt die
  * Recherche ihren eigenen Reiter ({@link #questionEnded()}).
  */
 public final class BetaViewChatTools implements ChatToolset {
 
     public static final String OVERVIEW = "betaview_ueberblick";
     public static final String SEARCH = "betaview_suchen";
-    public static final String GROUP = "betaview_gruppieren";
     public static final String READ = "betaview_liste_lesen";
     public static final String FIND = "betaview_in_liste_suchen";
 
-    static final String NOT_ALLOWED = "Der Benutzer hat dem Chat das Suchen und Lesen in BetaView für diese Verbindung "
-            + "nicht erlaubt (Häkchen „Der Chat darf in BetaView suchen und Listen lesen“ im BetaView-Bereich). Sag "
-            + "ihm das; ohne Häkchen siehst du nur die Ansicht.";
+    /** Der Name des Dokuments, in dem die KI die Listentypen führt. */
+    public static final String TYPE_LIST = "BetaView-Typenliste";
+    /** Der Abschnitt der Typenliste mit den abgesuchten Ausschnitten. */
+    public static final String SEARCHED = "Abgesuchte Ausschnitte";
     static final String NOT_CONNECTED = "Die beim Senden gewählte BetaView-Sitzung ist nicht mehr gewählt oder nicht "
             + "mehr angemeldet. Der Benutzer soll sie wählen bzw. neu anmelden und die Frage neu stellen.";
 
     private final BetaViewSession session;
     private final Supplier<BetaViewSession> active;
-    private final BooleanSupplier allowed;
     private final BetaViewResearch research;
     private final String favorite;
     private final String locale;
@@ -54,36 +54,55 @@ public final class BetaViewChatTools implements ChatToolset {
     /**
      * @param session  die beim Senden gewählte, angemeldete Sitzung
      * @param active   welche Sitzung gerade gewählt ist
-     * @param allowed  ob das Häkchen für diese Verbindung gesetzt ist, bei jedem Aufruf gelesen
      * @param favorite Favorit (Auswahlmaske) der Suche, wenn das Modell keinen nennt
      * @param locale   Sprache der Suche
      * @param defaults die Vorgaben der Suchmaske in Worten, für den Überblick
      */
-    public BetaViewChatTools(BetaViewSession session, Supplier<BetaViewSession> active, BooleanSupplier allowed,
-                             String favorite, String locale, String defaults) {
+    public BetaViewChatTools(BetaViewSession session, Supplier<BetaViewSession> active, String favorite,
+                             String locale, String defaults) {
         this.session = Objects.requireNonNull(session, "session");
         this.active = active == null ? () -> session : active;
-        this.allowed = allowed == null ? () -> false : allowed;
         this.research = new BetaViewResearch(session);
         this.favorite = favorite == null ? "" : favorite.strip();
         this.locale = locale == null || locale.isBlank() ? FilterPatterns.DEFAULT_LOCALE : locale.strip();
         this.defaults = defaults == null ? "" : defaults;
     }
 
-    /** Die Regeln für die Systemnachricht. */
+    /** Die Regeln für die Systemnachricht: das Vorgehen aus ADR 0054. */
     public static List<String> rules() {
         return List.of(
-                "Rufe vor der ersten Suche " + OVERVIEW + " auf: Dort stehen die Filterfelder dieser Installation mit "
-                        + "Bedeutung, die gespeicherten Suchen und die Vorgaben.",
-                "Mit " + SEARCH + " suchst du Listen (Zeitraum, Form, Report, Jobname, Empfänger …; * ist Platzhalter). "
-                        + "Viele Treffer sind meist gleichartige Listen desselben Typs; die Ausgabe verdichtet sie je "
-                        + "Listentyp mit Anzahl, Zeitraum, Empfängern und einem Beispieltreffer. Lies je Listentyp das "
-                        + "Beispiel, nicht alle Exemplare. Mit " + GROUP + " verdichtest du nach anderen Spalten.",
-                "Mit " + READ + " liest du eine Seite einer Liste über ihre Trefferkennung (etwa S1-3); die erste Seite "
-                        + "bringt die Eigenschaften (Empfänger, Herkunft) mit. Mit " + FIND + " suchst du einen "
-                        + "Begriff im Dokument.",
-                "Nenne in der Antwort, auf welche Trefferkennungen, Listen und Seiten du dich stützt, und sag ehrlich, "
-                        + "wenn eine Trefferliste unvollständig sein kann.");
+                "BetaView archiviert die Listen des Mainframes. Ein Listentyp ist Form + Extension + Report; die "
+                        + "vielen gleichartigen Treffer sind Generationen desselben Typs. Eine Abfrage „welche Typen "
+                        + "gibt es“ hast du nicht: " + SEARCH + " verdichtet einen Ausschnitt darum nach dem Typ, mit "
+                        + "Anzahl der Generationen, Zeitspanne, Jobnamen und der neuesten Generation als Beispiel. Die "
+                        + "Typen findest du durch viele kleine Suchen.",
+                "Listentypen finden (Stufe 1), in dieser Reihenfolge: (1) " + OVERVIEW + " aufrufen. Gibt es schon "
+                        + "das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), es lesen und dort "
+                        + "fortsetzen; abgesuchte Ausschnitte nicht wiederholen. (2) Mit einem kleinen Ausschnitt "
+                        + "beginnen: ein Tag (zeitraum datum) oder wenige Stunden (zeitraum letzte, einheit stunden). "
+                        + "(3) Nennt der Text der Ergebnisseite mehr Treffer, als gelesen wurden, ist der Ausschnitt "
+                        + "nicht ganz gelesen: kleiner schneiden, zuerst über den Zeitraum, dann über Anfangsstücke der "
+                        + "Extension mit * (die Spaltenwerte zeigen, welche es gibt), bis jeder Teil ganz gelesen ist. "
+                        + "Blättern gibt es nicht. (4) Jede Gruppe der Ausgabe ist ein Typ (Form, Extension, Report). "
+                        + "(5) Jeden Typ, der noch nicht in der Typenliste steht, eintragen und sein Beispiel (die "
+                        + "neueste Generation) mit " + READ + " lesen. Einen bekannten Typ nicht erneut lesen. (6) Den Ausschnitt unter „" + SEARCHED + "“ vermerken "
+                        + "(Filter, gelesen von insgesamt) und den nächsten nehmen, bis der gefragte Zeitraum abgedeckt "
+                        + "ist. (7) Am Ende sagen, welche Ausschnitte abgesucht sind und welche nicht; „alle Typen“ nur "
+                        + "für das behaupten, was abgesucht ist.",
+                "Die Typenliste ist das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.CREATE + ", danach "
+                        + "abschnittsweise ändern). Je Typ ein Abschnitt, Überschrift form.extension.report und ein "
+                        + "Name: die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); nach dem "
+                        + "Lesen, was die Liste ist, welcher Job sie erzeugt, an wen sie geht und wann sie entsteht. "
+                        + "Dazu ein Abschnitt „" + SEARCHED + "“. Hast du keine Dokumentwerkzeuge, ist die "
+                        + "Schreibumgebung aus: Gib die Typenliste dann in der Antwort und sag dem Benutzer in einem "
+                        + "Satz, dass sie mit dem Schalter „Schreiben“ als Dokument bleibt.",
+                "Einen Typ untersuchen (Stufe 2): mit seinen Filterwerten aus der Typenliste gezielt suchen, mit "
+                        + "zeilen=true einzelne Exemplare nehmen, lesen und vergleichen. Fragen nach Tagesablauf und "
+                        + "Fachbereichen beantwortest du aus der Typenliste (Job, Zeitpunkt, Empfänger je Typ), ohne "
+                        + "erneut zu suchen.",
+                "Mit " + READ + " liest du eine Seite einer Liste über ihre Trefferkennung (etwa S1-3); Seite 1 bringt "
+                        + "die Eigenschaften (Empfänger, Herkunft) mit. Mit " + FIND + " suchst du einen Begriff im "
+                        + "Dokument. Nenne in der Antwort die Trefferkennungen und Listen, auf die du dich stützt.");
     }
 
     @Override
@@ -94,12 +113,14 @@ public final class BetaViewChatTools implements ChatToolset {
                 + "\"jobname\":{\"type\":\"string\",\"description\":\"JOBNAME; * als Platzhalter\"},"
                 + "\"ordner\":{\"type\":\"string\",\"description\":\"FOLDER\"},"
                 + "\"reiter\":{\"type\":\"string\",\"description\":\"TAB (Fach)\"},"
-                + "\"titel\":{\"type\":\"string\",\"description\":\"Teil des Titels\"},"
+                + "\"titel\":{\"type\":\"string\",\"description\":\"Teil des Titels; * als Platzhalter\"},"
                 + "\"empfaenger\":{\"type\":\"string\",\"description\":\"RECI (Empfänger); * als Platzhalter\"},"
                 + "\"favorit\":{\"type\":\"string\",\"description\":\"Favorit (Auswahlmaske); ohne Angabe die Vorgabe\"},"
-                + "\"zeitraum\":{\"type\":\"string\",\"enum\":[\"heute\",\"gestern\",\"letzte_7_tage\",\"tage\","
-                + "\"datum\"],\"description\":\"tage = die letzten <tage> Tage, datum = von bis\"},"
-                + "\"tage\":{\"type\":\"integer\"},"
+                + "\"zeitraum\":{\"type\":\"string\",\"enum\":[\"heute\",\"gestern\",\"letzte_7_tage\",\"letzte\","
+                + "\"datum\"],\"description\":\"letzte = die letzten <anzahl> <einheit>, datum = von bis\"},"
+                + "\"anzahl\":{\"type\":\"integer\",\"description\":\"bei zeitraum letzte\"},"
+                + "\"einheit\":{\"type\":\"string\",\"enum\":[\"tage\",\"stunden\",\"minuten\"],"
+                + "\"description\":\"bei zeitraum letzte, Vorgabe tage\"},"
                 + "\"von\":{\"type\":\"string\",\"description\":\"TT.MM.JJJJ\"},"
                 + "\"bis\":{\"type\":\"string\",\"description\":\"TT.MM.JJJJ\"},"
                 + "\"status\":{\"type\":\"object\",\"description\":\"Statusfelder wie im Überblick; leer = alle\","
@@ -111,26 +132,22 @@ public final class BetaViewChatTools implements ChatToolset {
                 new AiChat.Tool(OVERVIEW, "Überblick über BetaView: Verbindung, gespeicherte Suchen, alle Filterfelder "
                         + "mit Bedeutung und erlaubten Werten, Zeiträume, Vorgaben und bekannte Grenzen. Vor der ersten "
                         + "Suche aufrufen.", "{\"type\":\"object\",\"properties\":{}}"),
-                new AiChat.Tool(SEARCH, "Sucht Listen im BetaView-Archiv nach Filter oder führt eine gespeicherte Suche "
-                        + "aus. Viele Treffer sind meist gleichartige Listen: Die Ausgabe verdichtet sie je Listentyp (Anzahl, "
-                        + "Zeitraum, Empfänger, ein Beispieltreffer wie S1-3) und nennt den angewandten Filter und wie "
-                        + "viele Treffer gelesen wurden. Mit zeilen=true kommen die einzelnen Zeilen; "
-                        + DeckChatTools.PIECE,
+                new AiChat.Tool(SEARCH, "Sieht einen Ausschnitt des BetaView-Archivs an (Filter oder gespeicherte "
+                        + "Suche), verdichtet statt Zeile für Zeile: angewandter Filter und gelesene Zeilen, je Spalte "
+                        + "die Werte mit Häufigkeit, die Gruppen gleichartiger Treffer (Anzahl, frühester und spätester "
+                        + "Zeitstempel, ein Beispieltreffer wie S1-3) und der Text der Ergebnisseite außerhalb der "
+                        + "Tabelle (Trefferzahl, Blättern). verdichten_nach wählt die Spalten der Gruppen; ohne Angabe "
+                        + "alle, deren Wert sich nicht in jeder Zeile unterscheidet. zeilen=true liefert die einzelnen "
+                        + "Treffer; " + DeckChatTools.PIECE,
                         "{\"type\":\"object\",\"properties\":{" + filterFields
                                 + "\"gespeicherte_suche\":{\"type\":\"string\",\"description\":\"Name einer gespeicherten "
                                 + "Suche statt Filter\"},"
-                                + "\"zeilen\":{\"type\":\"boolean\",\"description\":\"einzelne Trefferzeilen statt "
+                                + "\"verdichten_nach\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
+                                + "\"description\":\"Spalten der Gruppen, etwa [\\\"Jobname\\\"]\"},"
+                                + "\"zeilen\":{\"type\":\"boolean\",\"description\":\"einzelne Treffer statt "
                                 + "verdichtet, Vorgabe false\"},"
                                 + "\"ab\":{\"type\":\"integer\",\"description\":\"ab dieser Gruppe bzw. Zeile, "
                                 + "Vorgabe 1\"}}}"),
-                new AiChat.Tool(GROUP, "Verdichtet eine Trefferliste neu nach anderen Spalten (etwa nur Empfänger "
-                        + "oder Jobname); ohne Spalten nach denen, die den Listentyp tragen: je Gruppe Anzahl, frühester und spätester Zeitstempel, "
-                        + "Empfänger und ein Beispieltreffer zum Lesen; " + DeckChatTools.PIECE,
-                        "{\"type\":\"object\",\"properties\":{"
-                                + "\"suche\":{\"type\":\"string\",\"description\":\"Kennung der Suche, etwa S1\"},"
-                                + "\"spalten\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},"
-                                + "\"ab\":{\"type\":\"integer\",\"description\":\"ab dieser Gruppe, Vorgabe 1\"}},"
-                                + "\"required\":[\"suche\"]}"),
                 new AiChat.Tool(READ, "Liest eine Seite einer Liste über ihre Trefferkennung: Titel, Seitenzahl, Text "
                         + "der Seite, auf Seite 1 dazu die Eigenschaften (Empfänger, Herkunft). Eine Seite kommt ganz "
                         + "oder gar nicht.",
@@ -156,7 +173,6 @@ public final class BetaViewChatTools implements ChatToolset {
                 yield saved.isEmpty() ? "BetaView: sucht Listen" + brief(arguments)
                         : "BetaView: führt die gespeicherte Suche „" + saved + "“ aus";
             }
-            case GROUP -> "BetaView: gruppiert die Treffer von " + text(arguments, "suche");
             case READ -> "BetaView: liest " + titled(text(arguments, "treffer")) + ", Seite "
                     + Math.max(1, arguments.path("seite").asInt(1));
             case FIND -> "BetaView: sucht „" + text(arguments, "begriff") + "“ in " + titled(text(arguments, "treffer"));
@@ -166,9 +182,6 @@ public final class BetaViewChatTools implements ChatToolset {
 
     @Override
     public String run(AiChat.ToolCall call) {
-        if (!allowed.getAsBoolean()) {
-            return NOT_ALLOWED;
-        }
         if (active.get() != session || session.state() != ConnectionState.CONNECTED) {
             return NOT_CONNECTED;
         }
@@ -177,7 +190,6 @@ public final class BetaViewChatTools implements ChatToolset {
             return switch (call.name()) {
                 case OVERVIEW -> overview();
                 case SEARCH -> search(arguments);
-                case GROUP -> group(arguments);
                 case READ -> read(arguments);
                 case FIND -> find(arguments);
                 default -> "Unbekanntes Werkzeug.";
@@ -200,9 +212,12 @@ public final class BetaViewChatTools implements ChatToolset {
     // ---- Werkzeuge ----
 
     private String overview() throws IOException {
-        ToolProgress.report("BetaView: liest die gespeicherten Suchen …");
-        BetaViewResearch.Overview overview = research.overview();
+        ToolProgress.report("BetaView: liest gespeicherte Suchen und Auswahlmaske …");
+        BetaViewResearch.Overview overview = research.overview(favorite);
         StringBuilder b = new StringBuilder("BetaView-Verbindung: ").append(overview.connection()).append('\n');
+        b.append("\nEin Listentyp ist Form + Extension + Report (eine Liste heißt form.extension.report, ohne Report "
+                + "bleibt er leer). Die vielen gleichartigen Treffer sind Generationen desselben Typs (Datum, "
+                + "Uhrzeit); die Trefferliste steht neueste zuerst.\n");
         b.append("\nGespeicherte Suchen (").append(overview.savedSearches().size()).append("):\n");
         if (overview.savedSearches().isEmpty()) {
             b.append("(keine)\n");
@@ -212,36 +227,89 @@ public final class BetaViewChatTools implements ChatToolset {
         }
         b.append("\nVorgaben der Suchmaske: ").append(defaults.isEmpty() ? "Favorit " + favorite : defaults)
                 .append('\n');
-        b.append("\nFilterfelder (leer oder * = keine Einschränkung, * auch als Platzhalter in Teilen):\n");
-        options(b, "form (FORM)", FilterPatterns.FORMS);
-        options(b, "extension (EXTENSION)", FilterPatterns.EXTENSION_CONSTANTS);
-        options(b, "report (REPORT), Präfixe", FilterPatterns.REPORT_PREFIXES);
-        options(b, "report BA-Listen", FilterPatterns.BA_LISTS);
-        options(b, "report K-Listen", FilterPatterns.K_LISTS);
-        options(b, "report K-Typen", FilterPatterns.K_TYPES);
-        options(b, "jobname (JOBNAME)", FilterPatterns.JOB_NAMES);
-        b.append("- ordner (FOLDER), reiter (TAB, Fach), empfaenger (RECI): * oder freier Wert\n");
-        b.append("- titel: Teil des Titels\n");
-        b.append("- status: online, notiz, gelesen, archiv, loeschen, reload je JA oder NEIN; verarbeitung LIST oder "
-                + "REPORT; listenstatus H, C, N oder T; leer = alle\n");
-        b.append("\nZeiträume: heute, gestern, letzte_7_tage, tage (die letzten <tage> Tage), datum (von bis, "
-                + "TT.MM.JJJJ).\n");
-        b.append("\nBekannte Grenzen: Ob eine Ergebnisseite alle Treffer zeigt, ist nicht belegt; Blättern gibt es "
-                + "nicht. Jede Trefferausgabe sagt, wie viele Zeilen gelesen wurden und ob die Seite auf weitere Treffer "
-                + "deutet. Bei vielen Treffern hilft ein engerer Zeitraum. Ob andere Favoriten andere Felder haben, "
-                + "ist ebenfalls nicht belegt.\n");
+        b.append("\nAuswahlmaske des Favoriten ").append(favorite).append(", wie der Server sie zeigt:\n");
+        if (overview.mask() == null) {
+            b.append("(nicht lesbar: ").append(overview.maskError()).append(")\n");
+        } else if (overview.mask().fields().isEmpty()) {
+            b.append("(keine sichtbaren Felder erkannt)\n");
+        } else {
+            for (SelectionMask.Field field : overview.mask().fields()) {
+                b.append("- ").append(field.name());
+                if (!field.label().isEmpty()) {
+                    b.append(" „").append(field.label()).append('“');
+                }
+                b.append(" (").append(field.type());
+                if (!field.value().isEmpty()) {
+                    b.append(", Vorgabe ").append(field.value());
+                }
+                b.append(')');
+                if (!field.options().isEmpty()) {
+                    List<String> options = new ArrayList<>();
+                    for (SelectionMask.Option option : field.options()) {
+                        options.add(option.value().equals(option.label()) || option.label().isEmpty() ? option.value()
+                                : option.value() + " = " + option.label());
+                    }
+                    b.append(": ").append(String.join("; ", options));
+                }
+                b.append('\n');
+            }
+        }
+        b.append("\nSo heißen die Felder bei ").append(SEARCH).append(": form (FORM), extension (EXTENSION), report "
+                + "(REPORT), jobname (JOBNAME), ordner (FOLDER), reiter (TAB, Fach), titel (TITLE), empfaenger "
+                + "(RECI), status: online, notiz, gelesen, archiv, loeschen, reload je JA oder NEIN; verarbeitung LIST "
+                + "oder REPORT; listenstatus H, C, N oder T; leer = alle.\n");
+        b.append("\nMasken: * steht für beliebig viele Zeichen, % für genau eines, an jeder Stelle eines Werts (etwa "
+                + "*A, BK18*, %4711*). Leer oder * heißt keine Einschränkung.\n");
+        b.append("\nZeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, letzte (die "
+                + "letzten <anzahl> Tage, Stunden oder Minuten), datum (von bis, TT.MM.JJJJ, ganze Tage).\n");
+        b.append("\nBekannte Muster dieser Installation (aus der erprobten Suchmaske; weitere Werte kommen vor):\n");
+        patterns(b);
+        b.append("\nZum Zerschneiden: zuerst über den Zeitraum, dann über Anfangsstücke der Extension (etwa BK*, "
+                + "BK18*), auch über Form, Report oder Jobname. Jede Suche sagt, wie viele Zeilen gelesen wurden, und "
+                + "gibt den Text der Ergebnisseite außerhalb der Tabelle weiter, wie er ist; Blättern gibt es "
+                + "nicht.\n");
         return page("Überblick", b.toString(), 0);
+    }
+
+    /** Der ganze Inhalt von {@link FilterPatterns} als Wissen: Werte mit Bedeutung und wie sie aufgebaut sind. */
+    static void patterns(StringBuilder b) {
+        options(b, "Form", FilterPatterns.FORMS);
+        b.append("- Extension, Arten und Aufbau: ");
+        List<String> modes = new ArrayList<>();
+        for (FilterPatterns.ExtensionMode mode : FilterPatterns.ExtensionMode.values()) {
+            if (mode != FilterPatterns.ExtensionMode.CUSTOM) {
+                modes.add(mode.toString());
+            }
+        }
+        b.append(String.join("; ", modes)).append('\n');
+        options(b, "Extension, feste Werte", FilterPatterns.EXTENSION_CONSTANTS);
+        b.append("- Report, Arten und Aufbau: ");
+        List<String> reports = new ArrayList<>();
+        for (FilterPatterns.ReportMode mode : FilterPatterns.ReportMode.values()) {
+            if (mode != FilterPatterns.ReportMode.ANY && mode != FilterPatterns.ReportMode.CUSTOM) {
+                reports.add(mode.toString().replaceFirst("^Report: ", ""));
+            }
+        }
+        b.append(String.join("; ", reports)).append(". Aufbau: BA-Liste + Typ (etwa BA001A), K9999BA + K-Liste + "
+                + "K-Typ (etwa K9999BA001A), Bewirtschafternummer als %<Nummer>*\n");
+        options(b, "Report, Kategorien", FilterPatterns.REPORT_PREFIXES);
+        for (FilterPatterns.Option list : FilterPatterns.BA_LISTS) {
+            options(b, "Report " + list.label() + ", Typen", FilterPatterns.baTypes(list.value()));
+        }
+        options(b, "Report K9999, K-Listen", FilterPatterns.K_LISTS);
+        options(b, "Report K9999, K-Typen", FilterPatterns.K_TYPES);
+        options(b, "Jobname", FilterPatterns.JOB_NAMES);
     }
 
     private static void options(StringBuilder b, String field, List<FilterPatterns.Option> options) {
         b.append("- ").append(field).append(": ");
         List<String> labels = new ArrayList<>();
         for (FilterPatterns.Option option : options) {
-            if (!FilterPatterns.CUSTOM.equals(option.value())) {
+            if (!FilterPatterns.CUSTOM.equals(option.value()) && !"*".equals(option.value())) {
                 labels.add(option.label());
             }
         }
-        b.append(String.join("; ", labels)).append("; sonst freier Wert\n");
+        b.append(String.join("; ", labels)).append('\n');
     }
 
     private String search(JsonNode arguments) throws IOException {
@@ -262,13 +330,16 @@ public final class BetaViewChatTools implements ChatToolset {
         if (arguments.path("zeilen").asBoolean(false) || found.table().rows().isEmpty()) {
             return hits(found, applied, from);
         }
-        // Viele Treffer sind in der Regel gleichartige Listen desselben Typs (Angelo, 04.12.2026): verdichtet je
-        // Listentyp statt Zeile für Zeile. Einzelne Zeilen nur auf Wunsch (zeilen=true).
-        try {
-            return grouped(research.group(found.id(), List.of()), applied, from);
-        } catch (IOException noTypeColumn) {
-            return hits(found, applied, from);
-        }
+        // Viele Treffer sind in der Regel gleichartige Listen desselben Typs (Angelo, 04.12.2026): verdichtet statt
+        // Zeile für Zeile, einzelne Treffer nur auf Wunsch (zeilen=true).
+        List<String> by = new ArrayList<>();
+        arguments.path("verdichten_nach").forEach(node -> {
+            String column = node.asString("").strip();
+            if (!column.isEmpty()) {
+                by.add(column);
+            }
+        });
+        return condensed(research.condense(found.id(), by), applied, from);
     }
 
     /** Die Trefferliste ab Zeile {@code from}, ganze Zeilen, so viele, wie Platz ist. */
@@ -278,7 +349,7 @@ public final class BetaViewChatTools implements ChatToolset {
                 .append('\n');
         head.append("Gelesen: ").append(table.rows().size()).append(table.rows().size() == 1 ? " Zeile" : " Zeilen")
                 .append(" der Ergebnisseite.\n");
-        head.append(completeness(table)).append('\n');
+        head.append(pageText(table.hints())).append('\n');
         if (table.rows().isEmpty()) {
             return head.append("Keine Treffer.").toString();
         }
@@ -292,61 +363,81 @@ public final class BetaViewChatTools implements ChatToolset {
         return rows(head.toString(), lines, from, "Zeile");
     }
 
-    /** Was die Ergebnisseite über weitere Treffer sagt (ADR 0054, Entscheidung 7). */
-    static String completeness(ResultTable table) {
-        if (table.hints().isEmpty()) {
-            return "Die Ergebnisseite zeigt keinen Hinweis auf weitere Treffer; ob der Server eine Obergrenze hat, ist "
-                    + "nicht bekannt.";
-        }
-        return "Die Ergebnisseite deutet auf weitere Treffer: „" + String.join("“, „", table.hints())
-                + "“. Die Liste kann unvollständig sein; ein engerer Zeitraum oder Filter hilft. Blättern gibt es nicht.";
+    /** Der Text der Ergebnisseite außerhalb der Tabelle, wie er ist (ADR 0054). */
+    static String pageText(List<String> hints) {
+        return "Text der Ergebnisseite außerhalb der Tabelle: " + (hints.isEmpty() ? "(keiner)"
+                : "„" + String.join("“, „", hints) + "“");
     }
 
-    private String group(JsonNode arguments) throws IOException {
-        List<String> columns = new ArrayList<>();
-        arguments.path("spalten").forEach(node -> {
-            String column = node.asString("").strip();
-            if (!column.isEmpty()) {
-                columns.add(column);
+    /** Ein Ausschnitt verdichtet: Spalten mit ihren Werten, dann die Gruppen ab {@code from}, ganze Zeilen. */
+    static String condensed(BetaViewResearch.Condensed condensed, String applied, int from) {
+        StringBuilder head = new StringBuilder("Suche ").append(condensed.searchId()).append(" · Filter: ")
+                .append(applied).append('\n');
+        head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
+                .append(" der Ergebnisseite.\n");
+        head.append(pageText(condensed.pageText())).append('\n');
+        head.append("\nSpalten (verschiedene Werte; Werte mit Häufigkeit):\n");
+        for (BetaViewResearch.Column column : condensed.columns()) {
+            head.append("- ").append(column.name()).append(": ").append(column.distinct()).append(" verschiedene");
+            if (column.uniquePerRow(condensed.rows())) {
+                head.append(", in jeder Zeile anders");
+                if (column.name().equals(condensed.timeColumn())) {
+                    head.append(" (").append(span(condensed)).append(')');
+                }
+            } else {
+                List<String> values = new ArrayList<>();
+                for (BetaViewResearch.Value value : column.values()) {
+                    values.add((value.text().isEmpty() ? "(leer)" : value.text()) + " ×" + value.count());
+                }
+                head.append(": ").append(String.join(", ", values));
             }
-        });
-        return grouped(research.group(text(arguments, "suche"), columns), null,
-                Math.max(1, arguments.path("ab").asInt(1)));
-    }
-
-    /** Die Gruppen einer Suche, ganze Gruppen ab {@code from}; {@code applied} ist der Filter, wenn frisch gesucht. */
-    private String grouped(BetaViewResearch.Grouping grouping, String applied, int from) {
-        BetaViewResearch.Search search = research.search(grouping.searchId()).orElseThrow();
-        StringBuilder head = new StringBuilder("Suche ").append(grouping.searchId());
-        if (applied != null) {
-            head.append(" · Filter: ").append(applied);
+            head.append('\n');
         }
-        head.append("\n").append(grouping.rows()).append(grouping.rows() == 1 ? " Treffer" : " Treffer")
-                .append(" gelesen, verdichtet nach ").append(String.join(", ", grouping.columns())).append(" zu ")
-                .append(grouping.groups().size()).append(grouping.groups().size() == 1 ? " Gruppe" : " Gruppen")
-                .append(". Je Gruppe ein Beispieltreffer zum Lesen mit ").append(READ).append("; einzelne Zeilen mit ")
-                .append(SEARCH).append(" und zeilen=true.\n");
-        if (!search.table().hints().isEmpty()) {
-            head.append(completeness(search.table())).append('\n');
-        }
-        head.append("Zeitstempel aus Spalte: ").append(grouping.timeColumn().isEmpty() ? "(keine erkannt)"
-                : grouping.timeColumn()).append(" · Empfänger aus Spalte: ")
-                .append(grouping.recipientColumn().isEmpty() ? "(keine erkannt)" : grouping.recipientColumn())
-                .append('\n');
+        head.append("\nGruppen über ").append(condensed.by().isEmpty() ? "(keine Spalte)"
+                : String.join(", ", condensed.by())).append(switch (condensed.basis()) {
+                    case TYPE -> " (der Listentyp: jede Gruppe ist ein Typ mit seinen Generationen)";
+                    case NOT_UNIQUE -> " (die Trefferliste hat nicht Form, Extension und Report; verdichtet über die "
+                            + "Spalten, deren Wert sich nicht in jeder Zeile unterscheidet)";
+                    case CHOSEN -> "";
+                }).append(": ").append(condensed.groups().size()).append(condensed.groups().size() == 1 ? " Gruppe"
+                        : " Gruppen").append(". Beispiel ist je Gruppe die neueste Generation, zum Lesen mit ")
+                .append(READ).append(".\n");
         List<String> lines = new ArrayList<>();
-        for (BetaViewResearch.Group group : grouping.groups()) {
+        for (BetaViewResearch.Group group : condensed.groups()) {
             StringBuilder line = new StringBuilder(String.join(" | ", group.key())).append(" · ").append(group.count())
-                    .append(group.count() == 1 ? " Liste" : " Listen");
+                    .append(" Treffer");
             if (!group.earliest().isEmpty()) {
-                line.append(" · ").append(group.earliest()).append(" bis ").append(group.latest());
+                line.append(" · ").append(group.earliest().equals(group.latest()) ? group.earliest()
+                        : group.earliest() + " bis " + group.latest());
             }
-            if (!group.recipients().isEmpty()) {
-                line.append(" · Empfänger: ").append(String.join(", ", group.recipients()));
+            if (!group.jobNames().isEmpty()) {
+                line.append(" · Jobname ").append(String.join(", ", group.jobNames()));
             }
             line.append(" · Beispiel: ").append(group.exampleHit().isEmpty() ? "(keins lesbar)" : group.exampleHit());
             lines.add(line.toString());
         }
         return rows(head.toString(), lines, from, "Gruppe");
+    }
+
+    /** Frühester bis spätester Zeitstempel über alle Gruppen. */
+    private static String span(BetaViewResearch.Condensed condensed) {
+        String earliest = "";
+        String latest = "";
+        java.time.LocalDateTime first = null;
+        java.time.LocalDateTime last = null;
+        for (BetaViewResearch.Group group : condensed.groups()) {
+            java.time.LocalDateTime from = BetaViewResearch.time(group.earliest());
+            java.time.LocalDateTime to = BetaViewResearch.time(group.latest());
+            if (from != null && (first == null || from.isBefore(first))) {
+                first = from;
+                earliest = group.earliest();
+            }
+            if (to != null && (last == null || to.isAfter(last))) {
+                last = to;
+                latest = group.latest();
+            }
+        }
+        return earliest.isEmpty() ? "ohne lesbare Zeitstempel" : "von " + earliest + " bis " + latest;
     }
 
     private String read(JsonNode arguments) throws IOException {
@@ -449,11 +540,19 @@ public final class BetaViewChatTools implements ChatToolset {
         return switch (kind) {
             case "heute" -> new SearchFilter.Period(SearchFilter.Period.Mode.TODAY, 0, null, "", "");
             case "gestern" -> new SearchFilter.Period(SearchFilter.Period.Mode.YESTERDAY, 0, null, "", "");
-            case "tage" -> new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL, a.path("tage").asInt(0),
-                    SearchFilter.Period.Unit.DAYS, "", "");
+            case "letzte", "tage" -> new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL,
+                    a.path("anzahl").asInt(a.path("tage").asInt(0)), unit(text(a, "einheit")), "", "");
             case "datum" -> new SearchFilter.Period(SearchFilter.Period.Mode.DATE_RANGE, 0, null,
                     from.isEmpty() ? to : from, to.isEmpty() ? from : to);
             default -> SearchFilter.Period.lastSevenDays();
+        };
+    }
+
+    private static SearchFilter.Period.Unit unit(String name) {
+        return switch (name.toLowerCase(Locale.ROOT)) {
+            case "stunden", "stunde" -> SearchFilter.Period.Unit.HOURS;
+            case "minuten", "minute" -> SearchFilter.Period.Unit.MINUTES;
+            default -> SearchFilter.Period.Unit.DAYS;
         };
     }
 
@@ -497,8 +596,9 @@ public final class BetaViewChatTools implements ChatToolset {
     /** Kurz die eingeschränkten Felder der Suche für die Werkzeuganzeige. */
     private static String brief(JsonNode a) {
         List<String> parts = new ArrayList<>();
-        for (String key : new String[] {"report", "jobname", "form", "empfaenger", "titel", "von", "zeitraum"}) {
-            String value = text(a, key);
+        for (String key : new String[] {"report", "jobname", "form", "empfaenger", "titel", "von", "zeitraum",
+                "anzahl", "einheit"}) {
+            String value = a.path(key).isNumber() ? a.path(key).asString("") : text(a, key);
             if (!value.isEmpty() && !"*".equals(value)) {
                 parts.add(value);
             }

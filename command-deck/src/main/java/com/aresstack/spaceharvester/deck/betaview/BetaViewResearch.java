@@ -6,7 +6,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,8 +19,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Die lesenden Anwendungsfälle von BetaView für den Chat (ADR 0054): suchen, gruppieren, eine Liste zum Lesen öffnen,
- * Seiten lesen, Eigenschaften und Textsuche im Dokument. Lesezeichen, Suche speichern, alle Reiter schließen,
+ * Die lesenden Anwendungsfälle von BetaView für den Chat (ADR 0054): suchen, eine Trefferliste verdichten, eine Liste
+ * zum Lesen öffnen, Seiten lesen, Eigenschaften und Textsuche im Dokument. Lesezeichen, Suche speichern, alle Reiter schließen,
  * Herunterladen und Drucken kommen hier nicht vor. Kennt kein Swing, steuert die Oberfläche nicht und liest nicht die
  * sichtbare Trefferliste des Benutzers; Mensch und Chat benutzen dieselbe {@link BetaViewSession}.
  *
@@ -39,13 +38,6 @@ public final class BetaViewResearch {
 
     private static final System.Logger LOG = System.getLogger(BetaViewResearch.class.getName());
 
-    /** Spalten, die in einer Trefferliste den Listentyp tragen, in dieser Reihenfolge (Kopfzeilen, ohne Groß/klein). */
-    static final List<String> TYPE_COLUMNS = List.of("Report", "Titel", "Title", "Jobname", "Job", "Form",
-            "Extension");
-    /** Spalten mit dem Zeitstempel eines Treffers. */
-    static final List<String> TIME_COLUMNS = List.of("Erstellt", "Datum", "Zeit", "Zeitstempel", "Created", "Date");
-    /** Spalten mit dem Empfänger eines Treffers. */
-    static final List<String> RECIPIENT_COLUMNS = List.of("Empfänger", "Empfaenger", "Recipient", "RECI");
     /** Zeitstempel, wie BetaView sie zeigt. */
     private static final List<DateTimeFormatter> TIME_FORMATS = List.of(
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss"), DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"));
@@ -76,28 +68,69 @@ public final class BetaViewResearch {
         }
     }
 
-    /** Was der Chat zuerst wissen muss: Verbindung und gespeicherte Suchen des Servers. */
-    public record Overview(String connection, List<SavedSearch> savedSearches) {
+    /**
+     * Was der Chat zuerst wissen muss: Verbindung, gespeicherte Suchen und die Auswahlmaske des Favoriten, wie der
+     * Server sie zeigt; {@code maskError} statt der Maske, wenn sie sich nicht lesen ließ.
+     */
+    public record Overview(String connection, List<SavedSearch> savedSearches, SelectionMask mask, String maskError) {
         public Overview {
             savedSearches = List.copyOf(savedSearches);
+            maskError = maskError == null ? "" : maskError;
         }
     }
 
-    /** Eine Gruppe gleichartiger Treffer (Listentyp). */
-    public record Group(List<String> key, int count, String earliest, String latest, List<String> recipients,
+    /** Die Spalten, die einen Listentyp ausmachen: Form, Extension und Report (Herstellerunterlagen, ADR 0054). */
+    public static final List<String> TYPE_COLUMNS = List.of("Form", "Extension", "Report");
+    /** Die Spalte mit dem Jobnamen; je Gruppe werden seine Werte genannt. */
+    public static final String JOB_COLUMN = "Jobname";
+
+    /** Eine Spalte der Trefferliste: wie viele verschiedene Werte, und die Werte mit ihrer Häufigkeit (häufigste zuerst). */
+    public record Column(String name, int distinct, List<Value> values) {
+        public Column {
+            values = List.copyOf(values);
+        }
+
+        /** Ob sich der Wert in jeder Zeile unterscheidet (bei mehr als einer Zeile). */
+        public boolean uniquePerRow(int rows) {
+            return rows > 1 && distinct == rows;
+        }
+    }
+
+    /** Ein Wert einer Spalte und wie oft er vorkommt. */
+    public record Value(String text, int count) {
+    }
+
+    /**
+     * Eine Gruppe gleichartiger Treffer: Werte der verdichteten Spalten, Anzahl, Zeitspanne, die vorkommenden Jobnamen
+     * und als Beispiel die neueste Generation.
+     */
+    public record Group(List<String> key, int count, String earliest, String latest, List<String> jobNames,
                         String exampleHit) {
         public Group {
             key = List.copyOf(key);
-            recipients = List.copyOf(recipients);
+            jobNames = List.copyOf(jobNames);
         }
     }
 
-    /** Das Ergebnis des Gruppierens: nach welchen Spalten, mit welchen Zeit- und Empfängerspalten, und die Gruppen. */
-    public record Grouping(String searchId, List<String> columns, String timeColumn, String recipientColumn,
-                           int rows, List<Group> groups) {
-        public Grouping {
+    /**
+     * Eine verdichtete Trefferliste (ADR 0054, {@code betaview_suchen}): je Spalte die Werte mit Häufigkeit, die
+     * Gruppen über die verdichteten Spalten und der Text der Ergebnisseite außerhalb der Tabelle.
+     *
+     * @param by         die verdichteten Spalten
+     * @param basis      warum diese: {@link Basis#CHOSEN} vom Aufrufer, {@link Basis#TYPE} Form, Extension, Report,
+     *                   {@link Basis#NOT_UNIQUE} alle Spalten, deren Wert sich nicht in jeder Zeile unterscheidet
+     * @param timeColumn die Spalte(n) der Zeitstempel, etwa {@code Datum + Uhrzeit}, leer ohne
+     */
+    /** Wonach verdichtet wurde. */
+    public enum Basis { CHOSEN, TYPE, NOT_UNIQUE }
+
+    public record Condensed(String searchId, int rows, List<Column> columns, List<String> by, Basis basis,
+                            String timeColumn, List<Group> groups, List<String> pageText) {
+        public Condensed {
             columns = List.copyOf(columns);
+            by = List.copyOf(by);
             groups = List.copyOf(groups);
+            pageText = List.copyOf(pageText);
         }
     }
 
@@ -115,10 +148,18 @@ public final class BetaViewResearch {
 
     // ---- Anwendungsfälle ----
 
-    /** Verbindung und gespeicherte Suchen. */
-    public Overview overview() throws IOException {
+    /** Verbindung, gespeicherte Suchen und die Auswahlmaske des Favoriten {@code favoriteId}. */
+    public Overview overview(String favoriteId) throws IOException {
         List<SavedSearch> saved = await(session.tracked(BetaViewConnection::savedSearches)).value();
-        return new Overview(session.profile().label(), saved);
+        try {
+            SelectionMask mask = await(session.tracked(connection -> connection.selectionMask(favoriteId))).value();
+            return new Overview(session.profile().label(), saved, mask, "");
+        } catch (IOException e) {
+            if (cancelled) {
+                throw e;
+            }
+            return new Overview(session.profile().label(), saved, null, e.getMessage());
+        }
     }
 
     /** Sucht mit der Auswahl; die Trefferliste bekommt eine Kennung. */
@@ -142,52 +183,73 @@ public final class BetaViewResearch {
     }
 
     /**
-     * Gruppiert die ganze gelesene Trefferliste in Java, ohne dass Zeilen durch das Modell laufen: je Gruppe Anzahl,
-     * frühester und spätester Zeitstempel, unterschiedliche Empfänger und ein Beispieltreffer.
+     * Verdichtet die ganze gelesene Trefferliste in Java, ohne dass Zeilen durch das Modell laufen: je Spalte die Werte
+     * mit Häufigkeit, dazu die Gruppen über die Spalten {@code by} mit Anzahl, frühestem und spätestem Zeitstempel und
+     * einem Beispieltreffer.
      *
-     * @param columns Spalten der Gruppe; leer heißt die Spalten, die den Listentyp tragen ({@link #TYPE_COLUMNS})
+     * @param by Spalten der Gruppen; leer heißt Form, Extension und Report (der Typ), und hat die Liste diese
+     *           Spalten nicht, alle Spalten, deren Wert sich nicht in jeder Zeile unterscheidet
      */
-    public Grouping group(String searchId, List<String> columns) throws IOException {
+    public Condensed condense(String searchId, List<String> by) throws IOException {
         Search search = search(searchId).orElseThrow(() -> unknownSearch(searchId));
         ResultTable table = search.table();
-        List<Integer> keys = new ArrayList<>();
-        List<String> names = new ArrayList<>();
-        if (columns == null || columns.isEmpty()) {
-            for (String wanted : TYPE_COLUMNS) {
-                int index = column(table, wanted);
-                if (index >= 0 && !keys.contains(index)) {
-                    keys.add(index);
-                    names.add(table.columns().get(index));
-                }
+        List<ResultTable.Row> rows = table.rows();
+        List<Column> columns = new ArrayList<>();
+        for (int c = 0; c < table.columns().size(); c++) {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (ResultTable.Row row : rows) {
+                counts.merge(row.cell(c).strip(), 1, Integer::sum);
             }
-        } else {
-            for (String wanted : columns) {
+            List<Value> values = counts.entrySet().stream().map(entry -> new Value(entry.getKey(), entry.getValue()))
+                    .sorted(java.util.Comparator.comparingInt(Value::count).reversed()).toList();
+            columns.add(new Column(table.columns().get(c), counts.size(), values));
+        }
+        Basis basis = by != null && !by.isEmpty() ? Basis.CHOSEN : Basis.TYPE;
+        List<Integer> keys = new ArrayList<>();
+        if (basis == Basis.TYPE) {
+            for (String name : TYPE_COLUMNS) {
+                int index = column(table, name);
+                if (index < 0) {
+                    basis = Basis.NOT_UNIQUE;
+                    keys.clear();
+                    break;
+                }
+                keys.add(index);
+            }
+        }
+        if (basis == Basis.CHOSEN) {
+            for (String wanted : by) {
                 int index = column(table, wanted);
                 if (index < 0) {
                     throw new IOException("Die Trefferliste " + search.id() + " hat keine Spalte „" + wanted
                             + "“. Spalten: " + String.join(", ", table.columns()));
                 }
-                keys.add(index);
-                names.add(table.columns().get(index));
+                if (!keys.contains(index)) {
+                    keys.add(index);
+                }
+            }
+        } else if (basis == Basis.NOT_UNIQUE) {
+            for (int c = 0; c < columns.size(); c++) {
+                if (!columns.get(c).uniquePerRow(rows.size())) {
+                    keys.add(c);
+                }
             }
         }
-        if (keys.isEmpty()) {
-            throw new IOException("Keine Spalte der Trefferliste trägt erkennbar den Listentyp. Spalten: "
-                    + String.join(", ", table.columns()) + ". Gib die Spalten an.");
-        }
-        int time = first(table, TIME_COLUMNS);
-        int recipient = first(table, RECIPIENT_COLUMNS);
+        int[] time = timeColumns(table);
+        int job = column(table, JOB_COLUMN);
         Map<List<String>, GroupBuilder> groups = new LinkedHashMap<>();
-        List<ResultTable.Row> rows = table.rows();
         for (int i = 0; i < rows.size(); i++) {
             ResultTable.Row row = rows.get(i);
-            List<String> key = keys.stream().map(row::cell).toList();
-            groups.computeIfAbsent(key, ignored -> new GroupBuilder()).add(row, time, recipient,
-                    search.hitId(i + 1));
+            List<String> key = keys.stream().map(index -> row.cell(index).strip()).toList();
+            groups.computeIfAbsent(key, ignored -> new GroupBuilder()).add(row, stamp(row, time),
+                    job < 0 ? "" : row.cell(job).strip(), search.hitId(i + 1));
         }
-        return new Grouping(search.id(), names, time < 0 ? "" : table.columns().get(time),
-                recipient < 0 ? "" : table.columns().get(recipient), rows.size(),
-                groups.entrySet().stream().map(entry -> entry.getValue().build(entry.getKey())).toList());
+        String timeName = time.length == 0 ? "" : time.length == 1 ? table.columns().get(time[0])
+                : table.columns().get(time[0]) + " + " + table.columns().get(time[1]);
+        return new Condensed(search.id(), rows.size(), columns, keys.stream().map(table.columns()::get).toList(),
+                basis, timeName,
+                groups.entrySet().stream().map(entry -> entry.getValue().build(entry.getKey())).toList(),
+                table.hints());
     }
 
     /**
@@ -369,18 +431,47 @@ public final class BetaViewResearch {
         return -1;
     }
 
-    private static int first(ResultTable table, List<String> names) {
-        for (String name : names) {
-            int index = column(table, name);
-            if (index >= 0) {
-                return index;
+    /** Uhrzeiten, wie BetaView sie zeigt. */
+    private static final java.util.regex.Pattern CLOCK = java.util.regex.Pattern.compile("\\d{1,2}:\\d{2}(:\\d{2})?");
+
+    /**
+     * Die Spalten des Zeitstempels: die erste, deren Werte alle als Zeitstempel lesbar sind, und wenn sie nur ein Datum
+     * trägt, dazu die erste Spalte, deren Werte alle Uhrzeiten sind (Datum und Uhrzeit getrennt, wie in der
+     * Trefferliste der Herstellerunterlagen). Leer ohne.
+     */
+    static int[] timeColumns(ResultTable table) {
+        if (table.rows().isEmpty()) {
+            return new int[0];
+        }
+        for (int c = 0; c < table.columns().size(); c++) {
+            int column = c;
+            if (table.rows().stream().allMatch(row -> time(row.cell(column)) != null)) {
+                boolean dateOnly = table.rows().stream().noneMatch(row -> row.cell(column).contains(":"));
+                if (dateOnly) {
+                    for (int t = 0; t < table.columns().size(); t++) {
+                        int clock = t;
+                        if (t != c && table.rows().stream().allMatch(row -> CLOCK.matcher(row.cell(clock).strip())
+                                .matches())) {
+                            return new int[] {c, t};
+                        }
+                    }
+                }
+                return new int[] {c};
             }
         }
-        return -1;
+        return new int[0];
+    }
+
+    private static String stamp(ResultTable.Row row, int[] time) {
+        return switch (time.length) {
+            case 0 -> "";
+            case 1 -> row.cell(time[0]).strip();
+            default -> row.cell(time[0]).strip() + " " + row.cell(time[1]).strip();
+        };
     }
 
     /** Ein Zeitstempel zum Vergleichen; ohne erkennbares Format {@code null}. */
-    static LocalDateTime time(String value) {
+    public static LocalDateTime time(String value) {
         String text = value == null ? "" : value.strip();
         for (DateTimeFormatter format : TIME_FORMATS) {
             try {
@@ -402,20 +493,23 @@ public final class BetaViewResearch {
         private String latest = "";
         private LocalDateTime earliestTime;
         private LocalDateTime latestTime;
-        private final Set<String> recipients = new LinkedHashSet<>();
         private String example = "";
+        private LocalDateTime exampleTime;
+        private final java.util.Set<String> jobNames = new java.util.LinkedHashSet<>();
 
-        void add(ResultTable.Row row, int time, int recipient, String hitId) {
+        void add(ResultTable.Row row, String text, String jobName, String hitId) {
             count++;
-            if (example.isEmpty() && row.openable()) {
+            if (!jobName.isEmpty()) {
+                jobNames.add(jobName);
+            }
+            LocalDateTime parsed = time(text);
+            // Beispiel ist die neueste Generation; ohne lesbare Zeitstempel die erste (die Liste steht neueste zuerst).
+            if (row.openable() && (example.isEmpty() || parsed != null && exampleTime != null
+                    && parsed.isAfter(exampleTime))) {
                 example = hitId;
+                exampleTime = parsed;
             }
-            if (recipient >= 0 && !row.cell(recipient).isBlank()) {
-                recipients.add(row.cell(recipient).strip());
-            }
-            if (time >= 0) {
-                String text = row.cell(time).strip();
-                LocalDateTime parsed = time(text);
+            if (!text.isEmpty()) {
                 if (earliest.isEmpty() || earlier(parsed, text, earliestTime, earliest)) {
                     earliest = text;
                     earliestTime = parsed;
@@ -435,7 +529,7 @@ public final class BetaViewResearch {
         }
 
         Group build(List<String> key) {
-            return new Group(key, count, earliest, latest, List.copyOf(recipients), example);
+            return new Group(key, count, earliest, latest, List.copyOf(jobNames), example);
         }
     }
 }

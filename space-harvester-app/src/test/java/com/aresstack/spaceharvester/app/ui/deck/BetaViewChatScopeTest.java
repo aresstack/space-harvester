@@ -5,9 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.aresstack.spaceharvester.ai.AiChat;
 import com.aresstack.spaceharvester.app.chat.BetaViewChatTools;
 import com.aresstack.spaceharvester.app.ui.content.ChatPanel;
-import com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewChatPermission;
 import com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewTestLogin;
-import com.aresstack.spaceharvester.deck.betaview.BetaViewProfile;
 import com.aresstack.spaceharvester.deck.betaview.ConnectionState;
 import com.aresstack.spaceharvester.deck.betaview.http.FakeBetaViewServer;
 import java.util.List;
@@ -19,24 +17,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Der Chat im Bereich BetaView, so wie das Command Deck ihn anschließt (ADR 0054, Entscheidung 5): Ohne Häkchen der
- * Verbindung bekommt er keine BetaView-Werkzeuge, mit Häkchen alle fünf, und das Häkchen gilt bei jedem Aufruf.
+ * Der Chat im Bereich BetaView, so wie das Command Deck ihn anschließt (ADR 0054): wie bei FTP, JES und NDV bekommt er
+ * mit angemeldeter Sitzung die lesenden Werkzeuge, ohne Häkchen.
  */
 class BetaViewChatScopeTest {
 
     private static final List<String> TOOLS = List.of(BetaViewChatTools.OVERVIEW, BetaViewChatTools.SEARCH,
-            BetaViewChatTools.GROUP, BetaViewChatTools.READ, BetaViewChatTools.FIND);
+BetaViewChatTools.READ, BetaViewChatTools.FIND);
 
     private FakeBetaViewServer fake;
     private CommandDeck deck;
-    private BetaViewProfile profile;
     private int calls;
 
     @BeforeEach
     void build() throws Exception {
-        fake = new FakeBetaViewServer(FakeBetaViewServer.archive());
-        profile = new BetaViewProfile(fake.address(), FakeBetaViewServer.USER);
-        BetaViewTestLogin.forget(profile);
+        fake = new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)));
         SwingUtilities.invokeAndWait(() -> {
             deck = new CommandDeck();
             deck.show(DeckArea.BETAVIEW);
@@ -50,7 +45,6 @@ class BetaViewChatScopeTest {
     @AfterEach
     void shutdown() throws Exception {
         SwingUtilities.invokeAndWait(deck::shutdown);
-        BetaViewTestLogin.forget(profile);
         fake.close();
     }
 
@@ -63,30 +57,15 @@ class BetaViewChatScopeTest {
     }
 
     @Test
-    void withoutTheTickTheChatGetsNoBetaViewTools() throws Exception {
-        assertThat(onEdt(() -> BetaViewTestLogin.chatAllowed(deck.betaView()).isSelected()))
-                .as("Standard aus").isFalse();
-        ChatPanel.ToolScope scope = onEdt(deck::chatScope);
-        assertThat(toolNames(scope)).doesNotContainAnyElementsOf(TOOLS);
-    }
-
-    @Test
-    void withTheTickTheChatSearchesAndTheTickIsCheckedOnEveryCall() throws Exception {
-        SwingUtilities.invokeAndWait(() -> BetaViewTestLogin.chatAllowed(deck.betaView()).doClick());
-        assertThat(BetaViewChatPermission.allowed(profile)).isTrue();
-        assertThat(BetaViewChatPermission.allowed(new BetaViewProfile(fake.address(), "anderer")))
-                .as("je Verbindung").isFalse();
-
+    void withAConnectedSessionTheChatSearchesAndReads() throws Exception {
         ChatPanel.ToolScope scope = onEdt(deck::chatScope);
         assertThat(toolNames(scope)).containsAll(TOOLS);
-        assertThat(scope.system()).contains(BetaViewChatTools.OVERVIEW);
+        assertThat(scope.area()).startsWith("Command Deck › BetaView (");
+        assertThat(scope.system()).contains(BetaViewChatTools.OVERVIEW, BetaViewChatTools.TYPE_LIST);
         String found = run(scope, BetaViewChatTools.SEARCH, "{\"favorit\":\"" + FakeBetaViewServer.FAVORITE
                 + "\",\"zeitraum\":\"datum\",\"von\":\"02.12.2026\",\"bis\":\"02.12.2026\"}");
-        assertThat(found).contains("Suche S1", "4 Treffer gelesen", "zu 4 Gruppen", "Beispiel: S1-4");
-
-        SwingUtilities.invokeAndWait(() -> BetaViewTestLogin.chatAllowed(deck.betaView()).doClick());
-        assertThat(run(scope, BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}"))
-                .contains("nicht erlaubt");
+        assertThat(found).contains("Suche S1", "Gelesen: 29 Zeilen", "Gruppen über Form, Extension, Report (der Listentyp", "7 Gruppen", "Beispiel: S1-");
+        assertThat(run(scope, BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}")).contains("Seite 1 von 2");
         scope.tools().questionEnded();
     }
 

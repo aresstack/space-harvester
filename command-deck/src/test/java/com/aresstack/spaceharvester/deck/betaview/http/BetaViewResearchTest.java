@@ -82,10 +82,10 @@ class BetaViewResearchTest {
         int start = fake.requests().size();
 
         BetaViewResearch research = new BetaViewResearch(session);
-        assertThat(research.overview().savedSearches()).extracting(saved -> saved.name()).containsExactly("Controlling");
+        assertThat(research.overview(FakeBetaViewServer.FAVORITE).savedSearches()).extracting(saved -> saved.name()).containsExactly("Controlling");
         BetaViewResearch.Search day = research.search(filter(null, "02.12.2026"));
         research.runSaved("controlling");
-        research.group(day.id(), List.of());
+        research.condense(day.id(), List.of());
         research.read(day.hitId(1), 1);
         research.read(day.hitId(1), 2);
         research.find(day.hitId(2), "ENDE");
@@ -134,23 +134,31 @@ class BetaViewResearchTest {
     }
 
     @Test
-    void groupingCountsEachListTypeInJava() throws Exception {
+    void condensingCountsValuesAndListTypesInJava() throws Exception {
         BetaViewResearch research = new BetaViewResearch(session);
         BetaViewResearch.Search all = research.search(filter(null, null));
-        BetaViewResearch.Grouping grouping = research.group(all.id(), List.of("Report"));
+        BetaViewResearch.Condensed byReport = research.condense(all.id(), List.of("Report"));
 
-        assertThat(grouping.rows()).isEqualTo(FakeBetaViewServer.archive().size());
-        assertThat(grouping.timeColumn()).isEqualTo("Erstellt");
-        assertThat(grouping.recipientColumn()).isEqualTo("Empfänger");
-        assertThat(grouping.groups()).hasSize(4).allSatisfy(group -> {
+        assertThat(byReport.rows()).isEqualTo(FakeBetaViewServer.archive().size());
+        assertThat(byReport.timeColumn()).isEqualTo("Erstellt");
+        assertThat(byReport.basis()).isEqualTo(BetaViewResearch.Basis.CHOSEN);
+        assertThat(byReport.groups()).hasSize(4).allSatisfy(group -> {
             assertThat(group.count()).isEqualTo(3);
-            assertThat(group.recipients()).hasSize(1);
             assertThat(group.earliest()).startsWith("01.12.2026");
             assertThat(group.latest()).startsWith("03.12.2026");
             assertThat(group.exampleHit()).startsWith(all.id() + "-");
         });
-        assertThat(research.group(all.id(), List.of()).columns()).contains("Report", "Titel");
-        assertThatThrownBy(() -> research.group(all.id(), List.of("Farbe"))).hasMessageContaining("keine Spalte");
+        BetaViewResearch.Column form = byReport.columns().stream().filter(c -> c.name().equals("Form")).findFirst()
+                .orElseThrow();
+        assertThat(form.distinct()).isEqualTo(2);
+        assertThat(form.values()).first().isEqualTo(new BetaViewResearch.Value("PROD", 9));
+
+        // Ohne Angabe und ohne Spalte Extension: alle Spalten, deren Wert sich nicht in jeder Zeile unterscheidet.
+        BetaViewResearch.Condensed open = research.condense(all.id(), List.of());
+        assertThat(open.basis()).isEqualTo(BetaViewResearch.Basis.NOT_UNIQUE);
+        assertThat(open.by()).contains("Report", "Titel", "Empfänger").doesNotContain("Erstellt");
+        assertThat(open.groups()).hasSize(4);
+        assertThatThrownBy(() -> research.condense(all.id(), List.of("Farbe"))).hasMessageContaining("keine Spalte");
     }
 
     @Test

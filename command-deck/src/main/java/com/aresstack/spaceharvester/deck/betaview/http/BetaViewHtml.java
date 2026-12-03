@@ -7,6 +7,7 @@ import com.aresstack.spaceharvester.deck.betaview.NameAndDescription;
 import com.aresstack.spaceharvester.deck.betaview.OpenedDocument;
 import com.aresstack.spaceharvester.deck.betaview.ResultTable;
 import com.aresstack.spaceharvester.deck.betaview.SavedSearch;
+import com.aresstack.spaceharvester.deck.betaview.SelectionMask;
 import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -66,6 +67,89 @@ final class BetaViewHtml {
             result.put(name, value == null ? "" : value);
         }
         return result;
+    }
+
+    /**
+     * Die sichtbaren Felder der Auswahlmaske: Eingabefelder, Auswahllisten und Optionsfelder mit Name, Beschriftung,
+     * Vorgabe und Auswahlwerten. Verborgene Felder, Knöpfe und Tokens gehören nicht dazu. Optionsfelder gleichen Namens
+     * werden ein Feld mit ihren Werten. Die Beschriftung kommt aus {@code label for}, einem umschließenden
+     * {@code label}, {@code title} oder dem Text der Tabellenzelle davor.
+     */
+    static SelectionMask selectionMask(String favoriteId, String html) {
+        Document page = Jsoup.parse(html == null ? "" : html);
+        Map<String, SelectionMask.Field> fields = new LinkedHashMap<>();
+        for (Element element : page.select("input, select, textarea")) {
+            String name = element.attr("name").trim();
+            String type = element.is("select") ? "select" : element.is("textarea") ? "text"
+                    : element.attr("type").trim().toLowerCase(java.util.Locale.ROOT);
+            if (type.isEmpty()) {
+                type = "text";
+            }
+            if (name.isEmpty() || List.of("hidden", "submit", "button", "reset", "image", "password").contains(type)
+                    || name.toLowerCase(java.util.Locale.ROOT).contains("token")) {
+                continue;
+            }
+            String label = label(page, element);
+            if ("select".equals(type)) {
+                List<SelectionMask.Option> options = new ArrayList<>();
+                String value = "";
+                for (Element option : element.select("option")) {
+                    String optionValue = option.hasAttr("value") ? option.attr("value") : option.text();
+                    options.add(new SelectionMask.Option(optionValue.trim(), option.text().trim()));
+                    if (option.hasAttr("selected")) {
+                        value = optionValue.trim();
+                    }
+                }
+                fields.put(name, new SelectionMask.Field(name, label, type, value, options));
+            } else if ("radio".equals(type)) {
+                SelectionMask.Field known = fields.get(name);
+                List<SelectionMask.Option> options = new ArrayList<>(known == null ? List.of() : known.options());
+                options.add(new SelectionMask.Option(element.attr("value").trim(), label));
+                String value = element.hasAttr("checked") ? element.attr("value").trim()
+                        : known == null ? "" : known.value();
+                fields.put(name, new SelectionMask.Field(name, groupLabel(element), type, value, options));
+            } else if ("checkbox".equals(type)) {
+                fields.put(name, new SelectionMask.Field(name, label, type, element.hasAttr("checked")
+                        ? element.attr("value").trim() : "", List.of(new SelectionMask.Option(
+                        element.attr("value").trim(), label))));
+            } else {
+                fields.put(name, new SelectionMask.Field(name, label, type, element.is("textarea") ? element.text()
+                        .trim() : element.attr("value").trim(), List.of()));
+            }
+        }
+        return new SelectionMask(favoriteId, List.copyOf(fields.values()));
+    }
+
+    private static String label(Document page, Element element) {
+        String id = element.id();
+        if (!id.isEmpty()) {
+            Element label = page.selectFirst("label[for=" + id + "]");
+            if (label != null && !label.text().isBlank()) {
+                return label.text().trim();
+            }
+        }
+        Element wrapping = element.closest("label");
+        if (wrapping != null && !wrapping.text().isBlank()) {
+            return wrapping.text().trim();
+        }
+        if (!element.attr("title").isBlank()) {
+            return element.attr("title").trim();
+        }
+        Element cell = element.closest("td");
+        Element before = cell == null ? null : cell.previousElementSibling();
+        return before == null ? "" : before.text().trim();
+    }
+
+    /** Die Beschriftung einer Gruppe von Optionsfeldern: {@code legend} des Rahmens oder die Zelle davor. */
+    private static String groupLabel(Element radio) {
+        Element fieldset = radio.closest("fieldset");
+        Element legend = fieldset == null ? null : fieldset.selectFirst("legend");
+        if (legend != null && !legend.text().isBlank()) {
+            return legend.text().trim();
+        }
+        Element cell = radio.closest("td");
+        Element before = cell == null ? null : cell.previousElementSibling();
+        return before == null ? "" : before.text().trim();
     }
 
     /** Das CSRF-Token aus dem JSON von {@code getAppContext.action}. */
