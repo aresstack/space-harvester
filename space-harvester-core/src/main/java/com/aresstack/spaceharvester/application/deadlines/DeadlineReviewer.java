@@ -43,6 +43,7 @@ public final class DeadlineReviewer {
     static final String AI_NOT_RELEASED = "Die KI ist für dieses Dokument nicht freigegeben. Gelaufen ist nur die "
             + "Mustersuche.";
     static final String AI_UNAVAILABLE = "Die KI ist nicht gelaufen. Gelaufen ist nur die Mustersuche.";
+    static final String AI_PARTIAL = "Die KI hat einen Teil des Dokuments nicht gelesen (%s).";
     static final String KNOWLEDGE_NOT_CONFIGURED = "Noch keine Wissensquelle ist als Rechtsquelle markiert. Ausnahmen "
             + "aus Erlassen oder Genehmigungen kann die App so nicht finden.";
     static final String KNOWLEDGE_EMPTY = "Die Rechtsquellen sind markiert, aber noch nicht eingelesen.";
@@ -126,6 +127,11 @@ public final class DeadlineReviewer {
             } else if (note.code() == AnalysisNote.Code.AI_UNAVAILABLE) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, note.text().isBlank() ? AI_UNAVAILABLE : note.text(),
                         SourceReference.NONE, Remedy.SETUP, note.code().name()));
+            } else if (note.code() == AnalysisNote.Code.AI_PARTIAL
+                    && !ExtractionValidator.PROCESSOR.equals(note.processor())) {
+                // Ein ungelesener Teil kann die Ausnahme enthalten; verworfene Angaben ohne Beleg dagegen nicht.
+                documentOpen.add(Entry.open(Kind.AI_NOT_RUN, AI_PARTIAL.formatted(note.text()), SourceReference.NONE,
+                        Remedy.REANALYZE, note.code().name()));
             }
         }
         if (knowledge != LegalKnowledgeRepository.State.READY) {
@@ -135,13 +141,21 @@ public final class DeadlineReviewer {
         }
 
         Map<String, List<AnalysisSection>> grouped = matters(analysis);
+        if (!grouped.containsKey("")) {
+            // Der Kopf gehört zu keinem Sachverhalt; seine Widersprüche und Unbestätigtes stehen beim Dokument.
+            fieldEntries(fields(analysis.sections().stream().filter(s -> s.matterId().isEmpty()).toList()), false,
+                    documentOpen);
+        }
         DeadlineReview.Classification classification = classification(analysis, grouped, inputs, documentOpen,
                 documentDone);
-        WhatIsMissing documentMissing = new WhatIsMissing(documentOpen, documentDone);
         if (classification.legalSource()) {
-            return new DeadlineReview(document, classification, documentMissing, List.of(), catalogVersion(),
-                    generation);
+            List<AnalysisSection> rest = new ArrayList<>();
+            grouped.values().forEach(rest::addAll);
+            fieldEntries(fields(rest), false, documentOpen);
+            return new DeadlineReview(document, classification, new WhatIsMissing(documentOpen, documentDone),
+                    List.of(), catalogVersion(), generation);
         }
+        WhatIsMissing documentMissing = new WhatIsMissing(documentOpen, documentDone);
 
         Optional<String> issuer = DeadlineRuleEvaluator.issuer(analysis);
         List<DeadlineReview.Matter> matters = new ArrayList<>();
@@ -420,6 +434,12 @@ public final class DeadlineReviewer {
                     .addAll(group.getValue());
         }
         return byKey;
+    }
+
+    private static List<ExtractedField> fields(List<AnalysisSection> sections) {
+        List<ExtractedField> fields = new ArrayList<>();
+        sections.forEach(section -> fields.addAll(section.fields()));
+        return fields;
     }
 
     private static Optional<UserInput> input(List<UserInput> inputs, String matterKey, UserInput.Field field) {

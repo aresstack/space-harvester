@@ -99,6 +99,38 @@ class DeadlineReviewerTest {
     }
 
     @Test
+    void anUnreadPartOfTheDocumentStaysOpenButDiscardedClaimsDoNot() {
+        DeadlineReview review = review(analysis(DOC, List.of(
+                        new AnalysisNote(AnalysisNote.Code.AI_PARTIAL, "Konto 1: Zeitüberschreitung",
+                                new Processor("deadline-ai", "1")),
+                        new AnalysisNote(AnalysisNote.Code.AI_PARTIAL, "Eine KI-Angabe ohne Beleg im Text wurde verworfen.",
+                                ExtractionValidator.PROCESSOR)),
+                account("sachverhalt-1", fact(BOOK, BOOK_ADVANCE))), List.of(), State.READY, Map.of());
+        assertThat(review.missing().open()).singleElement().satisfies(entry -> {
+            assertThat(entry.remedy()).isEqualTo(Remedy.REANALYZE);
+            assertThat(entry.sentence()).isEqualTo(DeadlineReviewer.AI_PARTIAL.formatted("Konto 1: Zeitüberschreitung"));
+        });
+    }
+
+    @Test
+    void aConflictInTheHeaderIsListedForTheDocument() {
+        AnalysisSection header = new AnalysisSection("", "", "Kopf", List.of(
+                with(ISSUER, "Amt A", FieldStatus.CONFLICT, ExtractionOrigin.REGEX, true, Qualifier.NONE),
+                with(ISSUER, "Amt B", FieldStatus.CONFLICT, ExtractionOrigin.REGEX, true, Qualifier.NONE)));
+        DeadlineReview review = review(analysis(DOC, List.of(), header,
+                account("sachverhalt-1", fact(BOOK, BOOK_ADVANCE))), List.of(), State.READY, Map.of());
+        assertThat(review.missing().open()).extracting(Entry::kind).containsExactly(Kind.CONFLICT);
+    }
+
+    @Test
+    void anUnverifiedIdentifierDoesNotMakeTheMatterKey() {
+        AnalysisSection section = new AnalysisSection("sachverhalt-1", "Konto 1", "Konto", List.of(
+                with(DeadlineFieldKeys.BOOKING_POINT, "9099 0000 11", FieldStatus.EXPLICIT, ExtractionOrigin.AI,
+                        false, Qualifier.NONE)));
+        assertThat(MatterKeys.of("sachverhalt-1", section.fields())).isEqualTo("pos:sachverhalt-1");
+    }
+
+    @Test
     void theMatterKeyComesFromTheIdentifiersNotFromThePosition() {
         DeadlineReview first = review(analysis(DOC, List.of(), account("sachverhalt-1", fact(BOOK, BOOK_ADVANCE))),
                 List.of(), State.READY, Map.of());

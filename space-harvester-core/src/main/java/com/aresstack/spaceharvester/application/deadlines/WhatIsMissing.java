@@ -56,7 +56,9 @@ public record WhatIsMissing(List<Entry> open, List<Entry> done) {
         /** Etwas einrichten: Modell oder Rechtsquellen. */
         SETUP,
         /** Die Fundstelle im Dokument ansehen; die App kann es nicht selbst erledigen. */
-        CHECK
+        CHECK,
+        /** Das Dokument neu analysieren. */
+        REANALYZE
     }
 
     /**

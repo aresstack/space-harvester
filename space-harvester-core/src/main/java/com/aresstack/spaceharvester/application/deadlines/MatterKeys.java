@@ -56,12 +56,12 @@ public final class MatterKeys {
         return matterKey.startsWith(FROM_IDENTIFIERS);
     }
 
-    /** Alle belegten normalisierten Werte eines Schlüssels, sortiert und mit „+“ verbunden; leer ohne. */
+    /** Alle belegten (geprüften) normalisierten Werte eines Schlüssels, sortiert und mit „+“ verbunden; leer ohne. */
     private static String digits(List<ExtractedField> fields, String key) {
         TreeSet<String> values = new TreeSet<>();
         for (ExtractedField field : fields) {
-            if (field.key().equals(key) && field.status() != FieldStatus.NOT_FOUND
-                    && field.status() != FieldStatus.CONFLICT) {
+            if (field.key().equals(key) && field.verified() && (field.status() == FieldStatus.EXPLICIT
+                    || field.status() == FieldStatus.DERIVED)) {
                 Optional<String> digits = IdentifierNormalizer.digits(field.value());
                 digits.ifPresent(values::add);
             }

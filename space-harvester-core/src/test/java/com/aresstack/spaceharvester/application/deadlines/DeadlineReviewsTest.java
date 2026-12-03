@@ -95,6 +95,16 @@ class DeadlineReviewsTest {
     }
 
     @Test
+    void duringAReanalysisNoEarlierResultIsShown() {
+        analyses.put(DOC, analysis(DOC));
+        assertThat(reviews.review(DOC).matters()).isNotEmpty();
+
+        analyses.put(DOC, DocumentAnalysis.inProgress(DOC));
+
+        assertThat(reviews.review(DOC).matters()).isEmpty();
+    }
+
+    @Test
     void invalidInputsAreRefused() {
         assertThatThrownBy(() -> UserInput.of(DOC, KEY, UserInput.Field.ORIGIN_YEAR, "zwanzig", "Erika Muster",
                 CLOCK.instant())).isInstanceOf(IllegalArgumentException.class);

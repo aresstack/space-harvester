@@ -77,13 +77,14 @@ public final class DeadlineReviews {
 
     /**
      * Das Prüfergebnis zum Dokumentstand, beim Öffnen frisch geprüft (Rechtsquellen oder Katalog können sich
-     * geändert haben); ohne fertige Analyse leer.
+     * geändert haben); ohne fertige Analyse leer, nie ein früheres Ergebnis (es passte nicht mehr zu Analyse und
+     * Angaben).
      */
     public DeadlineReview review(DocumentRef document) {
         Objects.requireNonNull(document, "document");
         DocumentAnalysis analysis = analyses.apply(document);
         if (analysis == null || analysis.state() != AnalysisState.COMPLETED) {
-            return store.review(document).orElse(DeadlineReview.none(document));
+            return DeadlineReview.none(document);
         }
         return refresh(analysis);
     }
