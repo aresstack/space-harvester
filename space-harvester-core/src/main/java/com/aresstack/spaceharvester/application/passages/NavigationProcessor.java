@@ -121,11 +121,14 @@ public final class NavigationProcessor implements EnrichmentProcessor {
     /**
      * Wie bei {@code passages}: Überschriften ohne Freigabe gelten nicht mehr, sobald die Quelle freigegeben ist, und
      * Themenabschnitte mit Modell nicht mehr, sobald die Seite ihre Freigabe verlor (ADR 0028).
+     *
+     * <p>Liest das Ergebnis nur, wenn die Freigabe zählt: bei einem Dokument mit verfügbarem Embedding-Modell.
      */
     @Override
-    public boolean outdated(Enrichment stored) {
+    public boolean outdated(com.aresstack.spaceharvester.application.enrichment.EnrichmentStore.State stored,
+                            java.util.function.Supplier<Enrichment> result) {
         return !stored.document().isPage() && embedding != null && embedding.available()
-                && PassageProcessor.notApproved(stored) == embedding.covers(stored.key());
+                && PassageProcessor.notApproved(result.get()) == embedding.covers(stored.key());
     }
 
     /** Auch Anhänge und enthaltene Dateien, wenn ihre gespeicherten Anreicherungen erreichbar sind. */

@@ -348,6 +348,88 @@ public abstract class EnrichmentStoreContract {
         assertThat(store.findDocuments(OTHER)).hasSize(1);
     }
 
+    /**
+     * Die Stände sind genau die Ergebnisse ohne ihre Payload, in derselben Folge: je Seite, je Dokument, über alle
+     * Dokumente einer Seite und je Anhang samt seinen enthaltenen Dateien.
+     */
+    @Test
+    void theStatesAreTheResultsWithoutTheirPayloads() {
+        EnrichmentStore store = store();
+        DocumentKey attachment = DocumentKey.attachment(PAGE, "a1");
+        DocumentKey part = attachment.child(new PartId.Content("ab".repeat(32), 1));
+        DocumentKey other = DocumentKey.attachment(PAGE, "a2");
+        DocumentKey local = DocumentKey.localOriginal(PAGE);
+        DocumentKey localPart = local.child(new PartId.Content("cd".repeat(32), 1));
+        DocumentKey elsewhere = DocumentKey.attachment(OTHER, "a1");
+        store.save(ok(PAGE, "passages", "1", "{\"page\":true}"));
+        store.save(ok(PAGE, "outline", "1", "{}"));
+        store.save(document(attachment, 1, "passages"));
+        store.save(document(attachment, 0, "passages"));
+        store.save(document(attachment, 0, "embedding"));
+        store.save(document(part, 0, "passages"));
+        store.save(document(other, 0, "passages"));
+        store.save(document(local, 0, "passages"));
+        store.save(document(localPart, 2, "navigation"));
+        store.save(document(elsewhere, 0, "passages"));
+
+        assertThat(store.findStates(PAGE)).isEqualTo(states(store.find(PAGE)));
+        assertThat(store.findStates(PAGE)).extracting(EnrichmentStore.State::processorId)
+                .containsExactly("outline", "passages");
+        assertThat(store.findStates(OTHER)).isEmpty();
+        assertThat(store.findStates(DocumentKey.page(PAGE))).isEqualTo(states(store.find(PAGE)));
+        assertThat(store.findStates(attachment)).isEqualTo(states(store.find(attachment))).hasSize(3);
+        assertThat(store.findStates(part)).isEqualTo(states(store.find(part))).hasSize(1);
+        assertThat(store.findStates(DocumentKey.attachment(PAGE, "fehlt"))).isEmpty();
+        assertThat(store.findDocumentStates(PAGE)).isEqualTo(states(store.findDocuments(PAGE))).hasSize(7);
+        assertThat(store.findDocumentStates(new PageKey("wiki", "999"))).isEmpty();
+
+        assertThat(store.findStatesWithin(attachment)).as("der Anhang samt seiner enthaltenen Datei")
+                .containsExactlyInAnyOrderElementsOf(states(java.util.stream.Stream.concat(
+                        store.find(attachment).stream(), store.find(part).stream()).toList()));
+        assertThat(store.findStatesWithin(part)).as("eine enthaltene Datei steht für ihren Anhang")
+                .containsExactlyInAnyOrderElementsOf(store.findStatesWithin(attachment));
+        assertThat(store.findStatesWithin(other)).isEqualTo(states(store.find(other)));
+        assertThat(store.findStatesWithin(local)).as("das lokale Original samt seinen Teilen")
+                .containsExactlyInAnyOrderElementsOf(states(java.util.stream.Stream.concat(
+                        store.find(local).stream(), store.find(localPart).stream()).toList()));
+        assertThat(store.findStatesWithin(elsewhere)).isEqualTo(states(store.find(elsewhere)));
+        assertThat(store.findStatesWithin(DocumentKey.attachment(PAGE, "fehlt"))).isEmpty();
+
+        store.removeDocument(attachment);
+        assertThat(store.findStatesWithin(attachment)).isEmpty();
+        assertThat(store.findDocumentStates(PAGE)).isEqualTo(states(store.findDocuments(PAGE))).hasSize(3);
+    }
+
+    @Test
+    void theResultsOfOneSectionOfADocumentComeWithoutTheOtherSections() {
+        EnrichmentStore store = store();
+        DocumentKey attachment = DocumentKey.attachment(PAGE, "a1");
+        DocumentKey part = attachment.child(new PartId.Content("ab".repeat(32), 1));
+        Enrichment passages = document(attachment, 1, "passages");
+        Enrichment embedding = document(attachment, 1, "embedding");
+        Enrichment page = ok(PAGE, "passages", "1", "{\"page\":true}");
+        store.save(passages);
+        store.save(embedding);
+        store.save(document(attachment, 0, "passages"));
+        store.save(document(part, 1, "passages"));
+        store.save(page);
+
+        assertThat(store.find(attachment, 1)).containsExactly(embedding, passages);
+        assertThat(store.find(attachment, 2)).isEmpty();
+        assertThat(store.find(DocumentKey.page(PAGE), 0)).containsExactly(page);
+        assertThat(store.find(DocumentKey.page(PAGE), 1)).isEmpty();
+        assertThat(store.find(attachment, 1, "passages")).contains(passages);
+        assertThat(store.find(attachment, 1, "navigation")).as("anderer Prozessor").isEmpty();
+        assertThat(store.find(attachment, 2, "passages")).as("anderer Abschnitt").isEmpty();
+        assertThat(store.find(part, 1, "embedding")).as("anderes Dokument").isEmpty();
+        assertThat(store.find(DocumentKey.page(PAGE), 0, "passages")).contains(page);
+        assertThat(store.find(DocumentKey.page(PAGE), 1, "passages")).isEmpty();
+    }
+
+    private static List<EnrichmentStore.State> states(List<Enrichment> results) {
+        return results.stream().map(EnrichmentStore.State::of).toList();
+    }
+
     @Test
     void pagesWithListsOnlyPagesOfThatProcessorWithoutDocuments() {
         EnrichmentStore store = store();

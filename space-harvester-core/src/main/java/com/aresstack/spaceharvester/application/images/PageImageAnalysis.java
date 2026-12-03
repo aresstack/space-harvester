@@ -352,11 +352,8 @@ public class PageImageAnalysis {
         }
         String processor = enrichments.processorVersion(ImagePayload.PROCESSOR).orElse(null);
         List<Enrichments.View> views = new ArrayList<>();
-        for (Enrichment enrichment : enrichments.store().find(key)) {
-            if (ImagePayload.PROCESSOR.equals(enrichment.processorId())) {
-                views.add(new Enrichments.View(enrichment, enrichment.freshness(frames.get(), processor)));
-            }
-        }
+        enrichments.store().find(key, ImagePayload.PROCESSOR).ifPresent(enrichment ->
+                views.add(new Enrichments.View(enrichment, enrichment.freshness(frames.get(), processor))));
         return new Input(frames.get(), views);
     }
 
@@ -383,8 +380,7 @@ public class PageImageAnalysis {
                     continue;
                 }
                 withdrawn.put(key, snapshot.metadata().partitionKey());
-                Optional<Enrichment> result = enrichments.store().find(key).stream()
-                        .filter(enrichment -> ImagePayload.PROCESSOR.equals(enrichment.processorId())).findFirst();
+                Optional<Enrichment> result = enrichments.store().find(key, ImagePayload.PROCESSOR);
                 if (result.isEmpty()) {
                     continue;
                 }
@@ -508,8 +504,7 @@ public class PageImageAnalysis {
         synchronized (merging) {
             // Was schon beschrieben ist, bleibt; der Rest steht ohne Text da.
             List<ImagePayload.Entry> stored = new ArrayList<>();
-            enrichments.store().find(key).stream()
-                    .filter(found -> ImagePayload.PROCESSOR.equals(found.processorId())).findFirst()
+            enrichments.store().find(key, ImagePayload.PROCESSOR)
                     .ifPresent(found -> {
                         try {
                             stored.addAll(ImagePayload.parse(found.payloadJson()));

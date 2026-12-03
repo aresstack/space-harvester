@@ -90,4 +90,38 @@ class SearchHeadingTest {
         assertThat(opened).as("ein Klick öffnet wie der Doppelklick").containsExactly("42");
         assertThat(pinned[0].selectedIndex()).isZero();
     }
+
+    @Test
+    void titleHitsStandBoldAtTheStartOfTheList() {
+        SearchView.HitsModel model = new SearchView.HitsModel();
+        SearchView.Hit a = new SearchView.Hit("s", "1", "A", "DEV", "Auszug A", null);
+        SearchView.Hit b = new SearchView.Hit("s", "2", "B", "DEV", "Auszug B", null);
+        SearchView.Hit title = new SearchView.Hit("s", "9", "VoVw", "DEV", "", null);
+        SearchView.Hit titleOfB = new SearchView.Hit("s", "2", "B", "DEV", "", null);
+        model.set(List.of(a, b));
+        model.titles(List.of(title, titleOfB));
+        assertThat(model.rows).as("Titeltreffer vorn, die Zeile der Suche mit Auszug bleibt")
+                .containsExactly(title, b, a);
+        assertThat(model.isTitle(0)).isTrue();
+        assertThat(model.isTitle(1)).isTrue();
+        assertThat(model.isTitle(2)).isFalse();
+        SearchView.Hit c = new SearchView.Hit("s", "3", "C", "DEV", "Auszug C", null);
+        model.set(List.of(c, a, b));
+        assertThat(model.rows).as("auch nach neuen Stapeln immer ganz vorn").containsExactly(title, b, c, a);
+        model.titles(List.of());
+        assertThat(model.rows).as("ohne Titeltreffer gehen nur die reinen Titelzeilen").containsExactly(b, c, a);
+
+        // Codex-Befund PR 2033: Ein Titeltreffer holt eine vorläufige Zeile nach vorn; die Grenze des Stapels hängt an
+        // den fertigen Zeilen, sonst ginge beim Kürzen ein fertiger Treffer verloren.
+        SearchView.HitsModel batch = new SearchView.HitsModel();
+        SearchView.Hit d = new SearchView.Hit("s", "4", "D", "DEV", "vorläufig", null);
+        batch.set(List.of(a, b));
+        List<SearchView.Hit> done = batch.head(batch.rows.size());
+        batch.append(List.of(c, d));
+        batch.titles(List.of(new SearchView.Hit("s", "4", "D", "DEV", "", null)));
+        assertThat(batch.rows).containsExactly(d, a, b, c);
+        batch.truncate(batch.endOf(done));
+        assertThat(batch.rows).as("fertige Treffer bleiben, nur der vorläufige c geht").containsExactly(d, a, b);
+        assertThat(batch.endOf(List.of())).isZero();
+    }
 }

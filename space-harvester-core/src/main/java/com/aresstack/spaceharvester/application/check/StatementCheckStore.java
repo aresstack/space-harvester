@@ -75,10 +75,7 @@ public final class StatementCheckStore {
      */
     public synchronized Map<String, Line> load(PageKey page, String version) {
         Objects.requireNonNull(version, "version");
-        for (Enrichment found : store.find(page)) {
-            if (!Enrichments.STATEMENT_CHECKS.equals(found.processorId())) {
-                continue;
-            }
+        for (Enrichment found : store.find(page, Enrichments.STATEMENT_CHECKS).stream().toList()) {
             if (!version.equals(found.processorVersion()) || found.status() != Enrichment.Status.OK) {
                 return Map.of();
             }
@@ -135,7 +132,7 @@ public final class StatementCheckStore {
 
     /** Ob für die Seite etwas gespeichert ist. */
     public synchronized boolean contains(PageKey page) {
-        return store.find(page).stream().anyMatch(found -> Enrichments.STATEMENT_CHECKS.equals(found.processorId()));
+        return store.findState(page, Enrichments.STATEMENT_CHECKS).isPresent();
     }
 
     private void save(PageKey page, String version, String inputSha256, Map<String, Line> entries) {

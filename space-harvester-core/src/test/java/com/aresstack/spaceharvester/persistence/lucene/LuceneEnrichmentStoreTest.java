@@ -302,6 +302,48 @@ class LuceneEnrichmentStoreTest extends EnrichmentStoreContract {
     }
 
     /**
+     * Nach jeder Ernte wird je Anhang gefragt, ob seine Analysen aktuell sind (Angelo 03.12.2026: nicht alles im
+     * Speicher halten). Dafür genügen die Stände; sie kosten einen Bruchteil der Ergebnisse, deren Payload bei einem
+     * Embedding ein Vielfaches des Textes ist. Vorher las jede dieser Fragen alle Ergebnisse aller Anhänge der Seite.
+     */
+    @Test
+    void theStatesOfAnAttachmentCostFarLessThanTheResultsOfItsPage() {
+        PageKey page = new PageKey("wiki", "101");
+        var attachment = com.aresstack.spaceharvester.application.assets.DocumentKey.attachment(page, "a1");
+        var other = com.aresstack.spaceharvester.application.assets.DocumentKey.attachment(page, "a2");
+        int sections = 6;
+        // So groß wie das Embedding eines langen Abschnitts, aber ohne abgeleitete Vektoren, Begriffe oder Fakten:
+        // gemessen wird das Lesen der gespeicherten Ergebnisse.
+        StringBuilder filler = new StringBuilder("{\"filler\":\"");
+        java.util.Random random = new java.util.Random(7);
+        for (int i = 0; i < 2_000_000; i++) {
+            filler.append((char) ('a' + random.nextInt(26)));
+        }
+        String payload = filler.append("\"}").toString();
+        for (int section = 0; section < sections; section++) {
+            for (var document : List.of(attachment, other)) {
+                store.save(new Enrichment(page, "outline", "1", "hash", "revision", Enrichment.Status.OK, payload,
+                        List.of(), null, Instant.EPOCH, document, section, "basis"));
+            }
+        }
+        store.flush();
+        assertThat(store.findStatesWithin(attachment)).hasSize(sections);
+        assertThat(store.findDocuments(page)).hasSize(2 * sections);
+
+        long before = allocated();
+        int results = store.findDocuments(page).size();
+        long whole = allocated() - before;
+        before = allocated();
+        int states = store.findStatesWithin(attachment).size() + store.findDocumentStates(page).size()
+                + store.findStates(other).size();
+        long cost = allocated() - before;
+
+        assertThat(results).isEqualTo(2 * sections);
+        assertThat(states).isEqualTo(4 * sections);
+        assertThat(cost).as("Stände %d Byte, ganze Ergebnisse %d Byte", cost, whole).isLessThan(whole / 5);
+    }
+
+    /**
      * Der Stand der Synonymerkennung liest alle Schlüssel einer Quelle (Angelo 01.12.2026): auf einem Stand, in einem
      * Durchgang über das Begriffsverzeichnis, über Segmente und ersetzte Einträge hinweg in Schlüsselreihenfolge.
      */

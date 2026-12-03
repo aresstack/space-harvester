@@ -78,8 +78,7 @@ public final class DependentEnrichments {
 
     private void reconcile(PageKey key, String processor, JobContext context) {
         // Read the latest persisted result, not a snapshot of all artifacts at job submission.
-        var previous = enrichments.store().find(key).stream()
-                .filter(result -> processor.equals(result.processorId())).findFirst().orElse(null);
+        var previous = enrichments.store().find(key, processor).orElse(null);
         if (previous == null || !enrichments.outdated(previous)) return;
         var snapshot = snapshots.find(key).orElse(null);
         if (snapshot == null) return;
