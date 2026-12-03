@@ -78,6 +78,7 @@ public class OpenAiResponsesApiTest {
         assertEquals("function", tool.get("type").getAsString());
         assertEquals("anhang_lesen", tool.get("name").getAsString());
         assertTrue(tool.getAsJsonObject("parameters").has("properties"));
+        assertFalse("optionale Parameter bleiben optional", tool.get("strict").getAsBoolean());
         assertEquals(512, body.get("max_output_tokens").getAsInt());
         assertEquals("medium", body.getAsJsonObject("reasoning").get("effort").getAsString());
         assertFalse(body.get("store").getAsBoolean());
@@ -144,6 +145,21 @@ public class OpenAiResponsesApiTest {
         listener.awaitTerminal();
 
         assertEquals(Arrays.asList("start", "delta:Am Stück", "complete"), listener.events());
+    }
+
+    @Test
+    public void aRefusalOfTheServiceIsDeliveredAsText() throws Exception {
+        server.respond(200, "text/event-stream",
+                data("{\"type\":\"response.refusal.delta\",\"delta\":\"Dazu kann ich nichts sagen.\"}"),
+                data("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":"
+                        + "\"message\",\"content\":[{\"type\":\"refusal\",\"refusal\":\"Dazu kann ich nichts sagen.\"}]}]}}"));
+        RecordingStreamListener listener = new RecordingStreamListener();
+
+        adapter.stream(new ChatRequest(Collections.singletonList(ChatMessage.user("Hi")), null), listener);
+        listener.awaitTerminal();
+
+        assertEquals(Arrays.asList("start", "delta:Dazu kann ich nichts sagen.", "complete"), listener.events());
+        assertEquals("Dazu kann ich nichts sagen.", listener.response.content());
     }
 
     @Test

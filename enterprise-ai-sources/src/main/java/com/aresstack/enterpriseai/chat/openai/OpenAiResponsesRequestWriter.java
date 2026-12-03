@@ -76,6 +76,9 @@ final class OpenAiResponsesRequestWriter {
                 entry.addProperty("type", "function");
                 entry.addProperty("name", tool.name());
                 entry.addProperty("description", tool.description());
+                // Ohne Angabe macht OpenAI die Schemata strikt (jede Eigenschaft Pflicht); optionale Parameter wie bei
+                // /chat/completions bleiben nur mit strict=false optional.
+                entry.addProperty("strict", false);
                 try {
                     entry.add("parameters", JsonParser.parseString(tool.parametersSchemaJson()));
                 } catch (JsonParseException invalid) {

@@ -18,7 +18,8 @@ import java.util.List;
  * Liest Antworten und Stream-Ereignisse der Responses-Schnittstelle ({@code POST <baseUrl>/responses}). Paketintern;
  * Gegenstück zu {@link OpenAiResponseParser}.
  *
- * <p>Text und Gedanken kommen als Deltas ({@code response.output_text.delta}, {@code response.reasoning_text.delta}
+ * <p>Text und Gedanken kommen als Deltas ({@code response.output_text.delta} bzw. {@code response.refusal.delta},
+ * {@code response.reasoning_text.delta}
  * bzw. {@code response.reasoning_summary_text.delta}). Werkzeugaufrufe, Tokenzahlen und Abschlussgrund stammen allein
  * aus der fertigen Antwort ({@code response.completed}/{@code response.incomplete}): Dort stehen die vollständigen
  * {@code function_call}-Einträge, unabhängig davon, wie der Dienst die Token im Stream gebündelt hat.
@@ -47,7 +48,7 @@ final class OpenAiResponsesParser {
         if (type == null) {
             return NOTHING;
         }
-        if ("response.output_text.delta".equals(type)) {
+        if ("response.output_text.delta".equals(type) || "response.refusal.delta".equals(type)) {
             return new Event(OpenAiResponseParser.string(root, "delta"), null, null);
         }
         if ("response.reasoning_text.delta".equals(type) || "response.reasoning_summary_text.delta".equals(type)
@@ -121,8 +122,10 @@ final class OpenAiResponsesParser {
                 continue;
             }
             JsonObject part = parts.get(i).getAsJsonObject();
-            if ("output_text".equals(OpenAiResponseParser.string(part, "type"))) {
-                String value = OpenAiResponseParser.string(part, "text");
+            String partType = OpenAiResponseParser.string(part, "type");
+            // Eine Ablehnung des Dienstes ist sichtbarer Antworttext, keine leere Antwort.
+            if ("output_text".equals(partType) || "refusal".equals(partType)) {
+                String value = OpenAiResponseParser.string(part, "output_text".equals(partType) ? "text" : "refusal");
                 if (value != null) {
                     text.append(value);
                 }
