@@ -266,7 +266,10 @@ Oberfläche des Prüfpfads ist Paket 4d.
   globale Suche einbeziehen“. Rechtsquellen bleiben normale Wissensquellen ohne eigenen Index.
 - **Suche**: `DeadlineReviews` fragt je Sachverhalt `SearchLegalKnowledge` (vorhandene Stichwortsuche, nur markierte
   Quellen) mit den normalisierten Kennzeichen (Bewirtschafternummer, Objektkonto, Buchungsstelle, Haushaltsstelle) und
-  dem Buch, höchstens fünf Treffer. Ohne Kennzeichen wird nicht gesucht. Der Evaluator sucht nie selbst; die Treffer
+  dem Buch, höchstens fünf Treffer. Ohne Kennzeichen wird nicht gesucht. Grenze: Die Stichwortsuche verknüpft Wörter
+  mit ODER; gesucht wird darum nur die zusammengeschriebene Ziffernfolge. Eine Rechtsquelle, die das Kennzeichen mit
+  Leerzeichen schreibt („9099 0000 11“), wird so nicht gefunden; einzelne Ziffernblöcke als Suchwörter brächten fast
+  jedes Dokument als Treffer. Der Evaluator sucht nie selbst; die Treffer
   kommen über `Request.legalHits`.
 - **Treffer**: immer ein offener Kandidat (`rechtsquelle:<Quelle>/<Dokument>`, alle drei Merkmale offen), nie ein
   Beleg. In der Liste „Was fehlt“: „Die Rechtsquelle „…“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine
