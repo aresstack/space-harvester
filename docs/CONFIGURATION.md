@@ -302,6 +302,25 @@ vollständig aus der Quelle mit dem höchsten Rang, der überhaupt ein Element d
 `--space-harvester.sources[0].title=…` ersetzt daher die ganze Quellenliste aus dem Config Server. Listen deshalb
 immer an genau einer Stelle pflegen.
 
+## Farbe einer Quelle in der Suche (nur App)
+
+Die Desktop-App hinterlegt die Trefferzeilen jeder Quelle dezent in deren Farbe (Angelo, 30.11.2026). Ohne Angabe
+gilt die automatische Farbe der Art: Jira bläulich, Confluence lila, SharePoint türkis, Ordner grün, weitere Arten je
+eine eigene Familie; mehrere Quellen derselben Art bekommen leicht verschobene Farbtöne derselben Familie. Eine eigene
+Farbe setzt das Quellenformular („Farbe in der Suche“) oder die Datei:
+
+```yaml
+space-harvester:
+  sources:
+    - id: wiki
+      type: confluence
+      color: "#7E57C2"   # optional, #RRGGBB; ohne Zeile automatisch
+```
+
+Die Zeile zeigt die Farbe nur zu einem kleinen Anteil über dem Grund der Tabelle, so bleibt sie in jedem Farbschema
+lesbar; die Auswahl behält ihre Farbe. Eine ungültige Angabe ist ein Hinweis beim Laden, die Quelle bekommt dann die
+automatische Farbe. Eine geänderte Farbe gilt ohne Neustart. Der Dienst liest `color` nicht.
+
 ## Konfiguration zur Laufzeit (ADR 0015)
 
 Modelle, KI-Dienst, Suchoptionen, Synchronisierung und Netzwerk lassen sich ohne Neustart ändern

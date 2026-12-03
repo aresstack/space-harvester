@@ -928,7 +928,9 @@ public final class Harvester implements AutoCloseable {
             synonymDiscovery.owner(OWNER);
             // Der automatische Lauf ist ein Hintergrundauftrag (Angelo 21.11.2026: nichts läuft unsichtbar).
             synonymDiscovery.background(backgroundJobs);
-            // SY1: Neue KI-Freigaben von Seiten lösen den automatischen Lauf ihrer Quelle aus.
+            // Schließt nach dem Abmelden unten und holt noch nicht verarbeitete Freigabeänderungen nach.
+            opened.add(synonymDiscovery);
+            // SY1: Neue KI-Freigaben von Seiten lösen den automatischen Lauf ihrer Quelle aus, auf eigenem Thread.
             opened.add(pageReleases.subscribe(synonymDiscovery::releasesChanged));
             // ADR 0016: Die Warteschlange der Hintergrundfüllung schließt erst nach dem Planer, damit kein Abruf mehr
             // endet, wenn sie zu ist.
@@ -1055,8 +1057,10 @@ public final class Harvester implements AutoCloseable {
                     : new SemanticPreparation(keywordSearch, key -> reader.page(key).map(CachedPage::snapshot),
                     enrichments, embedding.id(), SemanticPreparation.DEFAULT_WAIT, jobs,
                     (snapshot, processorId, deadline) -> {
+                        // Nur eine aktuelle Analyse des lokalen Originals zählt; die Suche plant keine und wartet
+                        // auf keine, eine fehlende macht sie unvollständig (Angelo 01.12.2026).
                         DocumentEnrichments sections = sectionTexts.get();
-                        return sections != null && sections.awaitLocal(snapshot, processorId, deadline);
+                        return sections != null && sections.localPrepared(snapshot, processorId);
                     });
             // Angelo 24.11.2026: Aufträge „Suchtreffer vorbereiten“ entstehen nicht mehr; unterbrochene alte entfallen.
             SemanticPreparation.forgetInterrupted(jobs);
@@ -3611,6 +3615,16 @@ public final class Harvester implements AutoCloseable {
     /** Beendet Aufträge, schließt die Indizes und die Verbindungen der Quellen. */
     @Override
     public void close() {
+        // Noch nicht verarbeitete KI-Freigaben planen ihren Synonymlauf, solange Hintergrundaufträge angenommen
+        // werden; der Teil gilt gleich danach als unterbrochen und setzt nach dem Neustart fort.
+        try {
+            if (synonymDiscovery != null) {
+                synonymDiscovery.flushReleases();
+            }
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Freigabeänderungen der Synonymerkennung nicht verarbeitet ({0})",
+                    e.getClass().getName());
+        }
         // Vor allem anderen (Abnahme #1030): laufende Hintergrundaufträge gelten als unterbrochen, bevor der Planer
         // ihre Abrufe abwirft; sonst endeten sie als gescheitert und setzten nach dem Neustart nicht fort.
         try {

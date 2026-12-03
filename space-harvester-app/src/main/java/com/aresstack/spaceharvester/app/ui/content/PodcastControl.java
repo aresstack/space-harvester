@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.content;
 import com.aresstack.spaceharvester.app.event.ApplicationEvent;
 import com.aresstack.spaceharvester.app.event.ContentOverlayEvent;
 import com.aresstack.spaceharvester.app.event.TimelineEvent;
+import com.aresstack.spaceharvester.app.podcast.PodcastSubtitles;
 import com.aresstack.spaceharvester.app.speech.PodcastPlayer;
 import com.aresstack.spaceharvester.app.ui.Problems;
 import com.aresstack.spaceharvester.app.ui.content.viewer.VideoSeekBar;
@@ -34,8 +35,8 @@ import java.util.function.Supplier;
  * und die Zeitleiste über der Suchleiste.
  *
  * <ul>
- *   <li>▶ startet den Auftrag „Podcast erzeugen“ oder setzt ihn fort und spielt, sobald der erste Abschnitt da ist;
- *       bis dahin kreist ein Ring. ❚❚ hält an, ▶ spielt weiter.</li>
+ *   <li>► startet den Auftrag „Podcast erzeugen“ oder setzt ihn fort und spielt, sobald der erste Abschnitt da ist;
+ *       bis dahin kreist ein Ring. ❚❚ hält an, ► spielt weiter.</li>
  *   <li>Solange gespielt wird, steht statt des Trenners über der Suchleiste die Zeitleiste aus dem Video-Viewer, mit
  *       gelben Marken an den Themenanfängen; sie wächst mit, wenn Abschnitte nachkommen.</li>
  *   <li>Bricht die Wiedergabe ab oder fehlen Abschnitte, wird der Knopf selbst zum Wiederholen (blassrot, zwei
@@ -176,6 +177,8 @@ public final class PodcastControl<S> {
     private final Labels labels;
     private final SourceUpdatesView.Runner runner;
     private final PodcastOrb orb = new PodcastOrb();
+    /** Die Skala um den Knopf: Geschwindigkeit und Springen je Beitrag, solange die Zeitleiste steht. */
+    private final com.aresstack.spaceharvester.app.ui.controls.ReadAloudDial dial;
     private final PodcastPlayer player;
     private final VideoSeekBar timeline;
     /** Die Zeitleiste; sie steht über der Suchleiste, solange der Podcast spielt. */
@@ -378,6 +381,10 @@ public final class PodcastControl<S> {
     private Runnable stored = () -> { };
     /** Das Thema, dem die Ansicht gerade folgt; -1 = keinem. */
     private int followedTopic = -1;
+    /** Bekommt den laufenden Beitrag (Diagramm-Podcast), {@code null} ohne. */
+    private Consumer<Podcast.Line> lines = line -> { };
+    /** Der Beitrag, dem die Ansicht gerade folgt; {@code null} = keinem. */
+    private Podcast.Line followedLine;
     /** Öffnet und schließt das Bild des laufenden Kapitels in der Ansicht; ohne bleibt es bei der Bühne. */
     private Cue cue;
     /** Das Kapitel, dessen Bild gerade offen ist; -1 = keines. */
@@ -422,6 +429,10 @@ public final class PodcastControl<S> {
         this.labels = Objects.requireNonNull(labels, "labels");
         this.runner = Objects.requireNonNull(runner, "runner");
         this.player = new PodcastPlayer(new PlayerEvents());
+        // Derselbe erweiterte Knopf wie beim Vorlesen (Angelo 30.11.2026): oben Geschwindigkeit, unten springen
+        // (hier je Beitrag), dieselbe gemerkte Geschwindigkeit.
+        this.dial = ReadAloudSpeed.dial(orb, player::setRate, this::jumpTurns);
+        player.setRate(dial.rate());
         this.timeline = new VideoSeekBar(share -> player.seek(Math.round(share * player.total()))).light(this::titleAt);
         timeline.setName(labels.name() + ".podcastTimeline");
         orb.setName(labels.name() + ".podcastOrb");
@@ -481,12 +492,11 @@ public final class PodcastControl<S> {
     }
 
     /**
-     * Der gezeigte Podcast, wenn jeder Abschnitt sein Audio hat (dann lässt er sich als WAV oder Video exportieren);
-     * sonst {@code null}.
+     * Der gezeigte Podcast im zuletzt gelesenen Stand, {@code null} ohne; ob er sich in einem Format exportieren lässt,
+     * sagt {@code PodcastExport.exportable(podcast, format)}.
      */
-    Podcast exportable() {
-        Podcast podcast = last;
-        return com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(podcast) ? podcast : null;
+    Podcast podcastShown() {
+        return last;
     }
 
     /** Ob es zum Gezeigten einen Podcast gibt, dessen Text man kopieren oder speichern kann. */
@@ -657,7 +667,110 @@ public final class PodcastControl<S> {
     }
 
     private void followAt(long millis) {
-        followTrack(player.trackAt(millis));
+        int track = player.trackAt(millis);
+        followTrack(track);
+        Podcast podcast = last;
+        Podcast.Line line = null;
+        if (podcast != null && timelineShown && track >= 0 && track < podcast.parts().size()) {
+            long[] within = player.inTrack(millis);
+            line = PodcastSubtitles.lineAt(podcast.parts().get(track).lines(), within[0], within[1]);
+        }
+        lineChanged(line);
+    }
+
+    /** Meldet den laufenden Beitrag, sobald er wechselt; {@code null} ohne. */
+    private void lineChanged(Podcast.Line line) {
+        if (line == followedLine) {
+            return;
+        }
+        followedLine = line;
+        lines.accept(line);
+    }
+
+    /**
+     * Springt in der laufenden Wiedergabe an den ersten Beitrag, auf den {@code line} zutrifft, sonst an den Anfang des
+     * ersten Abschnitts, dessen Thema {@code topic} erfüllt (Angelo 30.11.2026: Schritt anklicken, der Podcast erklärt
+     * ihn, vor und zurück). Ohne laufende Wiedergabe geschieht nichts.
+     *
+     * @return ob gesprungen wurde
+     */
+    public boolean jump(java.util.function.Predicate<Podcast.Line> line, java.util.function.IntPredicate topic) {
+        Podcast podcast = last;
+        if (podcast == null || !timelineShown) {
+            return false;
+        }
+        long target = -1;
+        for (int track = 0; track < podcast.parts().size() && target < 0; track++) {
+            long start = player.trackStart(track);
+            if (start < 0) {
+                break;
+            }
+            List<Podcast.Line> lines = podcast.parts().get(track).lines();
+            for (Podcast.Line each : lines) {
+                if (!each.text().isBlank() && line.test(each)) {
+                    long length = player.inTrack(start)[1];
+                    target = start + Math.max(0, PodcastSubtitles.startOf(lines, each, length));
+                    break;
+                }
+            }
+        }
+        for (int track = 0; track < podcast.parts().size() && target < 0; track++) {
+            if (topic.test(podcast.parts().get(track).topic())) {
+                target = player.trackStart(track);
+            }
+        }
+        if (target < 0) {
+            return false;
+        }
+        player.seek(target);
+        followAt(target);
+        return true;
+    }
+
+    /** Springt um {@code turns} Beiträge vor (negativ: zurück), vom laufenden Beitrag aus. */
+    void jumpTurns(int turns) {
+        Podcast podcast = last;
+        if (podcast == null || !timelineShown || turns == 0) {
+            return;
+        }
+        List<Long> starts = new ArrayList<>();
+        for (int track = 0; track < podcast.parts().size(); track++) {
+            long start = player.trackStart(track);
+            if (start < 0) {
+                break;
+            }
+            List<Podcast.Line> lines = podcast.parts().get(track).lines();
+            long length = player.inTrack(start)[1];
+            boolean any = false;
+            for (Podcast.Line line : lines) {
+                if (!line.text().isBlank()) {
+                    starts.add(start + Math.max(0, PodcastSubtitles.startOf(lines, line, length)));
+                    any = true;
+                }
+            }
+            if (!any) {
+                starts.add(start);
+            }
+        }
+        if (starts.isEmpty()) {
+            return;
+        }
+        long now = at();
+        int current = 0;
+        while (current + 1 < starts.size() && starts.get(current + 1) <= now) {
+            current++;
+        }
+        long target = starts.get(Math.max(0, Math.min(starts.size() - 1, current + turns)));
+        player.seek(target);
+        followAt(target);
+    }
+
+    /**
+     * Wer dem laufenden Beitrag folgt (Angelo 30.11.2026, Diagramm-Podcast: der Beitrag sagt, welche Programmzeilen er
+     * erklärt); {@code null} ohne Beitrag; auf dem EDT.
+     */
+    public void followLine(Consumer<Podcast.Line> lines) {
+        this.lines = Objects.requireNonNull(lines, "lines");
     }
 
     /** Meldet die Stellen des Themas von Abschnitt {@code track}, sobald das Thema wechselt. */
@@ -1068,6 +1181,10 @@ public final class PodcastControl<S> {
             return;
         }
         timelineShown = show;
+        dial.setActive(show);
+        if (show) {
+            player.setRate(com.aresstack.spaceharvester.app.speech.ReadAloudRate.shared().rate());
+        }
         subtitleAt(at());
         if (show) {
             applyMinimized();
@@ -1080,6 +1197,7 @@ public final class PodcastControl<S> {
             runningPicture = null;
             showStage(false);
             followTrack(-1);
+            lineChanged(null);
             if (openedTopic >= 0 && cue != null) {
                 cue.close();
             }

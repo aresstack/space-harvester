@@ -16,10 +16,14 @@ import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingIn
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingIndexContract;
 import com.aresstack.spaceharvester.application.terms.TermIndex;
 import com.aresstack.spaceharvester.application.terms.TermIndexContract;
+import com.aresstack.spaceharvester.application.terms.TermPayload;
+import com.aresstack.spaceharvester.application.terms.TermPosting;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.lucene.analysis.standard.StandardAnalyzer;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
@@ -257,6 +261,162 @@ class LuceneEnrichmentStoreTest extends EnrichmentStoreContract {
         doc.add(new StoredField("payloadJson", payload));
         doc.add(new StoredField("computedAt", "2026-10-16T22:00:00Z"));
         return doc;
+    }
+
+    /**
+     * Angelo 01.12.2026 (die Chat-Suche belegt 4–5 GB und viel CPU): Die Analysen der Anhänge einer Seite zu lesen
+     * kostet so viel wie ihre Treffer, nicht so viel wie der ganze Index. Gemessen lief jede Abfrage mit
+     * {@code Integer.MAX_VALUE} Treffern; Lucene legte dafür einen Heap über alle Dokumente des Index an, bei 1,66 Mio.
+     * Dokumenten 13 MB je Seite und Suche.
+     */
+    @Test
+    void readingTheAttachmentResultsOfAPageCostsItsHitsNotTheWholeIndex() {
+        int pages = 20;
+        int termsPerPage = 10_000;
+        int documents = pages * termsPerPage;
+        // Ein Begriff je Dokument: so wächst der Index mit wenigen Speichervorgängen.
+        for (int p = 0; p < pages; p++) {
+            StringBuilder terms = new StringBuilder("{\"terms\":[");
+            for (int i = 0; i < termsPerPage; i++) {
+                terms.append(i == 0 ? "" : ",").append("{\"term\":\"Begriff").append(i)
+                        .append("\",\"normalized\":\"begriff").append(i).append("\",\"kind\":\"noun\",\"count\":1,"
+                                + "\"expansion\":null,\"section\":null,\"occurrences\":[0,5]}");
+            }
+            store.save(new Enrichment(new PageKey("wiki", "viele-" + p), TermPayload.PROCESSOR, "1", "sha256:1", "1",
+                    Enrichment.Status.OK, terms.append("]}").toString(), List.of(), null, Instant.EPOCH));
+        }
+        PageKey page = new PageKey("wiki", "101");
+        var attachment = com.aresstack.spaceharvester.application.assets.DocumentKey.attachment(page, "a1");
+        store.save(new Enrichment(page, "outline", "1", "hash", "revision", Enrichment.Status.OK, "{}", List.of(),
+                null, Instant.EPOCH, attachment, 0, "basis"));
+        assertThat(store.findDocuments(page)).hasSize(1);
+        assertThat(store.find(attachment)).hasSize(1);
+
+        long before = allocated();
+        int found = store.findDocuments(page).size() + store.find(attachment).size();
+        long used = allocated() - before;
+
+        assertThat(found).isEqualTo(2);
+        // Vorher mindestens acht Byte je Dokument des Index und Abfrage, hier also über 3 MB.
+        assertThat(used).isLessThan(documents);
+    }
+
+    /**
+     * Der Stand der Synonymerkennung liest alle Schlüssel einer Quelle (Angelo 01.12.2026): auf einem Stand, in einem
+     * Durchgang über das Begriffsverzeichnis, über Segmente und ersetzte Einträge hinweg in Schlüsselreihenfolge.
+     */
+    @Test
+    void eachKeyMergesTheSegmentsInKeyOrderWithoutReplacedEntries() {
+        for (int p = 0; p < 3; p++) {
+            store.save(new Enrichment(new PageKey("wiki", "p" + p), TermPayload.PROCESSOR, "1", "sha256:" + p, "1",
+                    Enrichment.Status.OK, manyTerms("begriff", 5), List.of(), null, Instant.EPOCH));
+        }
+        store.save(new Enrichment(new PageKey("andere", "p0"), TermPayload.PROCESSOR, "1", "sha256:x", "1",
+                Enrichment.Status.OK, manyTerms("begriff", 5), List.of(), null, Instant.EPOCH));
+        store.close();
+        store = LuceneEnrichmentStore.open(directory);
+        // Neu berechnet: Die alten Einträge der Seite liegen gelöscht im alten Segment.
+        store.save(new Enrichment(new PageKey("wiki", "p1"), TermPayload.PROCESSOR, "1", "sha256:neu", "2",
+                Enrichment.Status.OK, manyTerms("wort", 4), List.of(), null, Instant.EPOCH));
+        store.close();
+        store = LuceneEnrichmentStore.open(directory);
+        // Ein drittes Segment mit Schlüsseln zwischen denen der anderen.
+        store.save(new Enrichment(new PageKey("wiki", "p3"), TermPayload.PROCESSOR, "1", "sha256:3", "1",
+                Enrichment.Status.OK, manyTerms("begriff", 3), List.of(), null, Instant.EPOCH));
+        TermIndex.Filter wiki = new TermIndex.Filter(Set.of("wiki"), null, null, null, "1");
+        List<TermIndex.TermKey> expected = store.keys(wiki, null, TermIndex.MAX_KEY_BATCH);
+        assertThat(expected).hasSize(17).extracting(key -> key.page().pageId())
+                .containsOnly("p0", "p1", "p2", "p3");
+
+        List<TermIndex.TermKey> each = new ArrayList<>();
+        store.eachKey(wiki, each::add);
+
+        assertThat(each).containsExactlyElementsOf(expected);
+        assertThat(each).extracting(TermIndex.TermKey::sortKey).isSortedAccordingTo(TermIndex.ORDER);
+        assertThat(each).filteredOn(key -> key.page().pageId().equals("p1"))
+                .extracting(TermIndex.TermKey::inputSha256).containsOnly("sha256:neu");
+    }
+
+    /** Alle gewollten Einträge in einem Durchgang, gespeicherte Dokumente nur für die gewollten. */
+    @Test
+    void eachPostingReadsTheWantedEntriesOfTheSelection() {
+        for (int p = 0; p < 3; p++) {
+            store.save(new Enrichment(new PageKey("wiki", "p" + p), TermPayload.PROCESSOR, "1", "sha256:" + p, "1",
+                    Enrichment.Status.OK, manyTerms("begriff", 5), List.of(), null, Instant.EPOCH));
+        }
+        store.close();
+        store = LuceneEnrichmentStore.open(directory);
+        store.save(new Enrichment(new PageKey("wiki", "p1"), TermPayload.PROCESSOR, "1", "sha256:neu", "2",
+                Enrichment.Status.OK, manyTerms("wort", 4), List.of(), null, Instant.EPOCH));
+        TermIndex.Filter wiki = new TermIndex.Filter(Set.of("wiki"), null, null, null, "1");
+        List<TermPosting> all = new ArrayList<>();
+        store.eachPosting(wiki, key -> true, all::add);
+        List<TermPosting> sorted = new ArrayList<>();
+        String from = null;
+        while (true) {
+            List<TermPosting> batch = store.postings(wiki, from, false, TermIndex.MAX_BATCH);
+            sorted.addAll(batch);
+            if (batch.size() < TermIndex.MAX_BATCH) {
+                break;
+            }
+            from = batch.get(batch.size() - 1).sortKey();
+        }
+        assertThat(all).containsExactlyInAnyOrderElementsOf(sorted).hasSize(14);
+
+        List<TermPosting> wanted = new ArrayList<>();
+        store.eachPosting(wiki, key -> key.page().pageId().equals("p1"), wanted::add);
+        assertThat(wanted).hasSize(4).allSatisfy(posting -> assertThat(posting.inputSha256())
+                .isEqualTo("sha256:neu"));
+    }
+
+    /** Vorher je Eintrag das ganze gespeicherte Dokument und je Stapel eine Bereichsabfrage über das Sortierfeld. */
+    @Test
+    void theKeysOfASourceCostFarLessThanItsEntries() {
+        int pages = 4;
+        int termsPerPage = 5_000;
+        for (int p = 0; p < pages; p++) {
+            store.save(new Enrichment(new PageKey("wiki", "viele-" + p), TermPayload.PROCESSOR, "1", "sha256:" + p,
+                    "1", Enrichment.Status.OK, manyTerms("begriff", termsPerPage), List.of(), null, Instant.EPOCH));
+        }
+        TermIndex.Filter wiki = new TermIndex.Filter(Set.of("wiki"), null, null, null, "1");
+        int[] keys = {0};
+        store.eachKey(wiki, key -> keys[0]++);
+
+        long before = allocated();
+        int entries = 0;
+        String from = null;
+        while (true) {
+            List<TermPosting> batch = store.postings(wiki, from, false, TermIndex.MAX_BATCH);
+            entries += batch.size();
+            if (batch.size() < TermIndex.MAX_BATCH) {
+                break;
+            }
+            from = batch.get(batch.size() - 1).sortKey();
+        }
+        long postings = allocated() - before;
+        keys[0] = 0;
+        before = allocated();
+        store.eachKey(wiki, key -> keys[0]++);
+        long cost = allocated() - before;
+
+        assertThat(entries).isEqualTo(pages * termsPerPage);
+        assertThat(keys[0]).isEqualTo(entries);
+        assertThat(cost).as("Schlüssel %d Byte, ganze Einträge %d Byte", cost, postings).isLessThan(postings / 3);
+    }
+
+    private static String manyTerms(String prefix, int count) {
+        StringBuilder terms = new StringBuilder("{\"terms\":[");
+        for (int i = 0; i < count; i++) {
+            terms.append(i == 0 ? "" : ",").append("{\"term\":\"").append(prefix).append(i)
+                    .append("\",\"normalized\":\"").append(prefix).append(i).append("\",\"kind\":\"noun\","
+                            + "\"count\":1,\"expansion\":null,\"section\":null,\"occurrences\":[0,5]}");
+        }
+        return terms.append("]}").toString();
+    }
+
+    private static long allocated() {
+        return ((com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean())
+                .getCurrentThreadAllocatedBytes();
     }
 
     @Test

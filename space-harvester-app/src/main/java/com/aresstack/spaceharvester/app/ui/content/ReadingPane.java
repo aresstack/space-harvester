@@ -94,6 +94,8 @@ final class ReadingPane extends JPanel {
     private static final int PADDING_TOP = 10;
     /** Die Ansicht mit den Inhaltswolken der Dokumentnavigation darüber, wie unter „Text“. */
     private final javax.swing.JScrollPane scroll = Comic.scroll(pane);
+    /** Die gezeigte Ansicht, damit ein Reiter im Hintergrund sie behalten kann. */
+    private Prepared shownPrepared;
     private final NavigableDocumentPage page = new NavigableDocumentPage(scroll, pane, PADDING_TOP);
     /** Vorlesen der Seite mit dem runden Knopf oben rechts und Doppelklick-Weiterlesen wie im EAC. */
     private final PageReadAloud readAloud = new PageReadAloud(pane);
@@ -216,6 +218,31 @@ final class ReadingPane extends JPanel {
      * Zeigt einen neueren Stand derselben Seite an derselben Rollposition (nach „Seite neu laden“): Die Ansicht springt
      * nicht an den Anfang.
      */
+    /** Die gerade gezeigte Ansicht (samt der schon geladenen Bilder ihrer Platzhalter); ohne Ansicht {@code null}. */
+    Prepared shown() {
+        return shownPrepared;
+    }
+
+    /** Die Rollposition der gezeigten Ansicht. */
+    java.awt.Point viewPosition() {
+        return scroll.getViewport().getViewPosition();
+    }
+
+    /**
+     * Zeigt eine schon einmal gezeigte Ansicht wieder, etwa beim Zurückholen eines Reiters: geladene Bilder kommen
+     * sofort, die Ansicht steht an {@code position} ({@code null}: oben).
+     */
+    void showAt(Prepared prepared, java.awt.Point position) {
+        show(prepared);
+        if (position != null) {
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (shownPrepared == prepared) {
+                    scroll.getViewport().setViewPosition(position);
+                }
+            });
+        }
+    }
+
     void showKeepingPosition(Prepared prepared) {
         java.awt.Point position = scroll.getViewport().getViewPosition();
         show(prepared);
@@ -266,6 +293,7 @@ final class ReadingPane extends JPanel {
 
     /** Leert die Ansicht und zeigt {@code text} als Hinweis. */
     void clear(String text) {
+        shownPrepared = null;
         readAloud.speechText(null);
         hideUpdate();
         overlay.setBusy(false);
@@ -279,6 +307,22 @@ final class ReadingPane extends JPanel {
         pane.setText("");
         hint.setText(text);
         hint.setForeground(Comic.TEXT);
+    }
+
+    /**
+     * Ohne Leerraum über der Seite, etwa in der Vorschau der Suche (Angelo 30.11.2026): Die Zeile über dem Text steht
+     * nur, solange sie etwas sagt, und kein Abstand trennt sie vom Text. Die Leseansicht bleibt, wie sie ist.
+     */
+    void compact() {
+        ((BorderLayout) getLayout()).setVgap(0);
+        hint.addPropertyChangeListener("text", e -> hint.setVisible(!hint.getText().isBlank()));
+        hint.setVisible(!hint.getText().isBlank());
+        revalidate();
+    }
+
+    /** Für Tests: ob die Zeile über dem Text Platz einnimmt. */
+    boolean hintShown() {
+        return hint.isVisible();
     }
 
     /** Leert die Ansicht und zeigt den drehenden Ring über dem Textbereich, bis {@link #show} oder {@link #clear}. */
@@ -309,6 +353,7 @@ final class ReadingPane extends JPanel {
      * Hintergrund nacheinander geladen und eingesetzt, ohne dass die Rollposition springt.
      */
     void show(Prepared prepared) {
+        shownPrepared = prepared;
         hideUpdate();
         overlay.setBusy(false);
         generation++;

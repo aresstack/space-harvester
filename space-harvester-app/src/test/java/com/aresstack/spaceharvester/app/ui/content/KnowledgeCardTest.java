@@ -44,9 +44,9 @@ class KnowledgeCardTest {
         });
 
         assertThat(opened).containsExactly(KnowledgeCard.KNOWLEDGE_TITLE);
-        assertThat(body[0]).startsWith("Wissen: Space Handbuch · 3 Seiten").contains(KnowledgeCard.STARTING)
+        assertThat(body[0]).as("nur die Wissenszeile, kein fester Satz").isEqualTo("Wissen: Space Handbuch · 3 Seiten")
                 .as("ohne Treffer kein Balken").doesNotContain("[[bar:");
-        assertThat(body[1]).contains("✓ Sucht im Bereich", "2 Seiten für KI freigegeben")
+        assertThat(body[1]).contains("Sucht im Bereich", "2 Seiten für KI freigegeben")
                 .as("die Quellen stehen nur als blaue Links darunter").doesNotContain("Quellen:", "Nachtlauf")
                 .as("der Balken geht nie zurück").endsWith("[[bar:1/4]]");
         assertThat(body[2]).isEqualTo("Recherche abgeschlossen · 1 Schritt · 2 Quellen · 2 Seiten für KI freigegeben");
@@ -57,6 +57,28 @@ class KnowledgeCardTest {
     void withoutKnowledgeTheCardOnlyPreparesTheAnswer() {
         KnowledgeCard card = new KnowledgeCard(false, (title, text) -> null);
         assertThat(card.title()).isEqualTo(KnowledgeCard.TITLE);
-        assertThat(card.body()).startsWith(KnowledgeCard.THINKING);
+        // Angelo 30.11.2026: keine pauschalen Sätze wie „Überlegt …“; ohne Tätigkeit steht nichts darin.
+        assertThat(card.body()).isEmpty();
+        card.step("Interne Suche nach „Spool“");
+        card.idle();
+        assertThat(card.body()).isEmpty();
     }
+
+    @Test
+    void theBarFollowsTheRunningSearchAndReturnsToThePagesAfterwards() {
+        // Angelo 30.11.2026: „Schritt 1 von 66“ stand während der ganzen Suche still.
+        KnowledgeCard card = new KnowledgeCard(true, (title, text) -> null);
+        card.progress(1, 66);
+        assertThat(card.body()).endsWith("[[bar:1/66]]");
+
+        card.searching(0, 4);
+        assertThat(card.body()).endsWith("[[bar:0/4]]");
+        card.searching(3, 4);
+        assertThat(card.body()).endsWith("[[bar:3/4]]");
+
+        card.searching(0, 0);
+        assertThat(card.body()).endsWith("[[bar:1/66]]");
+    }
+    // Dass der Titel der gelben Blase nie abgeschnitten wird, auch bei 125/150/200 %, prüft ActivityBubbleTitleTest in
+    // comic-controls nach dem Auslegen gegen die gezeichnete Breite (UX 30.11.2026).
 }

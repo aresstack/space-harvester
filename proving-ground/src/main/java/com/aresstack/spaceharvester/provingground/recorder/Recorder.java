@@ -59,8 +59,9 @@ public final class Recorder implements AutoCloseable {
     }
 
     /**
-     * Starts recording into {@code target} (steps are appended). Start it before the first page is opened, so that
-     * Playwright records the page opening as well.
+     * Starts recording into {@code target} (steps are appended). Started before the first page is opened, Playwright
+     * records the page opening as a step too ({@code openPage}); started on a context whose page is already open (the
+     * test session, after the login), it records from the next action on and the caller notes where it begins.
      */
     public static Recorder start(BrowserContext context, TestCase target, RecorderOptions options) {
         Objects.requireNonNull(context, "context");
@@ -158,6 +159,24 @@ public final class Recorder implements AutoCloseable {
     @Override
     public void close() {
         stop();
+    }
+
+    /** The name Playwright gives {@code page} in its events ({@link TestStep#pageGuid()}). */
+    public static String pageGuid(Page page) {
+        return RecorderBridge.guid(page);
+    }
+
+    /** The address the page {@code pageGuid} of the recorded context shows now, or null when it is gone. */
+    public String pageUrl(String pageGuid) {
+        if (pageGuid == null) {
+            return null;
+        }
+        try {
+            Page page = RecorderBridge.page(context, pageGuid);
+            return page == null || page.isClosed() ? null : page.url();
+        } catch (PlaywrightException gone) {
+            return null;
+        }
     }
 
     /** Whether the element of a recorded {@code fill} is a password input (read once, right after the typing). */

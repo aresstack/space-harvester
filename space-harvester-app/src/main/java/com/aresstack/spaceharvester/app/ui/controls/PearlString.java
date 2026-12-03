@@ -1140,6 +1140,20 @@ public final class PearlString {
             // Reihenfolge der Kette untereinander. Was noch nie saß, beginnt mittig an seinem Bereich oder teilt
             // sich die Länge in der Reihenfolge der Kette.
             int count = blocks.size();
+            // Angelo 30.11.2026: Ist die Knopfleiste nicht unterteilt (keine Kugel auf dieser Kette), steht sie immer
+            // mittig, auch nachdem die letzte Kugel zurückgeschoben wurde. Ihre Höhe wird dabei gemerkt, damit sie
+            // beim nächsten Herauslösen einer Kugel von der Mitte aus weitergeht.
+            if (count == 1 && blocks.get(0).size() == 1 && blocks.get(0).get(0) == rail) {
+                int height = heightOf(blocks.get(0));
+                seat(blocks.get(0), (getHeight() - height) / 2);
+                int middle = SEAT_SCALE / 2;
+                Integer seat = seats.put(RAIL, middle);
+                if (seat == null || seat != middle) {
+                    seatsChanged.run();
+                }
+                laidOut.run();
+                return;
+            }
             int[] tops = new int[count];
             int[] heights = new int[count];
             boolean[] beside = new boolean[count];

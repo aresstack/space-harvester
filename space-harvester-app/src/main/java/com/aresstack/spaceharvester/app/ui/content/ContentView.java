@@ -38,7 +38,11 @@ public final class ContentView implements View {
     private java.util.function.BiConsumer<String, String> locate = (source, space) -> { };
     /** Wählt eine Seite im Baum, wenn Zurück/Vor sie wieder zeigt. */
     private java.util.function.BiConsumer<String, String> locatePage = (source, pageId) -> { };
+    /** Ob der Baum dem Zurück/Vor und dem Reiterwechsel folgt (Kettenschalter im Explorer, Standard ja). */
+    private java.util.function.BooleanSupplier followTree = () -> true;
     private final PageDetailPanel detail;
+    /** Mehrere Seiten offen wie im Command Deck; vorn steht immer genau eine (Angelo 30.11.2026). */
+    private final ReaderTabs readerTabs;
     /** Stand des gezeigten Reiters (etwa „50 Knoten, 51 Kanten“) links in der Statuszeile des Hauptfensters. */
     private final com.aresstack.spaceharvester.app.ui.controls.StatusLabel statusInfo =
             new com.aresstack.spaceharvester.app.ui.controls.StatusLabel();
@@ -84,6 +88,15 @@ public final class ContentView implements View {
     public ContentView(AppContext context) {
         this.context = context;
         this.detail = new PageDetailPanel(context);
+        this.readerTabs = new ReaderTabs(detail);
+        // Ein leerer Reiter vorn: oben steht keine Seite mehr, Chat und Export gelten der Auswahl links.
+        readerTabs.onEmptied(() -> {
+            allSources = false;
+            sourceId = null;
+            spaceKey = null;
+            position = null;
+            renderCrumbs();
+        });
         detail.onShown(this::pageShown);
         detail.onStatusNote(statusInfo::show);
         this.signIn = new SignInSlot(context, requests -> sourceId == null ? java.util.Optional.empty()
@@ -103,8 +116,14 @@ public final class ContentView implements View {
             sourceId = place.sourceId();
             // Ein Ordner steht als Ebene im Verlauf: Space und Wurzel des Teilbaums (ChangeLevel).
             ChangeLevel level = ChangeLevel.of(place.page() ? null : place.spaceKey());
-            spaceKey = level.spaceKey();
+            // Ein Reiter zeigt seine Seite schon geladen wieder: ihr Space steht fest und bleibt in der Anzeige.
+            spaceKey = place.page() && detail.showsLoadedPage(place.sourceId(), place.pageId())
+                    ? detail.shownSpaceKey() : level.spaceKey();
             renderCrumbs();
+            if (!followTree.getAsBoolean()) {
+                // Kettenschalter aus (Angelo 30.11.2026): der Baum bleibt, wie er ist; das Fadenkreuz führt hin.
+                return;
+            }
             if (place.page()) {
                 locatePage.accept(place.sourceId(), place.pageId());
             } else if (level.subtree()) {
@@ -128,8 +147,13 @@ public final class ContentView implements View {
         north = new JPanel(new BorderLayout());
         north.setOpaque(false);
         north.add(top, BorderLayout.NORTH);
+        // Unter dem Kopf (Adresse, Titel und Stern des vorderen Reiters) die Reiter wie im Command Deck.
+        JPanel below = new JPanel(new BorderLayout());
+        below.setOpaque(false);
+        below.add(readerTabs.component(), BorderLayout.NORTH);
         signIn.setBorder(BorderFactory.createEmptyBorder(8, 12, 0, 12));
-        north.add(signIn, BorderLayout.CENTER);
+        below.add(signIn, BorderLayout.CENTER);
+        north.add(below, BorderLayout.CENTER);
         root.add(north, BorderLayout.NORTH);
         body.setOpaque(false);
         root.add(body, BorderLayout.CENTER);
@@ -339,6 +363,35 @@ public final class ContentView implements View {
     }
 
     /**
+     * Öffnet eine Seite in einem eigenen Reiter (Angelo 30.11.2026); steht sie schon in einem Reiter, kommt dieser nach
+     * vorn, ohne sie neu zu laden.
+     */
+    public void openPageInNewTab(String sourceId, String pageId) {
+        pageRequested();
+        readerTabs.openInNewTab(sourceId, pageId);
+    }
+
+    /**
+     * Öffnet eine verlinkte Seite in einem eigenen Reiter (Angelo 02.12.2026); „Zurück“ darin schließt ihn und zeigt
+     * wieder den Ausgangsreiter.
+     */
+    public void openLinkInNewTab(String sourceId, String pageId) {
+        pageRequested();
+        readerTabs.openFromLink(sourceId, pageId);
+    }
+
+    /** Öffnet einen Ordner (Knoten ohne eigenen Inhalt) in einem eigenen Reiter der Leseansicht. */
+    public void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
+        pageRequested();
+        readerTabs.openPinned(() -> openContainer(sourceId, spaceKey, pageId, title));
+    }
+
+    /** Für Tests: die Reiter der Leseansicht. */
+    ReaderTabs readerTabs() {
+        return readerTabs;
+    }
+
+    /**
      * Öffnet einen Knoten ohne eigenen Inhalt (einen Ordner) aus dem Explorer: „Änderungen | Bereich“ für den Teilbaum
      * unter ihm, nie die vorher gezeigte Seite (Angelo 26.11.2026); schon gezeigt, bleibt er.
      */
@@ -413,6 +466,14 @@ public final class ContentView implements View {
         locatePage = Objects.requireNonNull(listener, "listener");
     }
 
+    /**
+     * Ob der Baum beim Zurück/Vor und beim Reiterwechsel selbst zur Seite aufklappt (Kettenschalter). Die Klicks in der
+     * Bereichsanzeige („Im Baum zeigen“) gelten immer.
+     */
+    public void followTree(java.util.function.BooleanSupplier follow) {
+        followTree = Objects.requireNonNull(follow, "follow");
+    }
+
     /** Nach dem Laden kennt die Seite ihren Space. */
     private void pageShown(String sourceId, String spaceKey) {
         // Wählt der Benutzer links etwas, kommt der Export der Auswahl zurück; offene Export-Reiter bleiben stehen.
@@ -475,6 +536,10 @@ public final class ContentView implements View {
             navigator.openPage(source, pageId);
         } else {
             openPage(source, pageId);
+        }
+        if (!followTree.getAsBoolean()) {
+            // Ausdrücklich „im Baum zeigen“: gilt auch bei ausgeschaltetem Kettenschalter.
+            locatePage.accept(source, pageId);
         }
     }
 
@@ -701,6 +766,14 @@ public final class ContentView implements View {
 
     public java.util.Optional<PageDetailPanel.Place> currentHistoryPlace() {
         return detail.currentHistoryPlace();
+    }
+
+    /**
+     * Wer erfährt, dass ein Reiter aus einem Link sein Elternteil vergessen hat (erstes Umschalten): Der Schritt vom
+     * Elternteil zu ihm soll aus dem Verlauf verschwinden.
+     */
+    public void onForgetHistoryStep(java.util.function.BiConsumer<PageDetailPanel.Place, PageDetailPanel.Place> listener) {
+        readerTabs.onForgetStep(listener);
     }
 
     public void restoreHistoryPlace(PageDetailPanel.Place place) {

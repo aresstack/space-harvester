@@ -108,7 +108,7 @@ class ChatTurnTest {
         Workspace workspace = context.runtime().workspace();
 
         FakeAiChat port = new FakeAiChat(List.of(),
-                new AiChatException(AiChatException.Kind.TRANSPORT, 503, "HTTP 503", null));
+                new AiChatException(AiChatException.Kind.AUTHENTICATION, 401, "HTTP 401", null));
         Events events = new Events();
         new ChatTurn(workspace, port, "modell", null, List.of(), "Frage", null, null, events, Runnable::run).start();
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
@@ -116,8 +116,119 @@ class ChatTurnTest {
         // Ohne Bereich antwortet das Modell aus eigenem Wissen (Angelo 24.11.2026).
         assertThat(port.lastRequest.messages().get(0).text()).isEqualTo(ChatKnowledge.OWN_KNOWLEDGE_PROMPT);
         assertThat(port.lastRequest.reasoningEffort()).isNull();
-        assertThat(events.failed).startsWith("Der KI-Dienst ist nicht erreichbar. (Status 503)")
-                .contains("Technische Ursache: HTTP 503");
+        assertThat(events.failed).startsWith("Anmeldung am KI-Dienst fehlgeschlagen. (Status 401)")
+                .contains("Technische Ursache: HTTP 401");
+        assertThat(ChatTurn.describe(new AiChatException(AiChatException.Kind.TRANSPORT, 503, "HTTP 503", null)))
+                .startsWith("Der KI-Dienst ist nicht erreichbar. (Status 503)").contains("Technische Ursache: HTTP 503");
+    }
+
+    @Test
+    void anUnreachableServiceIsAskedAgainWithAVisibleNoteInsteadOfFailing() throws Exception {
+        // Angelo 02.12.2026: „SocketTimeoutException“ beendete die Antwort; KI-Fehler nie abbrechen, sondern mit
+        // wachsender Pause neu versuchen (30.11.2026). Kam vor dem Abriss schon Text, beginnt die Antwort von vorn.
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: " + home.resolve("data") + "\n");
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+        Workspace workspace = context.runtime().workspace();
+        long before = com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis;
+        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = 10;
+        try {
+            java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            AiChat port = (request, listener) -> {
+                if (calls.incrementAndGet() < 3) {
+                    listener.delta("Halb");
+                    listener.failed(new AiChatException(AiChatException.Kind.TRANSPORT, 0,
+                            "connection to dienst failed: SocketTimeoutException (Read timed out)", null));
+                } else {
+                    listener.delta("Ganze ");
+                    listener.delta("Antwort");
+                    listener.completed("Ganze Antwort");
+                }
+                return () -> { };
+            };
+            Events events = new Events();
+            List<String> notes = new java.util.concurrent.CopyOnWriteArrayList<>();
+            List<String> replaced = new java.util.concurrent.CopyOnWriteArrayList<>();
+            ChatTurn.Listener listener = new ChatTurn.Listener() {
+                @Override
+                public void context(ChatKnowledge.Context context) {
+                    events.context(context);
+                }
+
+                @Override
+                public void delta(String text) {
+                    events.delta(text);
+                }
+
+                @Override
+                public void replaced(String text) {
+                    replaced.add(text);
+                }
+
+                @Override
+                public void retrying(String note) {
+                    notes.add(String.valueOf(note));
+                }
+
+                @Override
+                public void completed(String text) {
+                    events.completed(text);
+                }
+
+                @Override
+                public void failed(String message) {
+                    events.failed(message);
+                }
+
+                @Override
+                public void cancelled(String partial) {
+                    events.cancelled(partial);
+                }
+            };
+            new ChatTurn(workspace, port, "modell", null, List.of(), "Frage", null, null, listener, Runnable::run)
+                    .start();
+            assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(events.failed).isNull();
+            assertThat(events.completed).isEqualTo("Ganze Antwort");
+            assertThat(calls.get()).isEqualTo(3);
+            assertThat(notes).hasSize(4);
+            assertThat(notes.get(0)).startsWith("KI-Dienst gerade nicht erreichbar (connection to dienst failed: "
+                    + "SocketTimeoutException (Read timed out)) – neuer Versuch in ").endsWith(" s.");
+            assertThat(notes.get(1)).isEqualTo("null");
+            assertThat(replaced).allMatch(String::isEmpty);
+        } finally {
+            com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = before;
+        }
+    }
+
+    @Test
+    void aDeletedMessageNoLongerGoesToTheModel() throws Exception {
+        // Angelo 01.12.2026: Jede Frage schickt den gespeicherten Verlauf neu; was gelöscht ist, geht nicht mehr mit.
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: " + home.resolve("data") + "\n");
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+        Workspace workspace = context.runtime().workspace();
+        ChatRecord chat = ChatRecord.fresh(1)
+                .plus(ChatRecord.Message.user("Erste Frage", 1), 1)
+                .plus(ChatRecord.Message.assistant("Komische Antwort", false, 2), 2)
+                .plus(ChatRecord.Message.user("Zweite Frage", 3), 3)
+                .plus(ChatRecord.Message.assistant("Gute Antwort", false, 4), 4);
+        chat = chat.without(chat.indexOf(ChatRecord.Message.assistant("Komische Antwort", false, 2)));
+
+        FakeAiChat port = new FakeAiChat(List.of("Ja."), null);
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, chat.messages(), "Dritte Frage", null, null, events,
+                Runnable::run).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(port.lastRequest.messages()).extracting(AiChat.Message::text)
+                .containsSubsequence("Erste Frage", "Zweite Frage", "Gute Antwort", "Dritte Frage")
+                .doesNotContain("Komische Antwort");
     }
 
     @Test

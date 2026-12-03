@@ -1,5 +1,6 @@
 package com.aresstack.spaceharvester.app.ui.content;
 
+import com.aresstack.spaceharvester.app.podcast.PodcastExport;
 import com.aresstack.spaceharvester.app.runtime.Workspace;
 import com.aresstack.spaceharvester.app.ui.AppContext;
 import com.aresstack.spaceharvester.app.ui.Background;
@@ -8,6 +9,7 @@ import com.aresstack.spaceharvester.app.ui.controls.ArtifactRow;
 import com.aresstack.spaceharvester.app.ui.controls.PlaceholderList;
 import com.aresstack.spaceharvester.application.changelog.UpdateSummary;
 import com.aresstack.spaceharvester.application.podcast.PagePodcasts;
+import com.aresstack.spaceharvester.application.podcast.Podcast;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 
 import javax.swing.DefaultListModel;
@@ -27,7 +29,7 @@ import java.util.Objects;
 
 /**
  * „Aus dieser Seite erzeugt“ (ADR 0047 §5a, Angelo 27.11.2026): die lokalen Artefakte der Auswahl links auf der leeren
- * Seite von „Export“ und dieselben Einträge im ▾-Menü. Eine Seite hat ihren Erklär-Podcast; Ordner, Space und Quelle
+ * Seite von „Export“ und dieselben Einträge im ▼-Menü. Eine Seite hat ihren Erklär-Podcast; Ordner, Space und Quelle
  * haben Bereichszusammenfassung und Bereichs-Podcast, der Ordner zusätzlich den Podcast aus dem Buch. Gelesen,
  * neu erzeugt und gelöscht wird über die vorhandenen Ablagen; neu gelesen wird nur auf ihre Meldung, nie per Zeitgeber.
  * Nur auf dem EDT.
@@ -63,9 +65,15 @@ final class LocalArtifacts {
      * @param book      das Buch des Buch-Podcasts, sonst {@code null}
      * @param at        Zeitpunkt in Millisekunden, {@code null} ohne
      * @param deletable ob gerade kein Auftrag daran läuft
+     * @param podcast   der Podcast im gelesenen Stand (für die Exporte), sonst {@code null}
      */
     record Item(Kind kind, String name, boolean stale, Long at, boolean deletable, UpdateSummary summary, String key,
-                PagePodcasts.Book book) {
+                PagePodcasts.Book book, Podcast podcast) {
+
+        Item(Kind kind, String name, boolean stale, Long at, boolean deletable, UpdateSummary summary, String key,
+             PagePodcasts.Book book) {
+            this(kind, name, stale, at, deletable, summary, key, book, null);
+        }
     }
 
     /** Was die Einträge lesen und tun; in Tests ersetzbar. Alles außer {@link #subscribe} nie auf dem EDT. */
@@ -86,6 +94,7 @@ final class LocalArtifacts {
     private final Actions actions;
     private Runnable openReading = () -> { };
     private Runnable openPodcast = () -> { };
+    private java.util.function.BiConsumer<Podcast, PodcastExport.Format> export = (podcast, format) -> { };
     private ExportPanel.Selection selection;
     private Subscription watch;
     private int generation;
@@ -159,6 +168,14 @@ final class LocalArtifacts {
         openPodcast = podcast == null ? () -> { } : podcast;
     }
 
+    /**
+     * Wohin die Exporte eines Podcasts führen (Angelo 30.11.2026: „unter Podcast exportieren als Videodatei“): dieselbe
+     * Aktion wie am ▾-Menü der Podcast-Ansicht.
+     */
+    void onExport(java.util.function.BiConsumer<Podcast, PodcastExport.Format> export) {
+        this.export = export == null ? (podcast, format) -> { } : export;
+    }
+
     /** Die Auswahl links hat gewechselt; {@code null} ohne. */
     void selection(ExportPanel.Selection selection) {
         if (Objects.equals(selection, this.selection)) {
@@ -197,7 +214,7 @@ final class LocalArtifacts {
         root.repaint();
     }
 
-    /** Für Tests und das ▾-Menü: die Einträge, wie sie gerade stehen. */
+    /** Für Tests und das ▼-Menü: die Einträge, wie sie gerade stehen. */
     List<Item> items() {
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < model.size(); i++) {
@@ -212,7 +229,7 @@ final class LocalArtifacts {
     }
 
     /**
-     * Derselbe Abschnitt im ▾-Menü der Seite (ADR 0047 §5a): unter einer Linie die Überschrift und je Eintrag ein
+     * Derselbe Abschnitt im ▼-Menü der Seite (ADR 0047 §5a): unter einer Linie die Überschrift und je Eintrag ein
      * Untermenü mit denselben Aktionen wie der Rechtsklick; ohne Einträge nichts.
      */
     void addTo(JPopupMenu menu) {
@@ -258,6 +275,13 @@ final class LocalArtifacts {
         }
         menu.add(open);
         menu.add(renew);
+        if (item.kind() != Kind.SUMMARY) {
+            // Die Exporte des Podcasts, wie am ▾-Menü der Podcast-Ansicht (Angelo 30.11.2026).
+            menu.addSeparator();
+            for (PodcastExport.Format format : PageDetailPanel.EXPORTS) {
+                menu.add(PageDetailPanel.exportItem(item.podcast(), format, export));
+            }
+        }
         menu.addSeparator();
         menu.add(delete);
         return menu;
@@ -342,7 +366,7 @@ final class LocalArtifacts {
                 String key = workspace.pagePodcastKey(selection.sourceId(), selection.pageId());
                 workspace.pagePodcast(selection.sourceId(), selection.pageId()).ifPresent(podcast -> items.add(
                         new Item(Kind.PODCAST, PODCAST, false, null, workspace.pagePodcastDeletable(key), null, key,
-                                null)));
+                                null, podcast)));
                 return items;
             }
             var core = selection.toCore(context.runtime());
@@ -350,13 +374,14 @@ final class LocalArtifacts {
                 items.add(new Item(Kind.SUMMARY, SUMMARY, summary.stale(), summary.createdAt().toEpochMilli(),
                         workspace.areaSummaryDeletable(core), summary, null, null));
                 workspace.podcast(summary).ifPresent(podcast -> items.add(new Item(Kind.PODCAST, PODCAST,
-                        summary.stale(), null, workspace.podcastDeletable(summary), summary, podcast.key(), null)));
+                        summary.stale(), null, workspace.podcastDeletable(summary), summary, podcast.key(), null,
+                        podcast)));
             });
             if (selection instanceof ExportPanel.Selection.Collection folder) {
                 book(folder).ifPresent(book -> workspace.bookPodcast(book).ifPresent(podcast -> {
                     String key = workspace.bookPodcastKey(folder.folderId());
                     items.add(new Item(Kind.BOOK_PODCAST, BOOK_PODCAST, false, null,
-                            workspace.pagePodcastDeletable(key), null, key, book));
+                            workspace.pagePodcastDeletable(key), null, key, book, podcast));
                 }));
             }
             return items;

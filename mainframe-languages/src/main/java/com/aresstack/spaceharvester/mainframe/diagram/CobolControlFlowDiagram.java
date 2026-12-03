@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  * Render stored graph facts without inventing any additional edges.
  *
  * <p>Kompakt (Angelo 28.11.2026: Blockbildung auch für COBOL) werden Ketten einfacher Anweisungen zu einem Block
- * „📦 N Anweisungen (Lx–Ly)“ zusammengefasst: aufeinanderfolgende STATEMENT-Knoten, die nur über eine NEXT-Kante
+ * „N Anweisungen (Lx–Ly)“ zusammengefasst: aufeinanderfolgende STATEMENT-Knoten, die nur über eine NEXT-Kante
  * verbunden sind und von nirgends sonst angesprungen werden. Kanten von und zu anderen Knoten bleiben, wie sie sind.
  * Mit KI beschreibt das Modell jeden Block anhand seiner Quelltextzeilen, jede Verzweigung als Frage und jedes
  * aufgerufene Programm mit seinem Zweck ({@link FlowLabels}).
@@ -55,8 +55,9 @@ public final class CobolControlFlowDiagram {
             String label = node.id() + ": " + node.label() + " (L" + node.span().start().line() + ")";
             out.append("  ").append(node.id());
             if (node.kind() == CobolControlFlow.NodeKind.DECISION) {
-                String text = labels == null ? label : node.id() + ": " + labels.question(node.label() + " (L"
-                        + node.span().start().line() + ")", node.span().start().line(), node.span().end().line());
+                String text = labels == null ? label : node.id() + ": " + labels.question(node.id(),
+                        node.label() + " (L" + node.span().start().line() + ")", node.span().start().line(),
+                        node.span().end().line());
                 out.append("{\"").append(lines(labels, text)).append("\"}");
             } else {
                 String about = node.kind() == CobolControlFlow.NodeKind.CALL ? callee(node, labels) : null;
@@ -149,7 +150,7 @@ public final class CobolControlFlowDiagram {
             from = Math.min(from, node.span().start().line());
             to = Math.max(to, node.span().end().line());
         }
-        String fact = "📦 " + nodes.size() + " Anweisungen (L" + from + "–L" + to + ")";
+        String fact = nodes.size() + " Anweisungen (L" + from + "–L" + to + ")";
         String title = null;
         if (labels != null) {
             // Im Knoten nur die kurze Überschrift; der Code kommt in den Detailbereich, dort erklärt ihn die KI beim
@@ -162,7 +163,8 @@ public final class CobolControlFlowDiagram {
                     : labels.titleLines(id, heading, from, to, FlowLabels.BLOCK_TITLE_PURPOSE,
                             FlowLabels.BLOCK_PURPOSE);
         }
-        out.append("  ").append(id).append("[\"").append(title != null ? lines(labels, title) : escape(fact))
+        out.append("  ").append(id).append("[\"").append(title != null ? lines(labels, title)
+                : labels == null ? escape(fact) : labels.numbered(id, escape(fact)))
                 .append("\"]\n");
         out.append("  style ").append(id).append(" fill:#f5f5f5,stroke:#9e9e9e,stroke-dasharray: 5 5\n");
     }
@@ -203,8 +205,8 @@ public final class CobolControlFlowDiagram {
 
     private static String escape(String text) {
         // Keep source-derived strings inside quoted labels, including Mermaid delimiters.
-        return text.replace("#", "＃").replace("\"", "＂").replace("&", "＆")
-                .replace("<", "＜").replace(">", "＞").replace("|", "｜").replace("`", "｀")
-                .replace("\\", "＼").replace("\r", " ").replace("\n", " ").replace("\t", " ");
+        return text.replace("#", "#35;").replace("\"", "#quot;").replace("&", "#amp;")
+                .replace("<", "#lt;").replace(">", "#gt;").replace("|", "#124;").replace("`", "#96;")
+                .replace("\\", "#92;").replace("\r", " ").replace("\n", " ").replace("\t", " ");
     }
 }

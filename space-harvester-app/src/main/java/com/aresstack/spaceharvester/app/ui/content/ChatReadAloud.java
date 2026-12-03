@@ -155,6 +155,22 @@ final class ChatReadAloud {
         speak(bubble, MarkdownSpeech.spokenText(bubble.view().getMarkdown()), 0);
     }
 
+    /**
+     * Eine Antwort wurde aus dem Verlauf gelöscht (Angelo 01.12.2026): Sie wird nicht mehr vorgelesen; liest sie gerade,
+     * endet das Vorlesen.
+     */
+    void forget(AssistantMarkdownMessage bubble) {
+        if (deferred == bubble) {
+            deferred = null;
+        }
+        if (reading == bubble && speaking) {
+            stop();
+        }
+        if (answers.remove(bubble)) {
+            style();
+        }
+    }
+
     /** Ein anderer Chat wird gezeigt: Vorlesen beenden, die Antworten vergessen. */
     void clear() {
         stop();

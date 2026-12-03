@@ -70,7 +70,7 @@ public final class ChatTools {
     static final String APP_SEARCH = "wissensquellen_durchsuchen";
     /**
      * Nur für den Suchagenten mit Wissen: mehrere Treffer gleichzeitig von Unteragenten im Volltext auswerten lassen
-     * (Angelo 24.11.2026, „Parallele Agenten (intern)“ im ▾-Menü des Chats).
+     * (Angelo 24.11.2026, „Parallele Agenten (intern)“ im ▼-Menü des Chats).
      */
     static final String EVALUATE = "treffer_auswerten";
     /** Aussagenanalyse einer Seite mit den Zeilen „Aussagen-“, „Vereinfachungs-“ und „Prüf-Modell“ (27.11.2026). */
@@ -123,6 +123,13 @@ public final class ChatTools {
 
         /** Eine Suche nannte die Seite als Treffer (nur Kennung und Titel, keine Freigabe); für den Fortschritt. */
         default void found(PageKey key) {
+        }
+
+        /**
+         * Stand der laufenden Suche in den Wissensquellen: {@code finished} von {@code total} Suchanfragen sind fertig
+         * (Angelo 30.11.2026: der Balken stand während der Suche still); {@code total == 0}: keine Suche läuft mehr.
+         */
+        default void searching(int finished, int total) {
         }
     }
 
@@ -244,10 +251,22 @@ public final class ChatTools {
     private LiveArea live = LiveArea.NONE;
 
     /** Die Werkzeuge dieses Turns: die vier des Bereichs, mit „Interne Suche“ dazu {@value #APP_SEARCH}. */
+    /** Ob eine Trefferliste der Suche mitgeht ({@link #hitList}); dann ist Lesen auch ohne Bereich da. */
+    private boolean hitList;
+
+    /**
+     * Mit der Trefferliste der Suche (Angelo 02.12.2026): Ihre Seiten sind freigegeben ({@link #granted}), und ohne
+     * gewählten Bereich bietet der Chat dafür {@value #READ} an.
+     */
+    ChatTools hitList(boolean on) {
+        this.hitList = on;
+        return this;
+    }
+
     List<AiChat.Tool> toolDefinitions() {
         if (scope == null) {
             // Ohne Bereich (Angelo 24.11.2026): nur die interne Suche samt Lesen ihrer Treffer, wenn sie an ist.
-            if (appSources == null) return List.of();
+            if (appSources == null) return hitList ? List.of(readDefinition()) : List.of();
             List<AiChat.Tool> all = new ArrayList<>(List.of(readDefinition(), appSearchDefinition()));
             if (explicitAppSources != null) all.addAll(storedProgramTools().definitions());
             return List.copyOf(all);
@@ -391,20 +410,86 @@ public final class ChatTools {
                                 + "\"required\":[\"begriff\"]}"));
     }
 
-    /** Kurz, was der Aufruf tut, für die Statuszeile; ohne Argumente des Modells. */
+    /** So viele Zeichen eines Suchbegriffs oder Seitentitels stehen höchstens in einem Schritt der Gedankenblase. */
+    static final int SHOWN_CHARS = 60;
+
+    /**
+     * Was der Aufruf gerade tut, für die Gedankenblase: mit dem Suchbegriff oder Fachbegriff des Modells (Angelo
+     * 30.11.2026: „eigentlich sollte da stehen, was er gerade tut“), Seiten ohne Titel nur allgemein.
+     */
     static String describe(AiChat.ToolCall call) {
+        return describe(call, ref -> null);
+    }
+
+    /** Wie {@link #describe(AiChat.ToolCall)}; Seiten nennt der Schritt mit ihrem Titel aus dem Cache. */
+    String describeWithTitles(AiChat.ToolCall call) {
+        return describe(call, this::cachedTitle);
+    }
+
+    /** @param titleOf der Titel zu einer Kennung {@code Quelle/Seite}; {@code null}, wenn unbekannt */
+    static String describe(AiChat.ToolCall call, java.util.function.Function<String, String> titleOf) {
+        JsonNode arguments = arguments(call);
         return switch (call.name()) {
-            case SEARCH -> "Sucht im Bereich";
-            case LIST -> "Listet Seiten";
-            case READ -> "Liest eine Seite";
-            case TERM -> "Schlägt einen Fachbegriff nach";
-            case APP_SEARCH -> "Durchsucht die Wissensquellen";
-            case STATEMENTS -> "Analysiert die Aussagen einer Seite";
-            case PODCAST -> "Startet den Erklär-Podcast";
+            case SEARCH -> named("Sucht im Bereich nach", arguments.path("text").asString(""), "",
+                    "Sucht im Bereich");
+            case LIST -> named("Listet die Seiten unter", titleOf.apply(arguments.path("knoten").asString("")), "",
+                    "Listet Seiten");
+            case READ -> named("Liest", titleOf.apply(arguments.path("kennung").asString("")), "", "Liest eine Seite");
+            case TERM -> named("Schlägt", arguments.path("begriff").asString(""), " nach",
+                    "Schlägt einen Fachbegriff nach");
+            case APP_SEARCH -> named("Interne Suche nach", arguments.path("text").asString(""), "", "Interne Suche");
+            case STATEMENTS -> named("Analysiert die Aussagen von", titleOf.apply(arguments.path("kennung")
+                    .asString("")), "", "Analysiert die Aussagen einer Seite");
+            case PODCAST -> named("Startet den Erklär-Podcast zu", titleOf.apply(arguments.path("kennung")
+                    .asString("")), "", "Startet den Erklär-Podcast");
+            case EVALUATE -> arguments.path("kennungen").size() == 0 ? "Wertet Treffer aus"
+                    : "Wertet " + arguments.path("kennungen").size() + " Treffer aus";
             case StoredProgramChatTools.SOURCES, StoredProgramChatTools.SEARCH, StoredProgramChatTools.ANALYSIS ->
-                    StoredProgramChatTools.describe(call.name());
+                    StoredProgramChatTools.describe(call.name(), arguments);
             default -> "Werkzeug";
         };
+    }
+
+    /** „‹vorher› ‚‹Wert›‘‹nachher›“ (UX 30.11.2026: innen einfache Anführungszeichen); ohne Wert {@code otherwise}. */
+    private static String named(String before, String value, String after, String otherwise) {
+        String shown = shown(value);
+        return shown.isEmpty() ? otherwise : before + " " + quoted(shown) + after;
+    }
+
+    /** Ein Wert in einfachen deutschen Anführungszeichen, für Schritte der Gedankenblase. */
+    static String quoted(String value) {
+        return "‚" + value + "‘";
+    }
+
+    /** Einzeilig und höchstens {@value #SHOWN_CHARS} Zeichen, für Schritte der Gedankenblase. */
+    static String shown(String value) {
+        String line = oneLine(value);
+        return line.length() <= SHOWN_CHARS ? line : line.substring(0, SHOWN_CHARS).strip() + "…";
+    }
+
+    /** Die Argumente eines Aufrufs; leer, wenn sie fehlen oder kein JSON-Objekt sind. */
+    private static JsonNode arguments(AiChat.ToolCall call) {
+        try {
+            JsonNode arguments = call.argumentsJson() == null || call.argumentsJson().isBlank() ? null
+                    : JSON.readTree(call.argumentsJson());
+            return arguments != null && arguments.isObject() ? arguments : JSON.createObjectNode();
+        } catch (JacksonException e) {
+            return JSON.createObjectNode();
+        }
+    }
+
+    /** Der Titel einer Seite aus dem Cache, ohne ihren Text zu lesen; {@code null}, wenn sie nicht lokal liegt. */
+    private String cachedTitle(String ref) {
+        PageKey key = parse(ref);
+        if (key == null) {
+            return null;
+        }
+        try {
+            return workspace.cachedPage(key.sourceId(), key.pageId())
+                    .map(page -> page.header().metadata().title()).orElse(null);
+        } catch (RuntimeException notLocal) {
+            return null;
+        }
     }
 
     void cancel() {
@@ -1262,14 +1347,21 @@ public final class ChatTools {
      * ({@code SourceState.Status.INDEXED}). Ohne diese Zeile hielt das Modell „Keine Treffer“ für „gibt es nicht“,
      * obwohl nicht indexierte Dokumente dieser Quellen gar nicht durchsucht waren. Der Benutzer muss erfahren, dass er
      * sie zuerst indexieren muss (Angelo 27.11.2026).
+     *
+     * <p>Nur für Quellen ohne Treffer in dieser Suche (Angelo 02.12.2026): Die Zeile kam auch, wenn die gesuchte Datei
+     * indexiert war und gefunden wurde, und das Modell riet dem Benutzer dann, eben diese Datei zu indexieren.
      */
     String localOnlyNote(KeywordSearch.Results results) {
         if (results == null) {
             return null;
         }
+        Set<String> withHits = new java.util.HashSet<>();
+        for (KeywordSearch.Hit hit : results.ranked()) {
+            withHits.add(hit.sourceId());
+        }
         List<String> titles = new ArrayList<>();
         for (KeywordSearch.SourceState state : results.sources()) {
-            if (state.status() == KeywordSearch.SourceState.Status.INDEXED) {
+            if (state.status() == KeywordSearch.SourceState.Status.INDEXED && !withHits.contains(state.sourceId())) {
                 titles.add(sourceTitle(state.sourceId()));
             }
         }
@@ -1503,6 +1595,11 @@ public final class ChatTools {
             public void ranked(List<ProgressiveResult.RankedHit> ranked) {
                 latest.set(ranked);
             }
+
+            @Override
+            public void variants(List<ProgressiveResult.Variant> variants) {
+                sources.searching(finishedVariants(variants), variants.size());
+            }
         }, neighbors, technicalTerms);
         this.search = running;
         if (cancelled) {
@@ -1522,8 +1619,21 @@ public final class ChatTools {
             ranked = latest.get();
         } finally {
             this.search = null;
+            sources.searching(0, 0);
         }
         return ranked.stream().map(ProgressiveResult.RankedHit::hit).toList();
+    }
+
+    /** Wie die Fortschrittszeile der Suche: fertig ist eine Suchanfrage, die weder wartet noch läuft. */
+    static int finishedVariants(List<ProgressiveResult.Variant> variants) {
+        int finished = 0;
+        for (ProgressiveResult.Variant variant : variants) {
+            if (variant.status() != ProgressiveResult.Status.PENDING
+                    && variant.status() != ProgressiveResult.Status.RUNNING) {
+                finished++;
+            }
+        }
+        return finished;
     }
 
     private static String oneLine(String text) {

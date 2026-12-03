@@ -459,9 +459,9 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
     }
 
     /**
-     * Die Quellen {@code current} mit den Anzeigenamen aus {@code next}, wenn sich beide nur darin unterscheiden: Der
-     * Name ist reine Anzeige, die Laufzeit übernimmt ihn ohne Neustart (Rechtsklick „Umbenennen“). Unterscheidet sich
-     * mehr, bleibt {@code current}, und der Vergleich in {@code AppRuntime.liveChange} verlangt einen Neustart.
+     * Die Quellen {@code current} mit den Anzeigenamen und Kennfarben aus {@code next}, wenn sich beide nur darin
+     * unterscheiden: Name und Farbe sind reine Anzeige, die Laufzeit übernimmt beides ohne Neustart (Rechtsklick
+     * „Umbenennen“, Farbe in der Quelle). Unterscheidet sich mehr, bleibt {@code current}, und der Vergleich in {@code AppRuntime.liveChange} verlangt einen Neustart.
      */
     static List<SourceEntry> retitled(List<SourceEntry> current, List<SourceEntry> next) {
         if (current.size() != next.size()) {
@@ -472,7 +472,7 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
             SourceEntry before = current.get(i);
             SourceEntry after = next.get(i);
             SourceEntry renamed = new SourceEntry(before.config().withTitle(after.config().title()),
-                    before.secretMissing(), before.secretVariable(), before.placeholderOptions());
+                    before.secretMissing(), before.secretVariable(), before.placeholderOptions(), after.color());
             if (!renamed.equals(after)) {
                 return current;
             }
@@ -588,13 +588,22 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
      * @param secretMissing  Passwort bzw. Token ist weder in der Datei noch in der Umgebung gesetzt; die App fragt es
      *                       für die Sitzung ab
      * @param secretVariable Name der Umgebungsvariable, die das Geheimnis liefern sollte, oder {@code null}
+     * @param color          eigene Kennfarbe der Quelle in der Trefferliste ({@code color}, {@code #RRGGBB}) oder
+     *                       {@code null} für die automatische Farbe ihrer Art ({@code ui.controls.SourceTints});
+     *                       reine Anzeige, nur die App liest sie
      */
     public record SourceEntry(SourceSettingsConfig config, boolean secretMissing, String secretVariable,
-                              Map<String, String> placeholderOptions) {
+                              Map<String, String> placeholderOptions, String color) {
 
         public SourceEntry {
             Objects.requireNonNull(config, "config");
             placeholderOptions = placeholderOptions == null ? Map.of() : Map.copyOf(placeholderOptions);
+            color = color == null || color.isBlank() ? null : color.strip();
+        }
+
+        public SourceEntry(SourceSettingsConfig config, boolean secretMissing, String secretVariable,
+                           Map<String, String> placeholderOptions) {
+            this(config, secretMissing, secretVariable, placeholderOptions, null);
         }
 
         public SourceEntry(SourceSettingsConfig config, boolean secretMissing, String secretVariable) {
@@ -787,6 +796,7 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
      *                      {@code expansion-timeout}); {@code null}: Vorgaben des Core
      * @param sourceCode    Zeile „Quellcode“ ({@code source-code-*}): Quellcode-Analysen (Diagramme von Natural,
      *                      COBOL, JCL); {@code null}: Standards des Core
+     * @param embeddingBatch Texte je Embedding-Anfrage ({@code embedding-batch}); {@code null}: Standard des Core
      */
     public record AiSettings(String baseUrl, String chatModel, String embeddingModel, Integer embeddingDimensions,
                              Duration timeout, List<String> externalProcessingSources, String rerankModel,
@@ -799,7 +809,7 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
                              AiServiceSettings.ModelUse podcast, AiServiceSettings.ModelUse imagePlan,
                              AiServiceSettings.ModelUse deadline, AiServiceSettings.Speech speech,
                              AiServiceSettings.Diagnosis diagnosis, AiServiceSettings.Timeouts timeouts,
-                             AiServiceSettings.ModelUse sourceCode) {
+                             AiServiceSettings.ModelUse sourceCode, Integer embeddingBatch) {
 
         public static final AiSettings NONE = new AiSettings(null, null, null, null, null, List.of());
 
@@ -815,6 +825,26 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
             diagnosis = diagnosis == null ? AiServiceSettings.Diagnosis.DEFAULT : diagnosis;
             timeouts = timeouts == null ? AiServiceSettings.Timeouts.DEFAULT : timeouts;
             sourceCode = sourceCode == null ? AiServiceSettings.ModelUse.DEFAULT : sourceCode;
+        }
+
+        /** Ohne eigene Zahl Texte je Embedding-Anfrage. */
+        public AiSettings(String baseUrl, String chatModel, String embeddingModel, Integer embeddingDimensions,
+                          Duration timeout, List<String> externalProcessingSources, String rerankModel,
+                          Integer chunkTokens, Integer chunkOverlapSentences, String visionModel,
+                          Integer chatMaxTokens, AiProvider provider, Integer contextTokens,
+                          Duration loadTimeout, Integer retries, Duration loadPollInterval,
+                          String stepThinking, Integer parallel, Integer visionMaxTokens, String imageModel,
+                          Integer imageMaxTokens, String visionThinking, String imageThinking,
+                          AiServiceSettings.ModelUse summary, AiServiceSettings.ModelUse summaryPlan,
+                          AiServiceSettings.ModelUse podcast, AiServiceSettings.ModelUse imagePlan,
+                          AiServiceSettings.ModelUse deadline, AiServiceSettings.Speech speech,
+                          AiServiceSettings.Diagnosis diagnosis, AiServiceSettings.Timeouts timeouts,
+                          AiServiceSettings.ModelUse sourceCode) {
+            this(baseUrl, chatModel, embeddingModel, embeddingDimensions, timeout, externalProcessingSources,
+                    rerankModel, chunkTokens, chunkOverlapSentences, visionModel, chatMaxTokens, provider,
+                    contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel, visionMaxTokens,
+                    imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan, podcast,
+                    imagePlan, deadline, speech, diagnosis, timeouts, sourceCode, null);
         }
 
         /** Ohne eigene Zeile „Quellcode“. */

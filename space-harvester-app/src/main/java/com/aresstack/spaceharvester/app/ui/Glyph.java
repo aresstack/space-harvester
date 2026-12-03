@@ -29,6 +29,12 @@ public enum Glyph implements Icon {
 
     REFRESH, PENCIL, TRASH, KEY, MORE, EXPAND, COLLAPSE, ACCEPT, CANCEL, EXPORT, COLLAPSE_ALL, CROSSHAIR, FIT, TABLE,
     GRAPH, FILTER, BACK, NEIGHBOURS, BROOM, BOUNCE, EXPAND_ALL, PULSE,
+    /** „Testsitzung starten“ (Proving Ground): ein Browserfenster mit Aufnahmepunkt. */
+    SESSION,
+    /** „Abschnitt als Testfall übernehmen“: eine Schere. */
+    SCISSORS,
+    /** „Passwort ändern“ einer Rolle (Proving Ground, Auftrag 3b): ein Schlüssel mit Kreispfeil (UX 30.11.2026). */
+    KEY_CHANGE,
     /** „Alles auswählen“ (Kasten mit Haken, dahinter ein zweiter Kasten): neben der Überschrift des Explorers. */
     SELECT_ALL,
     /** Gegenstück zu {@link #SELECT_ALL}: derselbe Doppelkasten, vorne leer (nichts gewählt). */
@@ -67,6 +73,11 @@ public enum Glyph implements Icon {
     UNDO,
     /** Export a list of source references. */
     SOURCES_EXPORT,
+    /**
+     * „Baum mit der Leseansicht verknüpfen“ (Angelo 30.11.2026): zwei ineinandergreifende Kettenglieder, wie
+     * „Link with Editor“ in Eclipse.
+     */
+    LINK,
     /**
      * „Programmsuche“ (#1486): spitze Klammern wie in Quelltext, unten rechts eine Lupe. Bewusst nicht die blanke Lupe
      * der Fußleiste, die nur im gezeigten Bereich sucht.
@@ -207,6 +218,30 @@ public enum Glyph implements Icon {
                     spark.closePath();
                     g.fill(spark);
                 }
+                case SESSION -> {
+                    g.draw(new RoundRectangle2D.Double(1.5, 2.5, 13, 10.5, 2, 2));
+                    g.draw(new Line2D.Double(1.5, 5.3, 14.5, 5.3));
+                    g.fill(new Ellipse2D.Double(5.4, 6.8, 5.2, 5.2));
+                }
+                case KEY_CHANGE -> {
+                    // kleiner Schlüssel unten links, darüber rechts ein Kreispfeil
+                    g.draw(new Ellipse2D.Double(1.5, 9, 4.6, 4.6));
+                    g.draw(new Line2D.Double(6.1, 11.3, 10.5, 11.3));
+                    g.draw(new Line2D.Double(8.6, 11.3, 8.6, 13.4));
+                    g.draw(new Line2D.Double(10.3, 11.3, 10.3, 12.8));
+                    g.draw(new Arc2D.Double(7.5, 1.2, 7, 7, 100, 260, Arc2D.OPEN));
+                    Path2D head = new Path2D.Double();
+                    head.moveTo(9.6, 0.4);
+                    head.lineTo(11.6, 1.6);
+                    head.lineTo(10.0, 3.4);
+                    g.draw(head);
+                }
+                case SCISSORS -> {
+                    g.draw(new Ellipse2D.Double(1.8, 9.6, 4.4, 4.4));
+                    g.draw(new Ellipse2D.Double(9.8, 9.6, 4.4, 4.4));
+                    g.draw(new Line2D.Double(5.4, 10.2, 12.4, 1.8));
+                    g.draw(new Line2D.Double(10.6, 10.2, 3.6, 1.8));
+                }
                 case PULSE -> {
                     // Pulslinie für die Diagnose: flach, Ausschlag hoch und tief, flach.
                     Path2D pulse = new Path2D.Double();
@@ -310,6 +345,15 @@ public enum Glyph implements Icon {
                     g.draw(new RoundRectangle2D.Double(2.5, 2.5, 11, 11, 3, 3));
                     g.draw(new Line2D.Double(5.2, 8, 10.8, 8));
                     g.draw(new Line2D.Double(8, 5.2, 8, 10.8));
+                }
+                case LINK -> {
+                    // Zwei Glieder schräg nach rechts oben, das zweite greift in das erste.
+                    for (double[] center : new double[][] {{5.6, 10.4}, {10.4, 5.6}}) {
+                        java.awt.geom.AffineTransform turn = java.awt.geom.AffineTransform.getRotateInstance(
+                                -Math.PI / 4, center[0], center[1]);
+                        g.draw(turn.createTransformedShape(new RoundRectangle2D.Double(
+                                center[0] - 4.6, center[1] - 2.3, 9.2, 4.6, 4.6, 4.6)));
+                    }
                 }
                 case CROSSHAIR -> {
                     g.draw(new Ellipse2D.Double(3.5, 3.5, 9, 9));

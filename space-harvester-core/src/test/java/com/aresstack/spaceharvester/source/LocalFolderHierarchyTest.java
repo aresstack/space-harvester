@@ -468,6 +468,58 @@ class LocalFolderHierarchyTest {
         }
     }
 
+    /**
+     * Die Suche verwendet die Analyse eines lokalen Originals nur, wenn sie aktuell ist (Angelo 01.12.2026): Sie
+     * plant keine und wartet auf keine. Vorher plante sie die Analyse ein und wartete je Stufe ihrer Suchanfragen bis
+     * zum Ende ihrer Frist von 10 s.
+     */
+    @Test
+    void theSearchUsesACurrentLocalAnalysisButNeitherStartsNorAwaitsOne() throws IOException {
+        Files.writeString(directory.resolve("notiz.txt"),
+                "Beginning\n" + "ordinary paragraph\n\n".repeat(7000) + "Zielbegriff");
+        KnowledgeSourceHarvestSource source = open();
+        var store = new com.aresstack.spaceharvester.persistence.files.FileSystemExtractionStore(
+                directory.resolve(".extraction-store"));
+        var documents = new com.aresstack.spaceharvester.application.assets.DocumentExtractions(
+                new TikaDocumentStructure(), store,
+                com.aresstack.spaceharvester.application.assets.ExtractionLimits.DEFAULTS, 8);
+        var strategy = new com.aresstack.spaceharvester.application.snapshot.LocalOriginalStorage(
+                new com.aresstack.spaceharvester.application.assets.DirectDocumentExtractions(documents),
+                LocalFilesTextProjector::readable);
+        var snapshots = new com.aresstack.spaceharvester.application.snapshot.SourceSnapshots(catalog(source), strategy);
+        var current = snapshots.fetch("docs", id("notiz.txt"));
+        var results = new com.aresstack.spaceharvester.application.enrichment.InMemoryEnrichmentStore();
+        var input = new ArrayList<String>();
+        var processor = new com.aresstack.spaceharvester.application.enrichment.EnrichmentProcessor() {
+            public String id() { return "section-test"; }
+            public String version() { return "1"; }
+            public boolean documents() { return true; }
+            public com.aresstack.spaceharvester.application.enrichment.EnrichmentOutput process(
+                    com.aresstack.spaceharvester.application.enrichment.PageText text) {
+                input.add(text.text());
+                return com.aresstack.spaceharvester.application.enrichment.EnrichmentOutput.of("{}");
+            }
+        };
+        var enrichments = new com.aresstack.spaceharvester.application.enrichment.Enrichments(
+                new LocalReferenceTextProjector(documents), List.of(processor), results, java.time.Clock.systemUTC());
+        try (var analyses = new com.aresstack.spaceharvester.application.enrichment.DocumentEnrichments(
+                enrichments, null, () -> true)) {
+            analyses.localDocuments(key -> java.util.Optional.of(current).filter(page -> page.key().equals(key)),
+                    documents);
+
+            assertThat(analyses.localPrepared(current, "section-test")).as("ohne Analyse").isFalse();
+            assertThat(input).as("die Suche rechnet und plant nichts").isEmpty();
+            assertThat(analyses.localPrepared(current, "anderer-prozessor")).as("nichts zu analysieren").isTrue();
+
+            // Geplant wie beim Ablegen des Originals im Cache.
+            analyses.indexedLocal(current);
+            int calls = input.size();
+            assertThat(calls).isPositive();
+            assertThat(analyses.localPrepared(current, "section-test")).isTrue();
+            assertThat(input).hasSize(calls);
+        }
+    }
+
     @Test
     void localDocumentAnalysesUseAllStoredSectionsWithoutSyntheticAttachments() throws IOException {
         Files.writeString(directory.resolve("notiz.txt"),

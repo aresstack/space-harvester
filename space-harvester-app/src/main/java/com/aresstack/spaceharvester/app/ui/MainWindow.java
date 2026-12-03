@@ -118,6 +118,8 @@ public final class MainWindow implements AppContext.Navigator {
     /** Ob die rechte Seitenleiste zuletzt die Aufträge zeigte (1) oder den Chat (0). */
     static final String SIDE_JOBS_KEY = "sidebar.right.jobs";
     private static final String SIDE_CHAT = "chat";
+    /** Die Bitte, mit der eine Code-Box ihren Code in den Chat stellt. */
+    static final String EXPLAIN_CODE = "Erkläre mir diesen Code: wozu ist er da und was bewirkt er fachlich?";
     private static final String SIDE_JOBS = "jobs";
     private static final String SIDE_ANALYSES = "analyses";
     /** Die Leisten in der Reihenfolge ihrer gemerkten Nummer ({@link #SIDE_JOBS_KEY}): 0 Chat, 1 Aufträge, 2 Analysen. */
@@ -222,6 +224,13 @@ public final class MainWindow implements AppContext.Navigator {
     private final FindBar findBar;
     /** Platz der Zeitleiste über der Suchleiste ({@code TimelineEvent}). */
     private final JPanel timelineSlot = new JPanel(new BorderLayout());
+    /**
+     * Platz der Zeitleiste in den anderen Perspektiven, unten an ihrer Arbeitsfläche (Angelo 30.11.2026: der
+     * Diagramm-Podcast im Command Deck zeigt dieselbe Zeitleiste wie die Podcasts im Space Harvester).
+     */
+    private final java.util.Map<String, JPanel> perspectiveTimelines = new java.util.HashMap<>();
+    /** Welcher Perspektive eine Zeitleiste gehört (je Player eine, solange es ihn gibt). */
+    private final java.util.Map<javax.swing.JComponent, String> timelineOwners = new java.util.WeakHashMap<>();
     /** Platz einer Fläche über dem Inhaltsbereich ({@code ContentOverlayEvent}); sichtbar nur unter „Inhalte“. */
     private final JPanel overlaySlot = new JPanel(new BorderLayout());
     private AppContext.Section current = AppContext.Section.CONTENT;
@@ -340,6 +349,8 @@ public final class MainWindow implements AppContext.Navigator {
     private boolean harvesterDrawerCollapsed;
     /** Das Command Deck (#1142); seine Sitzungen leben so lange wie das Fenster, über jeden Wechsel hinweg. */
     private final com.aresstack.spaceharvester.app.ui.deck.CommandDeck commandDeck;
+    /** Proving Ground: gibt dem Chat die Werkzeuge für Gherkin aus einer Testsitzung. */
+    private com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace provingGround;
     private final StatusView statusView;
     private final SourcesView sources;
     private final ContentView content;
@@ -434,6 +445,11 @@ public final class MainWindow implements AppContext.Navigator {
                 content.refreshHistoryNavigation();
             }
         });
+        // Ein Reiter aus einem Link hat sein Elternteil vergessen: Der Schritt dorthin verschwindet aus dem Verlauf.
+        content.onForgetHistoryStep((parent, child) -> {
+            history.forget(new WorkspaceLocation.Document(parent), new WorkspaceLocation.Document(child));
+            content.refreshHistoryNavigation();
+        });
         searchView.onSearchLocation(location -> {
             if (current == AppContext.Section.SEARCH) {
                 history.visit(new WorkspaceLocation.Search(location));
@@ -482,6 +498,9 @@ public final class MainWindow implements AppContext.Navigator {
         content.onPageWanted(() -> explorer.showArtifacts(false));
         content.onUnseenArtifacts(explorer::unseenArtifacts);
         searchView.onSubmit(() -> show(AppContext.Section.SEARCH));
+        // Angelo 02.12.2026: Mit der Seiten-Pille geht die Trefferliste der Suche an den Chat, solange sie vorne ist.
+        content.chatSidebar().chat().searchHits(searchView::chatHits);
+        searchView.onShownChanged(() -> content.chatSidebar().chat().searchShown());
         // Über den Navigator geöffnete Seiten (etwa ein Suchtreffer) zeigt der Explorer aufgeklappt und gewählt.
         content.onPosition(position -> {
             if (position != null) {
@@ -492,6 +511,11 @@ public final class MainWindow implements AppContext.Navigator {
             explorer.currentPage(position);
             if (position != null && revealOpened) {
                 revealOpened = false;
+                if (!explorer.followsReader()) {
+                    // Kettenschalter aus (Angelo 30.11.2026): kein Aufklappen, nur über das Fadenkreuz.
+                    hintOpened = false;
+                    return;
+                }
                 // Aus der Suche geöffnet: nur aufklappen und hervorheben, die Auswahl (der Suchfilter) bleibt
                 // (Angelo, 23.11.2026); sonst wie bisher wählen.
                 if (hintOpened) {
@@ -506,6 +530,7 @@ public final class MainWindow implements AppContext.Navigator {
         content.onLocate(explorer::reveal);
         // Zurück/Vor zeigt eine Seite wieder: der Baum wählt sie, ohne die Mitte erneut zu laden.
         content.onLocatePage(explorer::revealPage);
+        content.followTree(explorer::followsReader);
         // Die Diagnose ist kein eigener Bereich mehr, sondern die Seite „Diagnose“ der Einstellungen.
         settings.diagnosis(statusView);
         views.put(AppContext.Section.SOURCES, sources);
@@ -553,6 +578,7 @@ public final class MainWindow implements AppContext.Navigator {
         ComicTheme.installMenuDefaults(Comic.PALETTE);
         JFrame frame = new JFrame("Space Harvester");
         frame.setUndecorated(true);
+        ApplicationIcons.ensureOnEveryWindow();
         ApplicationIcons.apply(frame);
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         JPanel surface = content(() -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING)),
@@ -713,11 +739,11 @@ public final class MainWindow implements AppContext.Navigator {
         side.add(explorer.component(), EXPLORER);
         side.add(bottomGap(sources.drawer()), AppContext.Section.SOURCES.name());
         side.add(bottomGap(settings.drawer()), AppContext.Section.SETTINGS.name());
-        deck.setMinimumSize(new Dimension(320, 0));
+        deck.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         // Aktionszeile und Suche gehören zur Arbeitsfläche: sie reichen nicht unter den Explorer.
         JPanel work = new JPanel(new BorderLayout());
         work.setBackground(Comic.SURFACE);
-        work.setMinimumSize(new Dimension(320, 0));
+        work.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         JPanel workFoot = new JPanel(new BorderLayout());
         workFoot.setOpaque(false);
         workFoot.add(actionDeck, BorderLayout.CENTER);
@@ -776,6 +802,27 @@ public final class MainWindow implements AppContext.Navigator {
             sideOpen(true, SIDE_CHAT);
             return chatSidebar.chat().askAbout(question, excerpt, reference);
         });
+        // Jede Code-Box bekommt neben Kopieren die Sprechblase: der Code kommt in den offenen Chat (Angelo 30.11.2026)
+        com.aresstack.spaceharvester.app.ui.markdown.CodeBlockPanel.chatExplainer(
+                new com.aresstack.spaceharvester.app.ui.markdown.CodeBlockPanel.ChatExplainer() {
+                    @Override
+                    public javax.swing.Icon icon() {
+                        return com.aresstack.spaceharvester.app.ui.content.ChatSidebar.icon();
+                    }
+
+                    @Override
+                    public void explain(String language, String code) {
+                        sideOpen(true, SIDE_CHAT);
+                        // Über den normalen Sendeweg des Chats, mit denselben Sperren wie eine getippte Frage
+                        chatSidebar.chat().askAbout(EXPLAIN_CODE, code,
+                                language.isEmpty() ? "Code" : "Code (" + language + ")");
+                    }
+
+                    @Override
+                    public String unavailable() {
+                        return chatSidebar.chat().unavailable();
+                    }
+                });
         activities.sidebar(() -> chatLarge(!chatLarge), () -> sideOpen(false, SIDE_JOBS));
         analysesSidebar = content.analysesSidebar();
         analysesSidebar.onCollapse(() -> sideOpen(false, SIDE_ANALYSES));
@@ -800,6 +847,8 @@ public final class MainWindow implements AppContext.Navigator {
         // Command Deck: anderer Reiter, anderer Hinweis und andere Vorschläge im Chat.
         if (commandDeck != null) {
             commandDeck.onAreaChanged(chatSidebar.chat()::toolScopeChanged);
+            // Die Pille „aktuelle Seite“ folgt der offenen Datei (Angelo 01.12.2026).
+            commandDeck.onShownEditor(chatSidebar.chat()::toolScopeChanged);
         }
         // Ein Quellen-Link soll die Seite zeigen: die große Ansicht wird wieder zur Leiste.
         chatSidebar.chat().onSourceOpened(() -> {
@@ -810,15 +859,21 @@ public final class MainWindow implements AppContext.Navigator {
         chatSidebar.enlargeButton().addActionListener(e -> chatLarge(!chatLarge));
         // Die Mitte gehört der gewählten Perspektive; die rechte Seitenleiste bleibt dieselbe Instanz für alle (#1141).
         stage.setBackground(Comic.SURFACE);
-        stage.setMinimumSize(new Dimension(320, 0));
+        stage.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         perspectives.add(new Perspective(Perspectives.HARVESTER, "Space Harvester",
                 "Quellen sammeln, suchen, lesen, chatten und analysieren", true, icons, work, side, null, null, null));
         perspectives.add(commandDeck.perspective());
-        perspectives.add(new com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace(context::keePass,
-                context::dataDirectory).perspective());
+        provingGround = new com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace(context::keePass,
+                context::dataDirectory);
+        perspectives.add(provingGround.perspective());
+        // „Mit dem Chat erzeugen“ im Gherkin-Vorschlag einer Testsitzung: die Frage geht in diesen Chat
+        provingGround.chat(question -> {
+            sideOpen(true, SIDE_CHAT);
+            return chatSidebar.chat().askAbout(question, null, null);
+        });
         perspectives.add(Perspectives.missionControl());
         for (Perspective perspective : perspectives.all()) {
-            stage.add(perspective.workspace(), perspective.id());
+            stage.add(withTimeline(perspective), perspective.id());
             if (perspective.status() != null) {
                 // Der Stand der Perspektive steht in derselben Statuszeile wie der der Harvester-Bereiche.
                 perspective.status().setOpaque(false);
@@ -850,7 +905,7 @@ public final class MainWindow implements AppContext.Navigator {
         chatSplit.setBackground(Comic.SURFACE);
         chatSplit.setResizeWeight(1);
         chatSplit.setContinuousLayout(true);
-        chatSplit.setMinimumSize(new Dimension(320, 0));
+        chatSplit.setMinimumSize(new Dimension(Comic.WORKSPACE_MIN_WIDTH, 0));
         ComicDivider.install(chatSplit, Comic.PALETTE);
         rightRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(chatSplit, sideSwitch, edges,
                 edges.right()).spanning();
@@ -907,7 +962,7 @@ public final class MainWindow implements AppContext.Navigator {
         placeChat();
         leftStack.show(java.util.List.of(side));
         split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
-                leftStack, chatSplit, 200, 520, WindowSizes.recallInt(LEFT_WIDTH_KEY, SIDEBAR_WIDTH));
+                leftStack, chatSplit, WindowSizes.recallInt(LEFT_WIDTH_KEY, SIDEBAR_WIDTH));
         split.setLeftWidthListener(width -> WindowSizes.rememberInt(LEFT_WIDTH_KEY, width));
         leftRail = com.aresstack.spaceharvester.app.ui.controls.DividerRail.install(split, explorer.view, edges,
                 edges.left()).spanning();
@@ -1932,7 +1987,7 @@ public final class MainWindow implements AppContext.Navigator {
             int width = chatSplit.getWidth();
             if (width > 0 && !large) {
                 // Die Arbeitsfläche behält ihre Mindestbreite; in einem schmalen Fenster gibt die Leiste nach.
-                int room = Math.max(0, width - chatSplit.getDividerSize() - 320);
+                int room = Math.max(0, width - chatSplit.getDividerSize() - Comic.WORKSPACE_MIN_WIDTH);
                 int wide = shown ? Math.max(Math.min(min, room), Math.min(chatWidth, room)) : 0;
                 chatSplit.setDividerLocation(width - chatSplit.getDividerSize() - wide);
             }
@@ -2049,6 +2104,9 @@ public final class MainWindow implements AppContext.Navigator {
         if (chatSidebar != null) {
             boolean deck = Perspectives.COMMAND_DECK.equals(next.id());
             chatSidebar.chat().toolScope(deck ? commandDeck::chatScope : null, deck ? commandDeck::chatHints : null);
+            // Proving Ground: Gherkin aus einer Testsitzung, zusätzlich zu Wissen und Anhängen (Angelo 01.12.2026)
+            chatSidebar.chat().extraTools(Perspectives.PROVING_GROUND.equals(next.id()) && provingGround != null
+                    ? provingGround::chatTools : null);
         }
         stageCards.show(stage, next.id());
         if (analysesSidebar != null) {
@@ -2310,6 +2368,28 @@ public final class MainWindow implements AppContext.Navigator {
         showSection(AppContext.Section.CONTENT);
         revealOpened = true;
         content.openPage(sourceId, pageId);
+    }
+
+    @Override
+    public void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
+        showSection(AppContext.Section.CONTENT);
+        content.openContainerInNewTab(sourceId, spaceKey, pageId, title);
+    }
+
+    @Override
+    public void openPageInNewTab(String sourceId, String pageId) {
+        hintOpened = current == AppContext.Section.SEARCH;
+        showSection(AppContext.Section.CONTENT);
+        revealOpened = true;
+        content.openPageInNewTab(sourceId, pageId);
+    }
+
+    @Override
+    public void openLinkInNewTab(String sourceId, String pageId) {
+        hintOpened = current == AppContext.Section.SEARCH;
+        showSection(AppContext.Section.CONTENT);
+        revealOpened = true;
+        content.openLinkInNewTab(sourceId, pageId);
     }
 
     @Override
@@ -2639,30 +2719,88 @@ public final class MainWindow implements AppContext.Navigator {
                 ? (JComponent) overlaySlot.getComponent(0) : null;
     }
 
-    /** Zeigt die Zeitleiste einer Ansicht über der Suchleiste, ohne den Trenner, oder nimmt sie wieder weg. */
+    /**
+     * Die Arbeitsfläche einer Perspektive für die Bühne. Der Space Harvester hat seinen Platz für die Zeitleiste über
+     * der Suchleiste; die anderen bekommen ihn unten an der Arbeitsfläche.
+     */
+    private JComponent withTimeline(Perspective perspective) {
+        if (Perspectives.HARVESTER.equals(perspective.id())) {
+            return perspective.workspace();
+        }
+        JPanel slot = new JPanel(new BorderLayout());
+        slot.setOpaque(false);
+        slot.setVisible(false);
+        perspectiveTimelines.put(perspective.id(), slot);
+        JPanel holder = new JPanel(new BorderLayout());
+        holder.setOpaque(false);
+        holder.putClientProperty(TIMELINE_HOLDER, perspective.workspace());
+        holder.add(perspective.workspace(), BorderLayout.CENTER);
+        holder.add(slot, BorderLayout.SOUTH);
+        return holder;
+    }
+
+    private static final String TIMELINE_HOLDER = "spaceharvester.timelineHolder";
+
+    /** Die Arbeitsfläche in einer Karte der Bühne (ohne den Rahmen mit dem Platz der Zeitleiste). */
+    static java.awt.Component workspaceIn(java.awt.Component card) {
+        return card instanceof JComponent holder && holder.getClientProperty(TIMELINE_HOLDER)
+                instanceof java.awt.Component workspace ? workspace : card;
+    }
+
+    /**
+     * Zeigt die Zeitleiste einer Ansicht in der Perspektive, in der sie gestartet wurde (im Space Harvester über der
+     * Suchleiste, ohne den Trenner), oder nimmt sie wieder weg.
+     */
     private void timeline(com.aresstack.spaceharvester.app.event.TimelineEvent event) {
         Runnable apply = () -> {
             javax.swing.JComponent timeline = event.getPayload().timeline();
-            boolean current = timelineSlot.getComponentCount() == 1 && timelineSlot.getComponent(0) == timeline;
+            java.util.List<JPanel> slots = new java.util.ArrayList<>(perspectiveTimelines.values());
+            slots.add(timelineSlot);
             if (event.getPayload().show()) {
-                timelineSlot.removeAll();
+                // Die Zeitleiste gehört der Perspektive, in der sie zum ersten Mal erschien (dort wurde Play
+                // gedrückt); ein späteres Zeigen (etwa nach dem Neu-Erzeugen) geht wieder dorthin.
+                String owner = timelineOwners.computeIfAbsent(timeline, any -> {
+                    Perspective shown = perspectives == null ? null : perspectives.current();
+                    return shown == null ? Perspectives.HARVESTER : shown.id();
+                });
+                JPanel target = perspectiveTimelines.getOrDefault(owner, timelineSlot);
+                for (JPanel slot : slots) {
+                    if (slot != target && timeline.getParent() == slot) {
+                        empty(slot);
+                    }
+                }
+                target.removeAll();
                 timeline.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Comic.LINE));
-                timelineSlot.add(timeline, BorderLayout.CENTER);
-                timelineSlot.setVisible(true);
-                findBar.line(false);
-            } else if (current) {
-                timelineSlot.removeAll();
-                timelineSlot.setVisible(false);
-                findBar.line(true);
+                target.add(timeline, BorderLayout.CENTER);
+                target.setVisible(true);
+                if (target == timelineSlot) {
+                    findBar.line(false);
+                }
+                target.revalidate();
+                target.repaint();
+            } else {
+                for (JPanel slot : slots) {
+                    if (slot.getComponentCount() == 1 && slot.getComponent(0) == timeline) {
+                        empty(slot);
+                    }
+                }
             }
-            timelineSlot.revalidate();
-            timelineSlot.repaint();
         };
         if (javax.swing.SwingUtilities.isEventDispatchThread()) {
             apply.run();
         } else {
             javax.swing.SwingUtilities.invokeLater(apply);
         }
+    }
+
+    private void empty(JPanel slot) {
+        slot.removeAll();
+        slot.setVisible(false);
+        if (slot == timelineSlot) {
+            findBar.line(true);
+        }
+        slot.revalidate();
+        slot.repaint();
     }
 
     /** Die Zeitleiste über der Suchleiste, falls eine steht (für Tests). */

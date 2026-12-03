@@ -56,6 +56,22 @@ class ChatStoreTest {
         assertThat(store.list(node)).isEmpty();
     }
 
+    /** Verweise aus dem Baum (Angelo 02.12.2026) bleiben mit dem Chat gespeichert; ältere Chats laden ohne. */
+    @Test
+    void referencesFromTheTreeAreKeptWithTheQuestion() {
+        ChatStore store = new ChatStore(() -> home.resolve("chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord.Reference page = new ChatRecord.Reference("Betriebshandbuch", "wiki", "OPS", "42");
+        ChatRecord.Reference source = new ChatRecord.Reference("Wiki", "wiki", null, null);
+        ChatRecord chat = ChatRecord.fresh(1_000).plus(ChatRecord.Message.user("Frage", 1_000, null, null,
+                java.util.List.of(), java.util.List.of(page, source)), 1_000)
+                .plus(ChatRecord.Message.user("Ohne", 2_000), 2_000);
+        store.save(node, chat);
+        ChatRecord loaded = store.load(node, chat.id());
+        assertThat(loaded.messages().get(0).references()).containsExactly(page, source);
+        assertThat(loaded.messages().get(1).references()).isEmpty();
+    }
+
     @Test
     void theNumberedSourcesOfAnAnswerAreKeptAndOlderChatsLoadWithout() throws Exception {
         ChatStore store = new ChatStore(() -> home.resolve("chats"));

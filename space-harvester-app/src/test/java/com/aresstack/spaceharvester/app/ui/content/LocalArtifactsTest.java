@@ -12,7 +12,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** „Aus dieser Seite erzeugt“ unter „Export“ und im ▾-Menü (ADR 0047 §5a); erfundene Auswahl „wiki/DEMO“. */
+/** „Aus dieser Seite erzeugt“ unter „Export“ und im ▼-Menü (ADR 0047 §5a); erfundene Auswahl „wiki/DEMO“. */
 class LocalArtifactsTest {
 
     private final List<String> done = new ArrayList<>();
@@ -85,9 +85,40 @@ class LocalArtifactsTest {
             // Solange der Podcast entsteht, kein Neuerzeugen und kein Löschen
             JPopupMenu busy = section.menu(podcast);
             assertThat(((JMenuItem) busy.getComponent(1)).isEnabled()).isFalse();
-            assertThat(((JMenuItem) busy.getComponent(3)).isEnabled()).isFalse();
+            assertThat(((JMenuItem) busy.getComponent(busy.getComponentCount() - 1)).getText())
+                    .isEqualTo(LocalArtifacts.DELETE);
+            assertThat(((JMenuItem) busy.getComponent(busy.getComponentCount() - 1)).isEnabled()).isFalse();
 
-            // Das ▾-Menü: dieselben Einträge mit denselben Aktionen
+            // Unter „Podcast“ die Exporte wie am ▾-Menü (Angelo 30.11.2026); ohne gelesenen Podcast gesperrt
+            assertThat(exports(busy)).containsExactly(PageDetailPanel.EXPORT_WAV + " (gesperrt)",
+                    PageDetailPanel.EXPORT_VIDEO + " (gesperrt)", PageDetailPanel.EXPORT_PDF + " (gesperrt)",
+                    PageDetailPanel.EXPORT_PPTX + " (gesperrt)");
+            assertThat(exports(section.menu(summary))).isEmpty();
+            // Mit geschriebenem Text, aber noch ohne Ton: Folien gehen schon, WAV und Video noch nicht
+            com.aresstack.spaceharvester.application.podcast.Podcast written =
+                    new com.aresstack.spaceharvester.application.podcast.Podcast("k", "Nordlicht", List.of(
+                            new com.aresstack.spaceharvester.application.podcast.Podcast.Part(0, 0, "Startseite",
+                                    "Startseite", null, null, List.of(
+                                    new com.aresstack.spaceharvester.application.podcast.Podcast.Line(false,
+                                            "Was ist neu?"),
+                                    new com.aresstack.spaceharvester.application.podcast.Podcast.Line(true,
+                                            "Die Startseite.")))), false);
+            LocalArtifacts.Item withText = new LocalArtifacts.Item(LocalArtifacts.Kind.PODCAST,
+                    LocalArtifacts.PODCAST, false, null, true, null, "k", null, written);
+            List<String> exported = new ArrayList<>();
+            section.onExport((which, format) -> exported.add(which.title() + ":" + format));
+            JPopupMenu ready = section.menu(withText);
+            assertThat(exports(ready)).containsExactly(PageDetailPanel.EXPORT_WAV + " (gesperrt)",
+                    PageDetailPanel.EXPORT_VIDEO + " (gesperrt)", PageDetailPanel.EXPORT_PDF,
+                    PageDetailPanel.EXPORT_PPTX);
+            for (java.awt.Component part : ready.getComponents()) {
+                if (part instanceof JMenuItem item && item.getText().equals(PageDetailPanel.EXPORT_PPTX)) {
+                    item.doClick();
+                }
+            }
+            assertThat(exported).containsExactly("Nordlicht:PPTX");
+
+            // Das ▼-Menü: dieselben Einträge mit denselben Aktionen
             JPopupMenu more = new JPopupMenu();
             more.add(new JMenuItem(PageDetailPanel.NEW_EXPORT));
             section.addTo(more);
@@ -110,5 +141,16 @@ class LocalArtifactsTest {
         // Die Ablage meldet das Löschen; danach steht nur noch der Podcast da
         SwingUtilities.invokeAndWait(() -> { });
         SwingUtilities.invokeAndWait(() -> assertThat(holder[0].items()).containsExactly(podcast));
+    }
+
+    /** Die Export-Einträge eines Menüs, gesperrte mit „(gesperrt)“. */
+    private static List<String> exports(JPopupMenu menu) {
+        List<String> labels = new ArrayList<>();
+        for (java.awt.Component part : menu.getComponents()) {
+            if (part instanceof JMenuItem item && item.getText().startsWith("Als ")) {
+                labels.add(item.getText() + (item.isEnabled() ? "" : " (gesperrt)"));
+            }
+        }
+        return labels;
     }
 }

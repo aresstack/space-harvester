@@ -262,6 +262,62 @@ final class CommonsNetFiles implements FileConnection {
     }
 
     /**
+     * HLQs zu einer Eingabe (Angelo 02.12.2026): erst {@code NLST 'MUSTER.*'}, dann {@code NLST 'MUSTER'}, aus jedem
+     * gelieferten Dataset-Namen der erste Qualifier. Die Wurzel selbst lässt sich nicht auflisten, deshalb gibt der
+     * Nutzer den HLQ oder ein Muster wie {@code A*} vor; ob ein bloßes {@code *} geht, entscheidet der Host.
+     */
+    @Override
+    public List<String> highLevelQualifiers(String pattern) throws IOException {
+        if (!mvs) {
+            throw new FtpReplyException("HLQs gibt es nur auf MVS-Hosts", 0);
+        }
+        String clean = MvsPath.unquote(pattern == null ? "" : pattern).trim().toUpperCase(Locale.ROOT);
+        if (clean.isEmpty()) {
+            throw new FtpReplyException("Bitte einen HLQ oder ein Muster wie A* eingeben", 0);
+        }
+        java.util.TreeSet<String> found = new java.util.TreeSet<>();
+        String refusal = null;
+        int refusalCode = 0;
+        for (String query : List.of("'" + clean + ".*'", "'" + clean + "'")) {
+            String[] names = ftp.listNames(query);
+            if (names == null) {
+                int code = ftp.getReplyCode();
+                // 550 heißt auf z/OS „nichts gefunden“; alles andere ist eine Ablehnung des Musters.
+                if (code != 550 && refusal == null) {
+                    refusal = java.util.Objects.requireNonNullElse(ftp.getReplyString(), "").trim();
+                    refusalCode = code;
+                }
+                continue;
+            }
+            for (String name : names) {
+                String hlq = firstQualifier(name);
+                if (!hlq.isEmpty()) {
+                    found.add(hlq);
+                }
+            }
+            if (!found.isEmpty()) {
+                break;
+            }
+        }
+        if (found.isEmpty()) {
+            // Eine abgerissene Verbindung darf nicht als „nichts gefunden“ durchgehen.
+            ftp.sendNoOp();
+            if (refusal != null && !refusal.isEmpty()) {
+                throw new FtpReplyException(refusal, refusalCode);
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /** Erster Qualifier eines gelisteten Namens, groß geschrieben; leer bei Members und Leerzeilen. */
+    static String firstQualifier(String name) {
+        String unquoted = MvsPath.unquote(name == null ? "" : name).trim().toUpperCase(Locale.ROOT);
+        int dot = unquoted.indexOf('.');
+        String hlq = dot < 0 ? unquoted : unquoted.substring(0, dot);
+        return hlq.contains("(") || hlq.contains(" ") ? "" : hlq;
+    }
+
+    /**
      * Liste wie die MVS-Ansicht von MainframeMate ({@code MvsConnectionTab} → {@code MvsBrowserController} →
      * {@code MvsListingService}): Ort mit Art (HLQ, Qualifier, Dataset, Member), bei einem Dataset zuerst
      * {@code NLST 'DS(*)'} für die Members, dann {@code 'DS.*'} für Datasets darunter. Die Art jedes gelisteten

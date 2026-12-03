@@ -8,7 +8,6 @@ import com.aresstack.enterpriseai.proasteion.emporion.holkas.confluence.FakeConf
 import com.aresstack.spaceharvester.application.access.AccessDecision;
 import com.aresstack.spaceharvester.application.access.AccessKind;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingProvider;
-import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.query.KeywordSearch;
 import com.aresstack.spaceharvester.application.query.PageSearchQuery;
 import com.aresstack.spaceharvester.application.query.SearchSort;
@@ -21,7 +20,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -114,7 +112,7 @@ class HarvesterFullTextTest {
         Files.writeString(files.resolve("folder/note.txt"), "Searchable content");
         try (Harvester harvester = files(Harvester.builder())) {
             harvester.await(harvester.sync("docs", "docs").id(), Duration.ofSeconds(30));
-            awaitEnrichments(harvester);
+            EnrichmentJobs.await(harvester);
             var overview = harvester.holdings().overview(harvester.caller(), "docs", "docs");
             assertThat(overview.pages().get(id("betrieb.md")).indexState())
                     .isEqualTo(com.aresstack.spaceharvester.application.holdings.IndexState.INDEXED);
@@ -149,7 +147,7 @@ class HarvesterFullTextTest {
     void aSyncFillsTheIndexAndIndexHitsNeedContentRights() throws Exception {
         try (Harvester harvester = files(Harvester.builder())) {
             harvester.await(harvester.sync("docs", "docs").id(), Duration.ofSeconds(30));
-            awaitEnrichments(harvester);
+            EnrichmentJobs.await(harvester);
 
             assertThat(harvester.keywordSearch().search(harvester.caller(), KeywordSearch.Query.of("Urlaubsplanung"),
                     null, 10).hits()).extracting(KeywordSearch.Hit::pageId).containsExactly(id("urlaub.txt"));
@@ -178,10 +176,24 @@ class HarvesterFullTextTest {
         }
     }
 
+    /**
+     * Das Öffnen plant die Analyse des lokalen Originals als Hintergrundteil. Die Suche wartet nicht darauf (Angelo
+     * 01.12.2026, vorher bis zu 10 s je Stufe der Suchanfragen): Der Test wartet hier selbst auf das Ende des Teils.
+     */
     @Test
-    void localFilesGetEmbeddingsWhenOpenedToo() {
+    void localFilesGetEmbeddingsWhenOpenedToo() throws Exception {
         try (Harvester harvester = files(Harvester.builder().embeddings(MODEL))) {
             harvester.pages().page(harvester.caller(), "docs", id("betrieb.md"), false);
+            List<com.aresstack.spaceharvester.application.jobs.JobStatus> analyses = harvester.jobs()
+                    .listAll(com.aresstack.spaceharvester.application.jobs.JobType.BACKGROUND).stream()
+                    .filter(part -> com.aresstack.spaceharvester.application.enrichment.DocumentEnrichments
+                            .BACKGROUND_KIND.equals(part.parameter(
+                                    com.aresstack.spaceharvester.application.background.BackgroundJobs.KIND)))
+                    .toList();
+            assertThat(analyses).as("das Öffnen plant die Analyse").isNotEmpty();
+            for (var part : analyses) {
+                harvester.await(part.id(), Duration.ofSeconds(120));
+            }
             PageSearchQuery docs = PageSearchQuery.of("docs", List.of(), null, null, null, null, null, null,
                     SearchSort.TITLE);
 
@@ -230,17 +242,6 @@ class HarvesterFullTextTest {
         }
     }
 
-    private static void awaitEnrichments(Harvester harvester) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(30);
-        while (Instant.now().isBefore(deadline)) {
-            var enrichments = harvester.jobs().list(Harvester.OWNER, JobType.ENRICHMENT);
-            if (!enrichments.isEmpty() && enrichments.stream().allMatch(job -> job.finishedAt() != null)) {
-                return;
-            }
-            Thread.sleep(50);
-        }
-        throw new AssertionError("Anreicherung läuft nach 30 s noch");
-    }
 
     private static String id(String path) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(path.getBytes(StandardCharsets.UTF_8));

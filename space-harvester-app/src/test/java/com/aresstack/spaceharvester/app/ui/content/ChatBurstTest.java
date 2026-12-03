@@ -172,11 +172,14 @@ class ChatBurstTest {
         });
 
         answer.countDown();
-        // Die Antwort schreibt: Die gelbe Blase platzt, die Quellen sind solange weg, die Antwort noch nicht da.
+        // Die Antwort schreibt: Die gelbe Blase platzt, und die Antwort steht schon darunter (Angelo 30.11.2026: sie
+        // wartet nie auf die Animation, sonst blieb sie bei stehenden Swing-Timern unsichtbar). Endet der Zug, ist die
+        // Zeile der Blase sofort weg, ob die Animation zu Ende lief oder nicht (Angelo 30.11.2026: sonst blieb eine
+        // große weiße Fläche); bei dieser kurzen Antwort kann sie also schon fehlen.
         await(() -> onEdt(() -> {
             List<Component> rows = panel[0].transcriptRows();
-            return indexOf(rows, row -> thought(row) != null) >= 0 && !sourcesShown(panel[0])
-                    && indexOf(rows, row -> row instanceof AssistantMarkdownMessage) < 0;
+            int thought = indexOf(rows, row -> thought(row) != null);
+            return indexOf(rows, row -> row instanceof AssistantMarkdownMessage) > thought;
         }));
         SwingUtilities.invokeAndWait(() -> {
             layoutAll(panel[0]);
@@ -194,8 +197,12 @@ class ChatBurstTest {
             AssistantMarkdownMessage message = (AssistantMarkdownMessage) rows.get(answerRow);
             assertThat(message.sources()).as("Quellen im Antwort-Footer").isInstanceOf(ChatPanel.SourceLinks.class);
             assertThat(message.sources().isVisible()).isTrue();
-            assertThat(rows.get(answerRow).getY()).as("Antwort genau an der Stelle der gelben Blase, ohne Lücke")
-                    .isEqualTo(thoughtY[0]);
+            // Ohne Lücke: Die Antwort steht direkt unter der Frage, wo vorher Gedankenzeile und gelbe Blase standen.
+            Component above = rows.get(answerRow - 1);
+            assertThat(above).as("direkt unter der Frage").isInstanceOf(BubbleMessageRow.class);
+            assertThat(thought(above)).isNull();
+            assertThat(rows.get(answerRow).getY()).as("Antwort an der Stelle der gelben Blase, ohne Lücke")
+                    .isLessThanOrEqualTo(thoughtY[0]);
             shot(panel[0], "3-antwort");
         });
     }

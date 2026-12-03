@@ -163,9 +163,31 @@ public interface AiChat {
             completed(text);
         }
 
+        /** Ein Stück der Gedanken des Modells ({@code reasoning}), getrennt von der Antwort; sonst ignoriert. */
+        default void reasoning(String text) {
+        }
+
         /** Das Modell wird gerade geladen (etwa bei Ollama); die Antwort kommt, sobald es läuft. */
         default void loading() {
         }
+
+        /**
+         * Der Dienst war vorübergehend nicht erreichbar ({@link RetryingAiChat}): {@code retry} nennt den Grund und
+         * die Wartezeit bis zum nächsten Versuch; {@code null}, sobald dieser Versuch läuft.
+         */
+        default void retrying(Retry retry) {
+        }
+
+        /**
+         * Ein neuer Versuch beginnt von vorn ({@link RetryingAiChat}): Deltas und Gedanken, die vor dem Fehler schon
+         * kamen, gelten nicht mehr; die des neuen Versuchs folgen.
+         */
+        default void restarted() {
+        }
+    }
+
+    /** Ein vorübergehender Fehler: sein Grund und wie lange bis zum nächsten Versuch. */
+    record Retry(String problem, long waitMillis) {
     }
 
     interface Task {

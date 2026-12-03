@@ -177,7 +177,8 @@ class HarvesterMediaWikiTest {
                     .snapshot().payload().bytes(), StandardCharsets.UTF_8);
             assertThat(betrieb).startsWith("# Betrieb").contains("Der Nachtlauf startet um zwei Uhr.");
 
-            // Volltextsuche über den Index des Cache (#180).
+            // Volltextsuche über den Index des Cache (#180); den füllt der Anreicherungsauftrag nach dem Abgleich.
+            EnrichmentJobs.await(harvester);
             KeywordSearch.Results found = harvester.keywordSearch().search(harvester.caller(),
                     KeywordSearch.Query.of("Nachtlauf"), null, 10);
             assertThat(found.hits()).extracting(KeywordSearch.Hit::pageId).containsExactly(id("Betrieb"));

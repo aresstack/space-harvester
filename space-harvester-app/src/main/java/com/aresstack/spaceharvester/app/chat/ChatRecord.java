@@ -81,7 +81,8 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
         List<Message> next = new ArrayList<>(messages.size());
         for (Message message : messages) {
             next.add(new Message(message.role(), rewrite.apply(message.text()), message.cancelled(), message.at(),
-                    message.area(), message.scope(), message.sources()));
+                    message.area(), message.scope(), message.sources(), message.attachments(),
+                    message.references()));
         }
         return new ChatRecord(id, title, createdAt, modifiedAt, next, projectId, groupId);
     }
@@ -106,6 +107,103 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
     }
 
     /**
+     * Derselbe Chat ohne die Nachricht an {@code index} (Angelo 01.12.2026: einzelne Fragen, Antworten oder
+     * Fehlermeldungen aus dem Verlauf löschen). Nur diese eine Nachricht fällt weg, die Antwort darunter bleibt. Da der
+     * Verlauf bei jeder Frage aus den gespeicherten Nachrichten neu gebaut wird ({@code ChatTurn#conversation}), geht
+     * sie danach auch nicht mehr an das Modell; Werkzeugaufrufe einer Antwort werden nie gespeichert und fallen
+     * deshalb mit ihr weg. Die Änderungszeit bleibt, damit der Chat in den Listen nicht nach oben springt.
+     */
+    public ChatRecord without(int index) {
+        Objects.checkIndex(index, messages.size());
+        List<Message> next = new ArrayList<>(messages);
+        Message removed = next.remove(index);
+        if (removed.user() && !removed.attachments().isEmpty()) {
+            // Spätere Fragen nennen ihre Anhänge mit Nummern über alle Anhänge des Chats („bericht.pdf (2)“,
+            // AttachmentChatTools.labels). Damit diese Nummern stimmen, wandern die Anhänge der gelöschten Frage an den
+            // Anfang der nächsten Frage; die Reihenfolge aller Anhänge bleibt so gleich.
+            for (int i = index; i < next.size(); i++) {
+                Message later = next.get(i);
+                if (later.user()) {
+                    List<String> carried = new ArrayList<>(removed.attachments());
+                    carried.addAll(later.attachments());
+                    next.set(i, new Message(later.role(), later.text(), later.cancelled(), later.at(), later.area(),
+                            later.scope(), later.sources(), carried, later.references()));
+                    break;
+                }
+            }
+        }
+        return new ChatRecord(id, title, createdAt, modifiedAt, next, projectId, groupId);
+    }
+
+    /**
+     * Derselbe Chat mit den Nachrichten vor {@code index} (Angelo 02.12.2026, wie in ChatGPT): „Erneut versuchen“ und
+     * „Bearbeiten“ verwerfen die Frage an {@code index} samt allem danach und schicken sie von dort neu ab.
+     */
+    public ChatRecord before(int index) {
+        Objects.checkIndex(index, messages.size());
+        return new ChatRecord(id, title, createdAt, modifiedAt, messages.subList(0, index), projectId, groupId);
+    }
+
+    /**
+     * Die Stelle von {@code message} im Verlauf: zuerst dieselbe Nachricht, sonst die erste gleiche (ein Chat wird
+     * zwischendurch neu von der Platte gelesen); {@code -1}, wenn es sie nicht mehr gibt.
+     */
+    public int indexOf(Message message) {
+        for (int i = 0; i < messages.size(); i++) {
+            if (messages.get(i) == message) {
+                return i;
+            }
+        }
+        if (message == null) {
+            return -1;
+        }
+        int equal = messages.indexOf(message);
+        if (equal >= 0) {
+            return equal;
+        }
+        // Eine Frage, an die beim Löschen davor Anhänge gewandert sind ({@link #without}): Rolle, Zeit und Text.
+        for (int i = 0; i < messages.size(); i++) {
+            Message candidate = messages.get(i);
+            if (candidate.role().equals(message.role()) && candidate.at() == message.at()
+                    && candidate.text().equals(message.text())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * „Ab hier in neuem Chat fortsetzen“ (Angelo 01.12.2026, wie in ChatGPT): ein neuer Chat mit frischer Kennung im
+     * selben Projekt und derselben Gruppe, der den Verlauf bis einschließlich der Nachricht an {@code index} übernimmt.
+     * Dieser Chat bleibt unverändert.
+     *
+     * @param name der Anzeigename dieses Chats; der neue heißt {@link #continuationTitle} davon
+     */
+    public ChatRecord continueFrom(int index, String name, long now) {
+        Objects.checkIndex(index, messages.size());
+        String newId = UUID.randomUUID().toString();
+        return new ChatRecord(newId, continuationTitle(name), now, now, messages.subList(0, index + 1), projectId,
+                groupId);
+    }
+
+    private static final java.util.regex.Pattern CONTINUATION =
+            java.util.regex.Pattern.compile("^(.*) \\(Fortsetzung(?: (\\d{1,6}))?\\)$", java.util.regex.Pattern.DOTALL);
+
+    /**
+     * „Name (Fortsetzung)“; ist der Name schon eine Fortsetzung, zählt er weiter: „(Fortsetzung 2)“, „(Fortsetzung 3)“
+     * (UX-Strang 01.12.2026), nie „(Fortsetzung) (Fortsetzung)“.
+     */
+    public static String continuationTitle(String name) {
+        String base = name == null || name.isBlank() ? "Chat" : name.strip();
+        java.util.regex.Matcher matcher = CONTINUATION.matcher(base);
+        if (!matcher.matches()) {
+            return base + " (Fortsetzung)";
+        }
+        int number = matcher.group(2) == null ? 1 : Integer.parseInt(matcher.group(2));
+        return matcher.group(1) + " (Fortsetzung " + (number + 1) + ")";
+    }
+
+    /**
      * Eine Nachricht.
      *
      * @param role      {@code user} oder {@code assistant}
@@ -125,7 +223,13 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
     public record Message(String role, String text, boolean cancelled, long at, String area, String scope,
                           @com.fasterxml.jackson.annotation.JsonInclude(
                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-                          List<Source> sources) {
+                          List<Source> sources,
+                          @com.fasterxml.jackson.annotation.JsonInclude(
+                                  com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                          List<String> attachments,
+                          @com.fasterxml.jackson.annotation.JsonInclude(
+                                  com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                          List<Reference> references) {
 
         public static final String USER = "user";
         public static final String ASSISTANT = "assistant";
@@ -136,6 +240,18 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
             area = area == null || area.isBlank() ? null : area;
             scope = scope == null || scope.isBlank() ? null : scope;
             sources = sources == null ? List.of() : List.copyOf(sources);
+            attachments = attachments == null ? List.of() : List.copyOf(attachments);
+            references = references == null ? List.of() : List.copyOf(references);
+        }
+
+        public Message(String role, String text, boolean cancelled, long at, String area, String scope,
+                       List<Source> sources, List<String> attachments) {
+            this(role, text, cancelled, at, area, scope, sources, attachments, List.of());
+        }
+
+        public Message(String role, String text, boolean cancelled, long at, String area, String scope,
+                       List<Source> sources) {
+            this(role, text, cancelled, at, area, scope, sources, List.of());
         }
 
         public Message(String role, String text, boolean cancelled, long at, String area, String scope) {
@@ -155,6 +271,24 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
             return new Message(USER, text, false, at, area, scope);
         }
 
+        /**
+         * Eine Frage samt ihren Dateianhängen (Pfade): Im Text stehen nur ihre Namen, den Inhalt liest das Modell per
+         * {@link AttachmentChatTools} (Angelo 30.11.2026), auch in späteren Fragen desselben Chats.
+         */
+        public static Message user(String text, long at, String area, String scope, List<String> attachments) {
+            return new Message(USER, text, false, at, area, scope, List.of(), attachments);
+        }
+
+        /**
+         * Wie oben, samt Verweisen auf Knoten des Quellenbaums (Angelo 02.12.2026: aus dem Baum in den Chat gezogen):
+         * Im Text stehen nur Titel und Kennung; die Knoten samt Unterseiten gehören ab dieser Frage zum Bereich des
+         * Chats, das Modell liest sie mit den Werkzeugen der Wissensquellen.
+         */
+        public static Message user(String text, long at, String area, String scope, List<String> attachments,
+                                   List<Reference> references) {
+            return new Message(USER, text, false, at, area, scope, List.of(), attachments, references);
+        }
+
         public static Message assistant(String text, boolean cancelled, long at) {
             return new Message(ASSISTANT, text, cancelled, at, null, null);
         }
@@ -170,6 +304,31 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
 
         public boolean assistant() {
             return ASSISTANT.equals(role);
+        }
+    }
+
+    /**
+     * Ein Verweis auf einen Knoten des Quellenbaums (Quelle, Space oder Seite samt Unterseiten), den der Benutzer in den
+     * Chat gezogen hat (Angelo 02.12.2026). Kein Inhalt, nur die Kennung: Zugriff über die Werkzeuge der Wissensquellen.
+     *
+     * @param title    Titel des Knotens, wie der Baum ihn zeigt
+     * @param sourceId Kennung der Wissensquelle
+     * @param spaceKey Space oder {@code null} für die ganze Quelle
+     * @param pageId   Seite samt Unterseiten oder {@code null} für den ganzen Space
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record Reference(String title, String sourceId, String spaceKey, String pageId) {
+
+        public Reference {
+            Objects.requireNonNull(sourceId, "sourceId");
+            title = title == null || title.isBlank() ? (pageId != null ? pageId : spaceKey != null ? spaceKey
+                    : sourceId) : title.strip();
+        }
+
+        /** Die Wurzel im Bereich des Chats: Quelle, Space oder Seite samt Unterseiten. */
+        public com.aresstack.spaceharvester.application.holdings.Selection.Root root() {
+            return new com.aresstack.spaceharvester.application.holdings.Selection.Root(sourceId, spaceKey, pageId);
         }
     }
 

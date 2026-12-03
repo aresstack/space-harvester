@@ -42,6 +42,10 @@ public final class BackButton extends JButton {
     private static final int SHADOW = 2;
     private static final Color TOP = AppColors.of("comic.buttonPlate");
     private static final Color BOTTOM = AppColors.of("app.BackButton.bottom");
+    /** Rot hinterlegt, solange „Zurück“ den Reiter schließt (Angelo 02.12.2026): oben heller, unten das Warnrot. */
+    private static final Color CLOSING_BOTTOM = com.aresstack.enterpriseai.ui.comic.theme.ResearchUiPalette.DANGER_RED;
+    private static final Color CLOSING_TOP = CLOSING_BOTTOM.brighter();
+    private static final Color CLOSING_ARROW = Comic.SURFACE;
     private static final Color SHADOW_COLOR = AppColors.of("app.BackButton.shadowColor");
     private static final Color DISABLED_FILL = AppColors.of("app.BackButton.disabledFill");
     private static final float ARROW_STROKE = 2.2f;
@@ -91,9 +95,13 @@ public final class BackButton extends JButton {
     private Navigator navigator;
     private final HoldGesture hold;
     private JPopupMenu menu;
+    /** Der nächste Schritt zurück schließt den Reiter ({@link #closesTab}). */
+    private boolean closesTab;
+    private final String plainTooltip;
 
     public BackButton(String tooltip) {
-        setToolTipText(tooltip + " – gedrückt halten: Verlauf");
+        plainTooltip = tooltip + " – gedrückt halten: Verlauf";
+        setToolTipText(plainTooltip);
         getAccessibleContext().setAccessibleName(tooltip);
         setContentAreaFilled(false);
         setBorderPainted(false);
@@ -130,6 +138,24 @@ public final class BackButton extends JButton {
         navigator = Objects.requireNonNull(value, "navigator");
         refresh();
         return this;
+    }
+
+    /**
+     * Ob der nächste Schritt zurück den Reiter schließt, weil er gerade erst über einen Link geöffnet wurde (Angelo
+     * 02.12.2026): Dann ist der Knopf rot hinterlegt, damit man sieht, dass er den Reiter schließt.
+     *
+     * @param closing         ob er schließt
+     * @param closingTooltip  Tooltip dafür; {@code null} lässt den gewöhnlichen
+     */
+    public void closesTab(boolean closing, String closingTooltip) {
+        closesTab = closing;
+        setToolTipText(closing && closingTooltip != null ? closingTooltip : plainTooltip);
+        repaint();
+    }
+
+    /** Ob der Knopf gerade rot hinterlegt ist ({@link #closesTab(boolean, String)}). */
+    public boolean closesTab() {
+        return closesTab;
     }
 
     /** Nach jedem Schritt der Ansicht: an, sobald es zurück oder vor etwas gibt. */
@@ -201,11 +227,14 @@ public final class BackButton extends JButton {
                 g.setColor(SHADOW_COLOR);
                 g.fill(new Ellipse2D.Double(x, y + SHADOW, d, d));
             }
+            boolean closing = enabled && closesTab;
+            Color top = closing ? CLOSING_TOP : TOP;
+            Color bottom = closing ? CLOSING_BOTTOM : BOTTOM;
             if (enabled) {
                 // Gewölbt: oben hell, unten dunkler; gedrückt umgekehrt, wie eingedellt.
                 g.setPaint(pressed
-                        ? new GradientPaint(0, (float) y, BOTTOM, 0, (float) (y + d), TOP)
-                        : new GradientPaint(0, (float) y, TOP, 0, (float) (y + d), BOTTOM));
+                        ? new GradientPaint(0, (float) y, bottom, 0, (float) (y + d), top)
+                        : new GradientPaint(0, (float) y, top, 0, (float) (y + d), bottom));
             } else {
                 g.setColor(DISABLED_FILL);
             }
@@ -213,7 +242,8 @@ public final class BackButton extends JButton {
             g.setStroke(new BasicStroke(hover ? RIM_STROKE : 1f));
             g.setColor(hover ? Comic.YELLOW : Comic.LINE);
             g.draw(circle);
-            paintArrow(g, x + d / 2, y + d / 2, d, enabled && canGoBack() ? Comic.INK : Comic.MUTED);
+            paintArrow(g, x + d / 2, y + d / 2, d, closing ? CLOSING_ARROW
+                    : enabled && canGoBack() ? Comic.INK : Comic.MUTED);
         } finally {
             g.dispose();
         }

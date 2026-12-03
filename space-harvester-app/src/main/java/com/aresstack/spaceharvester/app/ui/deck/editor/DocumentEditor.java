@@ -94,6 +94,16 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     private final JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
     /** Werkzeuge der eigenen Ansicht in der Mitte (etwa Zoom und Export des Diagramms), vorn in der Werkzeugzeile. */
     private final JPanel centerTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+    /** Werkzeuge der Ansicht in der Mitte, die oben rechts bleiben (der eine Play-Knopf, auf Höhe des Chats). */
+    private final JPanel headTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+    /**
+     * Umschalter der Ansicht (Text | Podcast, Visuell): rechts an der Adresszeile des Bereichs ({@link #detachViewTools});
+     * ohne Adresszeile oben rechts über dem Text.
+     */
+    private final JPanel viewTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+    private boolean viewDetached;
+    /** Werkzeuge der Ansicht in der Mitte rechts in der Leiste der Lupe, links neben dem Sprachwähler (Zoom). */
+    private final JPanel cornerTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
     private final List<Consumer<JComponent>> centerSideListeners = new ArrayList<>();
     private final IconButton relationsToggle = new IconButton(EditorIcons.relations(),
             "Beziehungen ein/aus (Ressourcen, Callees, Caller)");
@@ -256,10 +266,17 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
-        JPanel toolRow = new JPanel(new BorderLayout());
+        toolRow = new JPanel(new BorderLayout());
         toolRow.setOpaque(false);
         toolRow.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
-        toolRow.add(tools, BorderLayout.EAST);
+        toolRow.add(tools, BorderLayout.CENTER);
+        headTools.setOpaque(false);
+        viewTools.setOpaque(false);
+        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+        east.setOpaque(false);
+        east.add(viewTools);
+        east.add(headTools);
+        toolRow.add(east, BorderLayout.EAST);
         top.add(plate, BorderLayout.NORTH);
         top.add(toolRow, BorderLayout.CENTER);
         add(top, BorderLayout.NORTH);
@@ -314,6 +331,58 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
     public EditorSession session() {
         return session;
+    }
+
+    /** Die Zeile mit den Werkzeugen über dem Text; nach {@link #detachTools} nur noch mit dem Play-Knopf. */
+    private final JPanel toolRow;
+    private boolean detached;
+
+    /**
+     * Gibt die Werkzeugknöpfe (Spalten, Umbruch, Rückgängig, Wiederholen, Kopieren, „Visuell“ …) an eine Leiste des
+     * Bereichs ab, etwa unten neben die Lupe (Angelo 30.11.2026 für NDV); die Zeile über dem Text entfällt dann. Knöpfe,
+     * die später hinzukommen ({@link #addAction}), landen ebenfalls dort.
+     */
+    public JComponent detachTools() {
+        if (!detached) {
+            detached = true;
+            toolRow.remove(tools);
+            ((FlowLayout) tools.getLayout()).setAlignment(FlowLayout.LEFT);
+            ((FlowLayout) centerTools.getLayout()).setAlignment(FlowLayout.LEFT);
+            updateToolRow();
+        }
+        return tools;
+    }
+
+    /**
+     * Gibt die Umschalter der Ansicht an die Adresszeile des Bereichs ab (Angelo 30.11.2026: „oben rechts neben die
+     * Adresszeile … ein Umschalter für die Ansicht … und den Toggle-Button für die visuelle Ansicht“).
+     */
+    public JComponent detachViewTools() {
+        if (!viewDetached) {
+            viewDetached = true;
+            viewTools.getParent().remove(viewTools);
+            updateToolRow();
+        }
+        return viewTools;
+    }
+
+    /** Hängt einen Umschalter der Ansicht an ({@code VisualAction}: Text | Podcast und Visuell). */
+    public void addViewTool(JComponent tool) {
+        viewTools.add(tool);
+        viewTools.revalidate();
+        updateToolRow();
+    }
+
+    /** Über dem Text bleibt nur, was oben stehen muss (der Play-Knopf, ggf. die Umschalter), und nur, solange es da ist. */
+    private void updateToolRow() {
+        if (toolRow == null) {
+            return; // noch im Aufbau
+        }
+        boolean needed = !detached || headTools.getComponentCount() > 0
+                || !viewDetached && viewTools.getComponentCount() > 0;
+        toolRow.setVisible(needed);
+        revalidate();
+        repaint();
     }
 
     /** Hängt einen Symbolknopf an die Werkzeugleiste (z. B. „JCL ausführen“ im FTP-Bereich, „Visuell“). */
@@ -429,6 +498,16 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
         JComponent[] barTools();
 
+        /** Werkzeuge, die oben rechts über der Ansicht bleiben, etwa der eine Play-Knopf; Vorgabe: keine. */
+        default JComponent[] headTools() {
+            return new JComponent[0];
+        }
+
+        /** Werkzeuge rechts in der Leiste der Lupe, links neben dem Sprachwähler (Zoom, Einpassen); Vorgabe: keine. */
+        default JComponent[] cornerTools() {
+            return new JComponent[0];
+        }
+
         JComponent sideTools();
 
         /**
@@ -468,12 +547,23 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     private void centerTools(CenterTools view) {
         currentCenterTools = view;
         centerTools.removeAll();
+        headTools.removeAll();
+        cornerTools.removeAll();
         if (view != null) {
             for (JComponent part : view.barTools()) {
                 centerTools.add(part);
             }
+            for (JComponent part : view.headTools()) {
+                headTools.add(part);
+            }
+            for (JComponent part : view.cornerTools()) {
+                cornerTools.add(part);
+            }
         }
+        updateToolRow();
         centerTools.revalidate();
+        headTools.revalidate();
+        cornerTools.revalidate();
         revalidate();
         repaint();
         JComponent side = view == null ? null : view.sideTools();
@@ -515,12 +605,92 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
     /** Springt zu einer Zeile (ab 1) und klappt sie auf. */
     public void goToLine(int line) {
+        goToLine(line, true);
+    }
+
+    /**
+     * Setzt die Schreibmarke auf eine Zeile (ab 1) und zeigt sie oben im sichtbaren Bereich, eine Zeile darüber als
+     * Rand; ohne den Fokus zu nehmen. Vor dem ersten Layout wartet es darauf.
+     */
+    public void showLineAtTop(int line) {
+        int offset;
+        try {
+            offset = area.getLineStartOffset(Math.max(0, Math.min(line - 1, area.getLineCount() - 1)));
+        } catch (BadLocationException missing) {
+            return; // Zeile gibt es nicht.
+        }
+        area.getFoldManager().ensureOffsetNotInClosedFold(offset);
+        area.setCaretPosition(offset);
+        if (area.getVisibleRect().height > 0) {
+            scrollToTop(offset);
+            return;
+        }
+        // noch nicht ausgelegt: oben zeigen, sobald der Text seine Größe hat
+        area.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent event) {
+                if (area.getVisibleRect().height > 0) {
+                    area.removeComponentListener(this);
+                    if (area.getCaretPosition() == offset) {
+                        scrollToTop(offset);
+                    }
+                }
+            }
+        });
+    }
+
+    private void scrollToTop(int offset) {
+        try {
+            java.awt.geom.Rectangle2D box = area.modelToView2D(offset);
+            if (box != null) {
+                int y = Math.max(0, (int) box.getY() - area.getLineHeight());
+                area.scrollRectToVisible(new java.awt.Rectangle(0, y, 1, area.getVisibleRect().height));
+            }
+        } catch (BadLocationException ignored) {
+            // nichts zu zeigen
+        }
+        // RSyntaxTextArea legt die Hervorhebung nur beim Bewegen der Schreibmarke fest (currentCaretY), vor dem
+        // Auslegen also auf die erste Zeile. Einmal ans Zeilenende und zurück legt sie auf die Zeile der Schreibmarke.
+        area.setHighlightCurrentLine(true);
+        try {
+            int end = area.getLineEndOffset(area.getLineOfOffset(offset)) - 1;
+            if (end > offset) {
+                area.setCaretPosition(end);
+                area.setCaretPosition(offset);
+            }
+        } catch (BadLocationException ignored) {
+            // Zeile gibt es nicht mehr
+        }
+    }
+
+    /** Ob die Zeile der Schreibmarke hinterlegt wird (aus, solange die Zeile nichts mit der Auswahl zu tun hat). */
+    public void highlightCaretLine(boolean on) {
+        area.setHighlightCurrentLine(on);
+    }
+
+    /** Die oberste sichtbare Zeile (ab 1, für Tests). */
+    public int firstVisibleLine() {
+        java.awt.Rectangle visible = area.getVisibleRect();
+        return area.viewToModel2D(new java.awt.Point(0, visible.y)) < 0 ? 1
+                : area.getDocument().getDefaultRootElement()
+                .getElementIndex(area.viewToModel2D(new java.awt.Point(0, visible.y))) + 1;
+    }
+
+    /** Ob die Zeile der Schreibmarke hinterlegt wird (für Tests). */
+    public boolean caretLineHighlighted() {
+        return area.getHighlightCurrentLine();
+    }
+
+    /** Springt zu einer Zeile (ab 1) und klappt sie auf; {@code focus} = der Text bekommt den Fokus. */
+    public void goToLine(int line, boolean focus) {
         try {
             int offset = area.getLineStartOffset(Math.max(0, Math.min(line - 1, area.getLineCount() - 1)));
             area.getFoldManager().ensureOffsetNotInClosedFold(offset);
             area.setCaretPosition(offset);
             centerOn(offset);
-            area.requestFocusInWindow();
+            if (focus) {
+                area.requestFocusInWindow();
+            }
         } catch (BadLocationException ignored) {
             // Zeile gibt es nicht.
         }
@@ -599,6 +769,9 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.setOpaque(false);
+        // Zoom und Einpassen einer Ansicht abgesetzt links neben dem Sprachwähler (Angelo 30.11.2026).
+        cornerTools.setOpaque(false);
+        right.add(cornerTools);
         right.add(Comic.caption("Sprache"));
         right.add(languageChoice);
         return right;
@@ -1334,6 +1507,18 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         }
     }
 
+    private final List<Runnable> fillObservers = new ArrayList<>();
+
+    /** Meldet jedes Füllen mit geladenem Text (nach dem Laden), auf dem Swing-Thread, nach dem Setzen der Schreibmarke. */
+    public void onFilled(Runnable observer) {
+        fillObservers.add(Objects.requireNonNull(observer, "observer"));
+    }
+
+    /** Ob der Editor den zuletzt geladenen Text zeigt (kein Laden mehr ausstehend). */
+    public boolean filled() {
+        return shownRevision == session.revision() && session.state() != EditorSession.State.LOADING;
+    }
+
     private void fill(String text) {
         filling = true;
         try {
@@ -1356,10 +1541,21 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         if (comparePanel.isVisible()) {
             fillVersions();
         }
+        for (Runnable observer : List.copyOf(fillObservers)) {
+            observer.run();
+        }
+    }
+
+    /** Schrift des Quelltexts im Editor; die Code-Boxen in Chat, Seiten und Diagramm nehmen dieselbe. */
+    private static final Font CODE_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 13);
+
+    /** Die Schrift des Quelltexts, eine Einstellung für Editor und Code-Boxen. */
+    public static Font codeFont() {
+        return CODE_FONT;
     }
 
     private static void configure(RSyntaxTextArea text) {
-        text.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        text.setFont(CODE_FONT);
         text.setCodeFoldingEnabled(true);
         text.setAntiAliasingEnabled(true);
         text.setTabSize(4);
@@ -1440,13 +1636,45 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
      * Liste nimmt alle weg. Die Fehler verschwinden mit der nächsten Änderung am Text.
      */
     public void lineProblems(List<LineProblem> problems) {
+        markLines(problems);
+        problems.stream().mapToInt(LineProblem::line).filter(line -> line > 0).min().ifPresent(this::goToLine);
+    }
+
+    /** Unterstreicht die Zeilen der {@code problems} wie {@link #lineProblems(List)}, ohne die Schreibmarke zu bewegen. */
+    public void markLines(List<LineProblem> problems) {
         lineProblems.problems = List.copyOf(problems);
         if (!lineProblems.added) {
             lineProblems.added = true;
             area.addParser(lineProblems);
         }
         area.forceReparsing(lineProblems);
-        problems.stream().mapToInt(LineProblem::line).filter(line -> line > 0).min().ifPresent(this::goToLine);
+    }
+
+    /** Meldet jede Änderung am Text, auf dem Swing-Thread. */
+    public void onTextEdited(Runnable observer) {
+        Objects.requireNonNull(observer, "observer");
+        area.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                observer.run();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                observer.run();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                // attributes only
+            }
+        });
+    }
+
+    /** Meldet jede Bewegung der Schreibmarke mit ihrer Zeile (ab 1), auf dem Swing-Thread. */
+    public void onCaretLine(java.util.function.IntConsumer observer) {
+        Objects.requireNonNull(observer, "observer");
+        area.addCaretListener(event -> observer.accept(caretLine()));
     }
 
     /** Die unterstrichenen Fehler (für Tests). */
@@ -1496,6 +1724,25 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
             int lines = document.getDefaultRootElement().getElementCount();
             for (LineProblem problem : problems) {
                 int line = Math.max(0, Math.min(problem.line() - 1, lines - 1));
+                javax.swing.text.Element element = document.getDefaultRootElement().getElement(line);
+                // unterstrichen ab dem ersten Zeichen der Zeile, nicht unter der Einrückung (UX 30.11.2026)
+                int start = element.getStartOffset();
+                int end = Math.min(element.getEndOffset(), document.getLength());
+                try {
+                    String text = document.getText(start, end - start);
+                    int indent = 0;
+                    while (indent < text.length() && Character.isWhitespace(text.charAt(indent))) {
+                        indent++;
+                    }
+                    int length = text.stripTrailing().length() - indent;
+                    if (length > 0) {
+                        result.addNotice(new org.fife.ui.rsyntaxtextarea.parser.DefaultParserNotice(this,
+                                problem.message(), line, start + indent, length));
+                        continue;
+                    }
+                } catch (BadLocationException ignored) {
+                    // dann die ganze Zeile
+                }
                 result.addNotice(new org.fife.ui.rsyntaxtextarea.parser.DefaultParserNotice(this, problem.message(),
                         line));
             }

@@ -30,8 +30,16 @@ final class OpenAiResponseParser {
         final ChatUsage usage;
         /** Teilstücke von {@code delta.tool_calls}; leer ohne Werkzeugaufrufe. */
         final List<ToolCallDelta> toolCalls;
+        /** Gedanken des Modells in diesem Stück ({@code reasoning_content} oder {@code reasoning}); sonst null. */
+        final String reasoning;
 
         Chunk(String content, String finishReason, String model, ChatUsage usage, List<ToolCallDelta> toolCalls) {
+            this(content, finishReason, model, usage, toolCalls, null);
+        }
+
+        Chunk(String content, String finishReason, String model, ChatUsage usage, List<ToolCallDelta> toolCalls,
+              String reasoning) {
+            this.reasoning = reasoning;
             this.content = content;
             this.finishReason = finishReason;
             this.model = model;
@@ -119,6 +127,7 @@ final class OpenAiResponseParser {
         failOnErrorObject(root);
         JsonObject choice = firstChoice(root);
         String content = null;
+        String reasoning = null;
         String finish = null;
         List<ToolCallDelta> toolCalls = Collections.<ToolCallDelta>emptyList();
         if (choice != null) {
@@ -129,12 +138,17 @@ final class OpenAiResponseParser {
             }
             if (delta != null) {
                 content = string(delta, "content");
+                // vLLM/DeepSeek nennen die Gedanken reasoning_content, Ollama und OpenRouter reasoning.
+                reasoning = string(delta, "reasoning_content");
+                if (reasoning == null) {
+                    reasoning = string(delta, "reasoning");
+                }
                 toolCalls = toolCallDeltas(delta);
             }
             finish = string(choice, "finish_reason");
         }
         return new Chunk(content, finish, string(root, "model"), root.has("usage") ? usage(root) : null,
-                toolCalls);
+                toolCalls, reasoning);
     }
 
     /** {@code tool_calls} einer Nachricht oder eines Deltas; ohne {@code index} zählt die Position. */
@@ -214,7 +228,22 @@ final class OpenAiResponseParser {
                 return error.getAsString();
             }
             if (error.isJsonObject()) {
-                return string(error.getAsJsonObject(), "message");
+                // Code, Typ und Parameter des Dienstes gehören zur Meldung: „interner Fehler“ allein sagt nicht, was
+                // der Dienst an der Anfrage bemängelt (Angelo 30.11.2026, ERR-Referenz ohne Ursache).
+                JsonObject object = error.getAsJsonObject();
+                String message = string(object, "message");
+                StringBuilder details = new StringBuilder();
+                for (String field : new String[]{"code", "type", "param"}) {
+                    JsonElement value = object.get(field);
+                    if (value != null && value.isJsonPrimitive() && !value.getAsString().trim().isEmpty()) {
+                        details.append(details.length() == 0 ? "" : ", ").append(field).append('=')
+                                .append(value.getAsString());
+                    }
+                }
+                if (details.length() == 0) {
+                    return message;
+                }
+                return (message == null ? "" : message + " ") + "(" + details + ")";
             }
             return null;
         } catch (JsonParseException e) {

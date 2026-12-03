@@ -42,6 +42,38 @@ public final class ComicDivider extends BasicSplitPaneDivider {
         this.palette = palette;
     }
 
+    /** Wer sofort erfährt, dass der Trenner eine neue Lage hat ({@link #onMoved}). */
+    private final java.util.List<Runnable> moved = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * Meldet jede neue Lage des Trenners sofort, noch während die Teilung ihre Seiten legt: Was auf dem Trenner sitzt
+     * ({@link DividerRail}), zieht so im selben Bild mit. Ein {@code ComponentListener} erführe es erst über die
+     * Ereigniswarteschlange, also nachdem die Linie schon an der neuen Stelle gezeichnet ist.
+     */
+    public static void onMoved(JSplitPane pane, Runnable listener) {
+        if (pane.getUI() instanceof BasicSplitPaneUI basic && basic.getDivider() instanceof ComicDivider divider) {
+            divider.moved.add(listener);
+        }
+    }
+
+    /** Nimmt eine Meldung von {@link #onMoved} wieder weg. */
+    public static void removeOnMoved(JSplitPane pane, Runnable listener) {
+        if (pane.getUI() instanceof BasicSplitPaneUI basic && basic.getDivider() instanceof ComicDivider divider) {
+            divider.moved.remove(listener);
+        }
+    }
+
+    @Override
+    public void setBounds(int x, int y, int width, int height) {
+        boolean changed = x != getX() || y != getY() || width != getWidth() || height != getHeight();
+        super.setBounds(x, y, width, height);
+        if (changed) {
+            for (Runnable listener : moved) {
+                listener.run();
+            }
+        }
+    }
+
     /** Gibt dieser Teilung den Comic-Trenner in ihrer Lage; Rahmen des Look-and-feel entfallen. */
     public static void install(JSplitPane pane) {
         install(pane, ComicPalette.defaultPalette());

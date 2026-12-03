@@ -61,7 +61,6 @@ import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
-import javax.swing.JProgressBar;
 import javax.swing.Timer;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
@@ -153,11 +152,30 @@ public final class ChatPanel extends JPanel {
     static final String ASSISTANT = "Assistent";
     /** Wie in AskAI: solange Ollama das Modell lädt, steht das in der gelben Blase. */
     static final String MODEL_LOADING = "Modell wird geladen …";
+    /** Platzhalter der Antwortblase, bis der erste Text kommt. */
+    static final String ANSWER_PENDING = "…";
     static final String CANCELLED = "Abgebrochen";
+    /** Das „…“-Menü an jeder Nachricht (Angelo 01.12.2026, wie in ChatGPT). */
+    static final String MESSAGE_MORE = "Weitere Aktionen";
+    static final String CONTINUE_HERE = "Ab hier in neuem Chat fortsetzen";
+    static final String DELETE_MESSAGE = "Nachricht löschen…";
+    static final String DELETE_MESSAGE_TITLE = "Nachricht löschen";
+    static final String DELETE_MESSAGE_QUESTION =
+            "Diese Nachricht wirklich löschen? Das lässt sich nicht rückgängig machen.";
+    static final String WAIT_FOR_ANSWER = "Geht erst, wenn die Antwort fertig ist.";
+    static final String MESSAGE_DELETED = "Nachricht gelöscht";
+    static final String CONTINUED = "Neuer Chat mit dem Verlauf bis hier";
+    /** Angelo 02.12.2026, wie in ChatGPT: Antwort neu holen, eigene Frage bearbeiten und neu abschicken. */
+    static final String RETRY = "Erneut versuchen";
+    static final String EDIT_MESSAGE = "Bearbeiten";
+    static final String EDIT_SEND = "Senden";
+    static final String EDIT_CANCEL = "Abbrechen";
+    static final String NO_QUESTION = "Zu dieser Antwort gibt es keine Frage mehr.";
     static final String DOWNLOAD_DONE = "abgeschlossen";
     static final String DOWNLOAD_FAILED = "fehlgeschlagen";
     static final String ATTACH = "Dateien anhängen";
     static final String DICTATE = "Spracheingabe mit Whisper";
+    static final String DISCARD = "Aufnahme verwerfen";
     /** Wie im Enterprise AI Client: die Erkennung nach dem Stopp ist orange in der Statuszeile zu sehen. */
     static final String RECOGNIZING_STATUS = "Erkenne Sprache …";
     /** Die beiden Arten der Spracheingabe, umgeschaltet per Klick auf die Wellen (Angelo 26.11.2026). */
@@ -180,6 +198,15 @@ public final class ChatPanel extends JPanel {
     static final String WRITE_OFF = "Schreiben einschalten: Der Assistent legt Dokumente dieses Chats an und "
             + "überarbeitet sie Abschnitt für Abschnitt; sie erscheinen in der Mitte";
     static final String WRITE_ON = "Schreiben ist an: Der Assistent arbeitet an den Dokumenten dieses Chats (Klick: aus)";
+    static final String PAGE_OFF = "Aktuelle Seite mitsenden einschalten: Die Seite der Leseansicht geht im Volltext "
+            + "mit; aus liest der Assistent sie nur bei Bedarf per Werkzeug";
+    static final String PAGE_CHIP_TIP = "Geht vollständig mit; eine zu große Seite nur als Bezug, den die KI ganz "
+            + "liest (Regler: aus)";
+    /** Tooltip der Seiten-Pille, solange die Suche vorne ist (Angelo 02.12.2026). */
+    static final String SEARCH_CHIP_TIP = "Die Trefferliste dieser Suche geht mit, die Seiten nur als Bezug, den die KI "
+            + "bei Bedarf ganz liest (Regler: aus)";
+    /** Beschriftung der Seiten-Pille, solange die Suche vorne ist: davor steht der gesuchte Text. */
+    static final String SEARCH_CHIP_PREFIX = "Suche: ";
     static final String WEB_LABEL = "Websuche";
     static final String WEB = "Websuche für diesen Chat einschalten: Der Assistent sucht mit einem eigenen Browser im "
             + "Web und im Intranet";
@@ -227,6 +254,13 @@ public final class ChatPanel extends JPanel {
     static final String SWITCH_WRITE = "chat.switch.write";
     static final String SWITCH_APP_SEARCH = "chat.switch.appSearch";
     static final String SWITCH_WEB = "chat.switch.web";
+    /** „Aktuelle Seite mitsenden“ (Angelo 30.11.2026); ohne gemerkten Wert an wie bisher. */
+    static final String SWITCH_PAGE = "chat.switch.page";
+    /**
+     * Die zuletzt gewählte Denkstufe im Eingabefeld (Angelo 30.11.2026): einmal global im Bedienzustand, gilt für alle
+     * Chats und bleibt nach einem Neustart erhalten. Gespeichert als {@code low}/{@code medium}/{@code high}.
+     */
+    static final String EFFORT_KEY = "chat.effort";
     /** Wie eine Rückfrage endet, die ohne Klick schließt (Stopp, Chat verlassen). */
     static final String CONSENT_ENDED = "abgebrochen, nicht ausgeführt";
     static final String APPROVE_TEXT = "Bestätigen";
@@ -237,11 +271,10 @@ public final class ChatPanel extends JPanel {
     static final String NO_MODEL = "Kein Chat-Modell";
     static final String MODEL_TIP = "Chat-Modell aus Einstellungen › KI";
     /**
-     * Ohne Auswahl antwortet der Chat trotzdem (Angelo 24.11.2026): nur mit den zugeschalteten Suchen und Anhängen,
-     * sonst aus dem eigenen Wissen des Modells.
+     * Ohne Auswahl antwortet der Chat trotzdem (Angelo 24.11.2026). Die Zeile nennt nur das; welche Suchen er nutzt,
+     * zeigen die Schalter (Angelo 30.11.2026: die feste Aufzählung nannte die Websuche auch, wenn sie aus war).
      */
-    static final String NO_SELECTION = "Keine Wissensquelle gewählt: Der Chat nutzt nur Websuche, interne Suche und "
-            + "Anhänge, sonst sein eigenes Wissen";
+    static final String NO_SELECTION = "Keine Wissensquelle gewählt";
     static final String NOT_LOADED = "Seiten noch nicht erfasst";
     static final String LOAD = "Laden";
     static final String NOT_ALLOWED = "Quelle nicht für KI freigegeben; Senden gibt die offene Seite und die Seiten, "
@@ -258,6 +291,8 @@ public final class ChatPanel extends JPanel {
     static final String SUMMARIZE_AREA_TIP = "Alle Seiten des links gewählten Bereichs";
     static final String WHATS_NEW_TIP = "Seit dem letzten Abgleich geänderte Seiten der Auswahl";
     static final List<String> EFFORTS = List.of("Niedrig", "Mittel", "Hoch");
+    /** Die Werte zu {@link #EFFORTS} in derselben Reihenfolge, so wie sie an das Modell und in den Bedienzustand gehen. */
+    private static final List<String> EFFORT_VALUES = List.of("low", "medium", "high");
     private static final int ARC = 18;
 
     private final AppContext context;
@@ -280,7 +315,7 @@ public final class ChatPanel extends JPanel {
     /** Die „wirklich“-Rückfrage (Ja/Nein) vor dem Löschen; Tests antworten selbst. */
     java.util.function.BiPredicate<String, String> confirm = (title, question) -> Dialogs.confirm(this, title,
             question);
-    /** „Chat: ‹Name› ▾“ für die Mitte der Kopfzeile; der Name kürzt sich mit „…“, wenn der Platz nicht reicht. */
+    /** „Chat: ‹Name› ▼“ für die Mitte der Kopfzeile; der Name kürzt sich mit „…“, wenn der Platz nicht reicht. */
     private final JPanel header = new JPanel(new BorderLayout(6, 0));
     private final JPanel headerActions = Comic.row(newChat, deleteChat);
     private final ChatStore store;
@@ -288,7 +323,7 @@ public final class ChatPanel extends JPanel {
     private final ProjectStore projects;
     /** Die in der Chat-Liste aufgeklappten Gruppen. */
     private final Set<String> expandedGroups = new HashSet<>();
-    /** Die gerade offene Chat-Liste unter ▾, damit Auf- und Zuklappen sie an Ort und Stelle neu aufbaut. */
+    /** Die gerade offene Chat-Liste unter ▼, damit Auf- und Zuklappen sie an Ort und Stelle neu aufbaut. */
     private JPopupMenu chatsMenu;
     /** Der Bereich der Chats: die Auswahl links als Knoten; {@code null} ohne Auswahl. */
     private ChatNode node;
@@ -359,8 +394,13 @@ public final class ChatPanel extends JPanel {
     private final ComposerButton load = Comic.button(LOAD, "Die gewählten Seiten jetzt laden; der Auftrag läuft "
             + "unter Aufträge");
     private final Feedback feedback = new Feedback();
-    private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+    private final JPanel chips = new JPanel(new com.aresstack.spaceharvester.app.ui.controls.PillRowLayout(4, 2));
     private final List<Path> attachments = new ArrayList<>();
+    /**
+     * Vorgemerkte Verweise auf Knoten des Quellenbaums (Angelo 02.12.2026: aus dem Baum in den Chat gezogen), je eine
+     * Pille mit Kettenglied wie ein Dateianhang; sie gehen mit der nächsten Frage hinaus.
+     */
+    private final List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> references = new ArrayList<>();
     /**
      * Vorgemerkte Zitate (Angelo 27.11.2026, wie bei ChatGPT): markierte Ausschnitte aus Antworten, der Seitenansicht
      * oder einem Viewer, je ein Chip mit Anführungszeichen und ✕; sie gehen mit der nächsten Frage hinaus.
@@ -386,6 +426,7 @@ public final class ChatPanel extends JPanel {
             EFFORT_TIP);
     /** Name des Chat-Modells und gewählter Denkaufwand; die Knöpfe zeigen sie nur, solange der Platz reicht. */
     private String modelName = NO_MODEL;
+    static final String MODELS_LOADING = "Modelle werden geladen …";
     private String effortLevel = EFFORTS.get(1);
     /**
      * Wie knapp die Fußzeile der Eingabe ist: 0 alles mit Text, 1 Modell nur als Symbol, 2 auch der Denkaufwand,
@@ -399,6 +440,15 @@ public final class ChatPanel extends JPanel {
     private final ComposerButton write = ComposerButton.iconButton(ComposerIcons.pencil(), WRITE_OFF);
     private final java.awt.Component writeGap = Box.createHorizontalStrut(4);
     private boolean writeOn;
+    /**
+     * Der besondere Anhang „Aktuelle Seite“ (Angelo 30.11. und 01.12.2026): immer ganz links über der Eingabe,
+     * gestrichelt und blass, mit kleinem Schieberegler; an geht die Seite der Leseansicht im Volltext mit, aus schrumpft
+     * die Pille auf den Regler.
+     */
+    private final com.aresstack.spaceharvester.app.ui.controls.PagePill pagePill =
+            new com.aresstack.spaceharvester.app.ui.controls.PagePill(PAGE_CHIP_TIP, PAGE_OFF,
+                    on -> remember(SWITCH_PAGE, sendingPage(on)));
+    private boolean pageOn = true;
     private final ComposerButton appSearch = ComposerButton.iconButton(
             com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.openBook(), APP_SEARCH_OFF);
     /** Ob die interne Suche an ist; gilt für die nächsten Fragen, bis man sie ausschaltet. */
@@ -413,11 +463,14 @@ public final class ChatPanel extends JPanel {
     private WebSearchPopup lastWebPopup;
     private final ComposerButton attach = ComposerButton.iconButton(ComposerIcons.paperclip(), ATTACH);
     private final ComposerButton mic = ComposerButton.iconButton(ComposerIcons.microphone(), DICTATE);
-    private final ComposerButton discardButton = ComposerButton.iconButton(
-            ComposerIcons.close(), "Aufnahme verwerfen oder Erkennung abbrechen");
+    /**
+     * Verwerfen während der Aufnahme (Angelo 30.11.2026): sitzt direkt links am Stopp-Knopf, als Paar „✕ ■“ wie in
+     * ChatGPT, mit Glyphe in der Aufnahmefarbe. Während der Erkennung bricht der Mikrofon-Knopf selbst ab (✕).
+     */
+    private final ComposerButton discardButton = ComposerButton.iconButton(ComposerIcons.close(), DISCARD);
+    private final java.awt.Component discardGap = Box.createHorizontalStrut(4);
     private final ComposerButton retryButton = new ComposerButton(
             ComposerIcons.refresh(), "Erneut", false, "Letzte Aufnahme erneut erkennen");
-    private final JProgressBar levelBar = new JProgressBar(0, 100);
     private final ComposerWaveformOverlay waveform = new ComposerWaveformOverlay();
     private final Timer levelTimer = new Timer(100, event -> sampleDictationLevel());
     private final Dictation dictation = new Dictation();
@@ -453,9 +506,12 @@ public final class ChatPanel extends JPanel {
      */
     private String view;
     private static final java.util.concurrent.atomic.AtomicLong VIEWS = new java.util.concurrent.atomic.AtomicLong();
-    /** Die Schnellaktionen für die untere Leiste; sichtbar nur im Reiter Chat. */
-    private final JPanel quickActions = new JPanel(
-            new com.aresstack.spaceharvester.app.ui.controls.WrapLayout(FlowLayout.LEFT, 6, 4));
+    /**
+     * Die Vorschläge (Schnellaktionen); sie stehen in der Zeile über der Eingabe direkt rechts neben der Seiten-Pille,
+     * nur im Ausgangszustand (Angelo 01.12.2026).
+     */
+    private final List<JComponent> quickActions = new ArrayList<>();
+    private boolean quickActionsShown;
     /** Anmeldung bei den Bestandsmeldungen des Core für Quelle und Space der Auswahl. */
     /** Anmeldungen bei den Bestandsmeldungen: eine je Quelle und Space der Auswahl, global eine je Quelle. */
     private final List<Subscription> subscriptions = new ArrayList<>();
@@ -551,8 +607,9 @@ public final class ChatPanel extends JPanel {
         transcriptScroll.setBorder(BorderFactory.createEmptyBorder());
         transcriptScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         // Angelo 26.11.2026: Während der Antwort nur mitrollen, solange er unten steht; hochrollen hält es an.
-        bottom = com.aresstack.spaceharvester.app.ui.controls.BottomFollow.install(
-                transcriptScroll.getVerticalScrollBar());
+        // Angelo 30.11.2026: auch Werkzeug- und Gedankenblasen ziehen ihn nicht mehr nach unten – das Sichtfenster
+        // rollt nur noch durch ihn selbst oder das Mitrollen, nie zur Schreibmarke einer Blase.
+        bottom = com.aresstack.spaceharvester.app.ui.controls.BottomFollow.install(transcriptScroll);
         // Reserve a separate right-hand lane for playback while keeping its alignment with the reader.
         transcriptLayers = new JLayeredPane() {
             @Override
@@ -615,8 +672,9 @@ public final class ChatPanel extends JPanel {
         JPanel above = new JPanel(new BorderLayout(0, 4));
         above.setOpaque(false);
         above.add(feedback, BorderLayout.NORTH);
-        above.add(quickActions, BorderLayout.CENTER);
-        JPanel south = new JPanel(new BorderLayout(0, 4));
+        above.add(chips, BorderLayout.CENTER);
+        // Angelo 02.12.2026: Die Pillenzeile liegt direkt auf der Eingabefläche, ohne Leerzeile dazwischen.
+        JPanel south = new JPanel(new BorderLayout(0, 0));
         south.setOpaque(false);
         south.add(above, BorderLayout.NORTH);
         south.add(composer, BorderLayout.SOUTH);
@@ -624,6 +682,8 @@ public final class ChatPanel extends JPanel {
 
         context.onChange(ignored -> {
             showModel();
+            // Die Sprechblasen der Code-Boxen folgen, ob ein Chat-Modell eingerichtet ist
+            com.aresstack.spaceharvester.app.ui.markdown.CodeBlockPanel.chatAvailabilityChanged();
             bindReadAloud();
             refresh();
             // Erst nach dem Laden der Einstellungen ist das gewählte Projekt bekannt (ADR 0043, F6).
@@ -641,7 +701,7 @@ public final class ChatPanel extends JPanel {
                 Graphics2D g2 = (Graphics2D) graphics.create();
                 try {
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    int top = status.getHeight();
+                    int top = status.isVisible() ? status.getHeight() : 0;
                     RoundRectangle2D shape = new RoundRectangle2D.Float(1, top + 1, getWidth() - 2,
                             getHeight() - top - 2, ARC, ARC);
                     g2.setColor(AppColors.of("comic.fieldBg"));
@@ -724,9 +784,10 @@ public final class ChatPanel extends JPanel {
         });
 
         chips.setOpaque(false);
-        chips.setVisible(false);
-        quickActions.setOpaque(false);
-        quickActions.setVisible(false);
+        // Angelo 01.12.2026: Eine Zeile über der Eingabefläche, ganz links immer die Seiten-Pille, rechts daneben die
+        // Vorschläge (nur im Ausgangszustand) und die Anhänge.
+        chips.add(com.aresstack.spaceharvester.app.ui.controls.PillRowLayout.shrinkable(pagePill));
+        chips.setVisible(true);
         updateQuickActions();
 
         model.addActionListener(e -> showModelMenu());
@@ -746,33 +807,33 @@ public final class ChatPanel extends JPanel {
         restoreSwitches();
         mic.setAccent(ResearchUiPalette.RECORDING_ORANGE);
         mic.addActionListener(e -> toggleDictation());
+        discardButton.setGlyphTint(ResearchUiPalette.RECORDING_ORANGE);
+        discardButton.getAccessibleContext().setAccessibleName(DISCARD);
         discardButton.addActionListener(e -> discardDictation());
         retryButton.addActionListener(e -> retryDictation());
         discardButton.setVisible(false);
+        discardGap.setVisible(false);
         retryButton.setVisible(false);
-        levelBar.setOpaque(false);
-        levelBar.setBorderPainted(false);
-        levelBar.setPreferredSize(new Dimension(64, 6));
-        levelBar.setMaximumSize(new Dimension(64, 6));
-        levelBar.setVisible(false);
         attach.addActionListener(e -> chooseAttachments());
         // Dateien aus dem Explorer hineinziehen oder Bilder per Strg+V einfügen: derselbe Weg wie die Büroklammer.
-        com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach), editor,
-                this);
+        // Knoten aus dem Quellenbaum hineinziehen (Angelo 02.12.2026): derselbe Empfang, als Verweis statt als Datei.
+        com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach),
+                REFERENCES, dropped -> {
+                    if (dropped instanceof References list) {
+                        list.references().forEach(this::reference);
+                    }
+                }, editor, this);
         send.addActionListener(e -> send());
         // Enger Abstand: bei 320 px Leistenbreite müssen beide Symbole neben „Senden“ passen.
         JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
         west.setOpaque(false);
         west.add(model);
         west.add(effort);
-        west.add(discardButton);
         west.add(retryButton);
         JPanel east = new JPanel();
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.X_AXIS));
         east.add(Box.createHorizontalGlue());
-        east.add(levelBar);
-        east.add(Box.createHorizontalStrut(4));
         east.add(write);
         east.add(writeGap);
         east.add(appSearch);
@@ -782,6 +843,8 @@ public final class ChatPanel extends JPanel {
         east.add(Box.createHorizontalStrut(4));
         east.add(attach);
         east.add(Box.createHorizontalStrut(4));
+        east.add(discardButton);
+        east.add(discardGap);
         east.add(mic);
         east.add(Box.createHorizontalStrut(4));
         east.add(send);
@@ -807,7 +870,6 @@ public final class ChatPanel extends JPanel {
         gripRow.setOpaque(false);
         gripRow.add(resizeGrip);
         top.add(gripRow, BorderLayout.NORTH);
-        top.add(chips, BorderLayout.CENTER);
         body.add(top, BorderLayout.NORTH);
         final JScrollPane scroll = editorScroll;
         JLayeredPane editorLayers = new JLayeredPane() {
@@ -845,6 +907,18 @@ public final class ChatPanel extends JPanel {
         body.add(editorLayers, BorderLayout.CENTER);
         body.add(footer, BorderLayout.SOUTH);
         status.setBorder(BorderFactory.createEmptyBorder(0, 12, 2, 0));
+        // Angelo 02.12.2026: Die Statuszeile (Aufnahme, Spracherkennung, kein Modell) nimmt nur Platz, wenn sie etwas
+        // meldet; sonst läge eine leere Zeile zwischen Pillen und Eingabefläche.
+        status.setVisible(!status.getText().isBlank());
+        status.addPropertyChangeListener("text", e -> {
+            boolean shown = !status.getText().isBlank();
+            if (status.isVisible() != shown) {
+                status.setVisible(shown);
+                // Die Fläche selbst neu auslegen: ein unsichtbares Label meldet sich beim Neuauslegen nicht an.
+                surface.revalidate();
+                surface.repaint();
+            }
+        });
         surface.add(status, BorderLayout.NORTH);
         surface.add(body, BorderLayout.CENTER);
         trackComposerHover(surface, surface);
@@ -1098,21 +1172,18 @@ public final class ChatPanel extends JPanel {
                 "Aufnahme beenden und erkennen" :
                 dictationPhase == DictationPhase.RECOGNIZING ?
                         "Spracherkennung abbrechen" : DICTATE + " (" + dictation.description() + ")");
-        discardButton.setVisible(active);
+        boolean recording = dictationPhase == DictationPhase.RECORDING;
+        discardButton.setVisible(recording);
+        discardGap.setVisible(recording);
         retryButton.setVisible(!active && dictation.canRetry());
         fitFooter();
-        levelBar.setVisible(active);
-        if (!active) {
-            levelBar.setValue(0);
-        }
         composer.revalidate();
         composer.repaint();
     }
 
-    /** Start the original EAC 100-ms live waveform and decibel level feedback. */
+    /** Start the original EAC 100-ms live waveform (the old level bar is gone, Angelo 30.11.2026). */
     private void startDictationLevelMeter() {
         recordingStartedMillis = System.currentTimeMillis();
-        levelBar.setValue(0);
         waveform.setActive(true);
         levelTimer.restart();
     }
@@ -1120,7 +1191,6 @@ public final class ChatPanel extends JPanel {
     private void stopDictationLevelMeter() {
         levelTimer.stop();
         waveform.setActive(false);
-        levelBar.setValue(0);
     }
 
     private void sampleDictationLevel() {
@@ -1128,9 +1198,7 @@ public final class ChatPanel extends JPanel {
             levelTimer.stop();
             return;
         }
-        int level = dictation.level();
-        levelBar.setValue(level);
-        waveform.pushLevel(level);
+        waveform.pushLevel(dictation.level());
         showRecordingStatus();
     }
 
@@ -1150,19 +1218,59 @@ public final class ChatPanel extends JPanel {
      * Systemnachricht. Der Chat selbst, sein Verlauf und sein Ablageort bleiben dieselben.
      */
     public record ToolScope(String area, String scopeKey,
-                            com.aresstack.spaceharvester.app.chat.ChatToolset tools, String system) {
+                            com.aresstack.spaceharvester.app.chat.ChatToolset tools, String system,
+                            String systemWithoutView) {
+
+        /** Ohne eigene Fassung ohne Ansicht: Die Systemnachricht trägt keine Ansicht, der Schalter ändert nichts. */
+        public ToolScope(String area, String scopeKey, com.aresstack.spaceharvester.app.chat.ChatToolset tools,
+                         String system) {
+            this(area, scopeKey, tools, system, system);
+        }
+
+        /** Die Systemnachricht mit oder ohne die aktuelle Ansicht (Schalter „Aktuelle Seite mitsenden“). */
+        public String system(boolean withView) {
+            return withView || systemWithoutView == null ? system : systemWithoutView;
+        }
     }
 
     /** Hinweis über dem Eingabefeld und Vorschläge (Chips) einer Perspektive, je nach gewähltem Bereich. */
-    public record ToolHints(String hint, List<QuickAction> actions) {
+    public record ToolHints(String hint, List<QuickAction> actions, String open) {
 
         public ToolHints {
             actions = actions == null ? List.of() : List.copyOf(actions);
+            open = open == null || open.isBlank() ? null : open;
+        }
+
+        /** Ohne Ansicht, die automatisch mitgeht. */
+        public ToolHints(String hint, List<QuickAction> actions) {
+            this(hint, actions, null);
+        }
+
+        /**
+         * Dieselben Hinweise mit {@code open}: was als Ansicht automatisch mitgeht (etwa die offene Datei), als
+         * gestrichelte Pille über der Eingabe.
+         */
+        public ToolHints withOpen(String open) {
+            return new ToolHints(hint, actions, open);
         }
     }
 
     /** Ein Vorschlag als Chip: Beschriftung, Tooltip und die Frage, die er stellt. */
     public record QuickAction(String label, String tip, String question) {
+    }
+
+    /** Werkzeuge einer Perspektive zusätzlich zu den übrigen (Proving Ground), samt Regeln für die Systemnachricht. */
+    public record ExtraTools(com.aresstack.spaceharvester.app.chat.ChatToolset tools, String rules) {
+    }
+
+    private java.util.function.Supplier<ExtraTools> extraTools;
+
+    /**
+     * Setzt die zusätzlichen Werkzeuge der gezeigten Perspektive (beim Senden ausgewertet) oder nimmt sie mit
+     * {@code null} weg. Anders als {@link #toolScope} bleiben Wissen, Anhänge und Websuche dabei (Angelo 01.12.2026).
+     */
+    public void extraTools(java.util.function.Supplier<ExtraTools> tools) {
+        this.extraTools = tools;
     }
 
     private java.util.function.Supplier<ToolScope> toolScope;
@@ -1176,6 +1284,7 @@ public final class ChatPanel extends JPanel {
                           java.util.function.Supplier<ToolHints> hints) {
         this.toolScope = scope;
         this.toolHints = scope == null ? null : hints;
+        showPageChip();
         if (scope != null) {
             toolScopeChanged();
         } else {
@@ -1189,6 +1298,7 @@ public final class ChatPanel extends JPanel {
             return;
         }
         knowledge.setText(toolScopeHint());
+        showPageChip();
         load.setVisible(false);
         updateSend();
         updateQuickActions();
@@ -1234,12 +1344,46 @@ public final class ChatPanel extends JPanel {
         apply(scope());
     }
 
+    /** Für Tests: die Seite, auf die sich der Chat als gelesene Seite bezieht. */
+    Selection readingPage() {
+        return reading;
+    }
+
     /** Ob die Suche vorne ist: Dort arbeitet der Chat als Suchagent (Angelo 24.11.2026). */
     private boolean searchFront;
 
     /** Ob die Suche vorne ist (Hauptfenster beim Wechsel der Ansicht). */
     public void searchFront(boolean front) {
         searchFront = front;
+        showPageChip();
+    }
+
+    /** Liefert die Trefferliste der gezeigten Suche ({@code SearchView.chatHits}); {@code null} ohne. */
+    private java.util.function.Supplier<com.aresstack.spaceharvester.app.chat.SearchHits> searchHits = () -> null;
+
+    /**
+     * Die Trefferliste der Suche (Angelo 02.12.2026): Ist die Suche vorne und der Regler der Seiten-Pille an, geht ihre
+     * Trefferliste mit der Frage hinaus, wie sonst die offene Seite. {@link #searchShown} meldet Änderungen.
+     */
+    public void searchHits(java.util.function.Supplier<com.aresstack.spaceharvester.app.chat.SearchHits> source) {
+        searchHits = java.util.Objects.requireNonNull(source, "source");
+        showPageChip();
+    }
+
+    /** Die gezeigte Suche oder ihre Treffer haben sich geändert: Die Pille zeigt den neuen Stand. */
+    public void searchShown() {
+        if (searchFront) {
+            showPageChip();
+        }
+    }
+
+    /** Die Trefferliste, die gerade mitginge: nur, solange die Suche vorne ist und eine Seitensuche zeigt. */
+    com.aresstack.spaceharvester.app.chat.SearchHits openSearch() {
+        if (!searchFront || toolScope != null) {
+            return null;
+        }
+        com.aresstack.spaceharvester.app.chat.SearchHits hits = searchHits.get();
+        return hits == null || hits.query().isBlank() ? null : hits;
     }
 
     /** Ob die Leseansicht vorne ist (Hauptfenster beim Wechsel der Ansicht). */
@@ -1273,6 +1417,7 @@ public final class ChatPanel extends JPanel {
         }
         this.selection = selection;
         openView(selection);
+        showPageChip();
         ChatNode next = selection == null ? null
                 : selection.global() ? ChatNode.ALL
                 : selection instanceof Selection.Collection collection ? ChatNode.collection(collection.folderId())
@@ -1459,23 +1604,19 @@ public final class ChatPanel extends JPanel {
      * Chat ohne Bereich, Angelo 24.11.2026).
      */
     private void updateSend() {
-        send.setEnabled(!readingAttachments && (turn != null || toolScope != null || selection == null || settled));
+        send.setEnabled(turn != null || toolScope != null || selection == null || settled);
     }
 
     // ------------------------------------------------------------------ Schnellaktionen
 
     /**
-     * Die Schnellaktionen für die untere Leiste des Hauptfensters, mittig (Angelo 17.11.2026): bei einer Seite
-     * „Seite zusammenfassen“ und „Seite samt Unterseiten zusammenfassen“, sonst „Bereich zusammenfassen“, dazu
-     * „Was ist neu?“. Sie wirken immer auf den gewählten Knoten samt Unterknoten, nie auf Eltern.
+     * Baut die Vorschläge zur Auswahl neu (Angelo 17.11.2026): bei einer Seite „Seite zusammenfassen“ und „Seite samt
+     * Unterseiten zusammenfassen“, sonst „Bereich zusammenfassen“, dazu „Was ist neu?“. Sie wirken immer auf den
+     * gewählten Knoten samt Unterknoten, nie auf Eltern; gesperrt ohne aufgelöste Auswahl oder während einer Antwort.
      */
-    public JComponent quickActions() {
-        return quickActions;
-    }
-
-    /** Baut die Chips zur Auswahl neu; gesperrt ohne aufgelöste Auswahl oder während einer Antwort. */
     private void updateQuickActions() {
-        quickActions.removeAll();
+        quickActions.forEach(chips::remove);
+        quickActions.clear();
         Selection current = selection;
         if (toolScope != null) {
             // Command Deck: die Vorschläge des gewählten Bereichs; die Werkzeuge kommen beim Klick frisch.
@@ -1509,15 +1650,45 @@ public final class ChatPanel extends JPanel {
                     ChatTurn.Kind.WHATS_NEW, null, summaryUse())));
         }
         // Ohne Auswahl gibt es keine Chips, also auch keine leere Zeile über der Eingabe.
-        quickActions.setVisible(quickActions.getComponentCount() > 0);
-        quickActions.revalidate();
-        quickActions.repaint();
+        showQuickActions();
+    }
+
+    /**
+     * Die Vorschläge sind nur der Ausgangszustand: Hängt eine Datei an, passen „Bereich zusammenfassen“ und „Was ist
+     * neu?“ nicht mehr, sie verschwinden (Angelo 01.12.2026).
+     */
+    private void showQuickActions() {
+        quickActions.forEach(chips::remove);
+        quickActionsShown = !quickActions.isEmpty() && attachments.isEmpty() && references.isEmpty();
+        if (quickActionsShown) {
+            int at = chips.getComponentZOrder(pagePill) + 1;
+            for (JComponent action : quickActions) {
+                chips.add(action, at++);
+            }
+        }
+        chips.revalidate();
+        chips.repaint();
+    }
+
+    /** Ob es Vorschläge gibt und alle klickbar sind, für Tests. */
+    boolean quickActionsEnabled() {
+        return !quickActions.isEmpty() && quickActions.stream().allMatch(Component::isEnabled);
+    }
+
+    /** Ob die Vorschläge über der Eingabe zu sehen sind, für Tests. */
+    boolean quickActionsShown() {
+        return quickActionsShown;
+    }
+
+    /** Die abgerundete Eingabefläche, für Tests. */
+    JComponent composerSurface() {
+        return composer;
     }
 
     /** Die Beschriftungen der Vorschläge über der Eingabe, für Tests. */
     List<String> quickActionLabels() {
         List<String> labels = new ArrayList<>();
-        for (java.awt.Component component : quickActions.getComponents()) {
+        for (java.awt.Component component : quickActions) {
             if (component instanceof javax.swing.AbstractButton button) {
                 labels.add(button.getText());
             }
@@ -1574,7 +1745,7 @@ public final class ChatPanel extends JPanel {
         if (selection == null) {
             return NO_SELECTION;
         }
-        StringBuilder text = new StringBuilder("Wissen: ").append(areaText(selection, counts));
+        StringBuilder text = new StringBuilder(bubbleKnowledge(selection, counts));
         if (!complete) {
             // Ein Space ohne Inventur: der Cache kennt nur einzeln geladene Seiten, Unterseiten fehlen womöglich.
             text.append(" · ").append(ExportPanel.INCOMPLETE);
@@ -1587,6 +1758,17 @@ public final class ChatPanel extends JPanel {
             text.append(" · ").append(NOT_ALLOWED);
         }
         return text.toString();
+    }
+
+    /**
+     * Die Wissenszeile der Gedankenblase: nur der Bereich, in dem der Chat sucht („Wissen: Space … · 12 Seiten · 1
+     * davon nicht geladen“), ohne Auswahl leer. Hinweise der Statuszeile (Freigabe, keine Auswahl) gehören nicht in
+     * die Blase (Angelo 30.11.2026: „Das sind eigentlich die Bug-Ausgaben … die interessieren den User eigentlich
+     * nicht“); dort steht, was der Chat gerade tut.
+     */
+    static String bubbleKnowledge(Selection selection, HoldingCounts counts) {
+        String area = areaText(selection, counts);
+        return area == null ? "" : "Wissen: " + area;
     }
 
     /** Der gewählte Bereich in Worten, für die Zeile „Wissen:“ und die Systemnachricht; {@code null} ohne Auswahl. */
@@ -1796,6 +1978,7 @@ public final class ChatPanel extends JPanel {
         appSearchGap.setVisible(stage < 3);
         write.setVisible(stage < 3);
         writeGap.setVisible(stage < 3);
+        // „Aktuelle Seite mitsenden“ bleibt in jeder Stufe sichtbar (Angelo 01.12.2026): Er bestimmt, was mitgeht.
     }
 
     /** Schaltet die Schreibumgebung (ADR 0045): an ist der Knopf eingerastet; gilt ab der nächsten Frage. */
@@ -1806,12 +1989,80 @@ public final class ChatPanel extends JPanel {
         return writeOn;
     }
 
-    /** Stellt die Schalter so her, wie sie zuletzt per Klick standen; ohne gemerkten Wert bleiben sie aus. */
+    /**
+     * Stellt die Schalter und die Denkstufe so her, wie sie zuletzt per Klick standen; ohne gemerkten Wert bleiben die
+     * Schalter aus und die Denkstufe auf „Mittel“.
+     */
     private void restoreSwitches() {
         com.aresstack.spaceharvester.app.ui.AppState state = com.aresstack.spaceharvester.app.ui.AppState.shared();
         writing(state.getBoolean(SWITCH_WRITE, false));
         appSearch(state.getBoolean(SWITCH_APP_SEARCH, false));
         webSearch(state.getBoolean(SWITCH_WEB, false));
+        sendingPage(state.getBoolean(SWITCH_PAGE, true));
+        String saved = state.get(EFFORT_KEY);
+        // List.of(...).indexOf(null) wirft, darum zuerst prüfen, ob überhaupt etwas gemerkt ist.
+        int stored = saved == null ? -1 : EFFORT_VALUES.indexOf(saved);
+        effort(EFFORTS.get(stored < 0 ? 1 : stored));
+    }
+
+    /**
+     * Schaltet „Aktuelle Seite mitsenden“: an ist der Knopf eingerastet und die Seite der Leseansicht steht als
+     * gestrichelte Pille über der Eingabe; gilt ab der nächsten Frage.
+     */
+    boolean sendingPage(boolean on) {
+        pageOn = on;
+        showPageChip();
+        return pageOn;
+    }
+
+    boolean sendingPageOn() {
+        return pageOn;
+    }
+
+    /**
+     * Was automatisch mitginge, als Beschriftung der Pille: im Space Harvester die offene Seite der Leseansicht, in
+     * einer Perspektive mit eigenen Werkzeugen (Command Deck) die offene Datei bzw. Ansicht; {@code null}, wenn nichts
+     * offen ist. Ob es mitgeht, entscheidet der Schieberegler der Pille.
+     */
+    private String openPage() {
+        if (toolScope != null) {
+            ToolHints hints = toolHints == null ? null : toolHints.get();
+            return hints == null ? null : hints.open();
+        }
+        Selection current = selection;
+        if (current == null || current.global() || current.pageId() == null) {
+            return null;
+        }
+        return current.title() == null || current.title().isBlank() ? current.pageId() : current.title();
+    }
+
+    /** Stellt die Seiten-Pille auf Regler und offene Seite: an mit Titel, aus oder ohne Seite nur der Regler. */
+    private void showPageChip() {
+        com.aresstack.spaceharvester.app.chat.SearchHits hits = openSearch();
+        if (hits != null) {
+            // Angelo 02.12.2026: Ist die Suche vorne, steht ihre Trefferliste in der Pille statt einer Seite.
+            String title = SEARCH_CHIP_PREFIX + hits.query();
+            pagePill.show(pageOn, ellipsize(title, PAGE_CHIP_CHARS), title + " (" + hits.entries().size()
+                    + " Treffer)", SEARCH_CHIP_TIP);
+        } else {
+            String page = openPage();
+            pagePill.show(pageOn, page == null ? null : ellipsize(page, PAGE_CHIP_CHARS), page);
+        }
+        showChips();
+    }
+
+    private static final int PAGE_CHIP_CHARS = 32;
+
+    /** Die Zeile über der Eingabe ist nur zu sehen, wenn darin etwas steht. */
+    private void showChips() {
+        chips.setVisible(chips.getComponentCount() > 0);
+        showQuickActions();
+        chips.revalidate();
+        chips.repaint();
+        if (composer != null) {
+            composer.revalidate();
+            composer.repaint();
+        }
     }
 
     /** Merkt einen per Klick gesetzten Schalter (nur Klicks, nicht das Setzen aus Code oder Tests). */
@@ -2097,7 +2348,10 @@ public final class ChatPanel extends JPanel {
         return new ChatTurn.WebSearch(new com.aresstack.spaceharvester.app.chat.browser.BrowserChatTools(
                 browser.tools(chatId), call -> browser.asking(prompt, call)), rules,
                 () -> begun.set(browser.beginTurn(chatId,
-                        progress -> SwingUtilities.invokeLater(() -> card.update(progress)))),
+                        progress -> SwingUtilities.invokeLater(() -> {
+                            card.update(progress);
+                            scrollDown(); // die Karte wächst mit jedem Schritt: unten bleiben, wer unten stand
+                        }))),
                 () -> {
                     long turn = begun.get();
                     var last = turn < 0 ? null : browser.endTurn(chatId, turn);
@@ -2129,8 +2383,8 @@ public final class ChatPanel extends JPanel {
             listening.behindActivity();
         }
         com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel thought =
-                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT, bubbles,
-                        title, description);
+                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT,
+                        activityTheme(), title, description);
         thought.setHeaderTimestamp(System.currentTimeMillis());
         JPanel row = new JPanel();
         row.setName("transcript.approval");
@@ -2180,10 +2434,12 @@ public final class ChatPanel extends JPanel {
             row.remove(buttons);
             if (thought.getVisualState()
                     == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.RUNNING) {
+                // Wie im EAC (ChatTranscriptPanel.showApproval): nach dem Platzen verschwindet die Zeile.
+                Runnable remove = () -> dropRow(row);
                 if (approved) {
-                    thought.completeSuccessfully(outcome, null);
+                    thought.completeSuccessfully(outcome, remove);
                 } else {
-                    thought.completeWithFailure(outcome, null);
+                    thought.completeWithFailure(outcome, remove);
                 }
             }
             row.revalidate();
@@ -2206,6 +2462,14 @@ public final class ChatPanel extends JPanel {
         return buttons;
     }
 
+    /**
+     * Werkzeug- und Rückfrage-Anzeigen als schlichte Karte mit drehendem Zahnrad statt Comic-Wolke (Angelo
+     * 01.12.2026: „von dem Comic-Design schon verabschiedet“; laufend wird nur das Zahnrad neu gezeichnet).
+     */
+    private com.aresstack.enterpriseai.ui.comic.bubble.ThoughtBubbleTheme activityTheme() {
+        return com.aresstack.enterpriseai.ui.comic.bubble.ThoughtBubbleTheme.activity(bubbles).plain();
+    }
+
     /** Eine Aktivitätsblase im Verlauf: die Karte „Browserrecherche“, die Gedankenblase oder eine Werkzeugwolke. */
     private com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel addActivity(String title,
                                                                                          String body) {
@@ -2213,8 +2477,8 @@ public final class ChatPanel extends JPanel {
             listening.behindActivity();
         }
         com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel bubble =
-                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT, bubbles,
-                        title, body);
+                new com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel(BubbleSide.LEFT,
+                        activityTheme(), title, body);
         bubble.setHeaderTimestamp(System.currentTimeMillis());
         bubble.setMaximumBubbleWidth(640);
         BubbleMessageRow bubbleRow = new BubbleMessageRow(bubble, BubbleSide.LEFT);
@@ -2228,6 +2492,67 @@ public final class ChatPanel extends JPanel {
         transcript.repaint();
         scrollDown();
         return bubble;
+    }
+
+    /**
+     * Nimmt die Zeile einer fertig geplatzten gelben Blase aus dem Verlauf, wie {@code removeRowAndSpacer} im EAC.
+     * Eine geplatzte Blase zeichnet nichts mehr, behält aber die Höhe ihres Textes; bliebe ihre Zeile stehen, stünde
+     * zwischen Frage und Antwort eine leere Fläche (Angelo 30.11.2026). Steht die Zeile nicht mehr im Verlauf (ein
+     * anderer Chat ist offen), bleibt alles, wie es ist.
+     */
+    private void dropRow(Component row) {
+        if (row == null || row.getParent() != transcript) {
+            return;
+        }
+        transcript.remove(row);
+        transcript.revalidate();
+        transcript.repaint();
+        scrollDown();
+    }
+
+    /**
+     * Nimmt alle Zeilen aus dem Verlauf, deren gelbe Blase nicht mehr läuft: geplatzt, platzend oder schwebend
+     * ({@code onlyFinished = false}), bzw. nur die fertig geplatzten ({@code true}). Das Entfernen hängt so nicht an
+     * der Platz-Animation: Lief sie nicht zu Ende (Angelo 30.11.2026, Bild mit großer weißer Fläche zwischen
+     * Gedankenzeile und Antwort), kam auch ihre Nach-dem-Platzen-Aktion nie, und die leere Blase hielt ihre Höhe.
+     * Betrifft Werkzeugwolken, Wissens- und Browserkarte sowie beantwortete Rückfragen; laufende Blasen bleiben.
+     */
+    private void dropSettledBubbles(boolean onlyFinished) {
+        boolean removed = false;
+        for (Component row : transcript.getComponents()) {
+            var bubble = settledBubble(row);
+            if (bubble != null && (!onlyFinished || bubble.getVisualState()
+                    == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.FINISHED)) {
+                bubble.stopAnimation();
+                transcript.remove(row);
+                removed = true;
+            }
+        }
+        if (removed) {
+            transcript.revalidate();
+            transcript.repaint();
+            scrollDown();
+        }
+    }
+
+    /** Die nicht mehr laufende gelbe Blase einer Verlaufszeile (auch in einer Rückfrage-Zeile), sonst {@code null}. */
+    private static com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel settledBubble(Component row) {
+        if (row instanceof BubbleMessageRow message
+                && message.getBubble() instanceof com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel
+                        thought) {
+            return thought.getVisualState()
+                    == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.RUNNING
+                    ? null : thought;
+        }
+        if (row instanceof JPanel panel && "transcript.approval".equals(panel.getName())) {
+            for (Component child : panel.getComponents()) {
+                var inner = settledBubble(child);
+                if (inner != null) {
+                    return inner;
+                }
+            }
+        }
+        return null;
     }
 
     /** Tooltip des Kreispfeils hinter „… davon nicht geladen“. */
@@ -2321,16 +2646,89 @@ public final class ChatPanel extends JPanel {
         return footerStage;
     }
 
+    /**
+     * Die Modellwahl am Chat (Angelo 01.12.2026): alle Text-Modelle des KI-Dienstes, das eingestellte mit Haken; ein
+     * Klick schreibt es als Text-Modell in die Einstellungen (wie Einstellungen › KI-Dienst › Modelle). Bis dahin
+     * zeigte das Menü seit dem Click-Dummy (#762) nur das eingestellte Modell, ausgegraut, und den Verweis auf die
+     * Einstellungen. Die Liste kommt aus demselben {@link com.aresstack.spaceharvester.app.ui.ModelChoice.Catalog} wie
+     * die Modellwahl am Dreieck: sofort die zuletzt geladenen, beim Öffnen im Hintergrund neu gefragt.
+     */
     private void showModelMenu() {
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem current = new JMenuItem(modelName);
-        current.setEnabled(false);
-        menu.add(current);
+        fillModelMenu(menu);
+        PopupHover.clearOnClose(menu, model).show(model, 0, model.getHeight());
+        chatModels.load(() -> {
+            if (menu.isVisible()) {
+                fillModelMenu(menu);
+                menu.pack();
+            }
+        });
+    }
+
+    /** Baut die Einträge der Modellwahl aus dem Katalog und dem eingestellten Text-Modell. */
+    void fillModelMenu(JPopupMenu menu) {
+        menu.removeAll();
+        String current = NO_MODEL.equals(modelName) ? null : modelName;
+        for (String id : modelChoices(chatModels.models(), current)) {
+            JMenuItem item = new JMenuItem(id,
+                    com.aresstack.spaceharvester.app.ui.controls.CheckMark.of(id.equals(current)));
+            item.addActionListener(e -> chooseModel(id));
+            menu.add(item);
+        }
+        List<com.aresstack.spaceharvester.ai.AiModel> loaded = chatModels.models();
+        if (loaded == null || loaded.isEmpty()) {
+            JMenuItem note = new JMenuItem(chatModels.failure() != null
+                    ? "Modelle nicht abrufbar: " + chatModels.failure()
+                    : loaded == null ? MODELS_LOADING : "Keine Modelle gemeldet");
+            note.setEnabled(false);
+            menu.add(note);
+        }
         menu.addSeparator();
         JMenuItem settings = new JMenuItem("Modelle unter Einstellungen › KI …");
         settings.addActionListener(e -> context.navigator().showGeneralSettings());
         menu.add(settings);
-        PopupHover.clearOnClose(menu, model).show(model, 0, model.getHeight());
+    }
+
+    /**
+     * Die wählbaren Modelle: die Text-Modelle des Dienstes in seiner Reihenfolge ({@code ModelChoice#choices}),
+     * das eingestellte vorn, falls der Dienst es (noch) nicht meldet.
+     */
+    static List<String> modelChoices(List<com.aresstack.spaceharvester.ai.AiModel> loaded, String current) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        if (current != null && !current.isBlank()) {
+            ids.add(current);
+        }
+        if (loaded != null) {
+            for (com.aresstack.spaceharvester.ai.AiModel listed
+                    : com.aresstack.spaceharvester.app.ui.ModelChoice.choices(loaded,
+                    com.aresstack.spaceharvester.ai.AiModel.CHAT)) {
+                ids.add(listed.id());
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    /** Schreibt das gewählte Modell als Text-Modell in die Einstellungen; die Anzeige folgt nach dem Neuladen. */
+    void chooseModel(String id) {
+        if (id.equals(modelName)) {
+            return;
+        }
+        context.changeAi(read -> {
+            com.aresstack.spaceharvester.app.settings.AiDraft draft =
+                    com.aresstack.spaceharvester.app.settings.AiDraft.of(read.ai());
+            return draft.withModels(id, draft.embeddingModel(), draft.embeddingDimensions(), draft.rerankModel(),
+                    draft.chunkTokens(), draft.chunkOverlapSentences());
+        }, () -> feedback.success("Text-Modell: " + id),
+                error -> feedback.warning("Text-Modell nicht übernommen", error.getMessage()));
+    }
+
+    /** Die Modelle des KI-Dienstes für die Modellwahl; einmal je Ansicht, beim Öffnen neu gefragt. */
+    private final com.aresstack.spaceharvester.app.ui.ModelChoice.Catalog chatModels =
+            new com.aresstack.spaceharvester.app.ui.ModelChoice.Catalog(this::aiModels);
+
+    private List<com.aresstack.spaceharvester.ai.AiModel> aiModels() {
+        AppRuntime runtime = context.runtime();
+        return runtime == null ? List.of() : runtime.workspace().aiModels();
     }
 
     private void showEffortMenu() {
@@ -2338,10 +2736,7 @@ public final class ChatPanel extends JPanel {
         for (String level : EFFORTS) {
             JMenuItem item = new JMenuItem(level,
                     com.aresstack.spaceharvester.app.ui.controls.CheckMark.of(level.equals(effortLevel)));
-            item.addActionListener(e -> {
-                effortLevel = level;
-                fitFooter();
-            });
+            item.addActionListener(e -> chooseEffort(level));
             menu.add(item);
         }
         PopupHover.clearOnClose(menu, effort).show(effort, 0, effort.getHeight());
@@ -2358,19 +2753,73 @@ public final class ChatPanel extends JPanel {
         }
     }
 
-    /** Merkt eine Datei als Anhang vor: ein Chip mit Namen und ✕ über dem Editor. */
+    /** Merkt eine Datei als Anhang vor: eine Pille mit Büroklammer, Namen und ✕ über dem Editor. */
     void attach(Path file) {
         if (attachments.contains(file)) {
             return;
         }
         attachments.add(file);
         startImageReading(file);
-        addChip(null, file.getFileName().toString(), file.toString(), "Anhang entfernen",
-                () -> {
-                    attachments.remove(file);
-                    earlyImages.remove(file);
-                });
+        // Dieselbe Pille wie die Zitate und der Knopf „Zitieren“, mit Büroklammer (Angelo 30.11.2026)
+        com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
+                new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.attachmentChip",
+                        ComposerIcons.paperclip(), file.getFileName().toString(), file.toString(), "Anhang entfernen");
+        mountChip(chip, chip.removeButton(), () -> {
+            attachments.remove(file);
+            earlyImages.remove(file);
+        });
         attach.setToolTipText(ATTACH + " (" + attachments.size() + " vorgemerkt)");
+        showQuickActions();
+    }
+
+    /** Format der aus dem Quellenbaum gezogenen Knoten als Verweise für den Chat (nur innerhalb der App). */
+    public static final java.awt.datatransfer.DataFlavor REFERENCES =
+            new java.awt.datatransfer.DataFlavor(References.class, "Verweise auf Wissensquellen");
+
+    /** Die gezogenen Knoten als Verweise, in Baumreihenfolge. */
+    public record References(List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> references) {
+
+        public References {
+            references = List.copyOf(references);
+        }
+    }
+
+    static final String REFERENCE = "Verweis auf Wissensquelle";
+
+    /**
+     * Merkt einen Knoten des Quellenbaums als Verweis vor (Angelo 02.12.2026): dieselbe Pille wie ein Dateianhang,
+     * gekürzt mit „…“, aber mit Kettenglied statt Büroklammer, weil es ein Link auf eine interne Wissensquelle ist und
+     * keine Datei. Derselbe Knoten nur einmal.
+     */
+    void reference(com.aresstack.spaceharvester.app.chat.ChatRecord.Reference reference) {
+        if (reference == null || references.contains(reference)) {
+            return;
+        }
+        references.add(reference);
+        com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
+                new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.referenceChip",
+                        new com.aresstack.spaceharvester.app.ui.controls.LinkIcon(),
+                        reference.title(), REFERENCE + ": "
+                        + com.aresstack.spaceharvester.app.chat.ChatTurn.referenceLabel(reference),
+                        "Verweis entfernen");
+        mountChip(chip, chip.removeButton(), () -> references.remove(reference));
+        showQuickActions();
+        editor.requestFocusInWindow();
+    }
+
+    /** Die vorgemerkten Verweise. */
+    List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> references() {
+        return List.copyOf(references);
+    }
+
+    /** Alle Verweise des Chats in der Reihenfolge der Fragen, ohne Doppelte. */
+    static List<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> chatReferences(ChatRecord chat) {
+        java.util.LinkedHashSet<com.aresstack.spaceharvester.app.chat.ChatRecord.Reference> all =
+                new java.util.LinkedHashSet<>();
+        for (ChatRecord.Message message : chat.messages()) {
+            all.addAll(message.references());
+        }
+        return List.copyOf(all);
     }
 
     /**
@@ -2380,9 +2829,21 @@ public final class ChatPanel extends JPanel {
      *
      * @return {@code true}, wenn die Frage hinausging
      */
+    /**
+     * Warum der Chat gerade keine Frage stellen kann (kein Chat-Modell eingerichtet), sonst {@code null}; dieselbe
+     * Prüfung wie beim Senden.
+     */
+    public String unavailable() {
+        AppRuntime runtime = context.runtime();
+        String model = context.settings() == null || context.settings().ai() == null ? null
+                : context.settings().ai().chatModel();
+        return runtime == null || runtime.workspace().aiChat() == null || model == null || model.isBlank()
+                ? NO_CHAT_MODEL : null;
+    }
+
     public boolean askAbout(String question, String excerpt, String reference) {
         quote(excerpt, reference);
-        if (turn != null || readingAttachments || !editor.getText().isBlank()) {
+        if (turn != null || !editor.getText().isBlank()) {
             return false;
         }
         editor.setText(question);
@@ -2413,13 +2874,16 @@ public final class ChatPanel extends JPanel {
         if (!quotes.contains(passage)) {
             quotes.add(passage);
             String line = excerpt.replaceAll("\\s+", " ");
-            quoteChips.put(passage, addChip(new com.aresstack.spaceharvester.app.ui.controls.QuoteIcon(),
-                    ellipsize(line, QUOTE_CHIP_CHARS),
-                    (reference == null || reference.isBlank() ? "" : reference.strip() + " · ")
-                            + QUOTE + ": \u201E" + ellipsize(line, QUOTE_TOOLTIP_CHARS) + "\u201C", "Zitat entfernen", () -> {
-                        quotes.remove(passage);
-                        quoteChips.remove(passage);
-                    }));
+            // Im Design des Knopfs „Zitieren“: dunkle Pille, weiße Schrift, weißes ✕ (Angelo 30.11.2026)
+            com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
+                    new com.aresstack.spaceharvester.app.ui.controls.QuoteChip(ellipsize(line, QUOTE_CHIP_CHARS),
+                            (reference == null || reference.isBlank() ? "" : reference.strip() + " · ")
+                                    + QUOTE + ": \u201E" + ellipsize(line, QUOTE_TOOLTIP_CHARS) + "\u201C",
+                            "Zitat entfernen");
+            quoteChips.put(passage, mountChip(chip, chip.removeButton(), () -> {
+                quotes.remove(passage);
+                quoteChips.remove(passage);
+            }));
         }
         editor.requestFocusInWindow();
     }
@@ -2438,28 +2902,15 @@ public final class ChatPanel extends JPanel {
         return text.length() <= max ? text : text.substring(0, max - 1) + "…";
     }
 
-    /** Ein Chip über dem Editor (Anhang oder Zitat): Symbol, Name, ✕; das ✕ nimmt ihn mit {@code removed} zurück. */
-    private JPanel addChip(javax.swing.Icon icon, String label, String tooltip, String removeTip, Runnable removed) {
-        JPanel chip = new JPanel(new BorderLayout(4, 0));
-        chip.setOpaque(true);
-        chip.setBackground(Comic.SURFACE);
-        chip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Comic.LINE),
-                BorderFactory.createEmptyBorder(1, 6, 1, 2)));
-        JLabel name = new JLabel(label, icon, JLabel.LEADING);
-        name.setFont(Comic.regular(12f));
-        name.setForeground(Comic.INK);
-        name.setToolTipText(tooltip);
-        ComposerButton remove = ComposerButton.iconButton(ComposerIcons.close(), removeTip);
+    /** Stellt einen Chip über den Editor; {@code remove} nimmt ihn mit {@code removed} wieder weg. */
+    private JPanel mountChip(JPanel chip, javax.swing.AbstractButton remove, Runnable removed) {
         remove.addActionListener(e -> {
             removed.run();
             chips.remove(chip);
-            chips.setVisible(!attachments.isEmpty() || !quotes.isEmpty());
-            chips.revalidate();
-            composer.repaint();
+            showChips();
         });
-        chip.add(name, BorderLayout.CENTER);
-        chip.add(remove, BorderLayout.EAST);
-        chips.add(chip);
+        // Angelo 01.12.2026: Mehrere Anhänge teilen sich die Breite, ihr Text wird mit „…“ gekürzt.
+        chips.add(com.aresstack.spaceharvester.app.ui.controls.PillRowLayout.shrinkable(chip));
         chips.setVisible(true);
         chips.revalidate();
         composer.repaint();
@@ -2603,8 +3054,8 @@ public final class ChatPanel extends JPanel {
 
     /**
      * Senden (Enter): die Nachricht erscheint als Sprechblase, der Turn holt das Wissen aus dem Bestand und streamt die
-     * Antwort in eine zweite Blase; der Knopf heißt solange „Stopp“. Dateien aus den Chips gehen als Text mit, wenn
-     * sie lesbarer Text sind. Läuft schon ein Turn, bricht der Klick auf den Knopf ihn ab; Enter tut das nicht
+     * Antwort in eine zweite Blase; der Knopf heißt solange „Stopp“. Dateien aus den Chips gehen nur mit Namen mit, ihren
+     * Inhalt liest das Modell per Werkzeug ({@link com.aresstack.spaceharvester.app.chat.AttachmentChatTools}). Läuft schon ein Turn, bricht der Klick auf den Knopf ihn ab; Enter tut das nicht
      * ({@link #enterSends}).
      */
     void send() {
@@ -2623,65 +3074,18 @@ public final class ChatPanel extends JPanel {
             turn.cancel();
             return;
         }
-        if (readingAttachments) {
-            return;
-        }
         String typed = editor.getText().strip();
         if (typed.isEmpty() || !send.isEnabled()) {
             return;
         }
         String text = withQuotes(typed, quotes);
         sendingQuotes = true;
-        if (attachments.isEmpty()) {
-            sendAsked(text);
-            sendingQuotes = false; // nicht gesendet (kein Modell …): die Zitate bleiben für den nächsten Versuch
-            return;
-        }
-        // Anhänge einmal lesen, nicht auf dem EDT: ein Bild liest das Vision-Modell, das dauert. Ihr Text zählt zum
-        // Platz der Anfrage.
-        List<Path> files = List.copyOf(attachments);
-        int room = roomBeside(text);
-        AppRuntime runtime = context.runtime();
-        AttachmentImageReading images = runtime == null ? null : new AttachmentImageReading(
-                runtime.workspace().visionModel().orElse(null), runtime.workspace()::describeAttachmentImage);
-        java.util.Map<Path, java.util.concurrent.CompletableFuture<String>> early = earlyFor(images);
-        // Senden ging; bis die Anhänge gelesen sind, wartet die Frage sichtbar, ein zweites Senden gibt es nicht.
-        readingAttachments = true;
-        editor.setEditable(false);
-        updateSend();
-        send.setToolTipText(WAITING_FOR_ATTACHMENTS);
-        status.setText(com.aresstack.spaceharvester.app.chat.AttachmentImages.anyImage(files) && images != null
-                && images.model() != null ? READING_IMAGES_STATUS : READING_ATTACHMENTS_STATUS);
-        // Die Frage gehört dem Chat, in dem sie gestellt wurde: Wechselt der Benutzer währenddessen den Chat (oder
-        // löscht ihn), geht sie nicht in einen anderen.
-        String startedChat = chat.id();
-        Thread reading = new Thread(() -> {
-            String asked = withAttachments(text, files, room, images, early);
-            SwingUtilities.invokeLater(() -> {
-                readingAttachments = false;
-                editor.setEditable(true);
-                send.setToolTipText("Senden (Enter)");
-                updateSend();
-                if (!startedChat.equals(chat.id())) {
-                    sendingQuotes = false;
-                    status.setText(CHAT_CHANGED_WHILE_READING);
-                    return;
-                }
-                status.setText(" ");
-                sendAsked(asked);
-                sendingQuotes = false;
-            });
-        }, "chat-anhaenge");
-        reading.setDaemon(true);
-        reading.start();
+        // Dateianhänge gehen nur als Referenz mit (Angelo 30.11.2026): Ihren Inhalt liest das Modell selbst per
+        // Werkzeug; gesendet wird sofort, ohne vorher etwas zu lesen.
+        sendAsked(text);
+        sendingQuotes = false; // nicht gesendet (kein Modell …): die Zitate bleiben für den nächsten Versuch
     }
 
-    static final String READING_ATTACHMENTS_STATUS = "Anhänge werden gelesen … die Frage geht danach von selbst hinaus";
-    static final String READING_IMAGES_STATUS = "Bild wird vom Vision-Modell gelesen … die Frage geht danach von selbst "
-            + "hinaus";
-    static final String WAITING_FOR_ATTACHMENTS = "Wartet, bis die Anhänge gelesen sind";
-    static final String CHAT_CHANGED_WHILE_READING = "Nicht gesendet: Der Chat wurde gewechselt, während die Anhänge "
-            + "gelesen wurden";
     /** Bildangaben im Bild ohne Vision-Modell: wohin der Benutzer gehen muss. */
     static final String NO_VISION_MODEL = "(Bild: Kein Vision-Modell eingestellt – Einstellungen › KI-Dienst › Modelle "
             + "› „Vision-Modell“, etwa gemma)";
@@ -2694,9 +3098,6 @@ public final class ChatPanel extends JPanel {
         return !answerRunning;
     }
 
-    /** Solange die Anhänge gelesen werden, sendet Enter nichts zweites. */
-    private boolean readingAttachments;
-
     /** Vision-Modell und Leser für Bildanhänge; {@code model} ist {@code null} ohne Vision-Modell. */
     record AttachmentImageReading(String model, com.aresstack.spaceharvester.app.chat.AttachmentImages.Reader reader) {
     }
@@ -2708,8 +3109,18 @@ public final class ChatPanel extends JPanel {
             submit(asked, null, custom.area(), ChatTurn.Kind.QUESTION, custom);
             return;
         }
-        submit(asked, resolved, areaText(selection, resolved == null ? null : resolved.counts()),
+        PageSelection scope = sentScope();
+        submit(asked, scope, pageOn ? areaText(selection, resolved == null ? null : resolved.counts()) : null,
                 ChatTurn.Kind.QUESTION);
+    }
+
+    /**
+     * Der Bereich, mit dem eine getippte Frage hinausgeht: die aufgelöste Auswahl (offene Seite samt Unterseiten), solange
+     * der Regler der Seiten-Pille an ist. Aus ist der Chat ein reiner Chat (Angelo 02.12.2026): kein Bereich, keine Seiten
+     * von selbst, nur die selbst angehängten Dateien und, wenn eingeschaltet, interne Suche oder Websuche.
+     */
+    PageSelection sentScope() {
+        return pageOn ? resolved : null;
     }
 
     /**
@@ -2794,6 +3205,8 @@ public final class ChatPanel extends JPanel {
      */
     private void submit(String question, PageSelection scope, String area, ChatTurn.Kind kind, ToolScope custom,
                         com.aresstack.spaceharvester.ai.AiServiceSettings.ModelUse use) {
+        Resend again = resending;
+        resending = null;
         if (turn != null || !send.isEnabled()) {
             return;
         }
@@ -2812,45 +3225,61 @@ public final class ChatPanel extends JPanel {
             status.setText(NO_CHAT_MODEL);
             return;
         }
+        // Dateianhänge als Referenz (Angelo 30.11.2026): In Frage, Blase und Verlauf steht nur ihr Name; den Inhalt
+        // liest das Modell mit anhang_lesen, auch in späteren Fragen dieses Chats.
+        List<Path> attached = List.copyOf(attachments);
+        List<ChatRecord.Reference> referenced = List.copyOf(references);
+        if (again != null) {
+            // Erneut versuchen / Bearbeiten: Die Frage samt allem danach fällt weg, sie geht mit ihren eigenen Anhängen
+            // und Verweisen von dort neu hinaus; Eingabefeld und Pillen bleiben, wie sie sind.
+            ChatRecord current = latestChat();
+            int index = current.indexOf(again.question());
+            if (index < 0) {
+                status.setText(NO_QUESTION);
+                return;
+            }
+            chat = current.before(index);
+            dropRowsFrom(again.row());
+            attached = existingFiles(again.question().attachments());
+            referenced = again.question().references();
+        }
+        question = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks(question, attached,
+                chatAttachments(chat));
+        // Verweise aus dem Baum ebenso nur mit Titel und Kennung (Angelo 02.12.2026).
+        question = com.aresstack.spaceharvester.app.chat.ChatTurn.withReferenceMarks(question, referenced);
+        java.util.function.Function<Path, String> imageReader = imageReader(runtime, question);
         // Nur die Seite statt der Auswahl samt Unterseiten ist ein eigener Bereich.
         String scopeKey = custom != null ? custom.scopeKey() : scopeKey(node, scope != resolved);
         addAreaMark(lastQuestion(chat), area, scopeKey);
         long now = System.currentTimeMillis();
-        addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du", question, now);
+        ChatRecord.Message askedNow = ChatRecord.Message.user(question, now, area, scopeKey,
+                attached.stream().map(Path::toString).toList(), referenced);
+        addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du", askedNow);
         bottom.jump(); // die eigene Frage steht unten, die Antwort darunter rollt wieder mit
         if (home == null) {
             home = store.folder(stored());
         }
-        chat = chat.plus(ChatRecord.Message.user(question, now, area, scopeKey), now);
+        chat = chat.plus(askedNow, now);
         List<ChatRecord.Message> history = chat.messages().subList(0, chat.messages().size() - 1);
         store.save(home, chat);
         showChatName();
-        editor.setText("");
-        attachments.clear();
-        hideQuoteOverlay();
-        earlyImages.clear();
-        chips.removeAll();
-        if (sendingQuotes) {
-            quotes.clear();
-            quoteChips.clear();
+        if (again == null) {
+            clearComposerAfterSend();
         }
-        sendingQuotes = false;
-        quoteChips.values().forEach(chips::add);
-        chips.setVisible(!quotes.isEmpty());
-        attach.setToolTipText(ATTACH);
-        composer.revalidate();
-        composer.repaint();
-        answering = addAnswer("…", now);
+        answering = addAnswer(ANSWER_PENDING, now);
         ChatRecord target = chat;
         Path targetNode = home;
         TurnListener listener = new TurnListener(target, targetNode, answering, answeringSources);
         listening = listener;
+        pending.add(listener);
         // Die gelbe Blase gleich mit dem Senden (Angelo 24.11.2026): Bereichssuche und interne Suche gleich, mit
         // Wissenszeile; die Antwortblase wartet unsichtbar dahinter, bis Text kommt.
         boolean withKnowledge = custom == null && (scope != null || appSearchOn);
         // Direkt hinter „… davon nicht geladen“ in derselben Zeile (Angelo 24.11.2026): Erneut laden (Kreispfeil) und
         // die nicht geladene Seite öffnen (Fadenkreuz), als Icons ohne Kasten, erst beim Darüberfahren als Knopf.
-        String anchor = withKnowledge && load.isVisible() && load.isEnabled() ? notLoadedAnchor(knowledge.getText())
+        String knowledgeLine = withKnowledge ? bubbleKnowledge(selection, resolved == null ? null : resolved.counts())
+                : "";
+        String anchor = withKnowledge && load.isVisible() && load.isEnabled() ? notLoadedAnchor(knowledgeLine)
                 : null;
         List<JComponent> inline = anchor == null ? List.of() : missingActions(scope);
         KnowledgeCard thinking = new KnowledgeCard(withKnowledge, (title, body) -> {
@@ -2858,15 +3287,19 @@ public final class ChatPanel extends JPanel {
             bubble.setInlineActions(anchor, inline);
             return bubble;
         });
-        if (withKnowledge) {
-            thinking.knowledge(knowledge.getText());
-        }
+        thinking.knowledge(knowledgeLine);
         listener.card = thinking;
-        thinking.open();
+        // Gleich nach dem Senden arbeitet der Chat sichtbar: die Gedankenzeile schimmert (Angelo 30.11.2026, wie bei
+        // ChatGPT); die gelbe Blase kommt erst mit dem ersten Werkzeugaufruf.
+        listener.thinkingStarted();
         turn = new ChatTurn(runtime.workspace(), port, modelName, effort, history, question, scope, area, kind,
                 listener, SwingUtilities::invokeLater).budget(() -> chatBudget(true, use))
+                .attachments(new com.aresstack.spaceharvester.app.chat.AttachmentChatTools(chatAttachments(chat),
+                        imageReader))
                 // Spezialmodelle (Angelo 27.11.2026): Schaubilder über die Zeilen „Bildgenerierung“.
                 .diagrams(runtime.workspace()::composeDiagram)
+                // Angelo 30.11.2026: Seite in der Leseansicht öffnen, Favoriten im Ordner dieses Chats ablegen.
+                .readerAndFavorites(readerHost(runtime), target.id())
                 // Aussagen-, Vereinfachungs-, Prüf- und Podcast-Modell für Seiten des Bereichs.
                 .pageModels(new com.aresstack.spaceharvester.app.chat.ChatTools.PageModels(
                         () -> context.settings() == null
@@ -2875,6 +3308,11 @@ public final class ChatPanel extends JPanel {
                         () -> context.settings() == null
                                 ? com.aresstack.spaceharvester.application.configuration.CheckSettings.DEFAULT
                                 : context.settings().check()));
+        ExtraTools extra = extraTools == null ? null : extraTools.get();
+        if (extra != null) {
+            extra.tools().modelSelected(modelName);
+            turn.extraTools(extra.tools(), extra.rules());
+        }
         if (custom != null) {
             // #1151: dieselbe Unterhaltung, aber die Werkzeuge der Perspektive (Command Deck: Maskenassistent).
             custom.tools().modelSelected(modelName);
@@ -2888,17 +3326,27 @@ public final class ChatPanel extends JPanel {
                         (spaceKey, key) -> runtime.workspace().releasePageForChat(spaceKey, key));
                 perspectiveTools = programs.attach(perspectiveTools, () -> context.runtime() == runtime);
             }
-            turn.withToolset(perspectiveTools, custom.system());
+            // Schalter „Aktuelle Seite mitsenden“: aus geht die Ansicht nicht in der Systemnachricht mit.
+            turn.withToolset(perspectiveTools, custom.system(pageOn));
         } else {
-            // ADR 0033: Was offen ist, sieht das Modell; den Rest des Bereichs holt es sich per Werkzeug.
-            Selection open = selection;
-            turn.knowledgeByTools(open == null || open.pageId() == null ? null
+            // ADR 0033: Was offen ist, sieht das Modell; den Rest des Bereichs holt es sich per Werkzeug. Ohne Bereich
+            // (Regler der Seiten-Pille aus) ist auch nichts offen: reiner Chat.
+            Selection open = scope == null && !pageOn ? null : selection;
+            // Angelo 02.12.2026: Ist die Suche vorne und der Regler an, geht ihre Trefferliste mit statt einer Seite;
+            // was der Benutzer sieht, ist die Suche, nicht die links gewählte Seite.
+            com.aresstack.spaceharvester.app.chat.SearchHits hits = pageOn ? openSearch() : null;
+            turn.knowledgeByTools(hits != null || open == null || open.pageId() == null ? null
                     : new com.aresstack.spaceharvester.application.snapshot.PageKey(open.sourceId(),
                             open.pageId()));
+            turn.searchHits(hits);
             turn.releasing(releases(runtime, open));
+            // Schalter „Aktuelle Seite mitsenden“: aus bleibt die Seite Bereich, geht aber nicht im Volltext mit.
+            turn.sendingOpenPage(pageOn);
             // Die Wurzeln der Auswahl wie im Baum: Was der Katalog davon nicht kennt (etwa ein SharePoint-Ordner),
             // erschließen die Werkzeuge über die Navigation (Angelo 26.11.2026).
             turn.area(chatRoots(runtime, open));
+            // Verweise aus dem Baum (Angelo 02.12.2026) gehören samt Unterseiten dazu, für den ganzen Chat.
+            turn.references(chatReferences(target));
             // ADR 0034 §5: Ein Favoriten-Ordner nennt seine Unterordner und Favoriten in seiten_auflisten.
             if (open instanceof Selection.Collection collection) {
                 turn.collection(collectionNodes(context.favorites(), collection));
@@ -2957,6 +3405,48 @@ public final class ChatPanel extends JPanel {
         turn.start();
     }
 
+    /** Nach dem Senden aus der Eingabe: Eingabefeld, Anhänge, Verweise und gesendete Zitate leeren. */
+    private void clearComposerAfterSend() {
+        editor.setText("");
+        attachments.clear();
+        references.clear();
+        hideQuoteOverlay();
+        earlyImages.clear();
+        chips.removeAll();
+        chips.add(pagePill);
+        if (sendingQuotes) {
+            quotes.clear();
+            quoteChips.clear();
+        }
+        sendingQuotes = false;
+        quoteChips.values().forEach(chips::add);
+        chips.setVisible(chips.getComponentCount() > 0);
+        attach.setToolTipText(ATTACH);
+        showQuickActions();
+        composer.revalidate();
+        composer.repaint();
+    }
+
+    /** Alle Dateianhänge des Chats in der Reihenfolge der Fragen; nicht mehr vorhandene Dateien fallen weg. */
+    static List<Path> chatAttachments(ChatRecord chat) {
+        List<Path> all = new ArrayList<>();
+        for (ChatRecord.Message message : chat.messages()) {
+            all.addAll(existingFiles(message.attachments()));
+        }
+        return all;
+    }
+
+    /**
+     * Liest einen Bildanhang über das Vision-Modell, wenn das Modell ihn per Werkzeug anfordert; ein schon beim
+     * Anhängen gestartetes Lesen wird nur abgewartet (Angelo 27.11.2026).
+     */
+    private java.util.function.Function<Path, String> imageReader(AppRuntime runtime, String question) {
+        AttachmentImageReading images = new AttachmentImageReading(runtime.workspace().visionModel().orElse(null),
+                runtime.workspace()::describeAttachmentImage);
+        java.util.Map<Path, java.util.concurrent.CompletableFuture<String>> early = earlyFor(images);
+        return file -> imageText(file, ChatRoom.UNLIMITED, question, images, early.get(file));
+    }
+
     /** Die Wurzeln der Auswahl für den Chat; leer ohne Auswahl oder wenn sie sich nicht bestimmen lassen. */
     static List<com.aresstack.spaceharvester.application.holdings.Selection.Root> chatRoots(AppRuntime runtime,
                                                                                          Selection open) {
@@ -2972,72 +3462,31 @@ public final class ChatPanel extends JPanel {
 
     /** {@code low}, {@code medium}, {@code high} aus der Wahl im Composer. */
     private String effortValue() {
-        return switch (EFFORTS.indexOf(effortLevel)) {
-            case 0 -> "low";
-            case 2 -> "high";
-            default -> "medium";
-        };
+        int index = EFFORTS.indexOf(effortLevel);
+        return EFFORT_VALUES.get(index < 0 ? 1 : index);
     }
 
-    /**
-     * Hängt lesbare Textdateien und Dokumente (PDF, Word …) aus den Chips an; Binäres wird nur genannt. Die Dateien
-     * werden gleichzeitig gelesen, höchstens „Parallele Dateien“ auf einmal (Angelo 24.11.2026); die Reihenfolge der
-     * Chips bleibt.
-     */
-    static String withAttachments(String text, List<Path> files, int room, AttachmentImageReading images) {
-        return withAttachments(text, files, room, images, java.util.Map.of());
+    /** Wählt eine Denkstufe per Klick und merkt sie global im Bedienzustand. */
+    void chooseEffort(String level) {
+        effort(level);
+        com.aresstack.spaceharvester.app.ui.AppState.shared().put(EFFORT_KEY, effortValue());
     }
 
-    /** Wie oben; Bilder aus {@code early} werden schon gelesen, auf sie wird nur gewartet. */
-    static String withAttachments(String text, List<Path> files, int room, AttachmentImageReading images,
-                                  java.util.Map<Path, java.util.concurrent.CompletableFuture<String>> early) {
-        if (files.isEmpty()) {
-            return text;
-        }
-        String[] contents = new String[files.size()];
-        // Die Anhänge teilen sich, was neben Verlauf und Frage in die Anfrage passt.
-        int each = room == ChatRoom.UNLIMITED ? room : room / files.size();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(
-                Math.min(parallel("files", FILES_DEFAULT), files.size()), work -> {
-                    Thread thread = new Thread(work, "chat-anhang");
-                    thread.setDaemon(true);
-                    return thread;
-                });
-        try {
-            List<java.util.concurrent.Future<?>> running = new ArrayList<>();
-            for (int i = 0; i < files.size(); i++) {
-                int index = i;
-                running.add(pool.submit(() -> contents[index] = attachmentText(files.get(index), each, text, images,
-                        early.get(files.get(index)))));
-            }
-            for (java.util.concurrent.Future<?> future : running) {
-                try {
-                    future.get();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                } catch (java.util.concurrent.ExecutionException e) {
-                    // Dann fehlt nur der Text dieser Datei; sie gilt unten als nicht lesbar.
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        StringBuilder b = new StringBuilder(text);
-        for (int i = 0; i < files.size(); i++) {
-            b.append("\n\n--- Anhang: ").append(files.get(i).getFileName()).append(" ---\n")
-                    .append(contents[i] == null ? UNREADABLE : contents[i]);
-        }
-        return b.toString();
+    /** Zeigt eine Denkstufe an, ohne sie zu merken; Unbekanntes bleibt bei „Mittel“. */
+    private void effort(String level) {
+        effortLevel = EFFORTS.contains(level) ? level : EFFORTS.get(1);
+        fitFooter();
     }
 
-    private static final String UNREADABLE = "(nicht als Text lesbar)";
+    String effortLevel() {
+        return effortLevel;
+    }
 
     /**
      * Ein Bild liest das Vision-Modell ab (Angelo 27.11.2026); scheitert es, steht der Grund da, damit das Chat-Modell
      * ihn nennen kann statt zu raten.
      */
-    private static String imageText(Path file, int room, String question, AttachmentImageReading images,
+    static String imageText(Path file, int room, String question, AttachmentImageReading images,
                                     java.util.concurrent.CompletableFuture<String> early) {
         if (images == null || images.model() == null) {
             return NO_VISION_MODEL;
@@ -3070,31 +3519,6 @@ public final class ChatPanel extends JPanel {
         }
     }
 
-    /**
-     * Der Text einer angehängten Datei, so weit er in die Anfrage passt ({@code room}, {@link ChatRoom}; früher fest
-     * 12.000 Zeichen); was nicht passt, steht als gekürzt da.
-     */
-    private static String attachmentText(Path file, int room, String question, AttachmentImageReading images,
-                                         java.util.concurrent.CompletableFuture<String> early) {
-        try {
-            // Dokumente (PDF, Word, Excel …) wie die Vorschau im Command Deck über den Tika-Adapter des Core.
-            String name = file.getFileName() == null ? "" : file.getFileName().toString();
-            if (com.aresstack.spaceharvester.app.chat.AttachmentImages.isImage(name)) {
-                return imageText(file, room, question, images, early);
-            }
-            String content = com.aresstack.spaceharvester.app.deck.DocumentPreviewStore.isDocument(name)
-                    ? new com.aresstack.spaceharvester.app.deck.DocumentPreviewStore().load(file.toString()).text()
-                    : Files.readString(file, StandardCharsets.UTF_8);
-            String shown = ChatKnowledge.excerpt(content, room);
-            return shown.length() >= content.strip().length() ? shown
-                    : shown + "\n(gekürzt: Die Anfrage hat für diesen Anhang nur Platz für " + room + " von "
-                    + content.strip().length() + " Zeichen)";
-        } catch (java.io.IOException | RuntimeException
-                 | com.aresstack.spaceharvester.deck.editor.DocumentException unreadable) {
-            return UNREADABLE;
-        }
-    }
-
     /** Nimmt die Ereignisse eines Turns entgegen; nach dem Ende speichert er den Chat, zu dem der Turn gehört. */
     private final class TurnListener implements ChatTurn.Listener {
 
@@ -3114,6 +3538,8 @@ public final class ChatPanel extends JPanel {
         WebSearchCard webCard;
         /** Die gelbe Gedankenblase dieser Antwort (Wissen, Schritte, Quellen, Balken); {@code null} nur in Tests. */
         KnowledgeCard card;
+        /** Die Gedanken des Modells als schimmernde Zeile; {@code null}, sobald sie ohne Text wieder weg ist. */
+        private ThoughtLine thought;
         /** Laufende Werkzeugaufrufe außer dem Browser: Kennung und Text, für die Schritte der Gedankenblase. */
         private final java.util.Map<String, String> steps = new java.util.LinkedHashMap<>();
         /** Die Browser-Werkzeuge dieser Antwort, {@code null} ohne Websuche. */
@@ -3121,8 +3547,6 @@ public final class ChatPanel extends JPanel {
         /** Die Zeile der Antwortblase; wartet unsichtbar hinter den Wolken, bis Text kommt (EAC). */
         private final JComponent row;
         private boolean waiting;
-        /** Die gelbe Blase platzt gerade; die Antwort erscheint erst danach an ihrer Stelle. */
-        private boolean bursting;
         /** Die laufenden Wolken der Werkzeugaufrufe; alle Wolken verschwinden mit dem Ende der Antwort (EAC). */
         private final java.util.Map<String, com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel> clouds =
                 new java.util.HashMap<>();
@@ -3219,10 +3643,56 @@ public final class ChatPanel extends JPanel {
             bubble.addComponentListener(follow);
         }
 
+        /** Die Gedankenzeile erscheint unter der Frage; die Antwort wartet unsichtbar darunter, bis Text kommt. */
+        void thinkingStarted() {
+            if (detached || thought != null) {
+                return;
+            }
+            behindActivity();
+            thought = new ThoughtLine();
+            thought.setForeground(bubble.view().getForeground());
+            transcript.add(thought);
+            linksBelow();
+            transcript.revalidate();
+            transcript.repaint();
+            scrollDown();
+        }
+
+        /**
+         * Das Modell denkt nicht mehr (die Antwort schreibt oder der Zug endet): der Schimmer hält an. Ohne echten
+         * Gedankentext war die Zeile nur die Arbeitsanzeige und verschwindet.
+         */
+        private void thinkingEnded() {
+            ThoughtLine line = thought;
+            if (line == null || !line.thinking()) {
+                return;
+            }
+            line.stop();
+            if (!line.hasText() && line.getParent() == transcript) {
+                transcript.remove(line);
+                thought = null;
+                transcript.revalidate();
+                transcript.repaint();
+            }
+        }
+
+        @Override
+        public void reasoning(String text) {
+            if (detached || thought == null) {
+                return;
+            }
+            thought.append(text);
+            scrollDown();
+        }
+
         /** Ersetzt den ganzen Text der Antwortblase (Platzhalter, Fehler, Abschluss) und beendet das Streaming. */
         private void show(String markdown) {
             if (!detached) {
                 clearClouds();
+                thinkingEnded();
+                // Die Antwort ist fertig: keine leere Blase bleibt zwischen Frage und Antwort, auch wenn ihre
+                // Platz-Animation nicht zu Ende lief.
+                dropSettledBubbles(false);
             }
             reveal();
             MarkdownMessageView view = bubble.view();
@@ -3263,9 +3733,10 @@ public final class ChatPanel extends JPanel {
         }
 
         /**
-         * Wie im EAC ({@code ChatTranscriptPanel.applyActivity}/{@code settleActivity}): Die gelbe Blase platzt, und
-         * erst danach verschwindet ihre Zeile und die Antwort erscheint bündig an ihrer Stelle, die blauen Quellen
-         * darunter. Während des Platzens sind die Quellen kurz weg (Angelo 24.11.2026), sonst entstünde eine Lücke.
+         * Die gelbe Blase platzt wie im EAC ({@code ChatTranscriptPanel.applyActivity}); ihre Zeile verschwindet, sobald
+         * sie fertig geplatzt ist. Die Antwort wartet darauf nicht: Sie erscheint sofort (Angelo 30.11.2026: Hingen die
+         * Swing-Timer, lief das Platzen nie zu Ende, und die fertige Antwort blieb unsichtbar, nur eine leere Fläche
+         * stand da). Das Platzen ist nur noch Schmuck, nie Bedingung für die Antwort.
          */
         private void burst(boolean cancelled) {
             if (card == null || card.finished()) {
@@ -3275,22 +3746,18 @@ public final class ChatPanel extends JPanel {
                 return;
             }
             var thought = card.bubble();
-            bursting = true;
-            links.setVisible(false);
             card.finish(cancelled, () -> {
-                bursting = false;
                 if (thought != null && thought.getParent() != null && thought.getParent().getParent() == transcript) {
                     transcript.remove(thought.getParent());
+                    transcript.revalidate();
+                    transcript.repaint();
                 }
-                reveal();
-                transcript.revalidate();
-                transcript.repaint();
             });
         }
 
         /** Der erste Text (oder das Ende): die Antwort erscheint hinter den Wolken. */
         private void reveal() {
-            if (!waiting || detached || bursting) {
+            if (!waiting || detached) {
                 return;
             }
             waiting = false;
@@ -3331,6 +3798,10 @@ public final class ChatPanel extends JPanel {
                 return;
             }
             var cloud = addActivity(title, "");
+            // Jedes Werkzeug hat sein festes Symbol statt des Zahnrads (Angelo 01.12.2026, über einen Hashwert).
+            var symbols = com.aresstack.spaceharvester.app.ui.ToolSymbols.shared();
+            symbols.remember(name, what);
+            cloud.setActivitySymbol(symbols.activitySymbol(name));
             clouds.put(key, cloud);
             shownClouds.add(cloud);
         }
@@ -3341,8 +3812,13 @@ public final class ChatPanel extends JPanel {
             if (step != null && card != null && !detached) {
                 card.stepDone(step);
                 // Sonst bliebe der fertige Schritt als „läuft“ stehen, während schon das Modell arbeitet (Angelo
-                // 28.11.2026: „Sucht NDV-Objekte“ sah aus wie ein Hänger). Läuft noch ein Werkzeug, steht es da.
-                card.step(steps.isEmpty() ? KnowledgeCard.THINKING : steps.values().iterator().next());
+                // 28.11.2026: „Sucht NDV-Objekte“ sah aus wie ein Hänger). Läuft noch ein Werkzeug, steht es da; sonst
+                // keine Zeile, kein fester Satz wie „Überlegt …“ (Angelo 30.11.2026).
+                if (steps.isEmpty()) {
+                    card.idle();
+                } else {
+                    card.step(steps.values().iterator().next());
+                }
             }
             var cloud = clouds.remove(key);
             if (cloud == null || detached) {
@@ -3354,7 +3830,7 @@ public final class ChatPanel extends JPanel {
             }
             if (cloud.getVisualState()
                     == com.aresstack.enterpriseai.ui.comic.bubble.AnimatedThoughtBubblePanel.VisualState.RUNNING) {
-                cloud.completeSuccessfully("", null);
+                cloud.completeSuccessfully("", () -> removeCloud(cloud));
             }
         }
 
@@ -3380,8 +3856,25 @@ public final class ChatPanel extends JPanel {
             if (text.isEmpty()) {
                 bubble.view().setMarkdown(MODEL_LOADING);
             }
-            if (!detached && card != null) {
-                card.step(MODEL_LOADING);
+            if (!detached) {
+                // Kein Werkzeugaufruf, also keine gelbe Blase (Angelo 30.11.2026): die Statuszeile sagt es.
+                status.setText(MODEL_LOADING);
+            }
+        }
+
+        @Override
+        public void retrying(String note) {
+            // Wie „Modell wird geladen“: Blase (solange noch kein Text steht) und Statuszeile sagen, dass und wann es
+            // neu versucht wird; der Turn läuft weiter, Stopp bricht ab (Angelo 02.12.2026).
+            if (text.isEmpty()) {
+                bubble.view().setMarkdown(note == null ? ANSWER_PENDING : note);
+                if (note != null) {
+                    // Die Antwortblase steht noch verborgen hinter der Arbeitsanzeige: der Hinweis muss zu sehen sein.
+                    reveal();
+                }
+            }
+            if (!detached) {
+                status.setText(note == null ? " " : note);
             }
         }
 
@@ -3412,9 +3905,6 @@ public final class ChatPanel extends JPanel {
             // Die Quellen stehen schon während der Recherche unter der Blase und wachsen mit jeder neuen; während die
             // gelbe Blase platzt, bleiben sie weg und kommen mit der Antwort wieder.
             links.show(sources);
-            if (bursting) {
-                links.setVisible(false);
-            }
             if (!detached && card != null) {
                 card.sources(sources.stream().map(ChatRecord.Source::title).toList());
             }
@@ -3428,10 +3918,23 @@ public final class ChatPanel extends JPanel {
         }
 
         @Override
+        public void searching(int finished, int total) {
+            if (!detached && card != null) {
+                card.searching(finished, total);
+            }
+        }
+
+        @Override
         public void delta(String delta) {
             // Die Antwort schreibt: Die Gedankenblase platzt mit ihrer Bilanz, danach erscheint die Antwort (wie im EAC).
             burst(false);
+            if (!detached) {
+                thinkingEnded();
+            }
             reveal();
+            if (!detached) {
+                dropSettledBubbles(true); // schon fertig geplatzt, aber ohne Rückmeldung: weg, solange geschrieben wird
+            }
             MarkdownMessageView view = bubble.view();
             if (text.isEmpty()) {
                 // Der Platzhalter „…“ weicht dem ersten Delta; danach wird nur angehängt (gedrosselt gerendert).
@@ -3450,6 +3953,10 @@ public final class ChatPanel extends JPanel {
             // Ein Werkzeugaufruf als Text fällt aus der Blase (ChatTurn, TextToolCalls); weitere Deltas hängen sich an.
             text.setLength(0);
             text.append(now);
+            if (now.isEmpty()) {
+                // Nichts bleibt stehen: keine leere Antwortblase, bis wieder Text kommt (Angelo 30.11.2026).
+                behindActivity();
+            }
             MarkdownMessageView view = bubble.view();
             view.setMarkdown(now);
             if (!now.isEmpty()) {
@@ -3476,7 +3983,8 @@ public final class ChatPanel extends JPanel {
         @Override
         public void failed(String message) {
             finishWebCard(false);
-            show(message);
+            // Schon geschriebener Text bleibt stehen, der Fehler darunter (bricht der Strom mitten ab).
+            show(text.isEmpty() ? message : text + "\n\n" + message);
             bubble.markFailed(Comic.RED);
             // Eine gescheiterte Antwort wird nicht gespeichert (wie im EAC); die Frage bleibt im Chat.
             boolean shown = !detached;
@@ -3499,12 +4007,18 @@ public final class ChatPanel extends JPanel {
 
         private void finishWebCard(boolean cancelled) {
             if (webCard != null) {
-                webCard.finish(null, cancelled);
+                WebSearchCard shown = webCard;
+                shown.finish(null, cancelled, () -> {
+                    if (shown.bubble() != null) {
+                        dropRow(shown.bubble().getParent());
+                    }
+                });
             }
             burst(cancelled);
         }
 
         private void finish(ChatRecord.Message answer, String note) {
+            pending.remove(this);
             // Nach dem letzten Layout-Durchgang den Mitroll-Hörer lösen, damit die Blase den Zug nicht festhält
             // (Codex-Befund zu #967).
             SwingUtilities.invokeLater(() -> bubble.removeComponentListener(follow));
@@ -3521,6 +4035,9 @@ public final class ChatPanel extends JPanel {
             }
             if (detached) {
                 return;
+            }
+            if (answer == null) {
+                unsavedAnswerActions(bubble);
             }
             chat = next;
             ChatPanel.this.turn = null;
@@ -3616,13 +4133,19 @@ public final class ChatPanel extends JPanel {
      * QR- und Kopierknopf.
      */
     private SpeechBubblePanel addBubble(BubbleSide side, Color background, Color foreground, String header,
-                                        String text, long at) {
+                                        ChatRecord.Message message) {
+        String text = message.text();
         SpeechBubblePanel bubble = new SpeechBubblePanel(side, background, foreground, header, text);
         bubble.setMaximumBubbleWidth(640);
         bubble.setHeaderAccessory(copyAction(foreground, () -> text,
                 com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.HEADER_HEIGHT));
-        bubble.setHeaderTrailingAccessory(userMessageActions(foreground, header, () -> text, at));
         BubbleMessageRow row = new BubbleMessageRow(bubble, side);
+        JComponent controls = userMessageActions(foreground, header, () -> text, message.at());
+        // Das „…“-Menü als letzter Knopf der Reihe, immer sichtbar wie die anderen (UX-Strang 01.12.2026).
+        controls.add(messageMenuButton(messageInk(foreground), row,
+                com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.HEADER_HEIGHT));
+        bubble.setHeaderTrailingAccessory(controls);
+        messageRows.put(row, message);
         row.setAlignmentX(LEFT_ALIGNMENT);
         emptyNote.setVisible(false);
         transcript.add(row);
@@ -3775,7 +4298,422 @@ public final class ChatPanel extends JPanel {
         buttons.setOpaque(false);
         addExportButton(buttons, Glyph.EXPORT, "Antwort exportieren", snapshot, answer,
                 com.aresstack.spaceharvester.app.chat.ChatExport.Scope.ANSWER);
+        buttons.add(messageMenuButton(MarkdownTheme.forSurface(transcriptScroll.getViewport().getBackground())
+                .getMutedForeground(), message, com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.SIZE));
         message.setActions(buttons);
+        messageRows.put(message, answer);
+    }
+
+    /**
+     * Eine gescheiterte oder leer abgebrochene Antwort wird nicht gespeichert; ihr „…“-Menü kann sie nur aus der Ansicht
+     * löschen (Angelo 01.12.2026: auch Fehlermeldungen).
+     */
+    private void unsavedAnswerActions(AssistantMarkdownMessage message) {
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 3, 0));
+        buttons.setOpaque(false);
+        buttons.add(messageMenuButton(MarkdownTheme.forSurface(transcriptScroll.getViewport().getBackground())
+                .getMutedForeground(), message, com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.SIZE));
+        message.setActions(buttons);
+        messageRows.put(message, null);
+    }
+
+    /**
+     * Die Zeilen der Nachrichten im Verlauf (Blasenzeile einer Frage, Antwort) mit ihrer gespeicherten Nachricht;
+     * {@code null} bei einer Antwort, die nicht gespeichert wurde (Fehler). Wer zwischen zwei solchen Zeilen steht
+     * (Bereichsmarke, Werkzeug- und Denkblasen), gehört zur Nachricht darunter und geht mit ihr.
+     */
+    private final java.util.Map<Component, ChatRecord.Message> messageRows = new java.util.IdentityHashMap<>();
+
+    /** Der flache „…“-Knopf einer Nachricht; das Menü wird beim Klick gebaut, damit es den Stand der Antwort kennt. */
+    private javax.swing.JButton messageMenuButton(Color ink, Component row, int height) {
+        // Ein schlichter Knopf im flachen Stil (wie der QR-Knopf), damit er in der Kopfzeile einer Frage nur so hoch
+        // wird wie ihre Beschriftung; FlatIconButton bestünde auf 20 Pixeln.
+        javax.swing.JButton more = new javax.swing.JButton(Glyph.MORE);
+        more.setToolTipText(MESSAGE_MORE);
+        more.getAccessibleContext().setAccessibleName(MESSAGE_MORE);
+        com.aresstack.spaceharvester.app.ui.controls.FlatIconButton.style(more, height);
+        more.setForeground(ink);
+        more.setName("transcript.messageMenu");
+        more.addActionListener(e -> {
+            JPopupMenu menu = PopupHover.clearOnClose(messageMenu(row), more);
+            // Bei der Frage (rechts) klappt das Menü nach links auf, damit es nicht über den Rand ragt.
+            int x = row instanceof AssistantMarkdownMessage ? 0 : more.getWidth() - menu.getPreferredSize().width;
+            menu.show(more, x, more.getHeight());
+        });
+        return more;
+    }
+
+    /**
+     * Das „…“-Menü einer Nachricht: bei der Antwort „Erneut versuchen“, bei der eigenen Frage „Bearbeiten“ (Angelo
+     * 02.12.2026, wie in ChatGPT), dann „Ab hier in neuem Chat fortsetzen“ (nur gespeicherte Nachrichten) und „Nachricht
+     * löschen…“. Alles ist aus, solange die Frage noch beantwortet wird; Erneut versuchen und Bearbeiten auch, solange
+     * irgendeine Antwort dieses Chats läuft, denn sie schicken neu ab.
+     */
+    JPopupMenu messageMenu(Component row) {
+        ChatRecord.Message message = messageRows.get(row);
+        boolean busy = message != null && beingAnswered(message);
+        boolean question = message != null && message.user();
+        boolean resendable = !answerRunning() && (question || questionRowOf(row) != null);
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem again = new JMenuItem(question ? EDIT_MESSAGE : RETRY);
+        again.setEnabled(resendable);
+        again.addActionListener(e -> {
+            if (question) {
+                editMessage(row);
+            } else {
+                retry(row);
+            }
+        });
+        JMenuItem continueHere = new JMenuItem(CONTINUE_HERE);
+        continueHere.setEnabled(message != null && !busy);
+        continueHere.addActionListener(e -> continueFrom(row));
+        JMenuItem delete = new JMenuItem(DELETE_MESSAGE);
+        delete.setEnabled(!busy);
+        delete.addActionListener(e -> deleteMessage(row));
+        if (busy) {
+            continueHere.setToolTipText(WAIT_FOR_ANSWER);
+            delete.setToolTipText(WAIT_FOR_ANSWER);
+        }
+        if (!resendable && answerRunning()) {
+            again.setToolTipText(WAIT_FOR_ANSWER);
+        }
+        menu.add(again);
+        menu.add(continueHere);
+        menu.addSeparator();
+        menu.add(delete);
+        return menu;
+    }
+
+    /** Eine Frage, die neu hinausgeht (Erneut versuchen, Bearbeiten), mit der Zeile ihrer Blase im Verlauf. */
+    private record Resend(ChatRecord.Message question, Component row) {
+    }
+
+    /** Für den nächsten {@link #submit}: Er verwirft diese Frage samt allem danach und schickt von dort neu ab. */
+    private Resend resending;
+
+    /** Ob im offenen Chat gerade eine Antwort läuft (auch eine von der Ansicht gelöste). */
+    private boolean answerRunning() {
+        if (turn != null) {
+            return true;
+        }
+        for (TurnListener running : pending) {
+            if (!running.discarded && !running.started.isEmpty() && running.started.id().equals(chat.id())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Die Zeile der Frage zu einer Antwort (auch einer nicht gespeicherten Fehlermeldung): die nächste Frage darüber. */
+    private Component questionRowOf(Component row) {
+        int index = transcriptIndex(row);
+        for (int i = index - 1; i >= 0; i--) {
+            Component before = transcript.getComponent(i);
+            ChatRecord.Message message = messageRows.get(before);
+            if (message != null && message.user()) {
+                return before;
+            }
+            if (messageRows.containsKey(before)) {
+                return null; // eine andere Antwort davor: Die Frage dieser Antwort gibt es nicht mehr.
+            }
+        }
+        return null;
+    }
+
+    private int transcriptIndex(Component row) {
+        for (int i = 0; i < transcript.getComponentCount(); i++) {
+            if (transcript.getComponent(i) == row) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * „Erneut versuchen“ an einer Antwort (Angelo 02.12.2026, wie in ChatGPT), auch an einer Fehlermeldung wie „KI-Dienst
+     * nicht erreichbar“: Dieselbe Frage geht noch einmal hinaus; Frage, Antwort und alles danach weichen der neuen Antwort
+     * an derselben Stelle.
+     */
+    void retry(Component row) {
+        Component questionRow = questionRowOf(row);
+        if (questionRow == null || answerRunning()) {
+            status.setText(questionRow == null ? NO_QUESTION : WAIT_FOR_ANSWER);
+            return;
+        }
+        ChatRecord.Message question = messageRows.get(questionRow);
+        resend(question, questionRow, unmarked(question.text()));
+    }
+
+    /** Schickt {@code text} anstelle von {@code question} ab, mit dem Bereich, wie er jetzt am Chat steht. */
+    private void resend(ChatRecord.Message question, Component row, String text) {
+        resending = new Resend(question, row);
+        try {
+            sendAsked(text);
+        } finally {
+            resending = null;
+        }
+    }
+
+    /**
+     * „Bearbeiten“ an einer eigenen Frage (Angelo 02.12.2026, wie in ChatGPT, bei jeder Frage, nicht nur der letzten):
+     * An ihrer Stelle steht ein Eingabefeld mit ihrem Text; „Senden“ (Enter) schickt den geänderten Text ab und verwirft
+     * dabei die Frage samt allem danach, „Abbrechen“ (Escape) lässt alles, wie es war.
+     */
+    void editMessage(Component row) {
+        ChatRecord.Message question = messageRows.get(row);
+        int index = transcriptIndex(row);
+        if (question == null || !question.user() || index < 0 || answerRunning()) {
+            return;
+        }
+        javax.swing.JTextArea field = new javax.swing.JTextArea(unmarked(question.text()));
+        field.setLineWrap(true);
+        field.setWrapStyleWord(true);
+        field.setFont(editor.getFont());
+        field.setRows(Math.min(10, Math.max(2, field.getLineCount())));
+        field.setName("transcript.editMessage");
+        JScrollPane scroll = Comic.scroll(field);
+        javax.swing.JButton cancel = new javax.swing.JButton(EDIT_CANCEL);
+        javax.swing.JButton sendEdit = new javax.swing.JButton(EDIT_SEND);
+        sendEdit.setName("transcript.editSend");
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 4, 0));
+        buttons.setOpaque(false);
+        buttons.add(cancel);
+        buttons.add(sendEdit);
+        JPanel box = new JPanel(new BorderLayout(0, 4));
+        box.setOpaque(false);
+        box.add(scroll, BorderLayout.CENTER);
+        box.add(buttons, BorderLayout.SOUTH);
+        box.setPreferredSize(new Dimension(EDIT_WIDTH, box.getPreferredSize().height));
+        JPanel editing = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 4));
+        editing.setOpaque(false);
+        editing.add(box);
+        editing.setAlignmentX(LEFT_ALIGNMENT);
+        editing.setMaximumSize(new Dimension(Integer.MAX_VALUE, editing.getPreferredSize().height));
+        Runnable close = () -> {
+            transcript.remove(editing);
+            row.setVisible(true);
+            transcript.revalidate();
+            transcript.repaint();
+        };
+        Runnable submitEdit = () -> {
+            String text = field.getText().strip();
+            if (text.isEmpty()) {
+                return;
+            }
+            close.run();
+            resend(question, row, text);
+        };
+        cancel.addActionListener(e -> close.run());
+        sendEdit.addActionListener(e -> submitEdit.run());
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "editSend");
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.SHIFT_DOWN_MASK), "insert-break");
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "editCancel");
+        field.getActionMap().put("editSend", action(submitEdit));
+        field.getActionMap().put("editCancel", action(close));
+        row.setVisible(false);
+        transcript.add(editing, index);
+        transcript.revalidate();
+        transcript.repaint();
+        SwingUtilities.invokeLater(() -> {
+            field.requestFocusInWindow();
+            field.setCaretPosition(field.getDocument().getLength());
+        });
+    }
+
+    /** Breite des Eingabefelds beim Bearbeiten einer Frage, wie die Sprechblase. */
+    private static final int EDIT_WIDTH = 560;
+
+    private static javax.swing.Action action(Runnable run) {
+        return new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                run.run();
+            }
+        };
+    }
+
+    /** Der Fragetext ohne die angehängten Zeilen „(Anhang: …)“ und „(Verweis: …)“; die setzt das Senden neu. */
+    static String unmarked(String text) {
+        List<String> lines = new ArrayList<>(List.of(text.split("\n", -1)));
+        while (!lines.isEmpty()) {
+            String last = lines.get(lines.size() - 1);
+            if (last.isBlank()
+                    || last.startsWith(com.aresstack.spaceharvester.app.chat.AttachmentChatTools.MARK)
+                    || last.startsWith(com.aresstack.spaceharvester.app.chat.ChatTurn.REFERENCE_MARK)) {
+                lines.remove(lines.size() - 1);
+            } else {
+                break;
+            }
+        }
+        return String.join("\n", lines).strip();
+    }
+
+    /** Die gespeicherten Anhangpfade einer Frage, die es noch gibt. */
+    private static List<Path> existingFiles(List<String> files) {
+        List<Path> existing = new ArrayList<>();
+        for (String file : files) {
+            try {
+                Path path = Path.of(file);
+                if (Files.isRegularFile(path)) {
+                    existing.add(path);
+                }
+            } catch (java.nio.file.InvalidPathException gone) {
+                // Ein Pfad von einem anderen Rechner: nicht lesbar, also kein Anhang mehr.
+            }
+        }
+        return existing;
+    }
+
+    /** Nimmt die Zeile einer Frage samt den Zeilen davor, die zu ihr gehören, und alles danach aus dem Verlauf. */
+    private void dropRowsFrom(Component row) {
+        int index = transcriptIndex(row);
+        if (index < 0) {
+            return;
+        }
+        int from = index;
+        while (from > 0) {
+            Component before = transcript.getComponent(from - 1);
+            if (before == emptyNote || messageRows.containsKey(before) || before == answeringRow) {
+                break;
+            }
+            from--;
+        }
+        for (int i = transcript.getComponentCount() - 1; i >= from; i--) {
+            Component gone = transcript.getComponent(i);
+            if (gone == emptyNote) {
+                continue;
+            }
+            messageRows.remove(gone);
+            if (gone instanceof AssistantMarkdownMessage answer) {
+                readAloud.forget(answer);
+            }
+            if (gone == answeringRow) {
+                answeringRow = null;
+            }
+            transcript.remove(i);
+        }
+        transcript.revalidate();
+        transcript.repaint();
+    }
+
+    /**
+     * Die Turns, deren Antwort noch aussteht, auch die von der Ansicht gelösten (anderer Chat geöffnet und wieder
+     * zurück): Ihre Frage darf nicht gelöscht werden, sonst schriebe die fertige Antwort sie wieder in die Datei.
+     */
+    private final java.util.Set<TurnListener> pending = new java.util.HashSet<>();
+
+    /** Ob {@code message} im offenen Chat eine Frage ist, die gerade beantwortet wird. */
+    private boolean beingAnswered(ChatRecord.Message message) {
+        for (TurnListener running : pending) {
+            if (running.discarded || running.started.isEmpty() || !running.started.id().equals(chat.id())) {
+                continue;
+            }
+            List<ChatRecord.Message> asked = running.started.messages();
+            ChatRecord.Message question = asked.get(asked.size() - 1);
+            if (question.role().equals(message.role()) && question.at() == message.at()
+                    && question.text().equals(message.text())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Löscht eine Nachricht nach Rückfrage aus dem Verlauf (Angelo 01.12.2026): nur diese eine, nicht die Antwort
+     * darunter. Gespeichert fällt sie aus der Chat-Datei und geht damit nicht mehr an die KI; in der Ansicht gehen
+     * mit ihr die Zeilen davor, die zu ihr gehören (Bereichsmarke einer Frage, Werkzeug- und Denkblasen einer Antwort).
+     */
+    void deleteMessage(Component row) {
+        if (!messageRows.containsKey(row)) {
+            return;
+        }
+        ChatRecord.Message message = messageRows.get(row);
+        if (message != null && beingAnswered(message)) {
+            status.setText(WAIT_FOR_ANSWER);
+            return;
+        }
+        if (!confirm.test(DELETE_MESSAGE_TITLE, DELETE_MESSAGE_QUESTION)) {
+            return;
+        }
+        if (message != null) {
+            ChatRecord current = latestChat();
+            int index = current.indexOf(message);
+            if (index >= 0) {
+                chat = current.without(index);
+                if (home != null) {
+                    store.save(home, chat);
+                }
+            }
+        }
+        dropMessageRows(row);
+        showChatName();
+        status.setText(MESSAGE_DELETED);
+    }
+
+    /** Der offene Chat, wie er gespeichert ist (eine fertig gewordene Antwort steht schon darin). */
+    private ChatRecord latestChat() {
+        ChatRecord latest = home == null ? null : store.load(home, chat.id());
+        return latest == null ? chat : latest;
+    }
+
+    /** Nimmt die Zeile einer Nachricht samt den Zeilen davor, die zu ihr gehören, aus dem Verlauf. */
+    private void dropMessageRows(Component row) {
+        int index = -1;
+        for (int i = 0; i < transcript.getComponentCount(); i++) {
+            if (transcript.getComponent(i) == row) {
+                index = i;
+                break;
+            }
+        }
+        messageRows.remove(row);
+        if (row instanceof AssistantMarkdownMessage answer) {
+            readAloud.forget(answer);
+        }
+        if (index < 0) {
+            return;
+        }
+        int from = index;
+        while (from > 0) {
+            Component before = transcript.getComponent(from - 1);
+            if (before == emptyNote || messageRows.containsKey(before) || before == answeringRow) {
+                break;
+            }
+            from--;
+        }
+        for (int i = index; i >= from; i--) {
+            transcript.remove(i);
+        }
+        boolean anyMessage = false;
+        for (Component left : transcript.getComponents()) {
+            anyMessage |= messageRows.containsKey(left) || left == answeringRow && answering != null;
+        }
+        emptyNote.setVisible(!anyMessage && chat.isEmpty());
+        transcript.revalidate();
+        transcript.repaint();
+    }
+
+    /**
+     * „Ab hier in neuem Chat fortsetzen“ (Angelo 01.12.2026, wie in ChatGPT): ein neuer Chat im selben Bereich, Projekt
+     * und in derselben Gruppe mit dem Verlauf bis einschließlich dieser Nachricht; er öffnet sich mit der Schreibmarke
+     * im Eingabefeld (UX-Strang). Der alte Chat bleibt unverändert.
+     */
+    void continueFrom(Component row) {
+        ChatRecord.Message message = messageRows.get(row);
+        if (message == null || beingAnswered(message)) {
+            return;
+        }
+        ChatRecord current = latestChat();
+        int index = current.indexOf(message);
+        if (index < 0) {
+            return;
+        }
+        Path folder = home == null ? store.folder(stored()) : home;
+        ChatRecord next = current.continueFrom(index,
+                com.aresstack.spaceharvester.app.chat.ChatExport.displayTitle(current), System.currentTimeMillis());
+        store.save(folder, next);
+        open(next, folder);
+        status.setText(CONTINUED);
+        editor.requestFocusInWindow();
     }
 
     private void addExportButton(JPanel buttons, javax.swing.Icon icon, String label, ChatRecord snapshot,
@@ -3915,7 +4853,7 @@ public final class ChatPanel extends JPanel {
     }
 
     /** Zeigt einen Chat aus seinem Ordner: Verlauf als Blasen samt Marken beim Bereichswechsel, Name in der Kopfzeile. */
-    private void open(ChatRecord record, Path folder) {
+    void open(ChatRecord record, Path folder) {
         if (turn != null) {
             // Die Antwort läuft weiter und wird gespeichert, sobald sie fertig ist; die Ansicht lässt sie los.
             detachTurn();
@@ -3924,6 +4862,7 @@ public final class ChatPanel extends JPanel {
         home = folder;
         ChatRecord.Message asked = null;
         readAloud.clear();
+        messageRows.clear();
         transcript.removeAll();
         transcript.add(emptyNote);
         emptyNote.setVisible(true);
@@ -3932,7 +4871,7 @@ public final class ChatPanel extends JPanel {
                 addAreaMark(asked, message.area(), message.scope());
                 asked = message.area() == null ? asked : message;
                 addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du",
-                        message.text(), message.at());
+                        message);
             } else {
                 AssistantMarkdownMessage answer = addAnswer(message.cancelled()
                         ? message.text() + "\n\n" + CANCELLED : message.text(), message.at());
@@ -3971,7 +4910,7 @@ public final class ChatPanel extends JPanel {
         updateQuickActions();
     }
 
-    /** „Chat: ‹Name› ▾“ für die Kopfzeile der Seitenleiste ({@link ChatSidebar}). */
+    /** „Chat: ‹Name› ▼“ für die Kopfzeile der Seitenleiste ({@link ChatSidebar}). */
     public JComponent header() {
         return header;
     }
@@ -4146,7 +5085,7 @@ public final class ChatPanel extends JPanel {
         menu.repaint();
     }
 
-    /** Die Einträge des Menüs unter ▾; für Tests ohne geöffnetes Popup. */
+    /** Die Einträge des Menüs unter ▼; für Tests ohne geöffnetes Popup. */
     List<Component> chatMenuItems() {
         List<Component> items = new ArrayList<>();
         Path here = store.folder(stored());
@@ -4379,7 +5318,7 @@ public final class ChatPanel extends JPanel {
         menu.add(rename);
         JMenu colors = new JMenu(GROUP_COLOR);
         for (GroupColor color : GroupColor.values()) {
-            JMenuItem item = new JMenuItem((color == group.color() ? "✓ " : "") + color.label(),
+            JMenuItem item = new JMenuItem((color == group.color() ? "• " : "") + color.label(),
                     new ColorDot(GroupColors.of(color)));
             item.addActionListener(e -> projects.updateGroup(project, group.withColor(color)));
             colors.add(item);
@@ -4565,8 +5504,46 @@ public final class ChatPanel extends JPanel {
 
     /** Ein Klick auf eine Quelle öffnet ihre Seite links in der Leseansicht und zeigt sie im Baum. */
     private void openSource(ChatRecord.Source source) {
-        context.navigator().openPage(source.sourceId(), source.pageId());
+        openPage(source.sourceId(), source.pageId());
+    }
+
+    private void openPage(String sourceId, String pageId) {
+        context.navigator().openPage(sourceId, pageId);
         sourceObserver.run();
+    }
+
+    /**
+     * Was die Werkzeuge Leseansicht und Favoriten brauchen: Öffnen wie ein Klick auf eine Quelle, Favoriten wie der
+     * Stern ({@code Favorite.page} mit der Position der Seite).
+     */
+    private com.aresstack.spaceharvester.app.chat.ReaderFavoriteChatTools.Host readerHost(AppRuntime runtime) {
+        return new com.aresstack.spaceharvester.app.chat.ReaderFavoriteChatTools.Host() {
+            @Override
+            public com.aresstack.spaceharvester.application.navigation.PageNavigation.Position position(
+                    String sourceId, String pageId) {
+                return runtime.workspace().position(sourceId, pageId);
+            }
+
+            @Override
+            public void open(String sourceId, String pageId) {
+                // Jedes Ticket in seinem eigenen Reiter der Leseansicht, schon offene kommen nach vorn (Angelo
+                // 30.11.2026): Der Benutzer schaltet zwischen ihnen um, ohne dass etwas neu lädt.
+                SwingUtilities.invokeLater(() -> {
+                    context.navigator().openPageInNewTab(sourceId, pageId);
+                    sourceObserver.run();
+                });
+            }
+
+            @Override
+            public com.aresstack.spaceharvester.app.ui.Favorites favorites() {
+                return context.favorites();
+            }
+
+            @Override
+            public String sourceTitle(String sourceId) {
+                return context.sourceTitle(sourceId);
+            }
+        };
     }
 
     /**
@@ -4852,7 +5829,7 @@ public final class ChatPanel extends JPanel {
 
     /**
      * Löscht den offenen Chat ohne Rückfrage (Angelo 24.11.2026): Er bleibt bis zum nächsten Start durchgestrichen im
-     * Menü unter ▾ stehen, ein Klick dort holt ihn zurück; endgültig weg ist er erst nach dem Neustart. Danach steht der
+     * Menü unter ▼ stehen, ein Klick dort holt ihn zurück; endgültig weg ist er erst nach dem Neustart. Danach steht der
      * nächste Chat des Bereichs da.
      */
     private void deleteChat() {
@@ -5086,6 +6063,17 @@ public final class ChatPanel extends JPanel {
     /** Reserve space inside the scrollable surface without moving the scrollbar. */
     static int transcriptInset(int width, int orbX, int scrollbarWidth, boolean orbVisible) {
         return orbVisible ? Math.max(0, width - scrollbarWidth - orbX + 6) : 0;
+    }
+
+    /** Die Zeilen der Nachrichten im Verlauf, von oben nach unten (für Tests). */
+    List<Component> messageRows() {
+        List<Component> rows = new ArrayList<>();
+        for (Component row : transcript.getComponents()) {
+            if (messageRows.containsKey(row)) {
+                rows.add(row);
+            }
+        }
+        return rows;
     }
 
     int bubbles() {

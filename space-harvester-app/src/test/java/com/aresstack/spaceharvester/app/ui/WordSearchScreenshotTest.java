@@ -33,7 +33,7 @@ class WordSearchScreenshotTest {
                 JTextField field = Comic.field(30);
                 field.setText("DS Einzelbuchungen");
                 InputFrame bar = InputFrame.search(field, icon);
-                bar.addButton(InputFrame.flatButton("▾", "Suchoptionen"));
+                bar.addButton(InputFrame.flatButton("▼", "Suchoptionen"));
                 JPanel surface = new JPanel(new BorderLayout());
                 surface.setBackground(Comic.SURFACE);
                 surface.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 14, 12, 14));

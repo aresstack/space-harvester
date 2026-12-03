@@ -14,8 +14,18 @@ import java.util.function.Consumer;
  */
 public final class Background {
 
+    private static final System.Logger LOG = System.getLogger(Background.class.getName());
     private static final BackgroundActivity ACTIVITY = new BackgroundActivity();
-    private static final java.util.concurrent.ThreadFactory THREADS = Thread.ofVirtual().name("ui-task-", 0).factory();
+    /**
+     * Je Aktion ein eigener Plattform-Thread statt eines virtuellen (Angelo 30.11.2026: ein neues Jira-Ticket öffnete
+     * erst, als die Chat-Suche fertig war). Virtuelle Threads teilen sich wenige Träger-Threads, einen je Prozessorkern,
+     * mit aller Hintergrundarbeit des Core (Aufträge, Suche, Vorladen). Unter Java 21 behält ein virtueller Thread
+     * seinen Träger, solange er an einem {@code synchronized} wartet oder darin blockiert; sind alle Träger so belegt,
+     * startet keine Aktion der Oberfläche mehr. Was der Benutzer anstößt, wartet so nie auf einen freien Träger. Wie
+     * vorher erbt der Thread den Kontext dessen, der die Arbeit übergibt (etwa die offene Ansicht).
+     */
+    private static final java.util.concurrent.ThreadFactory THREADS = Thread.ofPlatform().daemon()
+            .name("ui-task-", 0).factory();
     private static final ExecutorService EXECUTOR = Executors.newThreadPerTaskExecutor(
             work -> THREADS.newThread(ACTIVITY.track(work)));
 
@@ -36,6 +46,11 @@ public final class Background {
                 T result = work.call();
                 SwingUtilities.invokeLater(ACTIVITY.track(() -> onSuccess.accept(result)));
             } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    // Ein OutOfMemoryError stand bis 30.11.2026 nur als Klassenname in einer INFO-Zeile des Aufrufers
+                    // („Bestand des Suchbereichs nicht gezählt“); er gehört mit Stapel als Fehler ins App-Log.
+                    LOG.log(System.Logger.Level.ERROR, "Fehler der JVM in einer Hintergrundaktion der Oberfläche", e);
+                }
                 SwingUtilities.invokeLater(ACTIVITY.track(() -> onFailure.accept(e)));
             }
         });

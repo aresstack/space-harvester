@@ -86,6 +86,63 @@ public interface TermIndex {
     }
 
     /**
+     * Alle Schlüssel der Auswahl in {@link #sortKey}-Reihenfolge, wie {@link #keys} Stapel für Stapel, aber ohne
+     * Weiterlesen ab einem Schlüssel: Eine Ablage mit eigenem Index liest dafür einen Stand von Anfang bis Ende, statt
+     * je Stapel eine Bereichsabfrage zu stellen. Der Empfänger läuft im aufrufenden Thread und schreibt nicht in die
+     * Ablage.
+     */
+    default void eachKey(Filter filter, java.util.function.Consumer<TermKey> consumer) {
+        Objects.requireNonNull(consumer, "consumer");
+        String after = null;
+        while (true) {
+            List<TermKey> batch = keys(filter, after, MAX_KEY_BATCH);
+            batch.forEach(consumer);
+            if (batch.size() < MAX_KEY_BATCH) {
+                return;
+            }
+            after = batch.get(batch.size() - 1).sortKey();
+        }
+    }
+
+    /**
+     * Alle Einträge der Auswahl, die {@code wanted} nach ihrem Schlüssel haben will, in einem Durchgang und in
+     * beliebiger Reihenfolge: Wer die Reihenfolge braucht, ordnet selbst nach {@link TermPosting#sortKey()}. Eine
+     * Ablage mit eigenem Index liest dafür einen Stand in ihrer Ablagereihenfolge, prüft den Schlüssel ohne den Eintrag
+     * zu lesen und liest nur gewollte Einträge, statt je Stapel eine sortierte Bereichsabfrage zu stellen. Beide
+     * Empfänger laufen im aufrufenden Thread und schreiben nicht in die Ablage.
+     */
+    default void eachPosting(Filter filter, java.util.function.Predicate<TermKey> wanted,
+                             java.util.function.Consumer<TermPosting> consumer) {
+        Objects.requireNonNull(wanted, "wanted");
+        Objects.requireNonNull(consumer, "consumer");
+        String after = null;
+        while (true) {
+            List<TermPosting> batch = postings(filter, after, false, MAX_BATCH);
+            for (TermPosting posting : batch) {
+                if (wanted.test(TermKey.of(posting))) {
+                    consumer.accept(posting);
+                }
+            }
+            if (batch.size() < MAX_BATCH) {
+                return;
+            }
+            after = batch.get(batch.size() - 1).sortKey();
+        }
+    }
+
+    /**
+     * Die Einträge der Auswahl mit genau diesen Schlüsseln ({@link #sortKey}), in beliebiger Reihenfolge; einen
+     * Eintrag, den es nicht mehr gibt, gibt es nicht. Eine Ablage mit eigenem Index sucht dafür die Schlüssel selbst, statt alle
+     * Einträge der Auswahl durchzugehen.
+     */
+    default void eachPosting(Filter filter, Set<String> sortKeys, java.util.function.Consumer<TermPosting> consumer) {
+        Objects.requireNonNull(sortKeys, "sortKeys");
+        if (!sortKeys.isEmpty()) {
+            eachPosting(filter, key -> sortKeys.contains(key.sortKey()), consumer);
+        }
+    }
+
+    /**
      * Ein Eintrag ohne Inhalt: wozu er gehört und auf welchem Stand er ist.
      *
      * @param revision    wie {@link TermPosting#revision()}

@@ -830,6 +830,39 @@ class WorkspaceTest {
     }
 
     @Test
+    void reloadingThePageDiscardsTheStoredReadingViewAndFetchesItAgain() throws Exception {
+        // Angelo 02.12.2026: Eine abgelegte Leseansicht mit falschem Inhalt blieb auch nach „Seite neu laden“ stehen,
+        // weil die Ansicht ohne neue Version immer aus der Ablage kam.
+        FakeConfluence pages = new FakeConfluence();
+        pages.space("DEV", "Entwicklung");
+        FakeConfluence.FakePage pilot = pages.page("400", "Pilotbetrieb", "DEV", "<p>Pilotbetrieb</p>")
+                .exportView("<p>Falscher Inhalt</p>");
+        pages.homepage("DEV", "400");
+        HttpsFakeConfluenceServer shared = server;
+        try (HttpsFakeConfluenceServer own = new HttpsFakeConfluenceServer(pages, certificates.serverContext(),
+                true)) {
+            server = own;
+            Workspace workspace = start().workspace();
+            assertThat(workspace.readingView("wiki", "400", false).html()).contains("Falscher Inhalt");
+
+            // Dieselbe Version, anderer Inhalt bei der Quelle: ohne Neuladen bleibt der abgelegte Stand.
+            pilot.exportView("<p>Pilotbetrieb im Betrieb</p>");
+            assertThat(workspace.readingView("wiki", "400", false).html()).contains("Falscher Inhalt");
+            assertThat(workspace.cachedReadingView("wiki", "400").orElseThrow().html()).contains("Falscher Inhalt");
+
+            // „Seite neu laden“ verwirft ihn und holt neu; danach gilt der neue Stand auch aus dem Cache.
+            var reloaded = workspace.readingView("wiki", "400", true);
+            assertThat(reloaded.stored()).isFalse();
+            assertThat(reloaded.html()).contains("Pilotbetrieb im Betrieb").doesNotContain("Falscher Inhalt");
+            assertThat(workspace.readingView("wiki", "400", false).html()).contains("Pilotbetrieb im Betrieb");
+            assertThat(workspace.cachedReadingView("wiki", "400").orElseThrow().html())
+                    .contains("Pilotbetrieb im Betrieb");
+        } finally {
+            server = shared;
+        }
+    }
+
+    @Test
     void theDrawioPreviewOfTheReadingViewIsShownAsTheGraphicOfTheCore() throws Exception {
         // Eigenes Confluence, damit die übrigen Tests ihren Space unverändert sehen: eine Seite mit draw.io-Diagramm
         // und der Vorschau, die das Plugin daneben ablegt.
@@ -1206,7 +1239,7 @@ class WorkspaceTest {
 
     /**
      * W5 (Auflage 7): Der Kreispfeil hinter einer gescheiterten Stufe setzt nur deren gescheiterte Teile fort, über
-     * denselben Weg wie ▶; vom Benutzer abgebrochene Teile, Teile anderer Stufen, fremde Kennungen und fertige Teile
+     * denselben Weg wie ►; vom Benutzer abgebrochene Teile, Teile anderer Stufen, fremde Kennungen und fertige Teile
      * bleiben, wie sie sind.
      */
     @Test

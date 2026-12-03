@@ -1,4 +1,4 @@
-package com.aresstack.spaceharvester.app.ui.content;
+package com.aresstack.spaceharvester.app.podcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -91,5 +91,20 @@ class PodcastSubtitlesTest {
         assertThat(line.getPreferredSize().height).isEqualTo(height);
         line.show("", 0);
         assertThat(line.shownLines()).isEmpty();
+    }
+
+    @Test
+    void findsTheRunningTurnAndWhereATurnStarts() {
+        List<Podcast.Line> measured = List.of(new Podcast.Line(true, "Erst.", 0, "4-6"),
+                new Podcast.Line(false, "Dann.", 1000, "7-10"));
+
+        assertThat(PodcastSubtitles.lineAt(measured, 500, 2000).code()).isEqualTo("4-6");
+        assertThat(PodcastSubtitles.lineAt(measured, 1500, 2000).code()).isEqualTo("7-10");
+        assertThat(PodcastSubtitles.startOf(measured, measured.get(1), 2000)).isEqualTo(1000);
+        assertThat(PodcastSubtitles.lineAt(List.of(), 0, 0)).isNull();
+
+        List<Podcast.Line> estimated = List.of(new Podcast.Line(true, "Eins."), new Podcast.Line(false, "Zwei."));
+        assertThat(PodcastSubtitles.lineAt(estimated, 1900, 2000)).isEqualTo(estimated.get(1));
+        assertThat(PodcastSubtitles.startOf(estimated, estimated.get(1), 2000)).isEqualTo(1000);
     }
 }

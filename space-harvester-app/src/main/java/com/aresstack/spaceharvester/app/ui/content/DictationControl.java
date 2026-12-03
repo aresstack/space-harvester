@@ -2,7 +2,7 @@ package com.aresstack.spaceharvester.app.ui.content;
 
 /**
  * Bedienabsicht „Diktieren“ für den Composer (wie {@link ReadAloudControl} nur Absichten, keine Ports): Mikrofon an,
- * Mikrofon aus und erkennen, verwerfen, nach einem Fehler erneut erkennen; dazu der Live-Pegel für Pegelbalken und
+ * Mikrofon aus und erkennen, verwerfen, nach einem Fehler erneut erkennen; dazu der Live-Pegel für die
  * Wellenform. Der erkannte Text landet am Cursor im Eingabefeld. Ist keine Spracheingabe verfügbar
  * (kein STT-Modell gewählt oder nicht installiert), bleibt der Mikrofon-Knopf deaktiviert und sein Tooltip nennt den
  * Grund. Alle Methoden laufen auf dem EDT, die Rückrufe ebenso.
@@ -34,6 +34,13 @@ public interface DictationControl {
         default void liveDone(String text) {
         }
 
+        /**
+         * Ein fertig erkannter Abschnitt mit Anfang und Ende in Millisekunden ab dem Beginn der Aufnahme; nur nach
+         * {@link #startSegments}, sobald er feststeht. {@link #recognized} bringt danach trotzdem den ganzen Text.
+         */
+        default void segment(long startMillis, long endMillis, String text) {
+        }
+
         void recognized(String text);
 
         void failed(String message);
@@ -45,12 +52,29 @@ public interface DictationControl {
     /** Tooltip-Zusatz des Knopfs: das Modell oder, wenn nicht verfügbar, der Grund. */
     String description();
 
+    /**
+     * Der Grund, warum die Spracheingabe nicht verfügbar ist, als verständlicher Satz für Menschen (UX-Manager
+     * 29.11.2026), nie eine Fehlermeldung im Rohtext.
+     */
+    default String unavailableReason() {
+        return "Die Spracheingabe ist nicht eingerichtet.";
+    }
+
     /** Schaltet zwischen „erst komplett“ und „live mitschreiben“ um, auch während der Aufnahme. */
     default void setLive(boolean live) {
     }
 
     /** Öffnet das Mikrofon und nimmt auf; Fehler (kein Mikrofon) kommen über {@link Result#failed}. */
     void start(Result result);
+
+    /**
+     * Wie {@link #start}, aber jeder fertig erkannte Abschnitt kommt einzeln mit seinen Zeiten über
+     * {@link Result#segment} (Testsitzung, Auftrag 3). Ohne Segmente (Vorgabe) bringt nur {@link Result#recognized}
+     * den Text.
+     */
+    default void startSegments(Result result) {
+        start(result);
+    }
 
     /** Beendet die Aufnahme und erkennt sie im Hintergrund; das Ergebnis kommt über {@link Result}. */
     void finish();
@@ -60,7 +84,7 @@ public interface DictationControl {
 
     /**
      * Der Mikrofonpegel seit dem letzten Aufruf in Prozent auf der dB-Skala (0 = -60 dB, 100 = Vollausschlag), 0
-     * ohne laufende Aufnahme. Der Composer fragt ihn während der Aufnahme alle 100 ms ab (Pegelbalken, Wellenform).
+     * ohne laufende Aufnahme. Der Composer fragt ihn während der Aufnahme alle 100 ms ab (Wellenform).
      */
     int level();
 

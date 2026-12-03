@@ -55,6 +55,17 @@ public final class BrowserSettingsPanel {
             + "Zertifikaten des Hauses. Camoufox muss installiert sein; der Start lädt nichts herunter. Gilt ab dem "
             + "nächsten Browser-Start.";
 
+    static final String REUSE_LABEL = "Browserfenster wiederverwenden";
+    static final String REUSE_HINT = "Der Browser bleibt nach einer Antwort offen, die nächste Frage muss nicht auf "
+            + "seinen Start warten. Ist er beendet oder abgestürzt, startet er beim nächsten Mal neu. Aus: er schließt "
+            + "nach jeder Antwort.";
+    static final String HEADLESS_LABEL = "Headless starten";
+    static final String HEADLESS_HINT = "Der Browser des Chats startet ohne Fenster. Gilt ab seinem nächsten Start.";
+    /** Ob der Browser des Chats zwischen den Antworten offen bleibt. */
+    final javax.swing.JCheckBox reuse = Comic.checkBox(REUSE_LABEL);
+    /** Ob der Browser des Chats ohne Fenster startet. */
+    final javax.swing.JCheckBox headless = Comic.checkBox(HEADLESS_LABEL);
+
     /** Der Browser des Chats (ADR 0046). */
     final JComboBox<String> channel = Comic.combo(value -> BrowserSettings.CHANNELS.getOrDefault(
             String.valueOf(value), String.valueOf(value)));
@@ -189,6 +200,20 @@ public final class BrowserSettingsPanel {
         channel.getAccessibleContext().setAccessibleName(ENGINE_HEADING);
         SettingDialogs.Rows engineRows = new SettingDialogs.Rows();
         engineRows.add("Browser", channel, CHANNEL_HINT);
+        reuse.getAccessibleContext().setAccessibleName(REUSE_LABEL);
+        engineRows.add("Wiederverwenden", reuse, REUSE_HINT);
+        reuse.addActionListener(e -> {
+            if (!loading) {
+                settings.saveReuseBrowser(reuse.isSelected());
+            }
+        });
+        headless.getAccessibleContext().setAccessibleName(HEADLESS_LABEL);
+        engineRows.add("Ohne Fenster", headless, HEADLESS_HINT);
+        headless.addActionListener(e -> {
+            if (!loading) {
+                settings.saveHeadless(headless.isSelected());
+            }
+        });
         searchWindow.getAccessibleContext().setAccessibleName(SEARCH_WINDOW_LABEL);
         engineRows.add("Suche", searchWindow, SEARCH_WINDOW_HINT);
         searchWindow.addActionListener(e -> {
@@ -227,6 +252,8 @@ public final class BrowserSettingsPanel {
         try {
             channel.setSelectedItem(settings.channel());
             searchWindow.setSelected(settings.searchWindowShown());
+            reuse.setSelected(settings.reuseBrowser());
+            headless.setSelected(settings.headless());
             changesAllowed.setText(lines(remembered.allow()));
             changesBlocked.setText(lines(remembered.block()));
         } finally {

@@ -14,6 +14,9 @@ public final class ModelRetry {
 
     private static final System.Logger LOG = System.getLogger(ModelRetry.class.getName());
 
+    /** Längste Wartezeit zwischen zwei Versuchen. */
+    public static final long MAX_BACKOFF_MILLIS = 30_000;
+
     /** Wartezeit vor der ersten Wiederholung für {@code StepModel}; in Tests kürzer. */
     public static volatile long defaultBackoffMillis = 2_000;
 
@@ -60,6 +63,14 @@ public final class ModelRetry {
     }
 
     /**
+     * Wartezeit vor der Wiederholung nach {@code failed} gescheiterten Versuchen (ab 0): {@code first}, verdoppelt je
+     * Versuch, höchstens {@link #MAX_BACKOFF_MILLIS}. Die eine Formel für alle Modellanfragen, die wiederholt werden.
+     */
+    public static long backoffMillis(int failed, long first) {
+        return Math.min(MAX_BACKOFF_MILLIS, Math.max(0, first) << Math.min(Math.max(0, failed), 20));
+    }
+
+    /**
      * Ruft {@code call} bis zu {@code retries + 1} Mal.
      *
      * @param retries       Wiederholungen nach dem ersten Versuch, negative gelten als 0
@@ -77,7 +88,7 @@ public final class ModelRetry {
                 }
                 listener.retrying(attempt + 2, e);
                 try {
-                    Thread.sleep(Math.min(30_000, Math.max(0, backoffMillis) << Math.min(attempt, 20)));
+                    Thread.sleep(backoffMillis(attempt, backoffMillis));
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw listener.interrupted();

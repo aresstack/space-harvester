@@ -236,10 +236,11 @@ class MainWindowPerspectiveTest {
         });
     }
 
+    /** Das sichtbare Kind; bei einer Perspektive mit eigenem Platz für die Zeitleiste deren Arbeitsfläche. */
     private static Component visible(JComponent stage) {
         for (Component child : stage.getComponents()) {
             if (child.isVisible()) {
-                return child;
+                return MainWindow.workspaceIn(child);
             }
         }
         return null;

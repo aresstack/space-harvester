@@ -12,13 +12,13 @@ import java.awt.Graphics;
  * Tab und Leertaste). Durchsichtig in Ruhe, beim Darüberfahren der Kreis aus {@link RoundHover}.
  *
  * <p>Den Fokus zeigt der Kreis nur, wenn er über die Tastatur kam (Tab, Umschalt+Tab). Nach einem Mausklick und wenn
- * ein Menü den Fokus beim Schließen zurückgibt, bleibt der Knopf durchsichtig; sonst blieb ⋯ nach dem Menü gelb.
+ * ein Menü den Fokus beim Schließen zurückgibt, bleibt der Knopf durchsichtig; sonst blieb … nach dem Menü gelb.
  */
 public final class IconButton extends JButton {
 
     private static final int SIZE = RoundHover.SIZE;
     /** Kantenlänge in engen Zeilen wie der Statuszeile ({@link #compact()}). */
-    static final int COMPACT_SIZE = 22;
+    public static final int COMPACT_SIZE = 22;
     private int size = SIZE;
     /** Kleiner Punkt oben rechts: eine Option hinter dem Knopf weicht vom Standard ab. */
     private boolean marked;

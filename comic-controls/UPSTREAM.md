@@ -6,7 +6,9 @@ Unveränderte Kopie der Swing-/Java2D-Comic-Bibliothek `comic-controls` aus
 ohne dessen Oberfläche oder Fachlogik zu kopieren.
 
 Der genaue Upstream-Commit steht in der ersten Zeile von [`UPSTREAM.sha256`](UPSTREAM.sha256); derzeit
-`fb025f2f24949b0b38d1b64af0809dda408ecc63` (EAC #269: Haltezeit am ✕ einstellbar, Schließ-Anfrage nach gelöstem Knopf).
+`b929c6eb0d24af5de5f0c9d8709a331d04208198` (EAC #279: eigenes Tätigkeitssymbol auf der Aktivitätskarte, bleibt beim Schwingen im Feld); zuvor `14bf024` (EAC #278: schlichte Aktivitätskarte als Option, endlose Layoutschleife der Blase behoben); zuvor
+`eae50fd61323c890cbb65671ec06981c4feaf1f1` (EAC #276: Titel der Aktivitätsblase auf skalierten Bildschirmen nie abschneiden; mit #274: Halten-zum-Beenden nach Ereigniszeiten, kein Tofu in Beschriftungen); zuvor
+`6625fc9bf44927c24b4c6783855bbe0810ccb92e` (EAC #270: Token comic.onAccent für Schrift auf gefüllten Platten).
 
 ## Inhalt und Lizenz
 

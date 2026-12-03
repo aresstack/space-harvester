@@ -74,6 +74,61 @@ class ActivitiesStageNotesTest {
                 new ActivitiesView.Note(ActivitiesView.MODEL_NO_MODEL_LABEL, "3 Seiten bewusst ausgelassen", true));
     }
 
+    /** KI-Aufbereitung (Angelo 30.11.2026): jeder Fehlschlag mit Grund, Fehlversuche, die wiederholt werden, nicht. */
+    @Test
+    void eachFailureOfThePreparationForTheAiSearchIsShownWithItsReason() {
+        String code = com.aresstack.spaceharvester.application.enrichment.Enrichments.WORK_FAILED;
+        List<JobEvent> events = List.of(
+                event(1, code, "Versuch 1, nächster in 2 s", JobEvent.Severity.WARNING),
+                event(2, code, "Seite 7: AiServiceException ← ConnectException", JobEvent.Severity.ERROR),
+                event(3, code, "Seite 8: IllegalStateException", JobEvent.Severity.ERROR));
+
+        assertThat(ActivitiesView.notes(events)).containsExactly(
+                new ActivitiesView.Note(ActivitiesView.FAILURE_LABEL,
+                        "Seite 7: AiServiceException ← ConnectException", false),
+                new ActivitiesView.Note(ActivitiesView.FAILURE_LABEL, "Seite 8: IllegalStateException", false));
+    }
+
+    /** Codex #1895: Gründe nur aus dem jüngsten Lauf, nie die eines früheren als die eines neuen. */
+    @Test
+    void onlyTheReasonsOfTheLatestRunAreShownAndTheRestIsNamedAsUnexplained() {
+        String code = com.aresstack.spaceharvester.application.enrichment.Enrichments.WORK_FAILED;
+        Instant run = Instant.parse("2026-11-17T04:00:00Z");
+        List<JobEvent> events = List.of(
+                event(1, code, "Seite 7: früherer Lauf", JobEvent.Severity.ERROR),
+                event(2, code, "Seite 8: jüngster Lauf", JobEvent.Severity.ERROR, run.plusSeconds(5)));
+
+        List<ActivitiesView.Note> notes = ActivitiesView.notes(events, run);
+
+        assertThat(notes).extracting(ActivitiesView.Note::text).containsExactly("Seite 8: jüngster Lauf");
+        assertThat(ActivitiesView.failureLines(List.of("Seite 8: jüngster Lauf"), 3)).containsExactly(
+                "Seite 8: jüngster Lauf",
+                "2 weitere aus einem früheren Lauf oder ohne aufgezeichneten Grund, siehe Diagnose");
+        assertThat(ActivitiesView.failureLines(List.of("a"), 1)).containsExactly("a");
+        // Codex #1899: ein nach ↻ noch wartender Lauf zählt 0 und zeigt keine alten Gründe.
+        assertThat(ActivitiesView.notes(events, Instant.MAX)).isEmpty();
+        assertThat(ActivitiesView.failureLines(List.of("alt"), 0)).isEmpty();
+    }
+
+    @Test
+    void atMostTenReasonsAreListedTheRestIsCounted() {
+        List<String> reasons = java.util.stream.IntStream.range(0, 12).mapToObj(i -> "Seite " + i).toList();
+
+        assertThat(ActivitiesView.failureLines(reasons, 12)).hasSize(ActivitiesView.FAILURES_SHOWN + 1)
+                .last().isEqualTo("und 2 weitere in der Diagnose");
+    }
+
+    private static JobEvent event(long sequence, String code, String message, JobEvent.Severity severity) {
+        return event(sequence, code, message, severity, Instant.parse("2026-11-17T03:00:00Z"));
+    }
+
+    private static JobEvent event(long sequence, String code, String message, JobEvent.Severity severity,
+                                  Instant at) {
+        return new JobEvent("job-1", sequence, at, JobType.BACKGROUND,
+                "wiki", null, severity, JobEvent.Category.JOB, "enrichment", null, code, message, null, null, null,
+                null);
+    }
+
     private static JobEvent event(long sequence, String code, String message) {
         return new JobEvent("job-1", sequence, Instant.parse("2026-11-17T03:00:00Z"), JobType.STATEMENT_ANALYSIS,
                 "wiki", "DEV", JobEvent.Severity.INFO, JobEvent.Category.JOB, StatementAnalysisJobs.COMPONENT,

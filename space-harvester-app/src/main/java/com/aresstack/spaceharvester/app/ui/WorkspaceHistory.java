@@ -49,6 +49,23 @@ final class WorkspaceHistory<T> implements BackButton.Navigator {
         }
     }
 
+    /**
+     * Streicht den Schritt von {@code parent} zu {@code child} aus dem Verlauf: den letzten Eintrag {@code parent}, auf
+     * den unmittelbar {@code child} folgt. Für den Reiter eines Links, der sein Elternteil vergessen hat (Angelo
+     * 02.12.2026): „Zurück“ führt dann nicht mehr dorthin.
+     */
+    void forget(T parent, T child) {
+        for (int i = entries.size() - 1; i >= 1; i--) {
+            if (Objects.equals(entries.get(i), child) && Objects.equals(entries.get(i - 1), parent)) {
+                entries.remove(i - 1);
+                if (index >= i) {
+                    index--;
+                }
+                return;
+            }
+        }
+    }
+
     boolean restoring() {
         return restoring;
     }

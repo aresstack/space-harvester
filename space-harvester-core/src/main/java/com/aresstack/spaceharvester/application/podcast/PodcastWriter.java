@@ -352,6 +352,9 @@ public final class PodcastWriter {
             repairs.add("Grobübersicht: Meldungen " + missing + " ergänzt");
             topics = format.program() ? withMissingSteps(topics, missing, views) : withMissing(topics, missing);
         }
+        if (format.program()) {
+            topics = oneStepEach(topics, repairs);
+        }
         return new PodcastPlan(text(root, "title"), topics, repairs);
     }
 
@@ -411,6 +414,33 @@ public final class PodcastWriter {
         }
         if (changed) {
             repairs.add("Grobübersicht: Schritte in ihre Reihenfolge gebracht");
+        }
+        return result;
+    }
+
+    /**
+     * Je Schritt ein Thema (Angelo 30.11.2026: „er bleibt bei Schritt 1 stehen“): Das Diagramm folgt dem Thema, ein
+     * Thema mit mehreren Schritten hätte die ganze Zeit nur seinen ersten markiert. Der erste Schritt behält den Titel
+     * des Themas, die weiteren heißen „Schritt n“; Ansicht und Blickwinkel gehen mit.
+     */
+    static List<Topic> oneStepEach(List<Topic> topics, List<String> repairs) {
+        List<Topic> result = new ArrayList<>();
+        boolean split = false;
+        for (Topic topic : topics) {
+            if (topic.stories().size() <= 1) {
+                result.add(topic);
+                continue;
+            }
+            split = true;
+            for (int i = 0; i < topic.stories().size(); i++) {
+                int step = topic.stories().get(i);
+                result.add(new Topic(i == 0 ? topic.title() : "Schritt " + step, topic.angle(), topic.energy(),
+                        i == 0 ? topic.points() : List.of(), List.of(step), topic.view(),
+                        i == 0 ? topic.marks() : List.of()));
+            }
+        }
+        if (split) {
+            repairs.add("Grobübersicht: je Schritt ein Thema");
         }
         return result;
     }
@@ -649,8 +679,18 @@ public final class PodcastWriter {
         }
         prompt.append("Jede Frage wird im selben Abschnitt beantwortet; der letzte Beitrag ist keine Frage. ");
         prompt.append("Keine Anzahl von Seiten oder Änderungen, keine Größen, keine Aufzählungen, keine Abkürzungen, "
-                + "die man nicht sprechen kann, keine Regieanweisungen.\nAntworte mit genau einem JSON-Objekt: "
-                + "{\"turns\":[{\"speaker\":\"host\",\"text\":\"...\"}]}");
+                + "die man nicht sprechen kann, keine Regieanweisungen.\n");
+        boolean code = material.format().program() && !topic.stories().isEmpty();
+        if (code) {
+            // Angelo 30.11.2026: Das Diagramm folgt den erklärten Zeilen (Schritt wählen, Code gelb markieren).
+            prompt.append("Geht den Code der Schritte in seiner Reihenfolge durch. Gib bei jedem Beitrag, der "
+                    + "Programmcode erklärt, in \"lines\" die Nummern der erklärten Zeilen an (wie sie vor dem Code "
+                    + "stehen, etwa \"175-180\"); Beiträge ohne Bezug zum Code lassen \"lines\" weg. Die Nummern "
+                    + "werden nicht gesprochen.\n");
+        }
+        prompt.append("Antworte mit genau einem JSON-Objekt: ").append(code
+                ? "{\"turns\":[{\"speaker\":\"host\",\"text\":\"...\",\"lines\":\"175-180\"}]}"
+                : "{\"turns\":[{\"speaker\":\"host\",\"text\":\"...\"}]}");
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
                 List<Turn> turns = readTurns(model.complete(material.format().style, prompt.toString()), segment);
@@ -695,11 +735,44 @@ public final class PodcastWriter {
                     : turns.isEmpty() ? Speaker.HOST : turns.get(turns.size() - 1).speaker().other();
             String text = spoken(text(node, "text"));
             if (!text.isBlank()) {
-                turns.add(new Turn(Speaker.parse(text(node, "speaker"), planned), text));
+                turns.add(new Turn(Speaker.parse(text(node, "speaker"), planned), text, lines(node.path("lines"))));
             }
             index++;
         }
         return turns;
+    }
+
+    /** Die erklärten Zeilen eines Beitrags als „von-bis“ („175-180“, [175, 180] oder 175), {@code null} ohne. */
+    static String lines(JsonNode node) {
+        List<Integer> numbers = new ArrayList<>();
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        if (node.isArray()) {
+            node.forEach(each -> numbers.addAll(numbers(each.isNumber() ? String.valueOf(each.asLong())
+                    : each.asString())));
+        } else if (node.isNumber()) {
+            numbers.add((int) node.asLong());
+        } else {
+            numbers.addAll(numbers(node.asString()));
+        }
+        numbers.removeIf(number -> number < 1);
+        if (numbers.isEmpty()) {
+            return null;
+        }
+        int from = numbers.stream().min(Integer::compare).orElseThrow();
+        int to = numbers.stream().max(Integer::compare).orElseThrow();
+        return from == to ? String.valueOf(from) : from + "-" + to;
+    }
+
+    private static List<Integer> numbers(String text) {
+        List<Integer> numbers = new ArrayList<>();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\d{1,7}").matcher(text == null ? ""
+                : text);
+        while (matcher.find()) {
+            numbers.add(Integer.parseInt(matcher.group()));
+        }
+        return numbers;
     }
 
     /** Die Meldungen des Themas, abwechselnd vorgelesen; am Anfang eine Begrüßung, am Ende ein Abschied. */

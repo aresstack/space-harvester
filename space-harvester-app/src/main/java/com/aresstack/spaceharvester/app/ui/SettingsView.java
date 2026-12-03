@@ -125,6 +125,7 @@ public final class SettingsView implements View {
     final ComposerButton back = Comic.button(ComposerIcons.chevronLeft(), "Zurück",
             "Einstellungen verlassen und zum vorigen Bereich zurückkehren");
     private final AiSettingsPanel ai;
+    private final ToolSymbolsPanel toolSymbols;
     /** Platte „Dateizugriff“ unter Allgemein: freigegebene Ordner für Ordner-Quellen. */
     final FileAccessEditor fileAccess;
     final StandingWordsEditor standingWords;
@@ -168,6 +169,14 @@ public final class SettingsView implements View {
             new NumberSettingsPanel<>(HOLD_TIMES_HEADING, "Alle Haltezeiten auf ihre Vorgabe zurücksetzen",
                     HoldTimes.Value.class, () -> HoldTimes.shared().values(),
                     NumberSettingsPanel.Store.immediately(values -> HoldTimes.shared().save(values)));
+    /** Bereich „Browser“: die Testsitzung von Proving Ground (app-state.json). */
+    static final String SESSION_HEADING = "Testsitzung (Proving Ground)";
+    final NumberSettingsPanel<com.aresstack.spaceharvester.app.ui.proving.SessionSettings.Value> session =
+            new NumberSettingsPanel<>(SESSION_HEADING, "Alle Werte der Testsitzung auf ihre Vorgabe zurücksetzen",
+                    com.aresstack.spaceharvester.app.ui.proving.SessionSettings.Value.class,
+                    () -> com.aresstack.spaceharvester.app.ui.proving.SessionSettings.shared().values(),
+                    NumberSettingsPanel.Store.immediately(
+                            values -> com.aresstack.spaceharvester.app.ui.proving.SessionSettings.shared().save(values)));
     /** Bereich „NDV“: Natural-Blockfarben im Editor (wie MainframeMate). */
     final NdvSettingsPanel ndv = new NdvSettingsPanel();
     final NdvAnalysisSettingsPanel ndvAnalysis = new NdvAnalysisSettingsPanel();
@@ -262,6 +271,15 @@ public final class SettingsView implements View {
         this.context = context;
         browser.onChannelChanged(context::browserChannelChanged);
         this.ai = new AiSettingsPanel(context);
+        // Werkzeug-Symbole (Angelo 01.12.2026): die KI zeichnet neue mit dem Chat-Modell, nur auf Klick.
+        this.toolSymbols = new ToolSymbolsPanel(ToolSymbols.shared(), () -> {
+            var runtime = context.runtime();
+            var settings = context.settings();
+            if (runtime == null || settings == null || settings.ai() == null) {
+                return null;
+            }
+            return new ToolSymbolsPanel.Target(runtime.workspace().aiChat(), settings.ai().chatModel());
+        });
         this.fileAccess = new FileAccessEditor(context);
         this.standingWords = new StandingWordsEditor(context);
         this.video = new VideoSettingsPanel(context);
@@ -404,7 +422,8 @@ public final class SettingsView implements View {
                 Comic.plate(CONSOLE_TITLE, Comic.DARK, consoleRows)));
         page(APPEARANCE, Comic.column(Comic.plate(DISPLAY_TITLE, Comic.BLUE, displayRows),
                 Comic.plate(HOLD_TIMES_HEADING, Comic.PETROL, holdTimes.component())));
-        page(AI, Comic.column(Comic.plate("KI-Dienst", Comic.YELLOW, ai.serviceComponent())));
+        page(AI, Comic.column(Comic.plate("KI-Dienst", Comic.YELLOW, ai.serviceComponent()),
+                Comic.plate(ToolSymbolsPanel.HEADING, Comic.YELLOW, toolSymbols.component())));
         page(MODELS, Comic.column(Comic.plate("Modelle für alle Quellen", Comic.YELLOW, ai.modelsComponent())));
         // Die Wortlisten stehen in einem eigenen Bereich: Wörter für den Stand (Aussagenanalyse, ADR 0032) und
         // Glossarregeln.
@@ -435,7 +454,8 @@ public final class SettingsView implements View {
                 Comic.plate(BrowserSettingsPanel.HEADING, Comic.ORANGE, browser.note()),
                 Comic.plate("Profil Extern", Comic.BLUE, browser.external()),
                 Comic.plate("Profil Intern", Comic.ORANGE, browser.internal()),
-                Comic.plate(BrowserSettingsPanel.CHANGES_HEADING, Comic.RED, browser.changes())));
+                Comic.plate(BrowserSettingsPanel.CHANGES_HEADING, Comic.RED, browser.changes()),
+                Comic.plate(SESSION_HEADING, Comic.PETROL, session.component())));
         var deck = new com.aresstack.spaceharvester.app.ui.deck.visual.DiagramSettingsPanel();
         page(DIAGRAMS, Comic.column(
                 Comic.plate(com.aresstack.spaceharvester.app.ui.deck.visual.DiagramSettingsPanel.DIAGRAM_HEADING,

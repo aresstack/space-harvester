@@ -57,7 +57,7 @@ import java.util.Set;
  * Sitzung), nie in der Datei, im Protokoll oder in der Oberfläche. Die semantische Suche wird erst damit möglich.
  *
  * <p>„Modelle laden“ fragt die Modelle des Dienstes über die laufende Laufzeit ab (dieselbe Proxy-Route wie die
- * Quellen), auch mit noch nicht gespeicherten Eingaben; „▾“ neben den Modellfeldern bietet sie zur Auswahl an. Ohne
+ * Quellen), auch mit noch nicht gespeicherten Eingaben; „▼“ neben den Modellfeldern bietet sie zur Auswahl an. Ohne
  * Dimension bleibt die semantische Suche aus, deshalb misst Speichern sie beim Dienst
  * ({@code Harvester#aiEmbeddingDimension}), wenn das Feld leer ist oder das Embedding-Modell wechselt.
  */
@@ -111,6 +111,15 @@ final class AiSettingsPanel {
     static final String PARALLEL_HINT = "So viele Anfragen schickt ein Auftrag zugleich an den KI-Dienst "
             + "(Bildbeschreibungen, „In PPTX umwandeln“); bei Ollama höchstens OLLAMA_NUM_PARALLEL; leer: "
             + com.aresstack.spaceharvester.ai.AiServiceSettings.DEFAULT_PARALLEL;
+    /**
+     * Texte je Embedding-Anfrage der Aufbereitung ({@code embedding-batch}, Angelo 01.12.2026: global wie „Gleichzeitige
+     * Anfragen“, nicht an den Chat gebunden); leer: Standard des Core.
+     */
+    final JTextField embeddingBatch = Comic.field(4);
+    static final String EMBEDDING_BATCH_LABEL = "Texte je Embedding-Anfrage";
+    static final String EMBEDDING_BATCH_HINT = "So viele Texte gehen in eine Embedding-Anfrage der Aufbereitung, "
+            + "wenn der Dienst Listen annimmt; leer: "
+            + com.aresstack.spaceharvester.ai.AiServiceSettings.DEFAULT_EMBEDDING_BATCH;
     /**
      * Nachdenken je Modell (Angelo 20.11. und 22.11.2026) in derselben Zeile wie Modell und Tokenlänge: Das Text-Modell
      * ({@code step-thinking}) denkt standardmäßig nicht, die übrigen folgen ihm, solange nichts anderes gewählt ist.
@@ -193,7 +202,7 @@ final class AiSettingsPanel {
             AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS, TOKENS_LIKE_CHAT);
     final TokenLengthBox checkMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS, TOKENS_LIKE_CHAT);
-    final ComposerButton pickImage = Comic.button("▾", "Modell der Bildgenerierung aus der Liste des Dienstes wählen");
+    final ComposerButton pickImage = Comic.button("▼", "Modell der Bildgenerierung aus der Liste des Dienstes wählen");
     /**
      * Eigene Zeilen für Update-Zusammenfassung, ihren Plan und den Podcast (Angelo 22.11.2026): je Modell, Tokenlänge
      * und Nachdenken mit eigenen Standards; Nachdenken standardmäßig aus, unabhängig vom Text-Modell.
@@ -202,37 +211,37 @@ final class AiSettingsPanel {
     final TokenLengthBox summaryMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_SUMMARY_MAX_TOKENS);
     final ThinkingBox summaryThinking = new ThinkingBox();
-    final ComposerButton pickSummary = Comic.button("▾", "Modell der Zusammenfassung aus der Liste des Dienstes wählen");
+    final ComposerButton pickSummary = Comic.button("▼", "Modell der Zusammenfassung aus der Liste des Dienstes wählen");
     final JTextField summaryPlanModel = Comic.field(24);
     final TokenLengthBox summaryPlanMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_SUMMARY_PLAN_MAX_TOKENS);
     final ThinkingBox summaryPlanThinking = new ThinkingBox();
-    final ComposerButton pickSummaryPlan = Comic.button("▾", "Modell für den Plan der Zusammenfassung aus der Liste "
+    final ComposerButton pickSummaryPlan = Comic.button("▼", "Modell für den Plan der Zusammenfassung aus der Liste "
             + "des Dienstes wählen");
     final JTextField podcastModel = Comic.field(24);
     final TokenLengthBox podcastMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_PODCAST_MAX_TOKENS);
     final ThinkingBox podcastThinking = new ThinkingBox();
-    final ComposerButton pickPodcast = Comic.button("▾", "Modell der Podcast-Texte aus der Liste des Dienstes wählen");
+    final ComposerButton pickPodcast = Comic.button("▼", "Modell der Podcast-Texte aus der Liste des Dienstes wählen");
     /** Plan eines Schaubilds (Zerlegung in Teile); die Teile zeichnet die Zeile „Bildgenerierung – Einzelteile“. */
     final JTextField imagePlanModel = Comic.field(24);
     final TokenLengthBox imagePlanMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_IMAGE_PLAN_MAX_TOKENS);
     final ThinkingBox imagePlanThinking = new ThinkingBox();
-    final ComposerButton pickImagePlan = Comic.button("▾", "Modell für den Plan der Schaubilder aus der Liste des "
+    final ComposerButton pickImagePlan = Comic.button("▼", "Modell für den Plan der Schaubilder aus der Liste des "
             + "Dienstes wählen");
     /** Fristenextraktion (ADR 0035): liest Erlasse und liefert Merkmale mit wörtlichem Zitat. */
     final JTextField deadlineModel = Comic.field(24);
     final TokenLengthBox deadlineMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_DEADLINE_MAX_TOKENS);
     final ThinkingBox deadlineThinking = new ThinkingBox();
-    final ComposerButton pickDeadline = Comic.button("▾", "Modell für die Fristen aus der Liste des Dienstes wählen");
+    final ComposerButton pickDeadline = Comic.button("▼", "Modell für die Fristen aus der Liste des Dienstes wählen");
     /** Quellcode-Analysen (Angelo 28.11.2026): beschreibt Diagramme von Natural, COBOL und JCL in einfachen Worten. */
     final JTextField sourceCodeModel = Comic.field(24);
     final TokenLengthBox sourceCodeMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS);
     final ThinkingBox sourceCodeThinking = new ThinkingBox();
-    final ComposerButton pickSourceCode = Comic.button("▾", "Modell für Quellcode-Analysen aus der Liste des Dienstes "
+    final ComposerButton pickSourceCode = Comic.button("▼", "Modell für Quellcode-Analysen aus der Liste des Dienstes "
             + "wählen");
     /**
      * Diagnose per KI (Angelo 26.11.2026): Schalter für alle KI-Erweiterungen der Fehler- und Datenanalyse (etwa
@@ -247,18 +256,18 @@ final class AiSettingsPanel {
     final DurationField summaryTimeout = new DurationField(TIMEOUT_MAX_AMOUNT);
     final DurationField labelTimeout = new DurationField(TIMEOUT_MAX_AMOUNT);
     final DurationField expansionTimeout = new DurationField(TIMEOUT_MAX_AMOUNT);
-    final ComposerButton pickDiagnosis = Comic.button("▾", "Modell der Diagnose aus der Liste des Dienstes wählen");
+    final ComposerButton pickDiagnosis = Comic.button("▼", "Modell der Diagnose aus der Liste des Dienstes wählen");
     /**
      * Sprachausgabe (Angelo 24.11.2026: „für jeden eine eigene Einstellung“): Podcast und Vorlesen (Chat, Leseansicht)
      * mit je eigenem TTS-Modell und eigenen Stimmen; leer heißt automatisch.
      */
     final JTextField podcastSpeechModel = Comic.field(24);
-    final ComposerButton pickPodcastSpeech = Comic.button("▾", "Sprachmodell (TTS) des Podcasts aus der Liste des "
+    final ComposerButton pickPodcastSpeech = Comic.button("▼", "Sprachmodell (TTS) des Podcasts aus der Liste des "
             + "Dienstes wählen");
     final JComboBox<String> podcastHost = voiceBox();
     final JComboBox<String> podcastCohost = voiceBox();
     final JTextField readAloudModel = Comic.field(24);
-    final ComposerButton pickReadAloud = Comic.button("▾", "Sprachmodell (TTS) des Vorlesens aus der Liste des "
+    final ComposerButton pickReadAloud = Comic.button("▼", "Sprachmodell (TTS) des Vorlesens aus der Liste des "
             + "Dienstes wählen");
     final JComboBox<String> readAloudVoice = voiceBox();
     /**
@@ -334,10 +343,10 @@ final class AiSettingsPanel {
     /** Meldungen im Reiter „Modelle“; im Assistenten dieselbe wie {@link #feedback}. */
     final Feedback modelsFeedback;
     final ComposerButton loadModels = Comic.button("Modelle laden", "Die Modelle des KI-Dienstes abfragen");
-    final ComposerButton pickChat = Comic.button("▾", "Text-Modell aus der Liste des Dienstes wählen");
-    final ComposerButton pickEmbedding = Comic.button("▾", "Embedding-Modell aus der Liste des Dienstes wählen");
-    final ComposerButton pickRerank = Comic.button("▾", "Rerank-Modell aus der Liste des Dienstes wählen");
-    final ComposerButton pickVision = Comic.button("▾", "Vision-Modell aus der Liste des Dienstes wählen");
+    final ComposerButton pickChat = Comic.button("▼", "Text-Modell aus der Liste des Dienstes wählen");
+    final ComposerButton pickEmbedding = Comic.button("▼", "Embedding-Modell aus der Liste des Dienstes wählen");
+    final ComposerButton pickRerank = Comic.button("▼", "Rerank-Modell aus der Liste des Dienstes wählen");
+    final ComposerButton pickVision = Comic.button("▼", "Vision-Modell aus der Liste des Dienstes wählen");
     /** Klappt Abschnittsgröße und Überlappung auf; sie sind keine Modelle, sondern gehören zur Zerlegung. */
     final javax.swing.JButton advanced = Comic.disclosure("Erweitert",
             "Dimension, Abschnittsgröße und Überlappung für Embeddings; Abschnitte zugleich beim Vereinfachen");
@@ -435,7 +444,7 @@ final class AiSettingsPanel {
      */
     final JComboBox<String> statementAnalyzer = Comic.combo();
     final JTextField statementModel = Comic.field(24);
-    final ComposerButton pickStatement = Comic.button("▾",
+    final ComposerButton pickStatement = Comic.button("▼",
             "Modell für die Aussagenanalyse aus der Liste des Dienstes wählen");
     final HelpButton statementHelp = new HelpButton(Dialogs.CLOSE_SIZE, ANALYZER_LABEL, ANALYZER_HELP);
     static final String ANALYZER_LABEL = "Aussagenanalyse";
@@ -455,7 +464,7 @@ final class AiSettingsPanel {
     final JComboBox<String> simplifyMode = Comic.combo();
     final JSpinner simplifyParallel = countSpinner(1, MAX_SIMPLIFY_PARALLEL, 1);
     final JTextField simplifyModel = Comic.field(24);
-    final ComposerButton pickSimplify = Comic.button("▾",
+    final ComposerButton pickSimplify = Comic.button("▼",
             "Modell zum Vereinfachen aus der Liste des Dienstes wählen");
     final HelpButton simplifyHelp = new HelpButton(Dialogs.CLOSE_SIZE, SIMPLIFY_LABEL, SIMPLIFY_HELP);
     static final String SIMPLIFY_LABEL = "Sätze vereinfachen";
@@ -482,7 +491,7 @@ final class AiSettingsPanel {
     final JComboBox<String> checkScope = Comic.combo();
     final JSpinner checkParallel = countSpinner(1, MAX_CHECK_PARALLEL, 1);
     final JTextField checkModel = Comic.field(24);
-    final ComposerButton pickCheck = Comic.button("▾", "Modell zum Prüfen aus der Liste des Dienstes wählen");
+    final ComposerButton pickCheck = Comic.button("▼", "Modell zum Prüfen aus der Liste des Dienstes wählen");
     final HelpButton checkHelp = new HelpButton(Dialogs.CLOSE_SIZE, CHECK_SCOPE_LABEL, CHECK_HELP);
     static final String CHECK_JOB = com.aresstack.spaceharvester.app.ui.content.CheckTexts.JOB;
     static final String CHECK_SCOPE_LABEL = "Prüfumfang";
@@ -679,6 +688,7 @@ final class AiSettingsPanel {
                 new HelpButton(Dialogs.CLOSE_SIZE, TIMEOUTS_LABEL, TIMEOUTS_HELP)), null);
         modelRows.add(RETRIES_LABEL, retries, RETRIES_HINT);
         modelRows.add(PARALLEL_LABEL, parallel, PARALLEL_HINT);
+        modelRows.add(EMBEDDING_BATCH_LABEL, embeddingBatch, EMBEDDING_BATCH_HINT);
         {
             modelRows.add("Rerank-Modell", Comic.fieldWithButton(rerankModel, pickRerank),
                     "Cross-Encoder des Dienstes (/rerank); ordnet die Treffer aus dem Cache neu, leer: Reihenfolge "
@@ -844,6 +854,7 @@ final class AiSettingsPanel {
         loadTimeout.setText(current.loadTimeout() == null ? "" : current.loadTimeout());
         retries.setText(current.retries() == null ? "" : current.retries());
         parallel.setText(current.parallel() == null ? "" : current.parallel());
+        embeddingBatch.setText(current.embeddingBatch() == null ? "" : current.embeddingBatch());
         stepThinking.showStored(current.thinking());
         visionThinking.showStored(current.visionLevel());
         imageThinking.showStored(current.imageLevel());
@@ -1201,7 +1212,8 @@ final class AiSettingsPanel {
                         own(summaryTimeout, AiServiceSettings.Timeouts.DEFAULT_SUMMARY),
                         own(labelTimeout, AiServiceSettings.Timeouts.DEFAULT_LABEL),
                         own(expansionTimeout, AiServiceSettings.Timeouts.DEFAULT_EXPANSION)),
-                new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()));
+                new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()),
+                embeddingBatch.getText());
     }
 
     /** Die Frist eines Felds; die Vorgabe oder 0 heißt nichts eingestellt ({@code null}), dann gilt die des Core. */

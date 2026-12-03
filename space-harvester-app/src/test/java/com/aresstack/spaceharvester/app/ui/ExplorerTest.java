@@ -76,6 +76,59 @@ class ExplorerTest {
         });
     }
 
+    /**
+     * Kettenschalter rechts neben dem Fadenkreuz (Angelo 30.11.2026): Standard eingeschaltet wie bisher, der Klick
+     * schaltet um, der Zustand steht im Application State und gilt auch für einen neu gebauten Explorer (Neustart).
+     */
+    @Test
+    void chainToggleNextToTheCrosshairIsRememberedInTheApplicationState() throws Exception {
+        Path files = Files.createDirectories(home.resolve("files"));
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                space-harvester:
+                  sources:
+                    - id: files
+                      type: files
+                      options:
+                        directory: %s
+                """.formatted(home.resolve("data"), files));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+
+        AppState.shared().put(Explorer.FOLLOW_READER_KEY, (String) null);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                Explorer explorer = new Explorer(context);
+                IconButton chain = explorer.followReaderButton();
+                assertThat(explorer.followsReader()).as("Standard wie bisher: der Baum folgt").isTrue();
+                assertThat(chain.isSelected()).isTrue();
+                assertThat(chain.getToolTipText()).isEqualTo(Explorer.FOLLOW_READER_TIP);
+                java.awt.Container row = explorer.showCurrentButton().getParent();
+                assertThat(chain.getParent()).as("in derselben Leiste wie das Fadenkreuz").isSameAs(row);
+                assertThat(java.util.Arrays.asList(row.getComponents()).indexOf(chain))
+                        .as("rechts neben dem Fadenkreuz")
+                        .isEqualTo(java.util.Arrays.asList(row.getComponents()).indexOf(explorer.showCurrentButton()) + 1);
+
+                chain.doClick();
+                assertThat(explorer.followsReader()).isFalse();
+                assertThat(chain.isSelected()).isFalse();
+                assertThat(AppState.shared().getBoolean(Explorer.FOLLOW_READER_KEY, true)).isFalse();
+
+                Explorer restarted = new Explorer(context);
+                assertThat(restarted.followsReader()).as("nach dem Neustart").isFalse();
+                assertThat(restarted.followReaderButton().isSelected()).isFalse();
+                restarted.followReaderButton().doClick();
+                assertThat(restarted.followsReader()).isTrue();
+            });
+        } finally {
+            AppState.shared().put(Explorer.FOLLOW_READER_KEY, (String) null);
+        }
+    }
+
     @Test
     void nodeKindControlsIconsWithoutInspectingTheSourceType() throws Exception {
         Path config = home.resolve("app.yml");
@@ -190,6 +243,45 @@ class ExplorerTest {
             assertThat(cached.loaded).isTrue();
             assertThat(cached.getChildCount()).isZero();
             assertThat(explorer.tree().getModel().isLeaf(cached)).isTrue();
+        });
+    }
+
+    @Test
+    void aPageWithoutChildrenLosesItsExpandHandleInsteadOfShowingNoPages() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: "
+                + home.resolve("data").toString().replace('\\', '/') + "\n");
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+
+        SwingUtilities.invokeAndWait(() -> {
+            Explorer explorer = new Explorer(context);
+            Explorer.Node root = (Explorer.Node) explorer.tree().getModel().getRoot();
+            Explorer.Node page = new Explorer.Node(Explorer.PageItem.of("source", "space", "april",
+                    "April 2025", true, HarvestSource.PageNode.Kind.PAGE));
+            page.add(new Explorer.Node(new Explorer.Note(Explorer.LOADING)));
+            root.add(page);
+            ((javax.swing.tree.DefaultTreeModel) explorer.tree().getModel()).reload();
+            explorer.tree().expandPath(new javax.swing.tree.TreePath(page.getPath()));
+
+            explorer.merge(page, new Explorer.Batch(List.of(), null), true);
+
+            assertThat(page.getChildCount()).isZero();
+            assertThat(explorer.tree().getModel().isLeaf(page)).isTrue();
+            assertThat(((Explorer.PageItem) page.item()).leaf()).isTrue();
+            assertThat(((Explorer.PageItem) page.item()).title()).isEqualTo("April 2025");
+
+            // Nachholen findet doch eine Unterseite: wieder ein Teilbaum mit Pfeil.
+            Explorer.Node child = new Explorer.Node(Explorer.PageItem.of("source", "space", "mai",
+                    "Mai 2025", false, HarvestSource.PageNode.Kind.PAGE));
+            child.loaded = true;
+            explorer.merge(page, new Explorer.Batch(List.of(child), null), true);
+
+            assertThat(page.getChildCount()).isEqualTo(1);
+            assertThat(explorer.tree().getModel().isLeaf(page)).isFalse();
+            assertThat(((Explorer.PageItem) page.item()).leaf()).isFalse();
         });
     }
 
@@ -828,20 +920,29 @@ class ExplorerTest {
         SwingUtilities.invokeAndWait(() -> {
             javax.swing.JTree tree = explorer[0].tree();
             assertThat(tree.getRowCount()).isGreaterThanOrEqualTo(3);
+            com.aresstack.spaceharvester.app.ui.controls.NavigationTree navigation =
+                    (com.aresstack.spaceharvester.app.ui.controls.NavigationTree) tree;
+            assertThat(navigation.rowEnd()).as("die Zeilen enden im sichtbaren Bereich").isLessThanOrEqualTo(visible);
             for (int row = 0; row < tree.getRowCount(); row++) {
                 java.awt.Rectangle bounds = tree.getRowBounds(row);
-                assertThat(bounds.x + bounds.width).as("Zeile %d endet im sichtbaren Bereich", row)
+                javax.swing.JComponent cell = (javax.swing.JComponent) tree.getCellRenderer()
+                        .getTreeCellRendererComponent(tree, tree.getPathForRow(row).getLastPathComponent(), false,
+                                tree.isExpanded(row), tree.getModel().isLeaf(tree.getPathForRow(row)
+                                        .getLastPathComponent()), row, false);
+                // So legt der Baum die Zeile zum Zeichnen.
+                cell.setBounds(bounds);
+                assertThat(cell.getX() + cell.getWidth()).as("Zeile %d endet im sichtbaren Bereich", row)
                         .isLessThanOrEqualTo(visible);
             }
-            assertThat(tree.getPreferredSize().width).as("keine waagerechte Scrollleiste").isLessThanOrEqualTo(visible);
+            assertThat(navigation.getScrollableTracksViewportWidth()).as("keine waagerechte Scrollleiste").isTrue();
             // Die lange Zeile: Label mit rechtem Rand für die zwei Spalten, Titel breiter als der Platz davor.
             javax.swing.tree.TreePath path = tree.getSelectionPath();
             javax.swing.JLabel label = (javax.swing.JLabel) tree.getCellRenderer().getTreeCellRendererComponent(tree,
                     path.getLastPathComponent(), true, false, true, tree.getRowForPath(path), false);
             java.awt.Rectangle bounds = tree.getPathBounds(path);
             assertThat(label.getInsets().right).isEqualTo(30 + 22);
-            label.setSize(bounds.width, bounds.height);
-            int available = bounds.width - label.getInsets().right - label.getIcon().getIconWidth()
+            label.setBounds(bounds);
+            int available = label.getWidth() - label.getInsets().right - label.getIcon().getIconWidth()
                     - label.getIconTextGap();
             assertThat(label.getFontMetrics(label.getFont()).stringWidth(label.getText())).isGreaterThan(available);
         });
@@ -1078,34 +1179,36 @@ class ExplorerTest {
             javax.swing.tree.TreePath path = tree.getSelectionPath();
             int row = tree.getRowForPath(path);
             java.awt.Rectangle bounds = tree.getPathBounds(path);
+            // Die Zeilen enden am rechten Rand des Sichtbaren, dort stehen die Spalten.
+            int end = ((com.aresstack.spaceharvester.app.ui.controls.NavigationTree) tree).rowEnd();
             // Spalten von rechts: Stern (30), Bestandszeichen (22); das Download-Symbol ist weg (Angelo, 20.11.2026).
             int y = bounds.y + bounds.height / 2;
-            move(tree, bounds.x + bounds.width - 15, y);
+            move(tree, end - 15, y);
             assertThat(explorer[0].hoverStarRow()).isEqualTo(row);
             assertThat(tree.getToolTipText()).isEqualTo(Explorer.STAR_TIP);
             move(tree, bounds.x + 5, y);
             assertThat(explorer[0].hoverStarRow()).isEqualTo(-1);
             // Der Zustandspunkt links vom Stern: Kreispfeile unter der Maus, Klick holt die Seite samt Teilbaum nach.
-            move(tree, bounds.x + bounds.width - 30 - 11, y);
+            move(tree, end - 30 - 11, y);
             assertThat(explorer[0].hoverBadgeRow()).isEqualTo(row);
             assertThat(explorer[0].hoverStarRow()).isEqualTo(-1);
             assertThat(tree.getToolTipText()).endsWith(Explorer.REFRESH_TIP);
-            click(tree, bounds.x + bounds.width - 30 - 11, y);
+            click(tree, end - 30 - 11, y);
             assertThat(refreshed).containsExactly("handbuch/" + space.spaceKey() + "/" + page.pageId());
             // Die Wurzel der Quelle (Zeile 0) trägt dieselben Spalten: Zustandspunkt und Stern.
             java.awt.Rectangle top = tree.getRowBounds(0);
             assertThat(((Explorer.Node) tree.getPathForRow(0).getLastPathComponent()).item())
                     .isInstanceOf(Explorer.SourceItem.class);
             int ty = top.y + top.height / 2;
-            move(tree, top.x + top.width - 30 - 11, ty);
+            move(tree, end - 30 - 11, ty);
             assertThat(explorer[0].hoverBadgeRow()).isZero();
-            click(tree, top.x + top.width - 30 - 11, ty);
+            click(tree, end - 30 - 11, ty);
             assertThat(refreshed).hasSize(2);
             assertThat(refreshed.get(1)).isEqualTo("handbuch/null/null");
             // Der Stern an der Quelle merkt die ganze Quelle als Favorit (Angelo, 16.11.2026).
-            move(tree, top.x + top.width - 15, ty);
+            move(tree, end - 15, ty);
             assertThat(explorer[0].hoverStarRow()).isZero();
-            click(tree, top.x + top.width - 15, ty);
+            click(tree, end - 15, ty);
             assertThat(context.favorites().contains("handbuch", null, null)).isTrue();
             assertThat(context.favorites().all().get(0).isSource()).isTrue();
             assertThat(context.favorites().all().get(0).title()).isEqualTo("Handbuch");

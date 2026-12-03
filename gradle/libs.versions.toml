@@ -2,6 +2,13 @@
 # aller Spring-Starter; hier stehen nur Plugins und Bibliotheken außerhalb der BOM.
 
 [versions]
+# Gherkin-Testfälle in Proving Ground (ADR 0050, Abschnitt 9)
+cucumber = "8.1.0"
+# Cucumber 8.1.0 verlangt io.cucumber:query als Bereich [15,17); ein Bereich braucht die Versionsliste aus Maven
+# Central, die dort zeitweise leer kommt (CI rot, PR #1937). Feste Fassung innerhalb des Bereichs.
+cucumberQuery = "16.4.0"
+# Fassung der Quellkopie libs/googleauth (UPSTREAM.md); das Cucumber-Paket des Exports holt sie aus Maven Central
+googleauth = "1.5.0"
 # Bibliotheken der Ask-AI-Aufteilung: Gradle ersetzt diese Koordinaten durch die Kopien unter libs/ (Composite Build,
 # settings.gradle, libs/README.md); die Versionen hier haben deshalb keine Wirkung.
 knowledge4j = "0.3.0"
@@ -34,6 +41,8 @@ winTrust = "0.1.0"
 lucene = "10.5.2"
 # PDF-Ausgabe (#30); dieselbe Fassung wie Tika (tika-parent 3.3.3: pdfbox.version 3.0.8), damit nur eine im Klassenpfad liegt
 pdfbox = "3.0.8"
+# Unicode-Schriften für die PDF-Ausgabe (DejaVu Sans/Mono als TTF, keine weiteren Abhängigkeiten)
+jasperreportsFonts = "7.1.1"
 # space-harvester-core (#100): ohne die Spring-Boot-BOM, deshalb hier fest; abgestimmt auf Spring Boot 4.1.1,
 # der Server erzwingt über die BOM dieselben Versionen
 jackson = "3.1.5"
@@ -89,6 +98,8 @@ snakeyaml = "2.4"
 zxing = "3.5.3"
 
 [libraries]
+cucumber-java = { module = "io.cucumber:cucumber-java", version.ref = "cucumber" }
+cucumber-query = { module = "io.cucumber:query", version.ref = "cucumberQuery" }
 knowledge4j-api = { module = "com.aresstack:knowledge4j-knowledge-api", version.ref = "knowledge4j" }
 knowledge4j-model = { module = "com.aresstack:knowledge4j-knowledge-model", version.ref = "knowledge4j" }
 research4j-core = { module = "com.aresstack:research4j-research-core", version.ref = "research4j" }
@@ -133,6 +144,7 @@ lucene-core = { module = "org.apache.lucene:lucene-core", version.ref = "lucene"
 spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "springCloud" }
 spring-cloud-azure-dependencies = { module = "com.azure.spring:spring-cloud-azure-dependencies", version.ref = "springCloudAzure" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+jasperreports-fonts = { module = "net.sf.jasperreports:jasperreports-fonts", version.ref = "jasperreportsFonts" }
 maltparser = { module = "org.maltparser:maltparser", version.ref = "maltparser" }
 reload4j = { module = "ch.qos.reload4j:reload4j", version.ref = "reload4j" }
 opennlp-tools = { module = "org.apache.opennlp:opennlp-tools", version.ref = "opennlp" }

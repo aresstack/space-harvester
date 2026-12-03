@@ -672,7 +672,8 @@ class ContentViewTest {
         // Lupe der Platz für „Transkript kopieren“, ohne Podcast bleibt der Knopf weg.
         assertThat(onEdt(() -> menuEntries(view.detail()))).containsExactly(
                 PageDetailPanel.SAVE_TRANSCRIPT + " (gesperrt)", PageDetailPanel.EXPORT_WAV + " (gesperrt)",
-                PageDetailPanel.EXPORT_VIDEO + " (gesperrt)", PodcastVideoSettings.MENU,
+                PageDetailPanel.EXPORT_VIDEO + " (gesperrt)", PageDetailPanel.EXPORT_PDF + " (gesperrt)",
+                PageDetailPanel.EXPORT_PPTX + " (gesperrt)", PodcastVideoSettings.MENU,
                 PageDetailPanel.RENEW_PODCAST + " (gesperrt)", "—",
                 PODCAST_TEXTS, PODCAST_PICTURES, "—", MODEL_ROWS[0], MODEL_ROWS[1], MODEL_ROWS[2], MODEL_ROWS[3]);
         assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(
@@ -726,14 +727,11 @@ class ContentViewTest {
     }
 
     private static List<String> chipLabels(ChatPanel chat) {
-        return find((java.awt.Container) chat.quickActions(), javax.swing.AbstractButton.class).stream()
-                .map(javax.swing.AbstractButton::getText).toList();
+        return chat.quickActionLabels();
     }
 
     private static boolean chipsEnabled(ChatPanel chat) {
-        List<javax.swing.AbstractButton> chips = find((java.awt.Container) chat.quickActions(),
-                javax.swing.AbstractButton.class);
-        return !chips.isEmpty() && chips.stream().allMatch(javax.swing.AbstractButton::isEnabled);
+        return chat.quickActionsEnabled();
     }
 
     /** Die Grenzen des Podcasts im Menü am Dreieck beider Reiter (Angelo 24.11.2026), mit ihren Standards. */
@@ -778,7 +776,7 @@ class ContentViewTest {
         // Ohne Auswahl antwortet der Chat trotzdem (Angelo 24.11.2026).
         assertThat(onEdt(() -> chat.sendButton().isEnabled())).isTrue();
         // Der Chat ist kein Reiter mehr, sondern eine Seitenleiste (Angelo, 21.11.2026): die Seitenansicht behält ihre
-        // Überschrift, „Chat: ‹Name› ▾“ samt Neuer Chat, Chat löschen und Einklappen steht im Kopf der Leiste.
+        // Überschrift, „Chat: ‹Name› ▼“ samt Neuer Chat, Chat löschen und Einklappen steht im Kopf der Leiste.
         ChatSidebar sidebar = onEdt(view::chatSidebar);
         onEdt(() -> {
             view.selection(new ExportPanel.Selection.Node("handbuch", null, null, "handbuch"));
@@ -802,12 +800,13 @@ class ContentViewTest {
         await(() -> chat.knowledge().startsWith("Wissen: handbuch · alle Spaces") && chat.sendButton().isEnabled());
         // Schnellaktionen über der Eingabe der Leiste, umbrechend; bei einer Quelle „Bereich zusammenfassen“ und
         // „Was ist neu?“.
-        assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(chat.quickActions(), chat)
-                && chat.quickActions().isVisible()
-                && ((javax.swing.JComponent) chat.quickActions()).getLayout()
-                        instanceof com.aresstack.spaceharvester.app.ui.controls.WrapLayout)).isTrue();
+        assertThat(onEdt(() -> chat.quickActionsShown())).isTrue();
         assertThat(onEdt(() -> chipLabels(chat))).containsExactly(ChatPanel.SUMMARIZE_AREA, ChatPanel.WHATS_NEW);
         await(() -> chipsEnabled(chat));
+        // Angelo 02.12.2026: Regler der Seiten-Pille aus = reiner Chat ohne Bereich; an wieder die Auswahl.
+        assertThat(onEdt(() -> chat.sentScope() != null)).isTrue();
+        assertThat(onEdt(() -> { chat.sendingPage(false); return chat.sentScope() == null; })).isTrue();
+        assertThat(onEdt(() -> { chat.sendingPage(true); return chat.sentScope() != null; })).isTrue();
         // Bei einer Seite: nur die Seite, die Seite samt Unterseiten, Was ist neu – nie die Eltern.
         onEdt(() -> {
             view.selection(new ExportPanel.Selection.Node("handbuch", space("handbuch"), "p1", "Seite 1"));
@@ -852,7 +851,7 @@ class ContentViewTest {
         assertThat(onEdt(() -> detail.tabs().selected())).isEqualTo("Podcast-Ansicht");
         assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isSelected())).isTrue();
         // Ohne Auswahl gibt es keine Chips; die Seitenüberschrift der Ansicht hat mit dem Chat nichts mehr zu tun.
-        assertThat(onEdt(() -> detail.titleLabel().isVisible() && !chat.quickActions().isVisible())).isTrue();
+        assertThat(onEdt(() -> detail.titleLabel().isVisible() && !chat.quickActionsShown())).isTrue();
         onEdt(() -> {
             detail.tabs().select("Leseansicht");
             return null;
@@ -1092,6 +1091,7 @@ class ContentViewTest {
             assertThat(onEdt(() -> menuEntries(view.detail())))
                     .containsExactly(PageDetailPanel.SAVE_TRANSCRIPT + " (gesperrt)",
                             PageDetailPanel.EXPORT_WAV + " (gesperrt)", PageDetailPanel.EXPORT_VIDEO + " (gesperrt)",
+                            PageDetailPanel.EXPORT_PDF + " (gesperrt)", PageDetailPanel.EXPORT_PPTX + " (gesperrt)",
                             PodcastVideoSettings.MENU, "—", PODCAST_TEXTS,
                             PODCAST_PICTURES, "—", MODEL_ROWS[0], MODEL_ROWS[1], MODEL_ROWS[2], MODEL_ROWS[3]);
 

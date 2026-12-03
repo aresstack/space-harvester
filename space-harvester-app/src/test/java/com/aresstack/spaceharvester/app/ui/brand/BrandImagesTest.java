@@ -57,4 +57,24 @@ class BrandImagesTest {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes()));
         }
     }
+
+    /** Ein Fenster ohne Symbol und ohne Besitzer bekommt das Symbol der App, eines mit Symbol behält seins. */
+    @Test
+    void aWindowWithoutAnIconGetsTheApplicationIcon() {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        javax.swing.JFrame bare = new javax.swing.JFrame();
+        javax.swing.JFrame own = new javax.swing.JFrame();
+        List<Image> mine = List.of(new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB));
+        own.setIconImages(mine);
+        try {
+            assertThat(bare.getIconImages()).isEmpty();
+            ApplicationIcons.ensure(bare);
+            ApplicationIcons.ensure(own);
+            assertThat(bare.getIconImages()).hasSize(ApplicationIcons.SIZES.length);
+            assertThat(own.getIconImages()).isEqualTo(mine);
+        } finally {
+            bare.dispose();
+            own.dispose();
+        }
+    }
 }

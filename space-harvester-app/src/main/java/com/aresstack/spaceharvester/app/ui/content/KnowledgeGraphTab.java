@@ -2612,7 +2612,7 @@ final class KnowledgeGraphTab extends JPanel {
 
     /**
      * Der Kreispfeil hinter einer gescheiterten Stufe: setzt genau deren gescheiterte Teile (nie vom Benutzer abgebrochene) über den
-     * Weg der Auftragsverwaltung fort (▶, mit den Rechten des Aufrufers, Eigentümerregeln wie dort) und verfolgt die
+     * Weg der Auftragsverwaltung fort (►, mit den Rechten des Aufrufers, Eigentümerregeln wie dort) und verfolgt die
      * Gruppe wieder bis zum Ende; andere Stufen bleiben, wie sie sind.
      */
     void retryStage(String groupId, List<String> jobIds, String title) {
@@ -3442,7 +3442,7 @@ final class KnowledgeGraphTab extends JPanel {
         }
 
         /**
-         * Setzt die gescheiterten Teile {@code jobIds} der Gruppe fort, wie ▶ in der
+         * Setzt die gescheiterten Teile {@code jobIds} der Gruppe fort, wie ► in der
          * Auftragsverwaltung (mit den Rechten des Aufrufers); nie auf dem EDT. Sagt, wie viele fortgesetzt wurden und
          * woran es sonst scheiterte (etwa am Eigentümer).
          */

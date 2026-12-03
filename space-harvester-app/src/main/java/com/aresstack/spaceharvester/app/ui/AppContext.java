@@ -95,6 +95,28 @@ public final class AppContext {
 
         void openPage(String sourceId, String pageId);
 
+        /**
+         * Öffnet eine Seite in einem eigenen Reiter der Leseansicht (Angelo 30.11.2026); steht sie schon in einem,
+         * kommt dieser nach vorn. Ohne eigene Umsetzung wie {@link #openPage}.
+         */
+        default void openPageInNewTab(String sourceId, String pageId) {
+            openPage(sourceId, pageId);
+        }
+
+        /**
+         * Ein Link in einer Seite oder Zusammenfassung auf eine andere Seite (Angelo 02.12.2026): öffnet sie in einem
+         * eigenen Reiter, der Ausgangsreiter bleibt stehen; „Zurück“ im neuen Reiter schließt ihn wieder. Ohne eigene
+         * Umsetzung wie {@link #openPageInNewTab}.
+         */
+        default void openLinkInNewTab(String sourceId, String pageId) {
+            openPageInNewTab(sourceId, pageId);
+        }
+
+        /** Wie {@link #openContainerFromTree}, in einem eigenen Reiter der Leseansicht. */
+        default void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
+            openContainerFromTree(sourceId, spaceKey, pageId, title);
+        }
+
         default void openProgram(String sourceId, String pageId, String rawSha256, int line) {
             openPage(sourceId, pageId);
         }
@@ -695,7 +717,7 @@ public final class AppContext {
                     editor.editable(configFile, sourceId);
             if (!editable.plaintextSecrets().isEmpty()) {
                 throw new IllegalStateException("Der Eintrag enthält ein Geheimnis im Klartext. Bitte unter "
-                        + "Wissensquellen über ⋯ › „Bearbeiten …“ an der Karte ändern; das Formular legt es sicher ab.");
+                        + "Wissensquellen über … › „Bearbeiten …“ an der Karte ändern; das Formular legt es sicher ab.");
             }
             boolean backup = !editor.fileHasPlaintextSecret(configFile);
             editor.save(configFile, editor.replace(configFile, change.apply(editable.draft())), backup);

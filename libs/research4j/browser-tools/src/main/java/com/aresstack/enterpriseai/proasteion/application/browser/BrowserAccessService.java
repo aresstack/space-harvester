@@ -83,6 +83,18 @@ public final class BrowserAccessService implements BrowserAccessGuard {
 
     @Override
     public void admit(ChatConversationId chat, String url) throws BrowserException {
+        BrowserException refused = admitAll(chat, java.util.Collections.singletonList(url)).get(url);
+        if (refused != null) {
+            throw refused;
+        }
+    }
+
+    /**
+     * Several addresses opened together: what the policy allows passes, what it blocks is refused, and the user is
+     * asked ONCE about all remaining sites with their addresses (Angelo 30.11.2026, {@code browser_open_many}).
+     */
+    @Override
+    public java.util.Map<String, BrowserException> admitAll(ChatConversationId chat, java.util.List<String> urls) {
         BrowserProfile profile = profiles.apply(chat);
         if (profile == null) {
             profile = BrowserProfile.EXTERNAL;
@@ -91,17 +103,64 @@ public final class BrowserAccessService implements BrowserAccessGuard {
         if (current == null) {
             current = BrowserAccessPolicy.defaults();
         }
-        BrowserAccessPolicy.Verdict verdict = current.decide(url);
-        String host = BrowserAccessPolicy.hostOf(url);
-        if (verdict == BrowserAccessPolicy.Verdict.ALLOWED) {
-            return;
+        java.util.Map<String, BrowserException> decisions = new java.util.LinkedHashMap<String, BrowserException>();
+        java.util.Map<String, java.util.List<String>> unknown = new java.util.LinkedHashMap<String, java.util.List<String>>();
+        for (String url : urls) {
+            if (decisions.containsKey(url)) {
+                continue;
+            }
+            BrowserAccessPolicy.Verdict verdict = current.decide(url);
+            String host = BrowserAccessPolicy.hostOf(url);
+            if (verdict == BrowserAccessPolicy.Verdict.ALLOWED) {
+                decisions.put(url, null);
+            } else if (verdict == BrowserAccessPolicy.Verdict.BLOCKED || host == null) {
+                decisions.put(url, blocked(host == null ? String.valueOf(url) : host));
+            } else {
+                decisions.put(url, null); // decided below, together with the other unknown sites
+                java.util.List<String> ofHost = unknown.get(host);
+                if (ofHost == null) {
+                    ofHost = new java.util.ArrayList<String>();
+                    unknown.put(host, ofHost);
+                }
+                ofHost.add(url);
+            }
         }
-        if (verdict == BrowserAccessPolicy.Verdict.BLOCKED || host == null) {
-            throw blocked(host == null ? String.valueOf(url) : host);
+        if (unknown.isEmpty()) {
+            return decisions;
+        }
+        ApprovalDecision.Outcome outcome = ask(profile, unknown);
+        for (java.util.Map.Entry<String, java.util.List<String>> site : unknown.entrySet()) {
+            if (outcome == ApprovalDecision.Outcome.APPROVED_ALWAYS) {
+                rememberAllowed(profile, site.getKey());
+            }
+            boolean approved = outcome == ApprovalDecision.Outcome.APPROVED
+                    || outcome == ApprovalDecision.Outcome.APPROVED_ALWAYS;
+            for (String url : site.getValue()) {
+                decisions.put(url, approved ? null : notApproved(site.getKey()));
+            }
+        }
+        return decisions;
+    }
+
+    /** One question for all {@code unknown} sites (host → its addresses); anything but an approval refuses. */
+    private ApprovalDecision.Outcome ask(BrowserProfile profile, java.util.Map<String, java.util.List<String>> unknown) {
+        String hosts = String.join(", ", unknown.keySet());
+        String description;
+        if (unknown.size() == 1) {
+            String host = unknown.keySet().iterator().next();
+            java.util.List<String> addresses = unknown.get(host);
+            description = host + " möchte geöffnet werden (Profil " + profile.label() + "): "
+                    + (addresses.size() == 1 ? addresses.get(0) : String.join(", ", addresses));
+        } else {
+            StringBuilder text = new StringBuilder(unknown.size() + " Websites möchten geöffnet werden (Profil "
+                    + profile.label() + "):");
+            for (java.util.Map.Entry<String, java.util.List<String>> site : unknown.entrySet()) {
+                text.append("\n- ").append(site.getKey()).append(": ").append(String.join(", ", site.getValue()));
+            }
+            description = text.toString();
         }
         ApprovalRequest request = new ApprovalRequest(TOOL_NAME,
-                new ApprovalTarget("open", null, host, null, host + " möchte geöffnet werden (Profil "
-                        + profile.label() + "): " + url), true, false);
+                new ApprovalTarget("open", null, hosts, null, description), true, false);
         ApprovalPromptPort port = prompt.get();
         ApprovalDecision decision;
         try {
@@ -110,17 +169,9 @@ public final class BrowserAccessService implements BrowserAccessGuard {
             decision = ApprovalDecision.of(request, ApprovalDecision.Outcome.UNAVAILABLE);
         }
         if (decision == null || !request.id().equals(decision.requestId())) {
-            throw notApproved(host);
+            return ApprovalDecision.Outcome.REJECTED;
         }
-        switch (decision.outcome()) {
-            case APPROVED:
-                return;
-            case APPROVED_ALWAYS:
-                rememberAllowed(profile, host);
-                return;
-            default:
-                throw notApproved(host);
-        }
+        return decision.outcome();
     }
 
     @Override

@@ -70,4 +70,45 @@ class LuceneHoldingsCatalogTest {
             assertThat(catalog.spaceKeys("andere")).isEmpty();
         }
     }
+
+    /**
+     * Angelo 30.11.2026 (App hakt, 4 GB, {@link OutOfMemoryError} beim Zählen des Suchbereichs): Lucene entpackt beim
+     * Lesen der Kopfdaten das ganze Dokument samt Inhalt. Der Katalog liest jedes Seitendokument darum nur einmal; eine
+     * weitere Abfrage kostet nicht mehr den Inhalt aller Seiten, und eine geänderte Seite kommt trotzdem neu an.
+     */
+    @Test
+    void aRepeatedStockNeverUnpacksThePageContentsAgain() {
+        int pages = 2_000;
+        int contentBytes = 20_000;
+        try (LucenePageCache cache = LucenePageCache.open(directory)) {
+            java.util.Random random = new java.util.Random(1);
+            for (int i = 0; i < pages; i++) {
+                StringBuilder content = new StringBuilder("{\"body\":\"");
+                while (content.length() < contentBytes) {
+                    content.append("Wort").append(random.nextInt(1_000_000)).append(' ');
+                }
+                cache.save(page("jira", "P" + i, "HAV", null, "1", json(content.append("\"}").toString())));
+            }
+            LuceneHoldingsCatalog catalog = new LuceneHoldingsCatalog(cache);
+            assertThat(catalog.stock("jira", "HAV").orElseThrow().pages()).hasSize(pages);
+
+            long before = allocated();
+            HoldingsCatalog.Stock again = catalog.stock("jira", "HAV").orElseThrow();
+            long cost = allocated() - before;
+
+            assertThat(again.pages()).hasSize(pages);
+            assertThat(cost).as("die zweite Abfrage entpackt die %d KB Inhalt der Seiten nicht noch einmal",
+                    (long) pages * contentBytes / 1024).isLessThan((long) pages * contentBytes / 10);
+
+            cache.save(page("jira", "P7", "HAV", null, "2", json("{}")));
+            assertThat(catalog.stock("jira", "HAV").orElseThrow().pages())
+                    .filteredOn(page -> page.pageId().equals("P7"))
+                    .extracting(HoldingsCatalog.CatalogPage::version).containsExactly("2");
+        }
+    }
+
+    private static long allocated() {
+        return ((com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean())
+                .getCurrentThreadAllocatedBytes();
+    }
 }

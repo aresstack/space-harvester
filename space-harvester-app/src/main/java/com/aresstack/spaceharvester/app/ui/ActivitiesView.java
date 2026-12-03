@@ -612,38 +612,13 @@ public final class ActivitiesView implements View {
             RowActions.Action action = first + i < actions.size() ? actions.get(first + i) : null;
             javax.swing.Icon icon = action == null ? idleSelectedIcon(i) : action.icon();
             boolean enabled = action != null && action.enabled();
-            button.setIcon(enabled ? icon : new Faded(icon));
-            button.setDisabledIcon(new Faded(icon));
+            button.setIcon(enabled ? icon : new FadedIcon(icon));
+            button.setDisabledIcon(new FadedIcon(icon));
             button.setEnabled(enabled);
             String tip = action == null ? NO_JOB_SELECTED : action.tooltip();
             button.setToolTipText(tip);
             button.getAccessibleContext().setAccessibleName(tip);
             selectedRuns.set(i, enabled ? action.run() : () -> { });
-        }
-    }
-
-    /** Ein Symbol blass, wie die gesperrten Plätze der Zeilen ({@link RowActions}). */
-    private record Faded(javax.swing.Icon icon) implements javax.swing.Icon {
-        @Override
-        public void paintIcon(Component c, java.awt.Graphics graphics, int x, int y) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            try {
-                g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 0.3f));
-                g.setColor(Comic.INK);
-                icon.paintIcon(c, g, x, y);
-            } finally {
-                g.dispose();
-            }
-        }
-
-        @Override
-        public int getIconWidth() {
-            return icon.getIconWidth();
-        }
-
-        @Override
-        public int getIconHeight() {
-            return icon.getIconHeight();
         }
     }
 
@@ -770,6 +745,32 @@ public final class ActivitiesView implements View {
     record Note(String label, String text, boolean skipped) {
     }
 
+    /**
+     * Die Zeilen „Grund“: die Gründe des jüngsten Laufs ({@link #notes(List, Instant)}), höchstens
+     * {@link #FAILURES_SHOWN}. Zählt der Lauf mehr Fehlschläge, als Gründe vorliegen (aus einem früheren Lauf
+     * übernommen oder jenseits der Grenze der Diagnose nicht mehr aufgezeichnet), sagt eine Zeile das, statt fremde
+     * Gründe zu zeigen.
+     */
+    static List<String> failureLines(List<String> all, long failed) {
+        // Nie mehr Gründe, als der Lauf Fehlschläge zählt.
+        List<String> reasons = all.subList(0, (int) Math.min(all.size(), Math.max(0, failed)));
+        List<String> lines = new ArrayList<>(reasons.subList(0, Math.min(FAILURES_SHOWN, reasons.size())));
+        if (reasons.size() > FAILURES_SHOWN) {
+            lines.add("und " + (reasons.size() - FAILURES_SHOWN) + " weitere in der Diagnose");
+        }
+        long unexplained = failed - reasons.size();
+        if (unexplained > 0) {
+            lines.add(unexplained + (unexplained == 1 ? " weiterer" : " weitere")
+                    + " aus einem früheren Lauf oder ohne aufgezeichneten Grund, siehe Diagnose");
+        }
+        return lines;
+    }
+
+    /** Zeile je Fehlschlag der KI-Aufbereitung (Angelo 30.11.2026), rot. */
+    static final String FAILURE_LABEL = "Grund";
+    /** Höchstens so viele Fehlschläge stehen einzeln in den Details, die übrigen als Zahl. */
+    static final int FAILURES_SHOWN = 10;
+
     static final String MODEL_NOT_RELEASED_LABEL = "Ohne KI-Freigabe";
     static final String MODEL_NO_MODEL_LABEL = "Ohne Modell";
     static final String MODEL_COSTS_LABEL = "KI-Analysator";
@@ -790,8 +791,29 @@ public final class ActivitiesView implements View {
      * Regelphase. Den Text deutet die App nicht.
      */
     static List<Note> notes(List<JobEvent> events) {
+        return notes(events, null);
+    }
+
+    /**
+     * Wie {@link #notes(List)}; Fehlschläge der KI-Aufbereitung nur ab {@code since}, dem Start des jüngsten Laufs
+     * (Codex #1895: ↻ behält die Ereignisse früherer Läufe, deren Gründe gehörten sonst zum neuen Lauf).
+     *
+     * @param since Start des jüngsten Laufs oder {@code null} für alle
+     */
+    static List<Note> notes(List<JobEvent> events, Instant since) {
         java.util.Map<String, Note> notes = new java.util.LinkedHashMap<>();
+        int failures = 0;
         for (JobEvent event : events) {
+            if (com.aresstack.spaceharvester.application.enrichment.Enrichments.WORK_FAILED.equals(event.code())
+                    && event.severity() == JobEvent.Severity.ERROR) {
+                if (since != null && event.at() != null && event.at().isBefore(since)) {
+                    continue;
+                }
+                // Angelo 30.11.2026: Bei „Fehlgeschlagen 3“ stand nirgends, warum. Jeder Fehlschlag der
+                // KI-Aufbereitung als eigene Zeile, mit Schritt, Seite und Grund.
+                notes.put(event.code() + "#" + failures++, new Note(FAILURE_LABEL, event.message(), false));
+                continue;
+            }
             Note note = note(event.code(), event.message());
             if (note != null) {
                 notes.put(event.code(), note);
@@ -1169,8 +1191,14 @@ public final class ActivitiesView implements View {
         if (skipped(status) > 0) {
             facts.add("Bewusst ausgelassen", String.valueOf(skipped(status)));
         }
+        List<Note> failures = stageNotes.stream().filter(note -> FAILURE_LABEL.equals(note.label())).toList();
         for (Note note : stageNotes) {
-            facts.add(note.label(), note.text(), note.skipped() ? Comic.ORANGE : Comic.INK);
+            if (!FAILURE_LABEL.equals(note.label())) {
+                facts.add(note.label(), note.text(), note.skipped() ? Comic.ORANGE : Comic.INK);
+            }
+        }
+        for (String line : failureLines(failures.stream().map(Note::text).toList(), p.failed())) {
+            facts.add(FAILURE_LABEL, line, Comic.RED);
         }
         facts.add("Auftrags-ID", status.id());
         outputShown = outputDirectory(status,
@@ -3161,8 +3189,11 @@ public final class ActivitiesView implements View {
         Object current = null;
         String currentPhase = null;
         boolean real = id != null && !synthetic(id);
+        Instant started = null;
         if (real) {
             JobStatus status = workspace.job(id);
+            // Noch nicht (wieder) gestartet, etwa nach ↻ wartend: der neue Lauf hat noch keine Gründe (Codex #1899).
+            started = status.startedAt() == null ? Instant.MAX : status.startedAt();
             if (!status.state().terminal()) {
                 currentPhase = workspace.events(id).stream().map(JobEvent::phase)
                         .filter(Objects::nonNull).reduce((first, second) -> second).orElse(null);
@@ -3172,7 +3203,7 @@ public final class ActivitiesView implements View {
                 current = new ExportDetail(status, workspace.exportArtifact(id).orElse(null));
             }
         }
-        return new Object[] {jobs, current, currentPhase, notes(real ? workspace.events(id) : List.of())};
+        return new Object[] {jobs, current, currentPhase, notes(real ? workspace.events(id) : List.of(), started)};
     }
 
     private record ExportDetail(JobStatus status, ExportArtifact artifact) {
@@ -3521,7 +3552,7 @@ public final class ActivitiesView implements View {
                                                        int row, int column) {
             JobStatus job = row < model.rows.size() ? model.rows.get(row) : null;
             super.getTableCellRendererComponent(table, value, selected, focus, row, column);
-            // Gezeichnete Symbole statt ▸/▾/└: die Swing-Schrift zeigt diese Zeichen als Kästchen (Angelo 11.11.2026).
+            // Gezeichnete Symbole statt ▸/▼/└: die Swing-Schrift zeigt diese Zeichen als Kästchen (Angelo 11.11.2026).
             // Davor das Symbol der Art; in der schmalen Liste steht es allein, der Name im Tooltip (Angelo 22.11.2026).
             setIcon(job == null ? null : new PairIcon(groupIcon(model.group(job), model.collapsed(job),
                     model.child(job)), typeIcon(job.type())));

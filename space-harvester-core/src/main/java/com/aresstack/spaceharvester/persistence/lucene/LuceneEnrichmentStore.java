@@ -52,6 +52,7 @@ import org.apache.lucene.index.Term;
 import org.apache.lucene.index.VectorSimilarityFunction;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.search.FieldDoc;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
@@ -59,6 +60,8 @@ import org.apache.lucene.search.PrefixQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.ScoreDoc;
+import org.apache.lucene.search.ScoreMode;
+import org.apache.lucene.search.Scorer;
 import org.apache.lucene.search.SearcherManager;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
@@ -66,6 +69,7 @@ import org.apache.lucene.search.TermInSetQuery;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TermRangeQuery;
 import org.apache.lucene.search.TopDocs;
+import org.apache.lucene.search.Weight;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.FSDirectory;
 import org.apache.lucene.store.LockObtainFailedException;
@@ -181,6 +185,8 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
     private static final String TERM = "term";
     /** Stand eines Eintrags ({@link #stamp}) als DocValues, damit Zählen keine gespeicherten Felder liest. */
     private static final String TERM_STAMP = "termStamp";
+    /** Reihenfolge der Begriffseinträge: {@link TermIndex#sortKey}. */
+    private static final Sort TERM_ORDER = new Sort(new SortField(TERM_SORT, SortField.Type.STRING));
     private static final String TERM_COUNT = "termCount";
     private static final String TERM_EXPANSION = "termExpansion";
     private static final String TERM_SECTION = "termSection";
@@ -391,10 +397,10 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         try {
             IndexSearcher searcher = searchers.acquire();
             try {
-                TopDocs top = searcher.search(new TermQuery(new Term(DOCUMENT, document.value())), Integer.MAX_VALUE);
+                ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(new Term(DOCUMENT, document.value())));
                 StoredFields stored = searcher.storedFields();
-                List<Enrichment> found = new ArrayList<>(top.scoreDocs.length);
-                for (ScoreDoc hit : top.scoreDocs) {
+                List<Enrichment> found = new ArrayList<>(hits.length);
+                for (ScoreDoc hit : hits) {
                     found.add(enrichment(stored.document(hit.doc)));
                 }
                 found.sort(Comparator.comparingInt(Enrichment::section).thenComparing(Enrichment::processorId));
@@ -414,10 +420,10 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         try {
             IndexSearcher searcher = searchers.acquire();
             try {
-                TopDocs top = searcher.search(new TermQuery(new Term(DOCUMENT_PAGE, page(key))), Integer.MAX_VALUE);
+                ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(new Term(DOCUMENT_PAGE, page(key))));
                 StoredFields stored = searcher.storedFields();
-                List<Enrichment> found = new ArrayList<>(top.scoreDocs.length);
-                for (ScoreDoc hit : top.scoreDocs) {
+                List<Enrichment> found = new ArrayList<>(hits.length);
+                for (ScoreDoc hit : hits) {
                     found.add(enrichment(stored.document(hit.doc)));
                 }
                 return found;
@@ -648,8 +654,7 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         try {
             IndexSearcher searcher = searchers.acquire();
             try {
-                TopDocs top = searcher.search(query, max,
-                        new Sort(new SortField(TERM_SORT, SortField.Type.STRING)), false);
+                TopDocs top = searcher.search(query, max, TERM_ORDER, false);
                 StoredFields stored = searcher.storedFields();
                 List<TermPosting> postings = new ArrayList<>(top.scoreDocs.length);
                 for (ScoreDoc hit : top.scoreDocs) {
@@ -683,44 +688,274 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         try {
             IndexSearcher searcher = searchers.acquire();
             try {
-                TopDocs top = searcher.search(query, max,
-                        new Sort(new SortField(TERM_SORT, SortField.Type.STRING)), false);
-                ScoreDoc[] hits = top.scoreDocs;
-                // Doc-Values lassen sich je Segment nur vorwärts lesen: Stände in Dokumentreihenfolge holen.
-                Integer[] byDoc = new Integer[hits.length];
-                for (int i = 0; i < byDoc.length; i++) {
-                    byDoc[i] = i;
-                }
-                Arrays.sort(byDoc, Comparator.comparingInt(i -> hits[i].doc));
-                List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
-                StoredFields stored = null;
-                TermKey[] keys = new TermKey[hits.length];
-                int leaf = -1;
-                SortedDocValues stamps = null;
-                for (int i : byDoc) {
-                    int doc = hits[i].doc;
-                    int at = ReaderUtil.subIndex(doc, leaves);
-                    if (at != leaf) {
-                        leaf = at;
-                        stamps = leaves.get(at).reader().getSortedDocValues(TERM_STAMP);
-                    }
-                    if (stamps != null && stamps.advanceExact(doc - leaves.get(at).docBase)) {
-                        String sortKey = ((BytesRef) ((FieldDoc) hits[i]).fields[0]).utf8ToString();
-                        keys[i] = key(sortKey, stamps.lookupOrd(stamps.ordValue()).utf8ToString());
-                    } else {
-                        if (stored == null) {
-                            stored = searcher.storedFields();
-                        }
-                        keys[i] = TermKey.of(posting(stored.document(doc)));
-                    }
-                }
-                return Arrays.asList(keys);
+                TopDocs top = searcher.search(query, max, TERM_ORDER, false);
+                return Arrays.asList(keys(searcher, top.scoreDocs));
             } finally {
                 searchers.release(searcher);
             }
         } catch (IOException e) {
             throw new PageCacheException("Anreicherungsablage " + path + " kann nicht gelesen werden", e);
         }
+    }
+
+    /**
+     * Alle Schlüssel auf einem Stand des Index in einem Durchgang: Je Segment läuft das Begriffsverzeichnis des
+     * Sortierfelds, das schon nach {@link TermIndex#ORDER} geordnet ist, und die Segmente werden zusammengeführt. Weder
+     * eine Bereichsabfrage je Stapel, die die Begriffe ab dem Schlüssel neu aufzählte, noch eine sortierte Suche je
+     * Stapel, die alle Treffer erneut verglich (Angelo 01.12.2026: Synonymerkennung lastet die CPU nicht aus).
+     */
+    @Override
+    public void eachKey(Filter filter, java.util.function.Consumer<TermKey> consumer) {
+        Objects.requireNonNull(filter, "filter");
+        Objects.requireNonNull(consumer, "consumer");
+        requireOpen();
+        if (filter.sourceIds().isEmpty() || filter.pages() != null && filter.pages().isEmpty()
+                || filter.anyOf() != null && filter.anyOf().isEmpty()) {
+            return;
+        }
+        org.apache.lucene.search.Query query = termQuery(filter, null, false);
+        try {
+            IndexSearcher searcher = searchers.acquire();
+            try {
+                Weight weight = searcher.createWeight(searcher.rewrite(query), ScoreMode.COMPLETE_NO_SCORES, 1f);
+                org.apache.lucene.util.PriorityQueue<SegmentKeys> merge =
+                        new org.apache.lucene.util.PriorityQueue<>(searcher.getIndexReader().leaves().size() + 1) {
+                            @Override
+                            protected boolean lessThan(SegmentKeys a, SegmentKeys b) {
+                                return a.term.compareTo(b.term) < 0;
+                            }
+                        };
+                for (LeafReaderContext leaf : searcher.getIndexReader().leaves()) {
+                    SegmentKeys segment = SegmentKeys.open(leaf, weight);
+                    if (segment != null && segment.next()) {
+                        merge.add(segment);
+                    }
+                }
+                while (merge.size() > 0) {
+                    SegmentKeys top = merge.top();
+                    consumer.accept(top.key());
+                    if (top.next()) {
+                        merge.updateTop();
+                    } else {
+                        merge.pop();
+                    }
+                }
+            } finally {
+                searchers.release(searcher);
+            }
+        } catch (IOException e) {
+            throw new PageCacheException("Anreicherungsablage " + path + " kann nicht gelesen werden", e);
+        }
+    }
+
+    /**
+     * Die Schlüssel eines Segments in Sortierreihenfolge: das Begriffsverzeichnis von {@link #TERM_SORT}, nur Dokumente
+     * der Auswahl, die nicht gelöscht sind. Den Stand liest es vorab in Dokumentreihenfolge aus {@link #TERM_STAMP},
+     * weil Doc-Values nur vorwärts lesbar sind; jeder Stand wird je Segment einmal dekodiert.
+     */
+    private static final class SegmentKeys {
+
+        private final org.apache.lucene.util.FixedBitSet matches;
+        private final int[] stampOrds;
+        private final String[] stamps;
+        private final SortedDocValues stampValues;
+        private final LeafReaderContext leaf;
+        private final org.apache.lucene.index.TermsEnum terms;
+        private org.apache.lucene.index.PostingsEnum postings;
+        private StoredFields stored;
+        private BytesRef term;
+        private int doc = DocIdSetIterator.NO_MORE_DOCS;
+
+        private SegmentKeys(LeafReaderContext leaf, org.apache.lucene.util.FixedBitSet matches, int[] stampOrds,
+                            SortedDocValues stampValues, org.apache.lucene.index.TermsEnum terms) {
+            this.leaf = leaf;
+            this.matches = matches;
+            this.stampOrds = stampOrds;
+            this.stampValues = stampValues;
+            this.stamps = stampValues == null ? new String[0]
+                    : new String[Math.toIntExact(stampValues.getValueCount())];
+            this.terms = terms;
+        }
+
+        static SegmentKeys open(LeafReaderContext leaf, Weight weight) throws IOException {
+            Scorer scorer = weight.scorer(leaf);
+            org.apache.lucene.index.Terms sortTerms = leaf.reader().terms(TERM_SORT);
+            if (scorer == null || sortTerms == null) {
+                return null;
+            }
+            int maxDoc = leaf.reader().maxDoc();
+            org.apache.lucene.util.FixedBitSet matches = new org.apache.lucene.util.FixedBitSet(maxDoc);
+            Bits live = leaf.reader().getLiveDocs();
+            DocIdSetIterator docs = scorer.iterator();
+            int count = 0;
+            for (int doc = docs.nextDoc(); doc != DocIdSetIterator.NO_MORE_DOCS; doc = docs.nextDoc()) {
+                if (live == null || live.get(doc)) {
+                    matches.set(doc);
+                    count++;
+                }
+            }
+            if (count == 0) {
+                return null;
+            }
+            SortedDocValues stampValues = leaf.reader().getSortedDocValues(TERM_STAMP);
+            int[] stampOrds = new int[maxDoc];
+            Arrays.fill(stampOrds, -1);
+            if (stampValues != null) {
+                for (int doc = matches.nextSetBit(0); doc != DocIdSetIterator.NO_MORE_DOCS;
+                     doc = doc + 1 < maxDoc ? matches.nextSetBit(doc + 1) : DocIdSetIterator.NO_MORE_DOCS) {
+                    if (stampValues.advanceExact(doc)) {
+                        stampOrds[doc] = stampValues.ordValue();
+                    }
+                }
+            }
+            return new SegmentKeys(leaf, matches, stampOrds, stampValues, sortTerms.iterator());
+        }
+
+        /** Weiter zum nächsten Schlüssel der Auswahl; {@code false} am Ende. */
+        boolean next() throws IOException {
+            while (true) {
+                if (postings != null) {
+                    for (doc = postings.nextDoc(); doc != DocIdSetIterator.NO_MORE_DOCS; doc = postings.nextDoc()) {
+                        if (matches.get(doc)) {
+                            return true;
+                        }
+                    }
+                }
+                term = terms.next();
+                if (term == null) {
+                    return false;
+                }
+                postings = terms.postings(postings, org.apache.lucene.index.PostingsEnum.NONE);
+            }
+        }
+
+        TermKey key() throws IOException {
+            int ord = stampOrds[doc];
+            if (ord < 0) {
+                // Einträge aus der Zeit vor dem Stand-Feld lesen ihr gespeichertes Dokument.
+                if (stored == null) {
+                    stored = leaf.reader().storedFields();
+                }
+                return TermKey.of(posting(stored.document(doc)));
+            }
+            String stamp = stamps[ord];
+            if (stamp == null) {
+                stamp = stampValues.lookupOrd(ord).utf8ToString();
+                stamps[ord] = stamp;
+            }
+            return LuceneEnrichmentStore.key(term.utf8ToString(), stamp);
+        }
+    }
+
+    /**
+     * Alle gewollten Einträge auf einem Stand, Segment für Segment in Dokumentreihenfolge: keine Sortierung, keine
+     * Bereichsabfrage je Stapel, und gespeicherte Dokumente nur für Einträge, deren Schlüssel aus den Doc-Values
+     * {@code wanted} erfüllt. In Dokumentreihenfolge liest Lucene die komprimierten Blöcke der gespeicherten Felder
+     * nacheinander statt je Eintrag einen anderen (Synonymerkennung, Angelo 01.12.2026: Hintergrundarbeit lastet die
+     * CPU nicht aus).
+     */
+    @Override
+    public void eachPosting(Filter filter, java.util.function.Predicate<TermKey> wanted,
+                            java.util.function.Consumer<TermPosting> consumer) {
+        Objects.requireNonNull(filter, "filter");
+        Objects.requireNonNull(wanted, "wanted");
+        Objects.requireNonNull(consumer, "consumer");
+        eachPosting(filter, null, wanted, consumer);
+    }
+
+    /** Sucht die Schlüssel im Sortierfeld selbst; gelesen werden nur ihre Dokumente. */
+    @Override
+    public void eachPosting(Filter filter, Set<String> sortKeys, java.util.function.Consumer<TermPosting> consumer) {
+        Objects.requireNonNull(filter, "filter");
+        Objects.requireNonNull(sortKeys, "sortKeys");
+        Objects.requireNonNull(consumer, "consumer");
+        if (!sortKeys.isEmpty()) {
+            eachPosting(filter, new TermInSetQuery(TERM_SORT, sortKeys.stream().map(BytesRef::new).toList()),
+                    key -> true, consumer);
+        }
+    }
+
+    private void eachPosting(Filter filter, org.apache.lucene.search.Query within,
+                             java.util.function.Predicate<TermKey> wanted,
+                             java.util.function.Consumer<TermPosting> consumer) {
+        requireOpen();
+        if (filter.sourceIds().isEmpty() || filter.pages() != null && filter.pages().isEmpty()
+                || filter.anyOf() != null && filter.anyOf().isEmpty()) {
+            return;
+        }
+        org.apache.lucene.search.Query query = within == null ? termQuery(filter, null, false)
+                : new BooleanQuery.Builder().add(termQuery(filter, null, false), BooleanClause.Occur.FILTER)
+                .add(within, BooleanClause.Occur.FILTER).build();
+        try {
+            IndexSearcher searcher = searchers.acquire();
+            try {
+                Weight weight = searcher.createWeight(searcher.rewrite(query), ScoreMode.COMPLETE_NO_SCORES, 1f);
+                for (LeafReaderContext leaf : searcher.getIndexReader().leaves()) {
+                    Scorer scorer = weight.scorer(leaf);
+                    if (scorer == null) {
+                        continue;
+                    }
+                    Bits live = leaf.reader().getLiveDocs();
+                    SortedDocValues sorts = leaf.reader().getSortedDocValues(TERM_SORT);
+                    SortedDocValues stamps = leaf.reader().getSortedDocValues(TERM_STAMP);
+                    StoredFields stored = leaf.reader().storedFields();
+                    DocIdSetIterator docs = scorer.iterator();
+                    for (int doc = docs.nextDoc(); doc != DocIdSetIterator.NO_MORE_DOCS; doc = docs.nextDoc()) {
+                        if (live != null && !live.get(doc)) {
+                            continue;
+                        }
+                        // Einträge aus der Zeit vor dem Stand-Feld lesen ihr Dokument, um den Schlüssel zu kennen.
+                        boolean known = sorts != null && stamps != null && sorts.advanceExact(doc)
+                                && stamps.advanceExact(doc);
+                        if (known && !wanted.test(key(sorts.lookupOrd(sorts.ordValue()).utf8ToString(),
+                                stamps.lookupOrd(stamps.ordValue()).utf8ToString()))) {
+                            continue;
+                        }
+                        TermPosting posting = posting(stored.document(doc));
+                        if (known || wanted.test(TermKey.of(posting))) {
+                            consumer.accept(posting);
+                        }
+                    }
+                }
+            } finally {
+                searchers.release(searcher);
+            }
+        } catch (IOException e) {
+            throw new PageCacheException("Anreicherungsablage " + path + " kann nicht gelesen werden", e);
+        }
+    }
+
+    /** Schlüssel der Treffer einer nach {@link #TERM_ORDER} sortierten Suche, in Trefferreihenfolge. */
+    private static TermKey[] keys(IndexSearcher searcher, ScoreDoc[] hits) throws IOException {
+        // Doc-Values lassen sich je Segment nur vorwärts lesen: Stände in Dokumentreihenfolge holen.
+        Integer[] byDoc = new Integer[hits.length];
+        for (int i = 0; i < byDoc.length; i++) {
+            byDoc[i] = i;
+        }
+        Arrays.sort(byDoc, Comparator.comparingInt(i -> hits[i].doc));
+        List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
+        StoredFields stored = null;
+        TermKey[] keys = new TermKey[hits.length];
+        int leaf = -1;
+        SortedDocValues stamps = null;
+        for (int i : byDoc) {
+            int doc = hits[i].doc;
+            int at = ReaderUtil.subIndex(doc, leaves);
+            if (at != leaf) {
+                leaf = at;
+                stamps = leaves.get(at).reader().getSortedDocValues(TERM_STAMP);
+            }
+            if (stamps != null && stamps.advanceExact(doc - leaves.get(at).docBase)) {
+                String sortKey = ((BytesRef) ((FieldDoc) hits[i]).fields[0]).utf8ToString();
+                keys[i] = key(sortKey, stamps.lookupOrd(stamps.ordValue()).utf8ToString());
+            } else {
+                if (stored == null) {
+                    stored = searcher.storedFields();
+                }
+                keys[i] = TermKey.of(posting(stored.document(doc)));
+            }
+        }
+        return keys;
     }
 
     /** Revision, Eingabe-Hash und Extraktion eines Eintrags als ein Wert; je Seite gleich, also klein im Index. */

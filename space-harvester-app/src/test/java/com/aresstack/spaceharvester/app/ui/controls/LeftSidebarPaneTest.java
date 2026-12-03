@@ -43,4 +43,35 @@ class LeftSidebarPaneTest {
             assertThat(pane.hiddenByUser()).isFalse();
         });
     }
+
+    /**
+     * Angelo 30.11.2026: Seitenleisten haben keine Höchstbreite. Nur die Arbeitsfläche daneben behält ihre kleinste
+     * Breite; die Breite des Benutzers geht im schmalen Fenster nicht verloren.
+     */
+    @Test
+    void aSidebarHasNoMaximumWidthButLeavesTheWorkspaceItsMinimum() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            java.util.List<Integer> remembered = new java.util.ArrayList<>();
+            LeftSidebarPane pane = new LeftSidebarPane(new JPanel(), new JPanel(), 280);
+            pane.setLeftWidthListener(remembered::add);
+            pane.setPreferredLeftWidth(WIDE);
+
+            pane.setSize(WIDE + WIDE, 400);
+            pane.doLayout();
+            assertThat(pane.getDividerLocation()).as("keine Höchstbreite").isEqualTo(WIDE);
+
+            pane.setSize(WIDE, 400);
+            pane.doLayout();
+            assertThat(pane.getDividerLocation()).as("die Arbeitsfläche behält ihre kleinste Breite")
+                    .isEqualTo(WIDE - pane.getDividerSize() - com.aresstack.spaceharvester.app.ui.Comic.WORKSPACE_MIN_WIDTH);
+            assertThat(pane.getPreferredLeftWidth()).as("die Breite des Benutzers bleibt").isEqualTo(WIDE);
+            assertThat(remembered).as("Einpassen ist kein Ziehen").isEmpty();
+
+            pane.setSize(WIDE + WIDE, 400);
+            pane.doLayout();
+            assertThat(pane.getDividerLocation()).isEqualTo(WIDE);
+        });
+    }
+
+    private static final int WIDE = 1500;
 }

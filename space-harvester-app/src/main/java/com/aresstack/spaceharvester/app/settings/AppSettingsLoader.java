@@ -1087,7 +1087,12 @@ public final class AppSettingsLoader {
                 !Boolean.FALSE.equals(optionalFlag(get(source, "show-in-explorer"), id + ".show-in-explorer", problems)),
                 !Boolean.FALSE.equals(optionalFlag(get(source, "include-in-global-search"),
                         id + ".include-in-global-search", problems)));
-        return new AppSettings.SourceEntry(config, secret.missing(), secret.variable(), placeholderOptions);
+        String color = text(get(source, "color"), problems);
+        if (color != null && !color.isBlank() && !SourceDraft.validColor(color)) {
+            problems.add(label + ": color ist keine Farbe der Form #RRGGBB; die Quelle bekommt die Farbe ihrer Art");
+            color = null;
+        }
+        return new AppSettings.SourceEntry(config, secret.missing(), secret.variable(), placeholderOptions, color);
     }
 
     /**
@@ -1296,7 +1301,8 @@ public final class AppSettingsLoader {
                         count(ai, AiServiceSettings.PODCAST_SECTIONS, 1, Integer.MAX_VALUE, problems)),
                 use(ai, "diagnosis", problems), optionalFlag(get(ai, AiServiceSettings.DIAGNOSIS_ENABLED),
                         "space-harvester.ai." + AiServiceSettings.DIAGNOSIS_ENABLED, problems),
-                timeouts(ai, problems), use(ai, "source-code", problems));
+                timeouts(ai, problems), use(ai, "source-code", problems),
+                text(get(ai, AiServiceSettings.EMBEDDING_BATCH), problems));
         if (draft.empty()) {
             return AppSettings.AiSettings.NONE;
         }
@@ -1310,7 +1316,7 @@ public final class AppSettingsLoader {
                 draft.imageModel(), draft.imageTokens(), draft.visionLevel(), draft.imageLevel(),
                 draft.summary().use(), draft.summaryPlan().use(), draft.podcast().use(), draft.imagePlan().use(),
                 draft.deadline().use(), draft.speech(), draft.diagnosisSettings(), draft.timeouts(),
-                draft.sourceCode().use());
+                draft.sourceCode().use(), draft.embeddingBatchCount());
     }
 
     /**

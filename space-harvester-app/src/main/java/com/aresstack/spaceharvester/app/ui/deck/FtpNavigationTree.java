@@ -1,7 +1,8 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
-import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
 import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeIcons;
+import com.aresstack.spaceharvester.app.ui.controls.NavigationTreeRenderer;
 import com.aresstack.spaceharvester.deck.ftp.MvsPath;
 import com.aresstack.spaceharvester.deck.ftp.RemoteEntry;
 import java.util.ArrayDeque;
@@ -11,66 +12,182 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import javax.swing.JTree;
-import javax.swing.event.TreeExpansionEvent;
-import javax.swing.event.TreeWillExpandListener;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 
-/** Maintain the loaded branches and ancestor path of a single FTP session. */
-final class FtpNavigationTree extends JTree {
+/**
+ * Der Navigationsbaum einer FTP-Sitzung: derselbe Baum wie die Wissensquellen ({@link NavigationTree}), Datasets und
+ * Ordner als Ordner, Members und Dateien als Seiten. Er hält die geladenen Zweige und den Weg zum gezeigten Ordner;
+ * Aufklappen eines noch nicht geladenen Ordners fragt den Server.
+ *
+ * <p>Auf MVS ist die Wurzel der Server (Angelo 02.12.2026): darunter die HLQs, die der Nutzer eingegeben oder per
+ * Muster gefunden hat ({@link #hlqs(List)}), darunter Datasets und Members.
+ */
+final class FtpNavigationTree extends NavigationTree {
     private static final String UNLOADED = "Aufklappen zum Laden";
-    private final DefaultMutableTreeNode root = new DefaultMutableTreeNode();
-    private final DefaultTreeModel model = new DefaultTreeModel(root);
+    private static final javax.swing.Icon PIN = com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.pin();
+
+    /** Die Wurzel auf MVS: der Server mit Host und Port. */
+    record Server(String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** Knoten des Servers; {@code null}, solange keine MVS-Sitzung steht (dann hängt alles direkt an der Wurzel). */
+    private DefaultMutableTreeNode server;
+    private final DefaultMutableTreeNode root;
+    private final DefaultTreeModel model;
     private final Map<String, DefaultMutableTreeNode> nodes = new HashMap<>();
     private final java.util.Set<String> loaded = new java.util.HashSet<>();
     private final java.util.Set<String> listed = new java.util.HashSet<>();
     private final Map<String, List<RemoteEntry>> branches = new HashMap<>();
-    private final Consumer<String> expand;
     private boolean updating;
     private DefaultMutableTreeNode currentFolder;
 
     FtpNavigationTree(Consumer<String> expand) {
-        this.expand = expand;
-        setModel(model);
-        setRootVisible(false);
-        setToggleClickCount(0);
-        setShowsRootHandles(true);
-        setFont(Comic.regular(13f));
-        getAccessibleContext().setAccessibleName("FTP-Navigationsbaum");
-        setCellRenderer(new DefaultTreeCellRenderer() {
+        super(new DefaultTreeModel(new DefaultMutableTreeNode()), "FTP-Navigationsbaum");
+        this.model = (DefaultTreeModel) getModel();
+        this.root = (DefaultMutableTreeNode) model.getRoot();
+        setCellRenderer(new NavigationTreeRenderer() {
             @Override
             public java.awt.Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
                     boolean expanded, boolean leaf, int row, boolean focus) {
                 super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
-                Object item = ((DefaultMutableTreeNode) value).getUserObject();
-                if (item instanceof RemoteEntry entry) {
-                    setText(entry.name());
-                    setFont(value == currentFolder ? tree.getFont().deriveFont(java.awt.Font.BOLD) : tree.getFont());
-                    setIcon(entry.directory() ? NavigationTreeIcons.FOLDER : NavigationTreeIcons.PAGE);
-                    setToolTipText(entry.path());
-                } else {
-                    setIcon(null);
-                    setToolTipText(null);
-                }
-                putClientProperty("html.disable", Boolean.TRUE);
+                // Der gezeigte Ordner fett: dort stehen die Einträge, auf die Filter und Aktionen wirken.
+                setFont(value == currentFolder ? tree.getFont().deriveFont(java.awt.Font.BOLD) : tree.getFont());
                 return this;
-            }
-        });
-        javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
-        addTreeWillExpandListener(new TreeWillExpandListener() {
-            @Override
-            public void treeWillExpand(TreeExpansionEvent event) {
-                DefaultMutableTreeNode node = (DefaultMutableTreeNode) event.getPath().getLastPathComponent();
-                if (!updating && node.getUserObject() instanceof RemoteEntry entry && !loaded.contains(entry.path())) {
-                    FtpNavigationTree.this.expand.accept(entry.path());
-                }
             }
 
             @Override
-            public void treeWillCollapse(TreeExpansionEvent event) { }
+            protected String text(Object item) {
+                return item instanceof RemoteEntry entry ? entry.name()
+                        : item instanceof Server host ? host.label() : null;
+            }
+
+            @Override
+            protected javax.swing.Icon icon(Object item, boolean leaf, boolean expanded) {
+                if (item instanceof Server) {
+                    return NavigationTreeIcons.FOLDER;
+                }
+                return item instanceof RemoteEntry entry
+                        ? entry.directory() ? NavigationTreeIcons.FOLDER : NavigationTreeIcons.PAGE : null;
+            }
+
+            /** Statt des Sterns die Stecknadel der Reiter: angeheftete HLQs kräftig, die übrigen blass. */
+            @Override
+            protected javax.swing.Icon star(Object node, boolean favorite) {
+                return PIN;
+            }
+
+            @Override
+            protected String tip(Object item) {
+                return item instanceof RemoteEntry entry ? entry.path()
+                        : item instanceof Server host ? "Server " + host.label() : null;
+            }
         });
+        onExpand(path -> {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
+            if (!updating && node.getUserObject() instanceof RemoteEntry entry && !loaded.contains(entry.path())) {
+                expand.accept(entry.path());
+            }
+        });
+    }
+
+    /** Setzt den Server als Wurzel (MVS); ein zweiter Aufruf ändert nur die Beschriftung. */
+    void server(String label) {
+        if (server != null) {
+            server.setUserObject(new Server(label));
+            model.nodeChanged(server);
+            return;
+        }
+        server = new DefaultMutableTreeNode(new Server(label), true);
+        // Was schon an der Wurzel hing (HLQs), wandert unter den Server.
+        List<DefaultMutableTreeNode> earlier = new ArrayList<>();
+        for (int i = 0; i < root.getChildCount(); i++) {
+            earlier.add((DefaultMutableTreeNode) root.getChildAt(i));
+        }
+        root.removeAllChildren();
+        earlier.forEach(server::add);
+        root.add(server);
+        model.nodeStructureChanged(root);
+        expandPath(new TreePath(server.getPath()));
+    }
+
+    /** Der Server-Knoten; {@code null} ohne MVS-Sitzung. */
+    DefaultMutableTreeNode serverNode() {
+        return server;
+    }
+
+    /**
+     * Die HLQs unter dem Server in dieser Reihenfolge; geladene Zweige und aufgeklappte Knoten bleiben, nicht mehr
+     * gezeigte HLQs merkt sich der Baum für später.
+     */
+    void hlqs(List<String> names) {
+        if (server == null) {
+            return;
+        }
+        List<String> paths = names.stream().map(MvsPath::absolute).toList();
+        List<String> shown = new ArrayList<>();
+        for (int i = 0; i < server.getChildCount(); i++) {
+            if (((DefaultMutableTreeNode) server.getChildAt(i)).getUserObject() instanceof RemoteEntry entry) {
+                shown.add(entry.path());
+            }
+        }
+        if (shown.equals(paths)) {
+            return;
+        }
+        boolean was = updating;
+        updating = true;
+        try {
+            List<TreePath> expanded = expandedPaths();
+            TreePath[] selection = getSelectionPaths();
+            server.removeAllChildren();
+            for (int i = 0; i < paths.size(); i++) {
+                String path = paths.get(i);
+                DefaultMutableTreeNode node = nodes.get(path);
+                if (node == null) {
+                    node = node(RemoteEntry.directory(MvsPath.unquote(path), path));
+                    nodes.put(path, node);
+                }
+                server.add(node);
+            }
+            model.nodeStructureChanged(server);
+            expandPath(new TreePath(server.getPath()));
+            for (TreePath previous : expanded) {
+                DefaultMutableTreeNode last = (DefaultMutableTreeNode) previous.getLastPathComponent();
+                if (last.getRoot() == root) {
+                    expandPath(new TreePath(last.getPath()));
+                }
+            }
+            if (selection != null) {
+                List<TreePath> kept = new ArrayList<>();
+                for (TreePath path : selection) {
+                    DefaultMutableTreeNode last = (DefaultMutableTreeNode) path.getLastPathComponent();
+                    if (last.getRoot() == root) {
+                        kept.add(new TreePath(last.getPath()));
+                    }
+                }
+                setSelectionPaths(kept.toArray(TreePath[]::new));
+            }
+        } finally {
+            updating = was;
+        }
+    }
+
+    /** Die HLQs, die gerade unter dem Server stehen. */
+    List<String> shownHlqs() {
+        List<String> result = new ArrayList<>();
+        if (server != null) {
+            for (int i = 0; i < server.getChildCount(); i++) {
+                if (((DefaultMutableTreeNode) server.getChildAt(i)).getUserObject() instanceof RemoteEntry entry) {
+                    result.add(entry.name());
+                }
+            }
+        }
+        return List.copyOf(result);
     }
 
     void showPath(String path, boolean mvs, List<RemoteEntry> entries, List<RemoteEntry> visible) {
@@ -150,7 +267,7 @@ final class FtpNavigationTree extends JTree {
             }
             current = parent;
         }
-        DefaultMutableTreeNode parent = current == null ? root : nodes.get(current);
+        DefaultMutableTreeNode parent = current == null ? (mvs && server != null ? server : root) : nodes.get(current);
         while (!ancestors.isEmpty()) {
             String next = ancestors.pop();
             DefaultMutableTreeNode child = nodes.get(next);
@@ -282,23 +399,19 @@ final class FtpNavigationTree extends JTree {
         }
     }
 
-    void expandLoaded(boolean open) {
-        if (open) {
-            updating = true;
-            try {
-                for (int row = 0; row < getRowCount(); row++) {
-                    TreePath path = getPathForRow(row);
-                    if (path != null && !unloaded((DefaultMutableTreeNode) path.getLastPathComponent())) {
-                        expandPath(path);
-                    }
+    /** Klappt nur auf, was schon geladen ist: „Alles aufklappen“ fragt den Server nicht. */
+    @Override
+    public void expandAll() {
+        updating = true;
+        try {
+            for (int row = 0; row < getRowCount(); row++) {
+                TreePath path = getPathForRow(row);
+                if (path != null && !unloaded((DefaultMutableTreeNode) path.getLastPathComponent())) {
+                    expandPath(path);
                 }
-            } finally {
-                updating = false;
             }
-        } else {
-            for (int row = getRowCount() - 1; row >= 0; row--) {
-                collapseRow(row);
-            }
+        } finally {
+            updating = false;
         }
     }
 }

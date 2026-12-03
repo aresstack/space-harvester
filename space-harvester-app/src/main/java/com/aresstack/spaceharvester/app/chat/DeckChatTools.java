@@ -70,6 +70,11 @@ public final class DeckChatTools implements ChatToolset {
      * @param rules     weitere Regeln des Bereichs, je eine Zeile, oder leer
      * @param shownView die Ansicht beim Senden ({@link #snapshot()})
      */
+    /** Statt der Ansicht, wenn „Aktuelle Seite mitsenden“ aus ist. */
+    public static final String VIEW_WITHHELD = "(Der Benutzer hat \u201EAktuelle Seite mitsenden\u201C ausgeschaltet: "
+            + "Die Ansicht geht nicht von selbst mit. Lies sie mit " + VIEW + " oder " + TEXT + " nur, wenn die Frage "
+            + "sie braucht.)";
+
     public static String systemMessage(String area, String about, List<String> rules, String shownView) {
         StringBuilder b = new StringBuilder();
         b.append("Du bist der Assistent im Command Deck von Space Harvester. Der Benutzer arbeitet gerade im ")
@@ -148,7 +153,7 @@ public final class DeckChatTools implements ChatToolset {
         return capture();
     }
 
-    /** Die Ansicht in so vielen Zeichen, wie Platz ist; jeder Text der Ansicht bekommt davon den gleichen Teil. */
+    /** Die Ansicht in so vielen Zeichen, wie Platz ist; jeder Text der Ansicht geht ganz oder nur als Bezug mit. */
     private String capture() {
         if (!stillShown.getAsBoolean()) return SWITCHED;
         String before = extra == null ? "" : extra.viewIdentity();
@@ -167,9 +172,7 @@ public final class DeckChatTools implements ChatToolset {
             return ChatRoom.FULL;
         }
         int room = Math.max(0, max - context.length());
-        int perBlock = screen.blocks().isEmpty() ? room : Math.max(0, room - screen.view().length())
-                / screen.blocks().size();
-        String display = screen.isEmpty() ? "(leer)" : screen.format(room, perBlock);
+        String display = screen.isEmpty() ? "(leer)" : screen.format(room);
         return context.isEmpty() ? display : context + "\n\n" + display;
     }
 

@@ -193,6 +193,76 @@ class ChatToolsTurnTest {
                 .doesNotContain(ChatTools.UNAVAILABLE);
     }
 
+    /**
+     * Angelo 02.12.2026: Ist die Suche vorne und die Seiten-Pille an, geht ihre Trefferliste mit, nur als Bezüge ohne
+     * Seitentext; ihre Seiten liest das Modell vollständig mit seite_lesen, auch ganz ohne gewählten Bereich.
+     */
+    @Test
+    void theHitListOfTheOpenSearchGoesAlongAsReferencesAndItsPagesCanBeReadWithoutAnArea() throws Exception {
+        PageKey hit = page("datenhaus");
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("c1", ChatTools.READ,
+                        "{\"kennung\":\"" + ChatTools.ref(hit) + "\"}"))),
+                (request, listener) -> listener.completed("Steht im Treffer [1].")));
+        Events events = new Events();
+        SearchHits hits = new SearchHits("datenhaus", "", List.of(
+                new SearchHits.Entry(hit, "Datenhaus", "Handbuch", "DEV", null)));
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht im ersten Treffer?", null, null, events,
+                Runnable::run).knowledgeByTools(null).searchHits(hits).searchAgent().releasing(releases()).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name).contains(ChatTools.READ);
+        String system = port.requests.get(0).messages().get(0).text();
+        assertThat(system).contains(SearchHits.HEAD, "Suche: „datenhaus“", "1. Datenhaus – Handbuch › DEV – Kennung: "
+                + ChatTools.ref(hit)).doesNotContain("Berechtigungsmanagement");
+        List<AiChat.Message> afterRead = port.requests.get(1).messages();
+        assertThat(afterRead.get(afterRead.size() - 1).text()).startsWith("Quelle [1]")
+                .contains("Berechtigungsmanagement").doesNotContain(ChatTools.UNAVAILABLE);
+        assertThat(released()).contains(hit);
+    }
+
+    /** Die Liste geht nie mit halben Einträgen hinaus; passen nicht alle, steht da, wie viele fehlen. */
+    @Test
+    void aHitListThatDoesNotFitListsWholeEntriesAndNamesTheRest() {
+        List<SearchHits.Entry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            entries.add(new SearchHits.Entry(new PageKey("handbuch", "seite-" + i), "Seite " + i, "Handbuch", "DEV",
+                    null));
+        }
+        SearchHits hits = new SearchHits("seite", "Handbuch", entries);
+        String all = hits.format(Integer.MAX_VALUE);
+        assertThat(all).contains("Suche: „seite“ in Handbuch, 50 Treffer:", "50. Seite 49 – Handbuch › DEV – Kennung: "
+                + "handbuch/seite-49").doesNotContain("weitere Treffer");
+        String some = hits.format(all.length() / 3);
+        assertThat(some).contains("1. Seite 0 – Handbuch › DEV – Kennung: handbuch/seite-0").contains("weitere Treffer")
+                .doesNotContain("50. Seite 49");
+        String last = some.lines().filter(line -> line.matches("\\d+\\. .*")).reduce((a, b) -> b).orElseThrow();
+        assertThat(last).as("jeder aufgeführte Treffer steht ganz da").contains("– Kennung: handbuch/seite-");
+        assertThat(hits.format(5)).as("nicht einmal der Kopf passt").isNull();
+    }
+
+    /** Angelo 02.12.2026: Passt die offene Seite nicht ganz, geht sie nur als Bezug mit, nie gekürzt und nie freigegeben. */
+    @Test
+    void anOpenPageThatDoesNotFitGoesOnlyAsReferenceAndIsNotReleased() throws Exception {
+        PageKey open = page("datenhaus");
+        ScriptedChat port = new ScriptedChat(List.of((request, listener) -> listener.completed("Gut.")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht hier?", space, "Handbuch", events,
+                Runnable::run).knowledgeByTools(open)
+                .budget(new com.aresstack.spaceharvester.app.runtime.ModelBudget(OPEN_PAGE_TOO_LARGE, 500)).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        String system = port.requests.get(0).messages().get(0).text();
+        assertThat(system).contains("[1] ", "Kennung: " + ChatTools.ref(open), "Nur als Bezug")
+                .doesNotContain("Berechtigungsmanagement", "Nur der Anfang");
+        assertThat(released()).doesNotContain(open);
+    }
+
+    /** Ein Kontext, in dem neben Rolle, Werkzeugen und Antwort kein Platz für die ganze offene Seite bleibt. */
+    private static final int OPEN_PAGE_TOO_LARGE = 1_000;
+
     @Test
     void theOpenPageGoesAlongAndOtherPagesAreReadByToolWithTheirNumber() throws Exception {
         PageKey open = page("datenhaus");
@@ -228,7 +298,9 @@ class ChatToolsTurnTest {
                         b -> assertThat(b).contains("vollem Spool"));
         assertThat(events.context.accepted()).extracting(ChatKnowledge.Excerpt::pageId)
                 .as("die Quellen kennen ihre Seite, für den Verlauf").containsExactly(open.pageId(), other.pageId());
-        assertThat(events.using).contains("Liest eine Seite");
+        // Der Schritt nennt die Seite beim Titel (Angelo 30.11.2026: was er gerade tut).
+        assertThat(events.using).contains("Liest ‚" + workspace.cachedPage(other.sourceId(), other.pageId())
+                .map(page -> page.header().metadata().title()).orElseThrow() + "‘");
     }
 
     @Test
@@ -483,6 +555,95 @@ class ChatToolsTurnTest {
         assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
     }
 
+    /** Wie der KI-Dienst eine Runde ohne Text und ohne Aufruf meldet (RemoteAi, Angelo 01.12.2026). */
+    private static AiChatException empty() {
+        return new AiChatException(AiChatException.Kind.EMPTY, 0,
+                "Die Antwort enthielt keinen Text (finish_reason=STOP).", null);
+    }
+
+    @Test
+    void aRoundWithOnlyThoughtsGetsOneReminderInsteadOfFailing() throws Exception {
+        // Angelo 01.12.2026: gpt-oss-120b dachte nur „Need to read … Use anhang_lesen“, danach STOP ohne Aufruf.
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> {
+                    listener.reasoning("The user pasted a summary. Need to read the attachments. Use the search.");
+                    listener.failed(empty());
+                },
+                (request, listener) -> listener.toolCalls("", List.of(
+                        new AiChat.ToolCall("c1", ChatTools.SEARCH, "{\"text\":\"Nachtlauf\"}"))),
+                (request, listener) -> listener.completed("Bei vollem Spool [1].")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).hasSize(3);
+        List<AiChat.Message> reminded = port.requests.get(1).messages();
+        assertThat(reminded.get(reminded.size() - 1).text()).isEqualTo(ChatTurn.EMPTY_REMINDER);
+        assertThat(port.requests.get(1).tools()).isNotEmpty();
+        assertThat(events.failed).isNull();
+        assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
+    }
+
+    @Test
+    void aCallStandingOnlyInTheThoughtsNeverRuns() throws Exception {
+        // Codex #1949: In den Gedanken stehen auch verworfene Erwägungen; ausgeführt wird nur ein echter Aufruf.
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> {
+                    listener.reasoning("Do not call " + ChatTools.SEARCH + " {\"text\":\"Nachtlauf\"}");
+                    listener.failed(empty());
+                },
+                (request, listener) -> listener.completed("Bei vollem Spool [1].")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).hasSize(2);
+        List<AiChat.Message> second = port.requests.get(1).messages();
+        assertThat(second.get(second.size() - 1).text()).isEqualTo(ChatTurn.EMPTY_REMINDER);
+        assertThat(second).noneMatch(message -> message.role() == AiChat.Role.TOOL);
+        assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
+    }
+
+    @Test
+    void aRoundWithOnlyWhitespaceCountsAsEmpty() throws Exception {
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> {
+                    listener.delta("\n ");
+                    listener.failed(empty());
+                },
+                (request, listener) -> listener.completed("Bei vollem Spool [1].")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).hasSize(2);
+        assertThat(events.failed).isNull();
+        assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
+    }
+
+    @Test
+    void anAnswerThatStaysEmptyAfterTheReminderEndsWithTheReasonOfTheService() throws Exception {
+        BiConsumer<AiChat.Request, AiChat.Listener> thinkingOnly = (request, listener) -> {
+            listener.reasoning("Hmm.");
+            listener.failed(empty());
+        };
+        ScriptedChat port = new ScriptedChat(List.of(thinkingOnly, thinkingOnly));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Frage", space, "Handbuch", events, Runnable::run)
+                .knowledgeByTools(null).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).hasSize(2);
+        assertThat(events.failed).contains("keinen Text (finish_reason=STOP)");
+    }
+
     @Test
     void anAnswerThatOnlyKeepsAnnouncingEndsWithAReadableMessage() throws Exception {
         BiConsumer<AiChat.Request, AiChat.Listener> announcing = (request, listener) -> {
@@ -601,7 +762,54 @@ class ChatToolsTurnTest {
                 .doesNotContain(ChatKnowledge.AGENT_AREA_PROMPT);
         assertThat(port.requests).hasSize(budget + 1);
         assertThat(port.requests).allSatisfy(request -> assertThat(request.tools()).isNotEmpty());
+        // Angelo 30.11.2026 (Websuche aus, interne Suche an, nichts gewählt): Ohne Websuche bekommt das Modell kein
+        // Browser-Werkzeug und keinen Websuche-Hinweis, in keiner Runde.
+        assertThat(port.requests).allSatisfy(request -> {
+            assertThat(request.tools()).extracting(AiChat.Tool::name)
+                    .noneMatch(name -> name.startsWith("browser_"));
+            assertThat(request.messages().get(0).text()).doesNotContain(ChatKnowledge.WEB_SEARCH_PROMPT);
+        });
+        // Die Blase zeigt, was er gerade tut: die interne Suche mit ihrem Begriff.
+        assertThat(events.using).contains("Interne Suche nach ‚Spool‘");
         assertThat(events.completed).isEqualTo("Gefunden.");
+    }
+
+    @Test
+    void eachStepNamesItsSearchTermOrThePagesTitleNeverTheBareKey() {
+        PageKey other = page("nachtlauf");
+        String title = workspace.cachedPage(other.sourceId(), other.pageId())
+                .map(page -> page.header().metadata().title()).orElseThrow();
+        ChatTools tools = new ChatTools(workspace, space, java.util.Set.of(), new ChatTools.Sources() {
+            @Override
+            public int cite(ChatKnowledge.Excerpt excerpt, PageKey key) {
+                return 1;
+            }
+
+            @Override
+            public void delivered(String spaceKey, PageKey key) {
+            }
+        });
+
+        assertThat(tools.describeWithTitles(new AiChat.ToolCall("r", ChatTools.READ,
+                "{\"kennung\":\"" + ChatTools.ref(other) + "\"}"))).isEqualTo("Liest ‚" + title + "‘");
+        assertThat(tools.describeWithTitles(new AiChat.ToolCall("u", ChatTools.READ,
+                "{\"kennung\":\"handbuch/fehlt\"}"))).isEqualTo("Liest eine Seite");
+        assertThat(ChatTools.describe(new AiChat.ToolCall("a", ChatTools.APP_SEARCH, "{\"text\":\"  Spool   voll \"}")))
+                .isEqualTo("Interne Suche nach ‚Spool voll‘");
+        assertThat(ChatTools.describe(new AiChat.ToolCall("a", ChatTools.APP_SEARCH, "{}"))).isEqualTo("Interne Suche");
+        assertThat(ChatTools.describe(new AiChat.ToolCall("s", ChatTools.SEARCH, "{\"text\":\"Spool\"}")))
+                .isEqualTo("Sucht im Bereich nach ‚Spool‘");
+        assertThat(ChatTools.describe(new AiChat.ToolCall("t", ChatTools.TERM, "{\"begriff\":\"Spool\"}")))
+                .isEqualTo("Schlägt ‚Spool‘ nach");
+        assertThat(ChatTools.describe(new AiChat.ToolCall("e", ChatTools.EVALUATE,
+                "{\"kennungen\":[\"a/1\",\"a/2\"]}"))).isEqualTo("Wertet 2 Treffer aus");
+        assertThat(ChatTools.describe(new AiChat.ToolCall("p", StoredProgramChatTools.SEARCH,
+                "{\"query\":\"KUNDE\"}"))).isEqualTo("Durchsucht gespeicherte Programmanalysen nach ‚KUNDE‘");
+        assertThat(ChatTools.describe(new AiChat.ToolCall("x", ChatTools.APP_SEARCH, "kein JSON")))
+                .isEqualTo("Interne Suche");
+        String longTerm = "Spool ".repeat(ChatTools.SHOWN_CHARS);
+        assertThat(ChatTools.describe(new AiChat.ToolCall("l", ChatTools.APP_SEARCH, "{\"text\":\"" + longTerm
+                + "\"}"))).endsWith("…‘").hasSizeLessThan("Interne Suche nach ‚‘".length() + ChatTools.SHOWN_CHARS + 2);
     }
 
     @Test
@@ -740,6 +948,28 @@ class ChatToolsTurnTest {
                 Runnable::run).knowledgeByTools(null).webSearch(web()).start();
         assertThat(next.done.await(60, TimeUnit.SECONDS)).isTrue();
         assertThat(again.requests.get(0).tools()).extracting(AiChat.Tool::name).contains("browser_navigate");
+    }
+
+    /** Angelo 30.11.2026: Anhänge sind nur per Werkzeug lesbar; ohne Werkzeuge endet die Frage mit einer Meldung. */
+    @Test
+    void withAttachmentsARejectionOfToolsIsReportedInsteadOfAnsweringWithoutThem(@org.junit.jupiter.api.io.TempDir
+                                                                                     java.nio.file.Path files)
+            throws Exception {
+        java.nio.file.Path notes = java.nio.file.Files.writeString(files.resolve("notiz.txt"), "Termin Freitag");
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.failed(new AiChatException(AiChatException.Kind.INVALID_REQUEST, 400,
+                        "HTTP 400", null))));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht in der Notiz?\n\n(Anhang: notiz.txt)",
+                space, "Handbuch", events, Runnable::run).knowledgeByTools(null)
+                .attachments(new AttachmentChatTools(List.of(notes), null)).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(events.failed).isEqualTo(ChatTurn.NO_ATTACHMENT_TOOLS);
+        assertThat(port.requests).hasSize(1);
+        assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name)
+                .contains(AttachmentChatTools.READ, AttachmentChatTools.SEARCH);
+        assertThat(port.requests.get(0).messages().get(0).text()).contains("- notiz.txt")
+                .doesNotContain("Termin Freitag");
     }
 
     @Test
@@ -1063,7 +1293,7 @@ class ChatToolsTurnTest {
                 }).start();
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(events.using).contains("Schlägt einen Fachbegriff nach");
+        assertThat(events.using).contains("Schlägt ‚Spool‘ nach");
         List<AiChat.Message> messages = port.requests.get(1).messages();
         assertThat(messages.get(messages.size() - 1).text()).contains("Fachbegriff: Spool");
         assertThat(released()).containsExactly(evidence);

@@ -297,6 +297,13 @@ public final class BrowserMcpTools {
                         + "default the configured engines."));
     }
 
+    /**
+     * Closes every search result (Angelo 30.11.2026): several hits are read together in parallel tabs with one
+     * approval, not one after another.
+     */
+    static final String READ_HITS_HINT = "Read the hits that fit the question together in parallel tabs with "
+            + OPEN_MANY + " (urls=[their addresses]); open a single hit with " + NAVIGATE + " only when just one fits.";
+
     static McpToolResult search(ChatBrowser browser, WebExplorationRun run, McpToolCall call) {
         String query = blankToNull(call.getString(PARAM_QUERY));
         if (query == null) {
@@ -306,7 +313,7 @@ public final class BrowserMcpTools {
         try {
             String hits = browser.search(query, engines == null || engines.isEmpty() ? null : engines);
             run.acted("Websuche: " + query);
-            return McpToolResult.ok(hits);
+            return McpToolResult.ok(hits == null || hits.trim().isEmpty() ? hits : hits + "\n\n" + READ_HITS_HINT);
         } catch (BrowserException e) {
             run.failed(null, e.getMessage());
             return McpToolResult.error(e.getMessage());

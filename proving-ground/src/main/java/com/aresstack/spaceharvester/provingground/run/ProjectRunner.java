@@ -68,9 +68,22 @@ public final class ProjectRunner {
         default String java(TestCaseEntry testCase) throws IOException {
             throw new IOException("Java-Quelle von " + testCase.id() + " nicht lesbar");
         }
+
+        /** The Gherkin file of a Gherkin test case ({@link TestCaseEntry#gherkin()}). */
+        default Path feature(TestCaseEntry testCase) throws IOException {
+            throw new IOException("Gherkin-Datei von " + testCase.id() + " nicht lesbar");
+        }
+
+        /** The Java sources of the project's Gherkin steps; none by default. */
+        default List<String> steps() throws IOException {
+            return List.of();
+        }
     }
 
     private final TestPlayer player = new TestPlayer();
+
+    /** The error of a line of a Gherkin test case without a step (ADR 0050, section 4). */
+    public static final String NOT_IMPLEMENTED = "Noch nicht umgesetzt: Zu dieser Zeile gibt es noch keinen Schritt.";
 
     /** Runs the project in {@code directory} (its test case files), with users' access data from {@code credentials}. */
     public ProjectRunResult run(TestProject project, Path directory, ContextFactory contexts, Credentials credentials,
@@ -96,6 +109,16 @@ public final class ProjectRunner {
             public String java(TestCaseEntry testCase) throws IOException {
                 return com.aresstack.spaceharvester.provingground.store.ProjectFile.readJava(directory, testCase);
             }
+
+            @Override
+            public Path feature(TestCaseEntry testCase) throws IOException {
+                return com.aresstack.spaceharvester.provingground.store.ProjectFile.featureFile(directory, testCase);
+            }
+
+            @Override
+            public List<String> steps() throws IOException {
+                return com.aresstack.spaceharvester.provingground.store.ProjectFile.readSteps(directory);
+            }
         };
     }
 
@@ -112,6 +135,17 @@ public final class ProjectRunner {
         }
         Run run = new Run(project, source, contexts, credentials, options);
         return run.project();
+    }
+
+    /**
+     * Logs {@code user} of {@code project} in on {@code context} as a run does (task 3, the start of a test session):
+     * watched by the website's adapter ({@code options.login()}), a new page opens the address from the role's
+     * KeePass entry ({@code {{user.url}}}) and is logged in when the login page comes. The context and the page stay
+     * open; answers the page. Fails when the entry has no address or the login fails (the message names no value).
+     */
+    public com.microsoft.playwright.Page logIn(TestProject project, TestUser user, BrowserContext context,
+                                               Credentials credentials, RunOptions options) {
+        return new Run(project, null, entryUser -> context, credentials, options).logIn(user, context);
     }
 
     /**
@@ -216,6 +250,23 @@ public final class ProjectRunner {
             SiteLogin login = options.login();
             sentry = login == null ? null : new LoginSentry(login.detection(),
                     login.strategy() != null ? login.strategy() : this::playRecordedLogin, login.alsoWhenOpened());
+        }
+
+        /** See {@link ProjectRunner#logIn}. */
+        com.microsoft.playwright.Page logIn(TestUser user, BrowserContext context) {
+            UserCredentials access = variables.credentials(user);
+            String address = access == null ? null : access.address().get();
+            if (address == null || address.isBlank()) {
+                throw new IllegalArgumentException("Der KeePass-Eintrag der Rolle " + user.name()
+                        + " hat keine Adresse (URL-Feld)");
+            }
+            opened(user, context);
+            com.microsoft.playwright.Page page = context.newPage();
+            page.navigate(address.strip());
+            if (sentry != null) {
+                sentry.loginIfNeeded(context);
+            }
+            return page;
         }
 
         /** A new context of {@code user}: watched for the website's login page when the run logs in. */
@@ -332,7 +383,10 @@ public final class ProjectRunner {
                     setup.addAll(set(reference + " · beforeAll", entry.scope().beforeAll(), user));
                     setup.addAll(set(reference + " · beforeEach", entry.scope().beforeEach(), user));
                 }
-                if (setup.isEmpty() && entry.java()) {
+                if (setup.isEmpty() && entry.gherkin()) {
+                    // the feature is the whole test: its preconditions are its „Angenommen“ lines
+                    steps = asGherkin(entry, sessions, output);
+                } else if (setup.isEmpty() && entry.java()) {
                     // the Java class is the whole test: what its preconditions did is in its code
                     steps = asJava(entry, output);
                 } else if (setup.isEmpty()) {
@@ -463,6 +517,161 @@ public final class ProjectRunner {
             } finally {
                 if (entered[0]) {
                     variables.leave();
+                }
+            }
+        }
+
+        /**
+         * A Gherkin test case (ADR 0050, step 5): its feature on Cucumber-JVM with the project's steps; the steps get
+         * the pages of this run (each user in its own browser context, logged in through the website's adapter), its
+         * values, and recorded test cases played as steps. One result per line of the feature, a line without a step
+         * fails as „noch nicht umgesetzt“.
+         */
+        private RunResult asGherkin(TestCaseEntry entry, UserSessions sessions, Path output) throws IOException {
+            Path feature = source.feature(entry);
+            String description = "Gherkin " + feature.getFileName();
+            long started = System.nanoTime();
+            com.aresstack.spaceharvester.provingground.gherkin.Browser.Session session = new GherkinSession(entry,
+                    sessions, output);
+            List<Integer> lines = scenarioLines(entry, feature);
+            if (lines == null) {
+                return new RunResult(entry.name(), List.of(new StepResult(0, description, StepResult.Status.FAILED, 0,
+                        "Szenario „" + entry.name() + "“ fehlt in " + feature.getFileName())), null, null);
+            }
+            com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.Outcome outcome =
+                    com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.run(feature, lines, source.steps(),
+                            session);
+            List<StepResult> results = new ArrayList<>();
+            for (var error : outcome.errors()) {
+                results.add(new StepResult(results.size(), "Schritte " + error.unit() + ", Zeile " + error.line(),
+                        StepResult.Status.FAILED, 0, error.message()));
+            }
+            for (var scenario : outcome.scenarios()) {
+                for (var line : scenario.lines()) {
+                    StepResult.Status status = switch (line.status()) {
+                        case PASSED -> StepResult.Status.PASSED;
+                        // a step written „noch nicht umgesetzt“ fails the run like a line without a step
+                        case FAILED, UNDEFINED, AMBIGUOUS, PENDING -> StepResult.Status.FAILED;
+                        case SKIPPED, UNUSED -> StepResult.Status.SKIPPED;
+                    };
+                    String error = line.undefined() || line.status() == com.aresstack.spaceharvester.provingground.gherkin.GherkinRun.Status.PENDING ? NOT_IMPLEMENTED
+                            : line.error();
+                    results.add(new StepResult(results.size(), scenario.name() + " › " + line.keyword() + " "
+                            + line.text(), status, 0, error == null ? null : variables.redact(error.strip())));
+                }
+            }
+            if (outcome.failure() != null) {
+                results.add(new StepResult(results.size(), description, StepResult.Status.FAILED,
+                        (System.nanoTime() - started) / 1_000_000L, variables.redact(outcome.failure())));
+            }
+            return new RunResult(entry.name(), results, null, null);
+        }
+
+        /**
+         * Which scenarios of {@code feature} belong to the Gherkin test case {@code entry}: all, when the file is the test
+         * case's own; the one named like it, when the file is a suite's feature or other test cases use it too (a
+         * suite's feature holds the scenarios of all its test cases, Angelo 01.12.2026); null, when it shares the file
+         * and no scenario has its name.
+         */
+        private List<Integer> scenarioLines(TestCaseEntry entry, Path feature) throws IOException {
+            boolean shared = project.suites().stream().flatMap(suite -> suite.cases().stream())
+                    .filter(other -> other != entry && entry.featureFile().equals(other.featureFile())).findAny()
+                    .isPresent()
+                    || project.suites().stream().anyMatch(suite -> entry.featureFile().equals(suite.featureFile()));
+            if (!shared) {
+                return List.of();
+            }
+            String text = java.nio.file.Files.readString(feature, java.nio.charset.StandardCharsets.UTF_8);
+            int line = com.aresstack.spaceharvester.provingground.gherkin.FeatureText.scenarioLine(text, entry.name());
+            return line > 0 ? List.of(line) : null;
+        }
+
+        /** What the steps of a Gherkin test case get from this run ({@link com.aresstack.spaceharvester.provingground.gherkin.Browser}). */
+        private final class GherkinSession implements com.aresstack.spaceharvester.provingground.gherkin.Browser.Session {
+            private final TestCaseEntry entry;
+            private final UserSessions sessions;
+            private final Path output;
+            /** Contexts whose pages log in where Playwright looks before an action, as in a JUnit class. */
+            private final java.util.Set<BrowserContext> watched = java.util.Collections.newSetFromMap(
+                    new java.util.IdentityHashMap<>());
+
+            GherkinSession(TestCaseEntry entry, UserSessions sessions, Path output) {
+                this.entry = entry;
+                this.sessions = sessions;
+                this.output = output;
+            }
+
+            @Override
+            public com.microsoft.playwright.Page page(String role) {
+                TestUser user = role == null ? userOf(entry) : project.user(role);
+                if (role != null && user == null) {
+                    throw new IllegalArgumentException("Rolle unbekannt: " + role);
+                }
+                BrowserContext context = sessions.context(user); // no user: the context without login, as elsewhere
+                if (watched.add(context)) {
+                    context.onPage(opened -> {
+                        // a page a step opened (a popup, a new tab) is the page of the next step, as when recording
+                        pages.setCurrent(opened);
+                        if (sentry != null) {
+                            watch(opened); // it logs in before the next action, as in a class
+                        }
+                    });
+                    if (sentry != null) {
+                        context.pages().forEach(this::watch);
+                    }
+                }
+                com.microsoft.playwright.Page current = pages.current();
+                if (current != null && !current.isClosed() && current.context() == context) {
+                    return current;
+                }
+                List<com.microsoft.playwright.Page> open = context.pages();
+                com.microsoft.playwright.Page page = open.isEmpty() ? context.newPage() : open.get(open.size() - 1);
+                pages.setCurrent(page);
+                return page;
+            }
+
+            @Override
+            public String value(String text, String role) {
+                try {
+                    return variables.resolve(text, role == null ? userOf(entry) : project.user(role));
+                } catch (ExpressionException missing) {
+                    throw new IllegalStateException(missing.getMessage(), missing);
+                }
+            }
+
+            @Override
+            public void testCase(String reference) {
+                TestCaseEntry other = project.testCase(reference);
+                if (other == null) {
+                    throw new IllegalArgumentException("Testfall unbekannt: " + reference);
+                }
+                RunResult played;
+                variables.enter(reference, other.scope().templates());
+                try {
+                    played = play(other, sessions, output, "schritt-" + other.id());
+                } catch (IOException unreadable) {
+                    throw new java.io.UncheckedIOException(unreadable);
+                } finally {
+                    variables.leave();
+                }
+                if (!played.passed()) {
+                    StepResult failed = played.failure();
+                    throw new AssertionError("Testfall " + reference + ": " + failed.description()
+                            + (failed.error() == null ? "" : ": " + failed.error()));
+                }
+            }
+
+            private void watch(com.microsoft.playwright.Page page) {
+                BrowserContext context = page.context();
+                page.addLocatorHandler(page.locator("body"), handled -> sentry.loginIfNeeded(context),
+                        new com.microsoft.playwright.Page.AddLocatorHandlerOptions().setNoWaitAfter(true));
+            }
+
+            @Override
+            public void afterLine() {
+                com.microsoft.playwright.Page current = pages.current();
+                if (sentry != null && current != null && !current.isClosed()) {
+                    sentry.loginIfNeeded(current.context());
                 }
             }
         }

@@ -13,7 +13,7 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 import org.junit.jupiter.api.Test;
 
-/** Angelo, 17.11.2026: ⋯ blieb nach dem Menü gelb, weil das Menü den Fokus an den Knopf zurückgab. */
+/** Angelo, 17.11.2026: … blieb nach dem Menü gelb, weil das Menü den Fokus an den Knopf zurückgab. */
 class IconButtonTest {
 
     @Test

@@ -885,6 +885,12 @@ public class Exports {
             }
             return new Prepared(startedAt, current.get(), List.of(), List.of(), false);
         }
+        if (request.refresh() && !reloadAll && request.rootPageId() != null && current.isPresent()) {
+            Optional<Prepared> caughtUp = catchUpSubtree(context, request, startedAt);
+            if (caughtUp.isPresent()) {
+                return caughtUp.get();
+            }
+        }
         List<String> warnings = new ArrayList<>();
         context.phase(COMPONENT, "Einlesen");
         String what = request.rootPageId() == null ? "der Space wird" : "der Teilbaum wird";
@@ -912,6 +918,60 @@ public class Exports {
                 new JobFailedException("SYNC_INCOMPLETE", "Nach dem Einlesen liegt für Space " + spaceKey
                         + " der Quelle " + sourceId + " keine Generation vor"));
         return new Prepared(startedAt, generation, provisioned.failedPages(), warnings, true);
+    }
+
+    /**
+     * „Änderungen nachholen“ ab einer Seite ohne Inventur des ganzen Space (Angelo 02.12.2026: bei wenigen Seiten stand
+     * der Export lange ohne Zähler auf „Läuft“ und Bilder und Anhänge auf „Wartet auf Text“, weil vorher alle Seiten
+     * des Space mit Kopfdaten gelistet wurden). Erst die Änderungssuche seit der bestätigten Generation
+     * ({@link SpaceProvisioning#catchUp}), dann lädt der Auftrag gezielt die Seiten des Teilbaums nach, die danach nicht
+     * gespeichert und aktuell sind ({@link SpaceProvisioning#retry}), etwa neue oder veraltete.
+     *
+     * @return leer, wenn das nicht geht (keine Änderungssuche, keine bestätigte Generation, Teilbaum laut Bestand
+     *         unbekannt, Nachladen nicht möglich); dann liest der Export wie bisher ein
+     */
+    private Optional<Prepared> catchUpSubtree(JobContext context, ExportRequest request, Instant startedAt) {
+        String sourceId = request.sourceId();
+        String spaceKey = request.spaceKey();
+        if (!provisioning.catchesUp(sourceId)) {
+            return Optional.empty();
+        }
+        context.phase(COMPONENT, "Änderungssuche");
+        SpaceProvisioning.Provisioned caught = provisioning.catchUp(new ProvisioningContext(context), sourceId,
+                spaceKey);
+        context.checkpoint();
+        if (!caught.confirmed()) {
+            return Optional.empty();
+        }
+        Optional<Set<String>> unheld = unheld(request);
+        if (unheld.isEmpty()) {
+            return Optional.empty();
+        }
+        List<PageHeader> failed = new ArrayList<>(caught.failedPages());
+        Set<String> unchecked = Set.of();
+        Set<String> dropped = Set.of();
+        if (!unheld.get().isEmpty()) {
+            context.phase(COMPONENT, "Seiten des Teilbaums laden");
+            SpaceProvisioning.Retried loaded = provisioning.retry(new ProvisioningContext(context), sourceId,
+                    spaceKey, unheld.get(), request.visible());
+            context.checkpoint();
+            if (!loaded.done()) {
+                return Optional.empty();
+            }
+            // Was das gezielte Laden erneut versucht hat, zählt nach seinem Ausgang, nicht nach der Änderungssuche.
+            Set<String> retried = unheld.get();
+            failed.removeIf(header -> retried.contains(header.key().pageId()));
+            failed.addAll(loaded.failedPages());
+            unchecked = loaded.unchecked();
+            dropped = loaded.dropped();
+        }
+        Optional<CacheGeneration> generation = cache.currentGeneration(sourceId, spaceKey);
+        if (generation.isEmpty()) {
+            return Optional.empty();
+        }
+        context.record(JobEvent.Draft.info(COMPONENT, "Aktueller Stand verlangt; Änderungen seit dem letzten Stand "
+                + "nachgeholt, der Teilbaum wird ohne Inventur des ganzen Space gelesen"));
+        return Optional.of(new Prepared(startedAt, generation.get(), failed, List.of(), false, unchecked, dropped));
     }
 
     /**
@@ -957,7 +1017,6 @@ public class Exports {
         Set<String> unfetched = new java.util.TreeSet<>(failedIds);
         unfetched.addAll(prepared.unchecked());
         failedIds.addAll(prepared.unchecked());
-        int unrefreshed = unfetched.size();
         // Nur bei einer Ausgabe aus dem Bestand: Seiten des Umfangs, die nur der Katalog kennt, und die Zustände des
         // Bestands, um veraltete Seiten zu zählen.
         int notHeld = 0;
@@ -1028,6 +1087,11 @@ public class Exports {
                     }
                 }
             } while (batch.size() == BATCH_SIZE);
+            // Ungeprüfte Seiten ohne Lesezugriff verrät weder Zähler noch Warnung (sie kommen etwa vom gezielten Laden
+            // eines Teilbaums nach dem Bestand, ohne frische Kopfdaten).
+            failedIds.removeAll(hidden);
+            unfetched.removeAll(hidden);
+            int unrefreshed = unfetched.size();
             // Lesbar, aber ohne Stand im Cache: fehlt im Export und zählt als gescheitert.
             if (!prepared.counted()) {
                 // Versucht, aber nicht abgelegt (Nachladen): gefunden und bearbeitet, als gescheitert gezählt.
@@ -1131,30 +1195,45 @@ public class Exports {
      * weiter eine bestätigte Generation.
      */
     private boolean held(ExportRequest request) {
+        return unheld(request).map(Set::isEmpty).orElse(false);
+    }
+
+    /**
+     * Die Seiten des Teilbaums, die laut Bestand nicht gespeichert und aktuell sind ({@link #held}); leer, wenn es
+     * keine Startseite gibt oder der Bestand den Teilbaum nicht kennt.
+     */
+    private Optional<Set<String>> unheld(ExportRequest request) {
         if (request.rootPageId() == null) {
-            return false;
+            return Optional.empty();
         }
         Optional<HoldingsCatalog.Stock> found = holdings.stock(request.sourceId(), request.spaceKey());
         if (found.isEmpty() || found.get().generation().syncedAt() == null) {
-            return false;
+            return Optional.empty();
         }
         HoldingsCatalog.Stock stock = found.get();
         Map<String, String> parents = new HashMap<>();
         Map<String, HoldingsCatalog.CatalogPage> pages = new HashMap<>();
         for (HoldingsCatalog.CatalogPage page : stock.pages()) {
+            if (!page.loaded() && page.version() == null && page.parentPageId() == null
+                    && !page.pageId().equals(request.rootPageId())) {
+                // Eine fehlende Seite ohne Kopfdaten: Wo sie hängt, weiß der Bestand nicht; sie könnte im Teilbaum
+                // liegen, also kennt er ihn nicht sicher.
+                return Optional.empty();
+            }
             parents.put(page.pageId(), page.parentPageId());
             pages.put(page.pageId(), page);
         }
         Set<String> subtree = subtreeOf(parents, request.rootPageId(), request.depth());
         if (subtree.isEmpty()) {
-            return false;
+            return Optional.empty();
         }
+        Set<String> unheld = new java.util.TreeSet<>();
         for (String pageId : subtree) {
             if (Holdings.state(pages.get(pageId), stock.stale()) != HoldingState.LOCAL) {
-                return false;
+                unheld.add(pageId);
             }
         }
-        return true;
+        return Optional.of(unheld);
     }
 
     /** Zustände der Seiten des Space laut Bestand, um veraltete zu zählen; leer, wenn ihn der Bestand nicht kennt. */

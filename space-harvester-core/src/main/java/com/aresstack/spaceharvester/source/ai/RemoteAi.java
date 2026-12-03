@@ -40,6 +40,7 @@ import com.aresstack.spaceharvester.ai.AiProvider;
 import com.aresstack.spaceharvester.ai.AiServiceException;
 import com.aresstack.spaceharvester.ai.AiServiceSettings;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingProvider;
+import com.aresstack.spaceharvester.application.enrichment.embedding.ServiceRelease;
 import com.aresstack.spaceharvester.application.jobs.Foreground;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingUnavailableException;
 import com.aresstack.spaceharvester.application.enrichment.statements.StatementChat;
@@ -119,6 +120,13 @@ public final class RemoteAi {
         String modelId = settings.embeddingModel() + "@"
                 + ChatNavigationLabeler.fingerprint(String.valueOf(settings.baseUrl()));
         int dimensions = settings.embeddingDimensions();
+        // Angelo 01.12.2026: zu lange Texte (HTTP 400 context_length_exceeded) teilen statt scheitern.
+        ContextFit fit = new ContextFit();
+        EmbeddingPool pool = new EmbeddingPool(settings.parallel(), settings.embeddingBatch(), (form, slot) -> {
+            OpenAiCompatibleEmbeddingAdapter port = adapter(settings.embeddingModel(),
+                    settings.embeddingDimensions(), form);
+            return port::embed;
+        }, ServiceRelease::check);
         return new EmbeddingProvider() {
             @Override
             public String modelId() {
@@ -132,12 +140,14 @@ public final class RemoteAi {
 
             @Override
             public List<float[]> embed(List<String> texts) {
-                return vectors(() -> adapter.embed(texts));
+                // Angelo 30.11.2026: Aufbereitung gebündelt und so breit wie ai.parallel (EmbeddingPool); Suchanfragen
+                // bleiben auf ihrem eigenen Adapter und warten nie dahinter.
+                return fit.embed(texts, part -> vectors(() -> pool.embed(part)));
             }
 
             @Override
             public List<float[]> embedQueries(List<String> texts) {
-                return vectors(() -> adapter.embedQueries(texts));
+                return fit.embed(texts, part -> vectors(() -> adapter.embedQueries(part)));
             }
         };
     }
@@ -288,7 +298,55 @@ public final class RemoteAi {
         }
     }
 
-    /** Der Chat über {@code adapter}: Nachrichten, Optionen und Rückmeldungen wie im Enterprise AI Client. */
+    /**
+     * Die Meldung des Adapters; bei einem Verbindungsfehler mit dem Grund des Netzes dahinter (etwa „Connection
+     * refused“ oder „connect timed out“), denn der Adapter (Kopie aus enterprise-ai-sources) nennt nur die Klasse der
+     * Ausnahme (Angelo 30.11.2026: „ConnectException“ allein sagte nicht, woran es lag).
+     */
+    static String withNetworkReason(ChatCompletionException error) {
+        Throwable cause = error.getCause();
+        if (error.kind() != ChatErrorKind.TRANSPORT || cause == null || cause.getMessage() == null
+                || cause.getMessage().isBlank() || String.valueOf(error.getMessage()).contains(cause.getMessage())) {
+            return error.getMessage();
+        }
+        return error.getMessage() + " (" + cause.getMessage() + ")";
+    }
+
+    /**
+     * In welcher Phase ein Verbindungsfehler kam, mit der Zeit seit dem Absenden (Angelo 02.12.2026: aus
+     * „SocketTimeoutException“ allein ging nicht hervor, ob die Verbindung nie stand, der Dienst nie antwortete oder
+     * der Strom mittendrin abriss).
+     *
+     * @param answered ob der Dienst schon mit einem Status geantwortet hatte
+     * @param flowing  ob schon Text oder Gedanken des Modells kamen
+     */
+    static String phase(boolean answered, boolean flowing, long elapsedMillis) {
+        long seconds = Math.max(0, elapsedMillis) / 1000;
+        String when = " (" + seconds + " s nach dem Absenden)";
+        if (flowing) {
+            return "der Strom brach mitten in der Antwort ab" + when;
+        }
+        if (answered) {
+            return "der Dienst hatte geantwortet, aber noch keinen Text geschickt" + when;
+        }
+        return "noch keine Antwort des Dienstes" + when;
+    }
+
+    /**
+     * Was der Dienst für eine Antwort ohne Text meldete und was davon ankam: seine Tokenzahlen (soweit gemeldet) und
+     * die Länge der angekommenen Gedanken. Erzeugte Tokens, die weit über diese Gedanken hinausgehen, hat der Dienst
+     * erzeugt, aber nicht ausgeliefert (etwa einen Werkzeugaufruf, den er nicht übersetzt hat).
+     */
+    static String delivered(ChatResponse response, int reasoningChars) {
+        ChatUsage usage = response == null ? null : response.usage();
+        String tokens = usage != null && usage.isReported()
+                ? "Der Dienst meldete " + usage.promptTokens() + " Token Anfrage und " + usage.completionTokens()
+                + " erzeugte Token"
+                : "Tokenzahlen meldete der Dienst nicht";
+        return tokens + "; angekommen sind " + reasoningChars
+                + " Zeichen Gedanken, kein Antworttext und kein Werkzeugaufruf.";
+    }
+
     private static AiChat streaming(ChatCompletionPort adapter) {
         return (request, listener) -> {
             List<ChatMessage> messages = new ArrayList<>();
@@ -317,17 +375,31 @@ public final class RemoteAi {
                     .map(tool -> new ChatToolDefinition(tool.name(), tool.description(), tool.parametersSchemaJson()))
                     .toList();
             StringBuilder received = new StringBuilder();
+            java.util.concurrent.atomic.AtomicInteger thought = new java.util.concurrent.atomic.AtomicInteger();
+            long sent = System.nanoTime();
+            java.util.concurrent.atomic.AtomicBoolean answered = new java.util.concurrent.atomic.AtomicBoolean();
+            java.util.concurrent.atomic.AtomicBoolean flowing = new java.util.concurrent.atomic.AtomicBoolean();
             ChatTask task = adapter.stream(new ChatRequest(messages, options.build(), tools), new ChatStreamListener() {
                 @Override
                 public void onStart() {
+                    answered.set(true);
                 }
 
                 @Override
                 public void onDelta(String text) {
+                    flowing.set(true);
                     synchronized (received) {
                         received.append(text);
                     }
                     listener.delta(text);
+                }
+
+                @Override
+                public void onReasoningDelta(String text) {
+                    flowing.set(true);
+                    // Die Gedanken des Modells, getrennt von der Antwort: nur für die Gedankenzeile, nie im Text.
+                    thought.addAndGet(text == null ? 0 : text.length());
+                    listener.reasoning(text);
                 }
 
                 @Override
@@ -343,13 +415,29 @@ public final class RemoteAi {
                                 .toList());
                         return;
                     }
+                    if (full.isBlank()) {
+                        // Ohne jeden Text ist das keine Antwort: der Grund des Dienstes (etwa das Tokenlimit beim
+                        // Nachdenken) kommt sichtbar an, statt einer leeren Blase (Angelo 30.11.2026).
+                        boolean atLimit = response != null && response.finishReason() == ChatFinishReason.LENGTH;
+                        listener.failed(new AiChatException(atLimit ? AiChatException.Kind.PROTOCOL
+                                : AiChatException.Kind.EMPTY, 0,
+                                "Die Antwort enthielt keinen Text (finish_reason="
+                                        + (response == null ? "nicht gemeldet" : response.finishReason()) + "). "
+                                        + delivered(response, thought.get()), null));
+                        return;
+                    }
                     listener.completed(full);
                 }
 
                 @Override
                 public void onError(ChatCompletionException error) {
+                    String message = withNetworkReason(error);
+                    if (error.kind() == ChatErrorKind.TRANSPORT) {
+                        message = message + "; " + phase(answered.get(), flowing.get(),
+                                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sent));
+                    }
                     listener.failed(new AiChatException(AiChatException.Kind.valueOf(error.kind().name()),
-                            error.statusCode(), error.getMessage(), error));
+                            error.statusCode(), message, error));
                 }
 
                 @Override
@@ -885,7 +973,10 @@ public final class RemoteAi {
                 while (true) {
                     ChatRequest limited = withLimit(request, maxTokens, effort);
                     try {
-                        return port.complete(limited);
+                        // Auch eine Anfrage am Stück streamt (Angelo 02.12.2026: der Proxy schließt Verbindungen, über
+                        // die lange keine Bytes fließen); so etwa die Bildbeschreibung des Enterprise AI Client, die
+                        // complete() ruft.
+                        return streamedOnce(port, limited);
                     } catch (ChatCompletionException e) {
                         if (effort == null || !rejectedEffort(e, request, limited)) {
                             throw e;
@@ -908,6 +999,11 @@ public final class RemoteAi {
                     @Override
                     public void onDelta(String text) {
                         listener.onDelta(text);
+                    }
+
+                    @Override
+                    public void onReasoningDelta(String text) {
+                        listener.onReasoningDelta(text);
                     }
 
                     @Override
@@ -962,6 +1058,11 @@ public final class RemoteAi {
                     public void onDelta(String text) {
                         received.set(true);
                         listener.onDelta(text);
+                    }
+
+                    @Override
+                    public void onReasoningDelta(String text) {
+                        listener.onReasoningDelta(text);
                     }
 
                     @Override
@@ -1129,8 +1230,16 @@ public final class RemoteAi {
     }
 
     private OpenAiCompatibleEmbeddingAdapter adapter(String model, int dimension) {
+        return adapter(model, dimension, com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode.SINGLE_STRING);
+    }
+
+    /** Wie {@link #adapter(String, int)}, mit {@code form}; gebündelt bis {@code ai.embedding-batch} Texte. */
+    private OpenAiCompatibleEmbeddingAdapter adapter(String model, int dimension,
+                                                     com.aresstack.enterpriseai.embedding.openai.EmbeddingInputMode form) {
         OpenAiCompatibleEmbeddingConfiguration.Builder config = OpenAiCompatibleEmbeddingConfiguration
                 .builder(settings.apiBaseUrl().toString(), model, dimension)
+                .inputMode(form)
+                .maxBatchSize(settings.embeddingBatch())
                 .routes(routes)
                 .userAgent(userAgent)
                 .connectTimeoutMillis(timeoutMillis())

@@ -84,6 +84,17 @@ public record TestProject(String name, Scope scope, List<String> preconditions, 
         return new TestProject(name, scope, preconditions, users, defaultUser, copy, website);
     }
 
+    /** This project without the suite {@code suiteId}. */
+    public TestProject withoutSuite(String suiteId) {
+        return new TestProject(name, scope, preconditions, users, defaultUser,
+                suites.stream().filter(suite -> !suite.id().equals(suiteId)).toList(), website);
+    }
+
+    /** This project under another shown name (its directory stays). */
+    public TestProject withName(String value) {
+        return new TestProject(value, scope, preconditions, users, defaultUser, suites, website);
+    }
+
     public TestProject withScope(Scope value) {
         return new TestProject(name, value, preconditions, users, defaultUser, suites, website);
     }

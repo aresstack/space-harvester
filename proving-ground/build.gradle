@@ -25,6 +25,16 @@ dependencies {
     implementation 'org.junit.jupiter:junit-jupiter-params'
     implementation 'org.junit.jupiter:junit-jupiter-engine'
     implementation 'org.junit.platform:junit-platform-launcher'
+    // Gherkin-Testfälle (ADR 0050, Schritt 5): Cucumber-JVM aus Maven Central, gestartet über seine eigene Laufzeit
+    // (die JUnit-Engine lädt Schritte nur mit ihrem eigenen Class-Loader); die Schritte sind gewöhnliche
+    // Step-Definitionen von cucumber-java.
+    api libs.cucumber.java
+    constraints {
+        // Feste Fassung statt des Bereichs aus cucumber-core: Gradle braucht dann keine Versionsliste aus Maven Central.
+        api(libs.cucumber.query) {
+            version { strictly libs.versions.cucumberQuery.get() }
+        }
+    }
 
     testImplementation platform(libs.spring.boot.dependencies)
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -58,4 +68,26 @@ tasks.register('liveTest', Test) {
         systemProperty 'playwright4j.driver.classpath', driverJars.files.join(File.pathSeparator)
     }
     outputs.upToDateWhen { false }
+    // die Meldung eines fehlgeschlagenen Live-Tests steht im Log der CI, nicht nur im Bericht (wie playwright4j)
+    testLogging { events "failed"; exceptionFormat "full" }
+}
+
+// Das Cucumber-Paket des Exports (ADR 0050, Schritt 6) nennt dieselben Fassungen, mit denen Proving Ground die
+// Gherkin-Testfälle ausführt: Cucumber, Playwright-API, Playwright4j, googleauth und die JUnit-Fassung der App.
+def junitVersion = providers.provider {
+    configurations.runtimeClasspath.incoming.resolutionResult.allComponents
+            .collect { it.moduleVersion }
+            .find { it != null && it.group == 'org.junit.jupiter' && it.name == 'junit-jupiter-api' }
+            ?.version
+}
+tasks.named('processResources') {
+    def versions = [cucumber    : libs.versions.cucumber.get(),
+                    playwright  : libs.versions.playwright.get(),
+                    playwright4j: libs.versions.playwright4j.get(),
+                    googleauth  : libs.versions.googleauth.get()]
+    inputs.properties(versions)
+    inputs.property('junit', junitVersion)
+    filesMatching('**/cucumber-export.properties') {
+        expand(versions + [junit: junitVersion.get()])
+    }
 }

@@ -33,7 +33,7 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 /**
  * QR-Codes am Bildschirm, zum Abscannen mit dem Telefon: die vertrauten Zertifikate einer Quelle (Strang ZX) oder eine
  * Chat-Nachricht, die nicht in einen Code passt, in mehreren Teilen. Ein Code groß und mittig auf weißem Feld mit
- * Ruhezone, ◀ ▶ links und rechts, Mausrad und Pfeiltasten blättern; darunter „2 von 5“, Name, Rolle und eine Angabe mit
+ * Ruhezone, ◀ ► links und rechts, Mausrad und Pfeiltasten blättern; darunter „2 von 5“, Name, Rolle und eine Angabe mit
  * Kopierknopf (z. B. SHA-1). Schließen nur über den Esc-Kreis.
  */
 public final class QrCodesView {

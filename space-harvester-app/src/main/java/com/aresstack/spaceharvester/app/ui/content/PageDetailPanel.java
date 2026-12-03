@@ -163,7 +163,7 @@ public final class PageDetailPanel extends JPanel {
     private final ExportPanel export;
     /** Die Artefakte des Chats in der Export-Ansicht; {@code null}, solange keine eingesetzt sind. */
     private ArtifactTabs artifactTabs;
-    /** „Aus dieser Seite erzeugt“: auf der Seite von „Export“ und im ▾-Menü dieselben Einträge. */
+    /** „Aus dieser Seite erzeugt“: auf der Seite von „Export“ und im ▼-Menü dieselben Einträge. */
     private final LocalArtifacts localArtifacts;
     /**
      * Die untere Leiste von „Export“: mittig die Knöpfe der Ausgabe (Angelo 27.11.2026), je nach Reiter die der
@@ -652,6 +652,18 @@ public final class PageDetailPanel extends JPanel {
     };
     private List<Enrichments.View> views = List.of();
     private ReaderDocument shown;
+    /** Die zuletzt gezeigte geladene Seite, damit ein Reiter sie ohne neues Laden wieder zeigen kann. */
+    private Loaded shownLoaded;
+    /** Ob die Quelle die gezeigte Fassung als aktuell bestätigt hat; sonst prüft ein zurückgeholter Reiter erneut. */
+    private boolean sourceChecked;
+    /** Was vorn stand, bevor eine Auswahl links die Mitte geleert hat ({@link #clear}); für „In neuem Reiter öffnen“. */
+    private TabState clearedTab;
+    /** Die Reiter der Leseansicht ({@link ReaderTabs}): holt den Reiter einer schon geöffneten Seite nach vorn. */
+    private TabSwitch tabSwitch = (source, id) -> false;
+    /** Die Reiter der Leseansicht ({@link ReaderTabs#takeOver}): räumt vor dem Öffnen einen angepinnten Reiter. */
+    private java.util.function.BooleanSupplier tabTakeOver = () -> false;
+    /** Ein Reiter wird gerade zurückgeholt: Er zeigt seinen eigenen Stand, das ist kein Öffnen von etwas anderem. */
+    private boolean restoringTab;
     /** Zählt Lade- und Neuberechnungsaufträge; nur das Ergebnis des letzten wird angezeigt. */
     private int request;
 
@@ -671,7 +683,8 @@ public final class PageDetailPanel extends JPanel {
         for (SourceUpdatesView view : List.of(sourceView, sourceChanges)) {
             view.onOpen(changed -> {
                 if (context.navigator() != null) {
-                    context.navigator().openPage(changed.sourceId(), changed.pageId());
+                    // Der zusammengefasste Artikel öffnet in einem eigenen Reiter (Angelo 02.12.2026).
+                    context.navigator().openLinkInNewTab(changed.sourceId(), changed.pageId());
                 } else {
                     load(changed.sourceId(), changed.pageId(), false);
                 }
@@ -709,7 +722,7 @@ public final class PageDetailPanel extends JPanel {
         for (AreaSummaryView view : List.of(areaView, areaPodcast)) {
             view.onOpen((pageSource, pageId) -> {
                 if (context.navigator() != null) {
-                    context.navigator().openPage(pageSource, pageId);
+                    context.navigator().openLinkInNewTab(pageSource, pageId);
                 } else {
                     load(pageSource, pageId, false);
                 }
@@ -750,6 +763,7 @@ public final class PageDetailPanel extends JPanel {
         // Die lokalen Artefakte der Auswahl auf der leeren Seite von „Export“ (ADR 0047 §5a).
         this.localArtifacts = new LocalArtifacts(context);
         localArtifacts.onOpen(() -> tabs.select(READING), () -> tabs.select(READ));
+        localArtifacts.onExport(this::exportPodcast);
         export.extra(localArtifacts.component());
         this.chat = new ChatPanel(context);
         footTools.setOpaque(false);
@@ -1041,7 +1055,8 @@ public final class PageDetailPanel extends JPanel {
                 new com.aresstack.spaceharvester.app.event.StatusMessageEvent(text,
                         tone == Comic.BLUE ? Integer.MAX_VALUE : STATUS_MS,
                         com.aresstack.spaceharvester.app.event.Severity.INFO)));
-        breadcrumbs.onOpen(this::openLinked);
+        // Die Brotkrumen sind die Navigation der Seite selbst, kein Link darin: Sie öffnen wie bisher im Reiter.
+        breadcrumbs.onOpen(id -> openSameTab(sourceId, id));
         references.onOpen(this::openLinked);
         terms.onJump(this::jumpTo);
         terms.onOpen(hit -> openAt(new StandingTab.Target(hit.sourceId(), hit.pageId(), -1, -1)));
@@ -1252,8 +1267,26 @@ public final class PageDetailPanel extends JPanel {
      * Neuberechnungsaufträge, damit keine Seite einer anderen Quelle nachträglich erscheint.
      */
     public void clear() {
+        TabState before = captureTab();
+        clearQuietly();
+        clearedTab = before;
+    }
+
+    /** Wie {@link #clear()}, ohne sich das Gezeigte zu merken: für die Reiter selbst. */
+    void clearQuietly() {
         remember(null);
         clearState();
+    }
+
+    /**
+     * Was vorn stand, bevor eine Auswahl links die Mitte geleert hat, solange seitdem nichts anderes geöffnet wurde;
+     * danach {@code null}. Ein Rechtsklick auf eine Seite einer anderen Quelle wählt sie zuerst aus und leert dabei
+     * die Mitte; „In neuem Reiter öffnen“ behält die vorige Seite so trotzdem in ihrem Reiter.
+     */
+    TabState takeCleared() {
+        TabState cleared = clearedTab;
+        clearedTab = null;
+        return cleared;
     }
 
     /** Wie {@link #clear()}, ohne den Verlauf zu berühren: für den Wechsel auf eine Quellenseite. */
@@ -1262,6 +1295,7 @@ public final class PageDetailPanel extends JPanel {
         sourceId = null;
         pageId = null;
         page = null;
+        shownLoaded = null;
         programAnalysisTabs.reset();
         recomputeProgram.setVisible(false);
         recomputeBusiness.setVisible(false);
@@ -1466,11 +1500,15 @@ public final class PageDetailPanel extends JPanel {
      * als Ausschnitt dieses Space; {@code spaceKey == null} die ganze Quelle.
      */
     public void showSource(String sourceId, String spaceKey, String title) {
+        if (!showsLevel(sourceId, spaceKey)) {
+            leavePinnedTab();
+        }
         ChangeLevel level = ChangeLevel.of(spaceKey);
         String shownTitle = title == null || title.isBlank() ? spaceKey == null ? sourceId
                 : level.subtree() ? level.rootPageId() : spaceKey : title;
         remember(Place.level(sourceId, spaceKey, shownTitle));
         clearState();
+        clearedTab = null;
         this.title.setText(shownTitle);
         empty.setText(EMPTY_SOURCE);
         sourceView.source(sourceId, spaceKey, shownTitle);
@@ -1515,6 +1553,9 @@ public final class PageDetailPanel extends JPanel {
      * Umschalter. Die Überschrift ist der Ordnername.
      */
     public void showFolder(ExportPanel.Selection.Collection folder) {
+        if (!showsFolder(folder)) {
+            leavePinnedTab();
+        }
         clearState();
         String shownTitle = folder.title() == null || folder.title().isBlank() ? folder.folderId() : folder.title();
         this.title.setText(shownTitle);
@@ -1950,11 +1991,25 @@ public final class PageDetailPanel extends JPanel {
     }
 
     /**
-     * Öffnet eine Seite aus einem Link in der Ansicht (Brotkrumen, Verweise, „Aus Unterseiten“, Link im Text) über den
-     * Navigator: Der Baum links wählt sie dann mit, wie bei einem Suchtreffer (Angelo 23.11.2026). Ohne Navigator
+     * Öffnet eine Seite aus einem Link in der Ansicht (Verweise, „Aus Unterseiten“, Link im Text) über den Navigator:
+     * Der Baum links wählt sie dann mit, wie bei einem Suchtreffer (Angelo 23.11.2026). Sie öffnet in einem eigenen
+     * Reiter, der Ausgangsreiter bleibt stehen; „Zurück“ schließt den neuen wieder (Angelo 02.12.2026). Ohne Navigator
      * (Tests) nur laden.
      */
     private void openLinked(String source, String id) {
+        if (source == null || id == null) {
+            return;
+        }
+        revealMiddle.run();
+        if (context != null && context.navigator() != null) {
+            context.navigator().openLinkInNewTab(source, id);
+        } else {
+            load(source, id, false);
+        }
+    }
+
+    /** Wie {@link #openLinked(String, String)}, aber im selben Reiter: für die Brotkrumen. */
+    private void openSameTab(String source, String id) {
         if (source == null || id == null) {
             return;
         }
@@ -1964,6 +2019,20 @@ public final class PageDetailPanel extends JPanel {
         } else {
             load(source, id, false);
         }
+    }
+
+    /** Tooltip des rot hinterlegten Zurück-Knopfs: Er schließt den gerade über einen Link geöffneten Reiter. */
+    static final String BACK_CLOSES_TAB = "Zurück schließt diesen Reiter wieder und zeigt den Reiter, aus dem der Link"
+            + " kam (nur bis zum ersten Umschalten)";
+
+    /** Ob „Zurück“ gerade den vorderen Reiter schließt; der Knopf ist dann rot hinterlegt ({@link ReaderTabs}). */
+    void backClosesTab(boolean closing) {
+        backButton.closesTab(closing, BACK_CLOSES_TAB);
+    }
+
+    /** Ob gerade „Zurück“ oder „Vor“ einen Ort wiederherstellt ({@link ReaderTabs#select}). */
+    boolean historyNavigating() {
+        return navigating;
     }
 
     /** Der Reiter „Analysen › Graph“; die Auswahl links grenzt ihn ein (ADR 0029). */
@@ -2070,6 +2139,80 @@ public final class PageDetailPanel extends JPanel {
         if (runtime == null || sourceId == null || pageId == null) {
             return;
         }
+        // Steht die Seite schon in einem anderen Reiter, kommt dieser nach vorn, ohne sie neu zu laden (Angelo
+        // 30.11.2026). Soll dabei eine Stelle angesprungen werden (Absatz, Programmzeile, Aussage), lädt sie danach
+        // in ihrem Reiter wie bisher.
+        if (!refresh && tabSwitch.select(sourceId, pageId) && !focusPending(sourceId, pageId, passageId)) {
+            return;
+        }
+        if (!showsPage(sourceId, pageId)) {
+            leavePinnedTab();
+        }
+        int current = beginPage(runtime, sourceId, pageId, refresh);
+        Font font = reader.getFont();
+        Background.run(() -> {
+            // Zuerst die ID: Der Core zieht dabei fehlende Absätze nach, die der Lesetext danach schon kennt.
+            PassageLookup passage = passageId == null ? null : runtime.workspace().passage(passageId);
+            if (!refresh) {
+                Optional<DeliveredPage> cached = runtime.workspace().cachedPage(sourceId, pageId);
+                if (cached.isPresent()) {
+                    return loaded(runtime, sourceId, pageId, cached.get(), font, false, passage, true);
+                }
+            }
+            DeliveredPage delivered = runtime.workspace().page(sourceId, pageId, refresh);
+            if (refresh) {
+                refetchReading(runtime, sourceId, pageId);
+            }
+            return loaded(runtime, sourceId, pageId, delivered, font, refresh, passage, false);
+        }, loaded -> {
+            if (current != request) {
+                return;
+            }
+            pageLoaded(runtime, loaded, font, current);
+        }, error -> {
+            if (current != request) {
+                return;
+            }
+            closeOriginalFile();
+            readingPane.clear(" ");
+            textBusy.setBusy(false);
+            feedback.problem(error, Problems.Step.PAGE);
+            statementsView.unavailable();
+            page = null;
+            acronymHint.setText(" ");
+        });
+    }
+
+    /**
+     * „Seite neu laden“ (Angelo 02.12.2026): Die abgelegte Leseansicht wird verworfen und bei der Quelle neu geholt,
+     * gleich welcher Bereich gerade vorn steht; der Core ersetzt damit Speicher und Ablage, und jede spätere Anzeige der
+     * Leseansicht (auch nach einem Reiterwechsel) zeigt den neuen Stand. Ohne Leseansicht der Quelle oder wenn sie
+     * nicht erreichbar ist, bleibt die Seite trotzdem lesbar. Außerhalb des EDT.
+     */
+    private static void refetchReading(AppRuntime runtime, String sourceId, String pageId) {
+        try {
+            runtime.workspace().readingView(sourceId, pageId, true);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Leseansicht beim Neuladen nicht neu geholt ({0})",
+                    e.getClass().getName());
+        }
+    }
+
+    /** Ob beim Öffnen von {@code sourceId}/{@code pageId} eine Stelle angesprungen werden soll. */
+    private boolean focusPending(String sourceId, String pageId, String passageId) {
+        PageKey key = new PageKey(sourceId, pageId);
+        return passageId != null || pendingProgramFocus != null && pendingProgramFocus.key().equals(key)
+                || pendingJump != null && pendingJump.sourceId().equals(sourceId)
+                && pendingJump.pageId().equals(pageId);
+    }
+
+    /**
+     * Was beim Öffnen einer Seite sofort geschieht, bevor sie da ist: Verlauf, Zustand der vorigen Seite verwerfen,
+     * Sanduhr. Dasselbe für das Laden und für das Zurückholen eines Reiters ({@link #restoreTab}).
+     *
+     * @return die Nummer dieses Ladevorgangs ({@link #request})
+     */
+    private int beginPage(AppRuntime runtime, String sourceId, String pageId, boolean refresh) {
         cancelProgramSearch();
         if (pendingProgramFocus != null && !pendingProgramFocus.key().equals(new PageKey(sourceId, pageId))) {
             pendingProgramFocus = null;
@@ -2082,6 +2225,9 @@ public final class PageDetailPanel extends JPanel {
         this.referencesLoaded = false;
         this.imagesLoaded = false;
         this.page = null;
+        this.shownLoaded = null;
+        this.sourceChecked = false;
+        clearedTab = null;
         programAnalysisTabs.pending();
         // Die Meldung von „Anhänge ablegen“ gehört zu ihrer Seite; läuft hier noch einer, erscheint sie wieder.
         leaveHarvest();
@@ -2127,48 +2273,27 @@ public final class PageDetailPanel extends JPanel {
         ProgressiveText.clear(storage);
         feedback.working(refresh ? "Seite wird mit der Quelle verglichen …" : "Seite wird geladen …");
         setActionsEnabled(false);
-        Font font = reader.getFont();
-        Background.run(() -> {
-            // Zuerst die ID: Der Core zieht dabei fehlende Absätze nach, die der Lesetext danach schon kennt.
-            PassageLookup passage = passageId == null ? null : runtime.workspace().passage(passageId);
-            if (!refresh) {
-                Optional<DeliveredPage> cached = runtime.workspace().cachedPage(sourceId, pageId);
-                if (cached.isPresent()) {
-                    return loaded(runtime, sourceId, pageId, cached.get(), font, false, passage, true);
-                }
-            }
-            DeliveredPage delivered = runtime.workspace().page(sourceId, pageId, refresh);
-            return loaded(runtime, sourceId, pageId, delivered, font, refresh, passage, false);
-        }, loaded -> {
-            if (current != request) {
-                return;
-            }
-            show(loaded);
-            loadVisible();
-            loadPosition();
-            if (loaded.passage() != null) {
-                showPassage(loaded.passage());
-            }
-            StandingTab.Target jump = pendingJump;
-            pendingJump = null;
-            if (jump != null && jump.sourceId().equals(sourceId) && jump.pageId().equals(pageId)) {
-                jumpTo(List.of(new TermsTab.Span(jump.start(), jump.end())));
-            }
-            if (loaded.unchecked()) {
-                checkSource(runtime, sourceId, pageId, loaded.page(), font, current);
-            }
-        }, error -> {
-            if (current != request) {
-                return;
-            }
-            closeOriginalFile();
-            readingPane.clear(" ");
-            textBusy.setBusy(false);
-            feedback.problem(error, Problems.Step.PAGE);
-            statementsView.unavailable();
-            page = null;
-            acronymHint.setText(" ");
-        });
+        return current;
+    }
+
+    /** Die geladene Seite steht: zeigen, sichtbare Reiter und Pfad nachladen, angesprungene Stelle markieren. */
+    private void pageLoaded(AppRuntime runtime, Loaded loaded, Font font, int current) {
+        String source = sourceId;
+        String id = pageId;
+        show(loaded);
+        loadVisible();
+        loadPosition();
+        if (loaded.passage() != null) {
+            showPassage(loaded.passage());
+        }
+        StandingTab.Target jump = pendingJump;
+        pendingJump = null;
+        if (jump != null && jump.sourceId().equals(source) && jump.pageId().equals(id)) {
+            jumpTo(List.of(new TermsTab.Span(jump.start(), jump.end())));
+        }
+        if (loaded.unchecked()) {
+            checkSource(runtime, source, id, loaded.page(), font, current);
+        }
     }
 
     /**
@@ -2234,6 +2359,7 @@ public final class PageDetailPanel extends JPanel {
                 return;
             }
             if (checked.newer() == null) {
+                sourceChecked = true;
                 state.setText(origin(checked.page()) + checkedNote(checked.page()));
                 renderDetails();
                 return;
@@ -2902,6 +3028,7 @@ public final class PageDetailPanel extends JPanel {
 
     private void show(Loaded loaded) {
         page = loaded.page();
+        shownLoaded = loaded;
         views = loaded.enrichments();
         PageSnapshot snapshot = page.snapshot();
         PageMetadata metadata = page.header().metadata();
@@ -4390,9 +4517,9 @@ public final class PageDetailPanel extends JPanel {
                 return; // inzwischen eine andere Seite gewählt oder ein anderer Link geklickt
             }
             internalTarget(resolution).ifPresentOrElse(match -> {
-                // Öffnen lädt synchron (ContentView.openPage → load); wie im Weg derselben Quelle springt die
-                // Leseansicht danach zum Abschnitt hinter „#“.
-                context.navigator().openPage(match.sourceId(), match.pageId());
+                // Öffnen lädt synchron (ContentView.openLinkInNewTab → load); wie im Weg derselben Quelle springt die
+                // Leseansicht danach zum Abschnitt hinter „#“. Wie jeder Link in einem eigenen Reiter.
+                context.navigator().openLinkInNewTab(match.sourceId(), match.pageId());
                 pendingAnchor = url.getRef();
             }, () -> ReadingPane.browse(url));
         }, error -> {
@@ -4632,6 +4759,140 @@ public final class PageDetailPanel extends JPanel {
         navigated.accept(place);
     }
 
+    // ------------------------------------------------------------------ Reiter der Leseansicht
+
+    /** Holt den Reiter einer schon geöffneten Seite nach vorn ({@link ReaderTabs}). */
+    interface TabSwitch {
+
+        /** @return ob ein ANDERER Reiter die Seite zeigt und jetzt vorn steht; der vordere selbst zählt nicht */
+        boolean select(String sourceId, String pageId);
+    }
+
+    void tabSwitch(TabSwitch tabSwitch) {
+        this.tabSwitch = java.util.Objects.requireNonNull(tabSwitch, "tabSwitch");
+    }
+
+    /** Wer vor dem Öffnen von etwas anderem einen angepinnten vorderen Reiter räumt ({@link ReaderTabs#takeOver}). */
+    void tabTakeOver(java.util.function.BooleanSupplier takeOver) {
+        this.tabTakeOver = java.util.Objects.requireNonNull(takeOver, "takeOver");
+    }
+
+    /**
+     * Gleich steht vorn etwas anderes: Ein angepinnter Reiter wird dabei nicht überschrieben (Angelo 02.12.2026), es
+     * öffnet im wiederverwendbaren. Beim Zurückholen eines Reiters nicht, der zeigt nur seinen eigenen Stand.
+     */
+    private void leavePinnedTab() {
+        if (!restoringTab) {
+            tabTakeOver.getAsBoolean();
+        }
+    }
+
+    /**
+     * Was ein Reiter im Hintergrund behält (Angelo 30.11.2026): der Ort, die schon geladene Seite samt Lesetext und
+     * Analysen, die vorbereitete Leseansicht mit ihren schon geholten Bildern und die Rollposition, der Pfad. Beim
+     * Zurückholen wird nichts davon neu geladen.
+     */
+    record TabState(Place place, Loaded loaded, ReadingPane.Prepared reading, java.awt.Point readingAt,
+                    com.aresstack.spaceharvester.application.navigation.PageNavigation.Position position,
+                    boolean recheck) {
+
+        /** Der Ort des Reiters; {@code null}: der Reiter ist leer. */
+        Place where() {
+            return place;
+        }
+    }
+
+    /** Hält fest, was gerade vorn steht, damit der Reiter es im Hintergrund behält. */
+    TabState captureTab() {
+        Place place = current();
+        if (place == null) {
+            return null;
+        }
+        if (!place.page() || page == null || shownLoaded == null) {
+            // Quellenseite oder eine noch ladende Seite: beim Zurückholen wie bisher öffnen.
+            return new TabState(place, null, null, null, null, false);
+        }
+        // Der jetzige Stand, auch nach einer Neuberechnung der Analysen oder „Seite neu laden“.
+        Loaded now = new Loaded(page, views, shown, shownLoaded.display(), shownLoaded.storage(), false, null, false);
+        ReadingPane.Prepared reading = readingLoaded ? readingPane.shown() : null;
+        return new TabState(place, now, reading, reading == null ? null : readingPane.viewPosition(), shownPosition,
+                !sourceChecked);
+    }
+
+    /**
+     * Zeigt einen Reiter wieder, ohne seine Seite neu zu laden: alles, was beim Öffnen einer Seite geschieht (Verlauf,
+     * Kopf mit Titel und Stern, Chat-Bezug, Analysen, Bereichsanzeige und Baum über {@link #onNavigated}), nur aus dem
+     * gemerkten Stand. {@code null} zeigt den leeren Reiter.
+     */
+    void restoreTab(TabState state) {
+        boolean before = restoringTab;
+        restoringTab = true;
+        // Was eine Auswahl links vorher geleert hatte, gehörte dem Reiter, der jetzt in den Hintergrund geht.
+        clearedTab = null;
+        try {
+            restoreTabState(state);
+        } finally {
+            restoringTab = before;
+        }
+    }
+
+    private void restoreTabState(TabState state) {
+        AppRuntime runtime = context.runtime();
+        Place place = state == null ? null : state.place();
+        if (place == null || runtime == null) {
+            clearQuietly();
+            return;
+        }
+        if (!place.page()) {
+            showSource(place.sourceId(), place.spaceKey(), place.title());
+        } else if (state.loaded() == null) {
+            load(place.sourceId(), place.pageId(), false);
+        } else {
+            wide(false);
+            int current = beginPage(runtime, place.sourceId(), place.pageId(), false);
+            show(state.loaded());
+            if (state.reading() != null) {
+                readingLoaded = true;
+                loadReadAloud(runtime, sourceId, pageId, page);
+                readingPane.showAt(state.reading(), state.readingAt());
+                renderDetails();
+            }
+            loadVisible();
+            if (state.position() != null) {
+                positionLoaded(state.position());
+            } else {
+                loadPosition();
+            }
+            if (state.recheck()) {
+                // Die Prüfung bei der Quelle war nicht fertig oder hatte einen neueren Stand angeboten: wieder anbieten.
+                checkSource(runtime, sourceId, pageId, page, reader.getFont(), current);
+            }
+        }
+        if (!navigating) {
+            navigated.accept(place);
+        }
+    }
+
+    /** Ob die Seite geladen vorn steht (nicht nur gerade lädt). */
+    boolean showsLoadedPage(String sourceId, String pageId) {
+        return page != null && showsPage(sourceId, pageId);
+    }
+
+    /** Der Space der vorn stehenden, geladenen Seite; sonst {@code null}. */
+    String shownSpaceKey() {
+        if (page == null) {
+            return null;
+        }
+        String space = shownPosition != null && shownPosition.spaceKey() != null ? shownPosition.spaceKey()
+                : page.header().metadata().partitionKey();
+        return space == null || space.isBlank() ? null : space;
+    }
+
+    /** Meldet jeden neuen Titel im Kopf (der Reiter trägt ihn). */
+    void onTitle(java.util.function.Consumer<String> listener) {
+        title.addPropertyChangeListener("text", event -> listener.accept(title.getText()));
+    }
+
     private void updateNavigation() {
         backButton.refresh();
     }
@@ -4720,15 +4981,20 @@ public final class PageDetailPanel extends JPanel {
         DeliveredPage shown = page;
         Background.run(() -> runtime.workspace().position(source, id), position -> {
             if (shown == page) {
-                breadcrumbs.show(position);
-                renderDetails();
-                shownPosition = position;
-                updateStar();
-                positionShown.accept(position);
+                positionLoaded(position);
             }
         }, error -> {
             // Quellen ohne Seitenbaum und gesperrte Vorfahren: der Pfad fehlt, die Seite bleibt lesbar.
         });
+    }
+
+    /** Der Pfad der gezeigten Seite ist da: Brotkrumen, Stern und wer ihm folgt (Baum, Bereichsanzeige). */
+    private void positionLoaded(com.aresstack.spaceharvester.application.navigation.PageNavigation.Position position) {
+        breadcrumbs.show(position);
+        renderDetails();
+        shownPosition = position;
+        updateStar();
+        positionShown.accept(position);
     }
 
     /** Lädt die Querverweise einmal je Seite, wenn der Reiter „Verweise“ gewählt ist. */
@@ -6553,7 +6819,8 @@ public final class PageDetailPanel extends JPanel {
 
     /**
      * „Seite neu laden“ im Kopf, an der früheren Stelle des „?“ (Angelo 27.11.2026): in jeder Ansicht derselbe Knopf.
-     * Eine Seite wird bei der Quelle geprüft und, wenn sie dort neuer ist, neu geholt; Quelle und Bereich laden ihre
+     * Eine Seite wird bei der Quelle geprüft und, wenn sie dort neuer ist, neu geholt; ihre Leseansicht wird dabei immer
+     * verworfen und neu geholt ({@link #refetchReading}). Quelle und Bereich laden ihre
      * gezeigte Ansicht neu.
      */
     private final com.aresstack.spaceharvester.app.ui.IconButton reload =
@@ -6752,31 +7019,66 @@ public final class PageDetailPanel extends JPanel {
 
     static final String EXPORT_WAV = "Als WAV exportieren …";
     static final String EXPORT_VIDEO = "Als Video exportieren …";
+    static final String EXPORT_PDF = "Als PDF-Folien exportieren …";
+    static final String EXPORT_PPTX = "Als PowerPoint exportieren …";
     static final String EXPORT_WAITING = "Erst möglich, wenn alle Abschnitte des Podcasts vertont sind";
+    static final String EXPORT_SLIDES_WAITING = "Erst möglich, wenn der Text des Podcasts geschrieben ist";
+
+    /** Die Exporte eines Podcasts in Menüreihenfolge, wie sie das ▾-Menü und „Aus dieser Seite erzeugt › Podcast“ zeigen. */
+    static final List<com.aresstack.spaceharvester.app.podcast.PodcastExport.Format> EXPORTS = List.of(
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.WAV,
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.VIDEO,
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.PDF,
+            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.PPTX);
 
     /**
-     * „Als WAV exportieren …“, „Als Video exportieren …“ (die Bilder als Diashow, zeitlich passend zum Ton) und darunter
-     * die „Video-Einstellungen“ (Angelo 27.11.2026). Wählbar, sobald jeder Abschnitt sein Audio hat.
+     * Der Menüeintrag zu einem Export des Podcasts {@code podcast} ({@code null}: noch keiner); wählbar, sobald der
+     * Podcast dafür weit genug ist (Ton und Video: jeder Abschnitt vertont; Folien: Text geschrieben).
+     */
+    static javax.swing.JMenuItem exportItem(com.aresstack.spaceharvester.application.podcast.Podcast podcast,
+                                            com.aresstack.spaceharvester.app.podcast.PodcastExport.Format format,
+                                            java.util.function.BiConsumer<com.aresstack.spaceharvester.application
+                                                    .podcast.Podcast, com.aresstack.spaceharvester.app.podcast
+                                                    .PodcastExport.Format> export) {
+        boolean ready = com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(podcast, format);
+        String text = switch (format) {
+            case WAV -> EXPORT_WAV;
+            case VIDEO -> EXPORT_VIDEO;
+            case PDF -> EXPORT_PDF;
+            case PPTX -> EXPORT_PPTX;
+        };
+        String tip = switch (format) {
+            case WAV -> "Der Ton des Podcasts als eine WAV-Datei";
+            case VIDEO -> "Der Podcast mit seinen Bildern als Video (MP4), zeitlich passend zum Ton; mit Untertiteln, "
+                    + "wenn sie in der Wiedergabe eingeblendet sind";
+            case PDF -> "Je Bild eine Folie, darunter der gesprochene Text als Frage und Antwort (PDF)";
+            case PPTX -> "Je Bild eine Folie, der gesprochene Text als Frage und Antwort in den Notizen (PowerPoint)";
+        };
+        return menuItem(text, ready ? tip : format.slides() ? EXPORT_SLIDES_WAITING : EXPORT_WAITING, ready,
+                () -> export.accept(podcast, format));
+    }
+
+    /**
+     * „Als WAV exportieren …“, „Als Video exportieren …“ (die Bilder als Diashow, zeitlich passend zum Ton, mit
+     * Untertiteln), „Als PDF-Folien exportieren …“, „Als PowerPoint exportieren …“ und darunter die
+     * „Video-Einstellungen“ (Angelo 27.11. und 30.11.2026).
      */
     private void addPodcastExports(javax.swing.JPopupMenu menu, PodcastControl<?> podcast) {
-        boolean ready = podcast.exportable() != null;
-        menu.add(menuItem(EXPORT_WAV, ready ? "Der Ton des Podcasts als eine WAV-Datei" : EXPORT_WAITING, ready,
-                () -> exportPodcast(podcast, com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.WAV)));
-        menu.add(menuItem(EXPORT_VIDEO, ready ? "Der Podcast mit seinen Bildern als Video (MP4), zeitlich passend "
-                + "zum Ton" : EXPORT_WAITING, ready,
-                () -> exportPodcast(podcast, com.aresstack.spaceharvester.app.podcast.PodcastExport.Format.VIDEO)));
+        com.aresstack.spaceharvester.application.podcast.Podcast shown = podcast.podcastShown();
+        for (com.aresstack.spaceharvester.app.podcast.PodcastExport.Format format : EXPORTS) {
+            menu.add(exportItem(shown, format, this::exportPodcast));
+        }
         menu.add(PodcastVideoSettings.menu(this, text -> tabStatus(tabs.selected(), text)));
     }
 
     /**
      * Fragt nach der Datei und startet den Export als Auftrag: er läuft auf der lokalen Spur, zeigt seinen Fortschritt
-     * in der Auftragsliste und lässt sich dort abbrechen.
+     * in der Auftragsliste und lässt sich dort abbrechen. Die UI wartet nie darauf.
      */
-    private void exportPodcast(PodcastControl<?> control,
+    private void exportPodcast(com.aresstack.spaceharvester.application.podcast.Podcast podcast,
                                com.aresstack.spaceharvester.app.podcast.PodcastExport.Format format) {
-        com.aresstack.spaceharvester.application.podcast.Podcast podcast = control.exportable();
         com.aresstack.spaceharvester.app.runtime.AppRuntime runtime = context.runtime();
-        if (podcast == null || runtime == null) {
+        if (runtime == null || !com.aresstack.spaceharvester.app.podcast.PodcastExport.exportable(podcast, format)) {
             return;
         }
         String name = title.getText();

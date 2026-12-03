@@ -6,8 +6,10 @@ import com.aresstack.spaceharvester.application.enrichment.Enrichment;
 import com.aresstack.spaceharvester.application.enrichment.EnrichmentOutput;
 import com.aresstack.spaceharvester.application.enrichment.EnrichmentProcessor;
 import com.aresstack.spaceharvester.application.enrichment.PageText;
+import com.aresstack.spaceharvester.application.enrichment.ProcessingNotAllowedException;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingProcessor;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingUnavailableException;
+import com.aresstack.spaceharvester.application.enrichment.embedding.ServiceRelease;
 import com.aresstack.spaceharvester.application.enrichment.embedding.TextSegmentation;
 import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import java.util.ArrayList;
@@ -158,7 +160,12 @@ public class PassageProcessor implements EnrichmentProcessor {
         PassageSegmentation.Result result;
         try {
             // Ein Modell für den ganzen Lauf, auch wenn es währenddessen gewechselt wird.
-            result = segmentation.segment(text, generation.get()::embed);
+            // Jede Anfrage prüft die Freigabe, unmittelbar bevor sie hinausgeht (ADR 0015, ServiceRelease).
+            result = ServiceRelease.during(() -> embedding.covers(key),
+                    () -> segmentation.segment(text, generation.get()::embed));
+        } catch (ProcessingNotAllowedException e) {
+            // Während der Berechnung entzogen: wie ohne Freigabe, ohne weitere Anfrage.
+            return structure(text, PassagePayload.REASON_NOT_APPROVED, version(model), List.of());
         } catch (EmbeddingUnavailableException e) {
             // Mit der Version ohne Modell: das Ergebnis gilt sofort als veraltet und wird wiederholt.
             return structure(text, PassagePayload.REASON_MODEL_UNAVAILABLE, version(null),

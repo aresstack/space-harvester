@@ -49,6 +49,11 @@ public final class LuceneSyncBaselineStore implements SyncBaselineStore {
     }
 
     @Override
+    public com.aresstack.spaceharvester.application.sync.SpaceCatalog catalog(String sourceId, String spaceKey) {
+        return cache.spaceCatalog(sourceId, spaceKey);
+    }
+
+    @Override
     public boolean keepsLoadedPages() {
         return true;
     }

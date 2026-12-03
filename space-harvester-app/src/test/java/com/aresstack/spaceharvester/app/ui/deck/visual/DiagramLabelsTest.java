@@ -75,16 +75,98 @@ class DiagramLabelsTest {
     @Test
     void failureLeavesPlainLabelAndReportsReasonOnce() {
         AiChat chat = (request, listener) -> {
+            // Ein Fehler, den Warten nicht behebt; vorübergehende wiederholt die Beschriftung (eigener Test)
             listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
-                    com.aresstack.spaceharvester.ai.AiChatException.Kind.PROVIDER_ERROR, 503, "Dienst antwortet 503", null));
+                    com.aresstack.spaceharvester.ai.AiChatException.Kind.INVALID_REQUEST, 400, "Dienst antwortet 400", null));
             return () -> { };
         };
         AppState.shared().put(DiagramLabels.ENABLED_KEY, true);
         DiagramLabels labels = new DiagramLabels(() -> new DiagramLabels.Target(chat, "m", null, null));
 
         assertThat(labels.summarize("MOVE 1 TO #A", 60, "x")).isNull();
-        assertThat(labels.takeProblem()).contains("503");
+        assertThat(labels.takeProblem()).contains("400");
         assertThat(labels.takeProblem()).isNull();
+    }
+
+    /** Angelo 30.11.2026: ein nicht erreichbarer Dienst bricht die Beschriftung nie ab, sie wartet und fragt neu. */
+    @Test
+    void anUnreachableServiceIsAskedAgainWithGrowingPausesUntilItAnswers() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        AiChat chat = (request, listener) -> {
+            if (calls.incrementAndGet() <= 3) {
+                listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
+                        com.aresstack.spaceharvester.ai.AiChatException.Kind.TRANSPORT, 0,
+                        "connection to dienst failed: ConnectException", null));
+            } else {
+                listener.completed("Satz zählen");
+            }
+            return () -> { };
+        };
+        AppState.shared().put(DiagramLabels.ENABLED_KEY, true);
+        DiagramLabels labels = new DiagramLabels(() -> new DiagramLabels.Target(chat, "m", null, null));
+        labels.firstBackoffMillis = 1;
+        List<DiagramLabels.Retry> notes = java.util.Collections.synchronizedList(new ArrayList<>());
+        labels.onRetry(notes::add);
+
+        assertThat(labels.summarize("ADD 1 TO #N", 60, "x")).isEqualTo("Satz zählen");
+        assertThat(calls.get()).isEqualTo(4);
+        assertThat(labels.takeProblem()).as("kein Fehler, nur gewartet").isNull();
+        assertThat(notes).hasSize(4);
+        assertThat(notes.subList(0, 3)).extracting(DiagramLabels.Retry::waitMillis).containsExactly(
+                com.aresstack.spaceharvester.ai.ModelRetry.backoffMillis(0, 1),
+                com.aresstack.spaceharvester.ai.ModelRetry.backoffMillis(1, 1),
+                com.aresstack.spaceharvester.ai.ModelRetry.backoffMillis(2, 1));
+        assertThat(notes.get(0).problem()).contains("ConnectException");
+        assertThat(notes.get(3)).as("wieder erreichbar").isNull();
+        assertThat(com.aresstack.spaceharvester.ai.ModelRetry.backoffMillis(40, 2_000))
+                .as("die Pause wächst bis zu einem Höchstwert")
+                .isEqualTo(com.aresstack.spaceharvester.ai.ModelRetry.MAX_BACKOFF_MILLIS);
+    }
+
+    @Test
+    void closingTheDiagramEndsTheWaitingForAnUnreachableService() throws Exception {
+        AiChat chat = (request, listener) -> {
+            listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
+                    com.aresstack.spaceharvester.ai.AiChatException.Kind.TRANSPORT, 0, "weg", null));
+            return () -> { };
+        };
+        AppState.shared().put(DiagramLabels.ENABLED_KEY, true);
+        DiagramLabels labels = new DiagramLabels(() -> new DiagramLabels.Target(chat, "m", null, null));
+        java.util.concurrent.CountDownLatch waiting = new java.util.concurrent.CountDownLatch(1);
+        labels.onRetry(retry -> waiting.countDown());
+        java.util.concurrent.atomic.AtomicReference<String> result = new java.util.concurrent.atomic.AtomicReference<>("x");
+        Thread asking = new Thread(() -> result.set(labels.summarize("ADD 1 TO #N", 60, "x")));
+        asking.start();
+        assertThat(waiting.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        asking.interrupt();
+        asking.join(30_000);
+        assertThat(asking.isAlive()).isFalse();
+        assertThat(result.get()).isNull();
+    }
+
+    @Test
+    void switchingTheDiagramAiOffStopsTheRetriesForAnUnreachableService() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        AiChat chat = (request, listener) -> {
+            calls.incrementAndGet();
+            listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
+                    com.aresstack.spaceharvester.ai.AiChatException.Kind.TRANSPORT, 0, "weg", null));
+            return () -> { };
+        };
+        AppState.shared().put(DiagramLabels.ENABLED_KEY, true);
+        DiagramLabels labels = new DiagramLabels(() -> new DiagramLabels.Target(chat, "m", null, null));
+        labels.firstBackoffMillis = 1;
+        List<DiagramLabels.Retry> notes = java.util.Collections.synchronizedList(new ArrayList<>());
+        labels.onRetry(retry -> {
+            notes.add(retry);
+            if (retry != null && calls.get() == 2) {
+                AppState.shared().put(DiagramLabels.ENABLED_KEY, false);
+            }
+        });
+
+        assertThat(labels.summarize("ADD 1 TO #N", 60, "x")).isNull();
+        assertThat(calls.get()).as("nach dem Ausschalten keine Anfrage mehr").isEqualTo(2);
+        assertThat(notes.get(notes.size() - 1)).as("Hinweis verschwindet").isNull();
     }
 
     @Test
@@ -92,8 +174,8 @@ class DiagramLabelsTest {
         AiChat chat = (request, listener) -> {
             if (request.messages().get(1).text().contains("MOVE 1")) {
                 listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
-                        com.aresstack.spaceharvester.ai.AiChatException.Kind.PROVIDER_ERROR, 503,
-                        "Dienst antwortet 503", null));
+                        com.aresstack.spaceharvester.ai.AiChatException.Kind.INVALID_REQUEST, 400,
+                        "Dienst antwortet 400", null));
             } else {
                 listener.completed("Satz zählen");
             }
@@ -104,7 +186,7 @@ class DiagramLabelsTest {
 
         assertThat(labels.summarize("MOVE 1 TO #A", 60, "x")).isNull();
         assertThat(labels.summarize("ADD 1 TO #N", 60, "x")).isEqualTo("Satz zählen");
-        assertThat(labels.takeProblem()).contains("503");
+        assertThat(labels.takeProblem()).contains("400");
         assertThat(labels.parallel()).isEqualTo(6);
         assertThat(new DiagramLabels(() -> new DiagramLabels.Target(chat, "m", null, null)).parallel())
                 .isEqualTo(com.aresstack.spaceharvester.ai.AiServiceSettings.DEFAULT_PARALLEL);

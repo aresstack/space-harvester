@@ -98,11 +98,23 @@ public final class FlowLabels {
      * @param heading Überschrift (etwa „Zeilen 12–30“ oder „SATZSW – aufgerufen mit …“)
      * @param code    Quelltext, den der Knoten zusammenfasst
      * @param purpose Zweck der Erklärung
-     * @param number  Nummer des Schritts (im Knoten vor dem Titel), 0 ohne KI-Titel
+     * @param number  Nummer des Schritts (im Knoten vor dem Titel), 0 ohne KI
      * @param title   kurzer Titel der KI, {@code null} ohne
+     * @param waiting ob der Titel noch kommt (die KI ist noch nicht dran gewesen)
      */
-    public record Detail(String heading, String code, String purpose, int number, String title) {
+    public record Detail(String heading, String code, String purpose, int number, String title, boolean waiting) {
+
+        public Detail(String heading, String code, String purpose, int number, String title) {
+            this(heading, code, purpose, number, title, false);
+        }
     }
+
+    /**
+     * Steht im Knoten hinter der Nummer, solange sein Titel noch kommt (Angelo 30.11.2026: erst Blöcke und Nummern,
+     * die Texte später). Die Sanduhr dazu zeichnet die Ansicht über den Knoten; das Auslassungszeichen hat jede
+     * Schrift, ein Sanduhr-Zeichen nicht.
+     */
+    public static final String WAITING = "\u2026";
 
     private static final Pattern BRANCH = Pattern.compile(
             "^\\s*(VALUE|WHEN|NONE|ANY|ALL|ELSE)\\b\\s*(?:VALUE\\b\\s*)?(.*)$", Pattern.CASE_INSENSITIVE);
@@ -122,6 +134,8 @@ public final class FlowLabels {
     private final Layout layout;
     private final Map<String, String> sources = new java.util.LinkedHashMap<>();
     private final Map<String, Detail> details = new java.util.LinkedHashMap<>();
+    /** Knoten, deren Beschriftung von der KI noch kommt. */
+    private final Set<String> waiting = new LinkedHashSet<>();
 
     private FlowLabels(String content, SourceResolver resolver, BlockLabelSummarizer ai, Layout layout) {
         this.lines = content == null ? new String[0] : content.split("\\r?\\n", -1);
@@ -204,24 +218,90 @@ public final class FlowLabels {
         if (code == null || code.isBlank()) {
             return null;
         }
-        String title = ask(code, titlePurpose, false);
+        String title = ask(id, code, titlePurpose, false);
+        boolean open = id != null && waiting.contains(id);
         int number = 0;
         String plain = title;
-        if (title != null) {
+        // Mit KI hat jeder Block seine Nummer, auch solange sein Titel noch kommt oder wenn die KI keinen liefert:
+        // so bleiben die Nummern stehen, während die Titel nach und nach eintreffen.
+        if (title != null || id != null && ai()) {
             Detail known = id == null ? null : details.get(id);
             number = known != null && known.number() > 0 ? known.number()
                     : details.values().stream().mapToInt(Detail::number).max().orElse(0) + 1;
-            title = mark(number) + " " + title;
+            if (title != null) {
+                title = mark(number) + " " + title;
+            } else if (open) {
+                title = mark(number) + " " + WAITING;
+            }
         }
         if (id != null) {
-            details.put(id, new Detail(heading, code.strip(), detailPurpose, number, plain));
+            details.put(id, new Detail(heading, code.strip(), detailPurpose, number, plain, open));
         }
         return title;
     }
 
-    /** Nummer eines Schritts: ① bis ⑳, danach (21), (22) … */
+    /**
+     * Das Ersatz-Label eines Blocks, dessen Titel ausblieb (KI-Fehler oder leere Antwort), mit der Nummer, die er
+     * schon trägt: die Nummer bleibt stehen, auch wenn die KI nichts liefert.
+     */
+    String numbered(String id, String fallback) {
+        Detail known = id == null ? null : details.get(id);
+        return known == null || known.number() <= 0 || fallback == null ? fallback
+                : mark(known.number()) + " " + fallback;
+    }
+
+    /**
+     * Merkt sich für einen Knoten ohne Titel (Raute, Schleife, Unterprogramm, Fehlerbehandlung, Aufruf), welcher
+     * Quelltext beim Klick erscheint (Angelo 30.11.2026: nie die Interna des Diagramms). Ein Block ab {@code line} reicht
+     * bis zu seinem END-…, ein Unterprogramm bis END-SUBROUTINE, sonst nur die Zeile selbst. Knoten mit eigenem
+     * Eintrag bleiben, wie sie sind.
+     */
+    void source(String id, String what, int line, boolean block) {
+        if (id == null || details.containsKey(id) || line < 1 || line > lines.length) {
+            return;
+        }
+        int to = !block ? line : SUBROUTINE.matcher(lines[line - 1]).find() ? subroutineEnd(line) : blockEnd(line);
+        String code = range(line, to).strip();
+        if (code.isEmpty()) {
+            return;
+        }
+        String where = to > line ? "Zeilen " + line + "–" + to : "Zeile " + line;
+        details.put(id, new Detail(what + " (" + where + ")", code, BLOCK_PURPOSE, 0, null));
+    }
+
+    /** Wie oben für das Unterprogramm {@code name}, wo es im Quelltext definiert ist. */
+    void subroutine(String id, String name) {
+        if (name == null) {
+            return;
+        }
+        // Bis zum Ende des ganzen Namens: CALC trifft nicht CALC-TOTAL (Bindestrich gehört zum Namen)
+        Pattern definition = Pattern.compile("^\\s*DEFINE\\s+(?:SUBROUTINE\\s+)?" + Pattern.quote(name)
+                + "(?![A-Za-z0-9_.#@$-])",
+                Pattern.CASE_INSENSITIVE);
+        for (int line = 1; line <= lines.length; line++) {
+            if (definition.matcher(lines[line - 1]).find()) {
+                source(id, "Unterprogramm " + name, line, true);
+                return;
+            }
+        }
+    }
+
+    private static final Pattern SUBROUTINE = Pattern.compile("^\\s*DEFINE\\s+(?:SUBROUTINE\\s+)?(?!DATA\\b)\\S+",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SUBROUTINE_END = Pattern.compile("^\\s*END-SUBROUTINE\\b", Pattern.CASE_INSENSITIVE);
+
+    private int subroutineEnd(int line) {
+        for (int i = line + 1; i <= lines.length; i++) {
+            if (SUBROUTINE_END.matcher(lines[i - 1]).find()) {
+                return i;
+            }
+        }
+        return line;
+    }
+
+    /** Nummer eines Schritts als (1), (2) …: Kreiszahlen (①) fehlen manchen Windows-Schriften und erscheinen als Kästchen. */
     public static String mark(int number) {
-        return number >= 1 && number <= 20 ? String.valueOf((char) ('\u2460' + number - 1)) : "(" + number + ")";
+        return "(" + number + ")";
     }
 
     /** Was beim Klick auf einen Knoten im Detailbereich steht, je Mermaid-ID des Knotens. */
@@ -229,12 +309,17 @@ public final class FlowLabels {
         return java.util.Collections.unmodifiableMap(details);
     }
 
+    /** Die Mermaid-IDs der Knoten, deren Beschriftung von der KI noch kommt. */
+    public Set<String> waiting() {
+        return java.util.Collections.unmodifiableSet(waiting);
+    }
+
     /** Die Verzweigung der Zeilen {@code from}…{@code to} als Frage (KI), sonst {@code fact}. */
-    String question(String fact, int from, int to) {
+    String question(String id, String fact, int from, int to) {
         if (!ai() || lines.length == 0 || from < 1) {
             return fact;
         }
-        String question = ask(range(from, Math.min(Math.max(from, to), lines.length)), DECISION_PURPOSE, false);
+        String question = ask(id, range(from, Math.min(Math.max(from, to), lines.length)), DECISION_PURPOSE, false);
         return question == null ? fact : question;
     }
 
@@ -242,14 +327,14 @@ public final class FlowLabels {
     // ---- Verzweigungen ---------------------------------------------------------------------------------------------
 
     /** Beschriftung einer Verzweigung (IF, DECIDE): mit KI eine Frage, sonst die Bedingung aus dem Quelltext. */
-    String decision(JclElement e) {
+    String decision(String id, JclElement e) {
         String fallback = decisionFact(e);
         if (!ai()) {
             return fallback;
         }
         int line = e.getLineNumber();
         String code = lines.length >= line && line >= 1 ? range(line, closing(line)) : e.getRawText();
-        String question = ask(code, DECISION_PURPOSE, false);
+        String question = ask(id, code, DECISION_PURPOSE, false);
         return question == null ? fallback : question;
     }
 
@@ -428,13 +513,26 @@ public final class FlowLabels {
 
     // ---- Hilfen ----------------------------------------------------------------------------------------------------
 
-    private String ask(String code, String purpose, boolean sentence) {
+    /**
+     * Fragt die KI für den Knoten {@code id} ({@code null} = keiner). Kommt die Antwort erst später (die Fragen werden
+     * nach dem ersten Zeichnen gestellt, {@link ParallelLabels}), merkt sich der Knoten das ({@link #waiting()}).
+     */
+    private String ask(String id, String code, String purpose, boolean sentence) {
         if (!ai() || code == null || code.isBlank()) {
             return null;
         }
         try {
-            String answer = sentence ? ai.explain(code, layout.length(), purpose)
-                    : ai.summarize(code, layout.length(), purpose);
+            String answer;
+            if (ai instanceof ParallelLabels parallel) {
+                answer = parallel.ask(id, sentence, code, layout.length(), purpose);
+                if ((answer == null || answer.isBlank()) && id != null
+                        && parallel.open(sentence, code, layout.length(), purpose)) {
+                    waiting.add(id);
+                }
+            } else {
+                answer = sentence ? ai.explain(code, layout.length(), purpose)
+                        : ai.summarize(code, layout.length(), purpose);
+            }
             return answer == null || answer.isBlank() ? null : answer.trim();
         } catch (RuntimeException e) {
             return null;
@@ -447,6 +545,18 @@ public final class FlowLabels {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /**
+     * Ende des Blocks, der in {@code line} beginnt; eine Anweisung ohne eigenes END-… (READ im Berichtsmodus, STORE,
+     * UPDATE …) ist nur ihre eigene Zeile, nie der Rest der Datei.
+     */
+    private int blockEnd(int line) {
+        if (!OPEN.matcher(lines[line - 1]).find()) {
+            return line;
+        }
+        int to = closing(line);
+        return CLOSE.matcher(lines[to - 1]).find() ? to : line;
     }
 
     /** Zeile der passenden END-…-Zeile zur öffnenden Zeile {@code line}, sonst das Dateiende. */

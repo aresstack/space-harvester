@@ -38,9 +38,9 @@ public final class QuoteOverlayButton extends JButton {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 12));
         Cursors.set(this, Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        Font base = getFont();
-        if (base != null) {
-            setFont(base.deriveFont(Font.BOLD, Math.max(11f, base.getSize2D() - 1f)));
+        Font font = pillFont(getFont());
+        if (font != null) {
+            setFont(font);
         }
         setSize(getPreferredSize());
     }
@@ -70,17 +70,53 @@ public final class QuoteOverlayButton extends JButton {
 
     @Override
     protected void paintComponent(Graphics graphics) {
+        paintPill(graphics, getWidth(), getHeight(), pillFill(getModel()));
+        super.paintComponent(graphics);
+    }
+
+    /** Die Füllung der Pille im Zustand von {@code model}: gedrückt, unter der Maus oder ruhend. */
+    public static Color pillFill(javax.swing.ButtonModel model) {
+        boolean pressed = model.isArmed() && model.isPressed();
+        return pressed ? ResearchUiPalette.ACCENT_BLUE
+                : model.isRollover() ? ResearchUiPalette.SECONDARY_HOVER
+                : ResearchUiPalette.SECONDARY_SURFACE;
+    }
+
+    /**
+     * Malt die dunkle, abgerundete Pille dieses Knopfs, damit andere Zitat-Flächen (die Zitat-Anhänge über der
+     * Chat-Eingabe, Angelo 30.11.2026) genauso aussehen.
+     */
+    public static void paintPill(Graphics graphics, int width, int height, Color fill) {
+        paintPill(graphics, width, height, fill, false);
+    }
+
+    /**
+     * Wie {@link #paintPill(Graphics, int, int, Color)}; {@code dashed} zieht den Rand gestrichelt in der Schriftfarbe,
+     * etwa für einen Anhang, der automatisch dazukam (die aktuelle Seite).
+     */
+    public static void paintPill(Graphics graphics, int width, int height, Color fill, boolean dashed) {
         Graphics2D g2 = ResearchUiPainter.prepare(graphics);
         try {
-            boolean pressed = getModel().isArmed() && getModel().isPressed();
-            Color fill = pressed ? ResearchUiPalette.ACCENT_BLUE
-                    : getModel().isRollover() ? ResearchUiPalette.SECONDARY_HOVER
-                    : ResearchUiPalette.SECONDARY_SURFACE;
-            ResearchUiPainter.fillRound(g2, 0, 0, getWidth(), getHeight(), RADIUS, fill);
-            ResearchUiPainter.strokeRound(g2, 0, 0, getWidth(), getHeight(), RADIUS, ResearchUiPalette.BORDER_DARK);
+            ResearchUiPainter.fillRound(g2, 0, 0, width, height, RADIUS, fill);
+            if (dashed) {
+                g2.setColor(ResearchUiPalette.TEXT_PRIMARY);
+                g2.setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
+                        java.awt.BasicStroke.JOIN_ROUND, 1f, DASH, 0f));
+                g2.draw(new java.awt.geom.RoundRectangle2D.Float(0.5f, 0.5f, width - 1f, height - 1f,
+                        RADIUS * 2f, RADIUS * 2f));
+            } else {
+                ResearchUiPainter.strokeRound(g2, 0, 0, width, height, RADIUS, ResearchUiPalette.BORDER_DARK);
+            }
         } finally {
             g2.dispose();
         }
-        super.paintComponent(graphics);
+    }
+
+    /** Strich und Lücke des gestrichelten Rands in Pixeln. */
+    private static final float[] DASH = {3f, 3f};
+
+    /** Die Schrift der Pille, aus der Grundschrift {@code base} abgeleitet. */
+    public static Font pillFont(Font base) {
+        return base == null ? null : base.deriveFont(Font.BOLD, Math.max(11f, base.getSize2D() - 1f));
     }
 }

@@ -329,6 +329,42 @@ public class SpaceSyncJobs implements SpaceProvisioning {
         return new Provisioned(true, false, failedPages(run));
     }
 
+    @Override
+    public boolean catchesUp(String sourceId) {
+        return available() && changeSync != null && changeSync.supported(sourceId);
+    }
+
+    /**
+     * Die Änderungssuche wie beim Nachholen des Space ({@link #catchUp}), im laufenden Auftrag und in der Betriebsart
+     * {@link SyncMode#SYNC_CACHE}, mit derselben Folgearbeit nach dem Bestätigen. Hat inzwischen ein anderer Lauf
+     * bestätigt, gilt dessen Generation.
+     *
+     * @throws UnknownSourceException wenn keine Quelle mit dieser ID konfiguriert ist
+     */
+    @Override
+    public Provisioned catchUp(JobContext context, String sourceId, String spaceKey) {
+        if (queries.sources().stream().noneMatch(source -> source.id().equals(sourceId))) {
+            throw new UnknownSourceException(sourceId);
+        }
+        if (!catchesUp(sourceId) || store.confirmed(sourceId, spaceKey).isEmpty()) {
+            return Provisioned.NOT_CONFIRMED;
+        }
+        context.phase(COMPONENT, "Änderungssuche");
+        SpaceSync.SyncRun run;
+        try {
+            run = changeSync.run(sourceId, spaceKey, null, applier, retryListener(context), SyncMode.SYNC_CACHE);
+        } catch (SyncConflictException e) {
+            return new Provisioned(true, true, List.of());
+        }
+        if (run.confirmed() == null) {
+            LOG.log(System.Logger.Level.INFO, "Änderungssuche {0}/{1} für Auftrag {2}: keine Generation bestätigt "
+                    + "({3})", sourceId, spaceKey, context.jobId(), run.notConfirmed());
+            return Provisioned.NOT_CONFIRMED;
+        }
+        afterCommit(run, sourceId, spaceKey, context.owner());
+        return new Provisioned(true, false, failedPages(run));
+    }
+
     /**
      * Lädt genau diese Seiten im laufenden Auftrag nach, ohne Inventur ({@link FailedPageRetry}), mit derselben
      * Folgearbeit nach dem Bestätigen. Hat inzwischen ein anderer Lauf bestätigt, versucht es einmal auf dessen
@@ -609,10 +645,9 @@ public class SpaceSyncJobs implements SpaceProvisioning {
      */
     public SpaceCatalog catalog(String sourceId, String spaceKey) {
         if (store == null) {
-            return SpaceCatalog.of(sourceId, spaceKey, null, 0, 0);
+            return SpaceCatalog.of(sourceId, spaceKey, (SpaceCatalog.Head) null, 0, 0);
         }
-        return SpaceCatalog.of(sourceId, spaceKey, store.confirmed(sourceId, spaceKey).orElse(null),
-                store.catalogedPages(sourceId, spaceKey), store.knownPages(sourceId, spaceKey).size());
+        return store.catalog(sourceId, spaceKey);
     }
 
     /** Alle Spaces mit bestätigter Generation ({@link SyncBaselineStore#confirmedSpaces()}). */

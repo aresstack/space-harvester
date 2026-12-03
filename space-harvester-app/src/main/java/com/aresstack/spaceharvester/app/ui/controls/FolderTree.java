@@ -14,12 +14,9 @@ import javax.swing.TransferHandler;
 import javax.swing.event.TreeExpansionEvent;
 import javax.swing.event.TreeExpansionListener;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellEditor;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
-import javax.swing.tree.TreeSelectionModel;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
@@ -44,9 +41,11 @@ import java.util.function.Predicate;
  * Generischer Ordnerbaum mit Drag and Drop (ADR 0034, Paket 2c), Verhalten nach dem Favoritenbaum des Enterprise AI
  * Client: Ordner beliebig verschachtelt, Einträge und Ordner per Ziehen in einen Ordner, zwischen zwei Zeilen oder auf
  * die freie Fläche (oberste Ebene, ans Ende); ein Ordner nie in sich selbst. Eine Mehrfachauswahl (Strg/Umschalt) zieht
- * als Block in Baumreihenfolge. Ohne Maus: Kontextmenü „Verschieben nach …“. F2 benennt einen Ordner direkt im Baum um,
- * Entf entfernt, ein Ordner mit Inhalt nur nach „wirklich“-Rückfrage. Ein neuer Ordner heißt zuerst „Neuer Ordner“ und
- * steht sofort im Umbenennen.
+ * als Block in Baumreihenfolge. Ohne Maus: Kontextmenü „Verschieben nach …“. F2 benennt direkt im Baum um, ebenso ein
+ * einfacher Klick auf den schon gewählten Namen (wie im Explorer, Angelo 30.11.2026); umbenennbar ist, was
+ * {@link Shape#renamable} erlaubt. Entf entfernt, ein Ordner mit Inhalt nur nach „wirklich“-Rückfrage. Ein neuer Ordner
+ * heißt zuerst „Neuer Ordner“ und steht sofort im Umbenennen, auch wenn die Ablage den Baum erst danach neu liefert.
+ * Von außen gezogene Daten nimmt der Baum über {@link #acceptExternal} an.
  *
  * <p>Das Steuerelement kennt keine Ablage: den Baum liefert {@link #setRoots}, jede Änderung geht als Wunsch an
  * {@link Actions}; die Ablage meldet sich danach mit dem neuen Baum zurück. Auswahl und zugeklappte Ordner überstehen
@@ -68,6 +67,11 @@ public final class FolderTree<T> {
 
         /** Anzeigename, auch Vorgabe beim Umbenennen. */
         String name(T entry);
+
+        /** Ob der Eintrag im Baum umbenannt werden kann; Vorgabe: nur Ordner. */
+        default boolean renamable(T entry) {
+            return isFolder(entry);
+        }
     }
 
     /** Wünsche an die Ablage; Aufrufe auf dem EDT. */
@@ -75,7 +79,8 @@ public final class FolderTree<T> {
         /** Neuer Ordner in {@code parentId} ({@code null} = oberste Ebene); die ID des neuen Ordners oder null. */
         String createFolder(String parentId, String name);
 
-        void renameFolder(String id, String name);
+        /** Neuer Name eines umbenennbaren Eintrags ({@link Shape#renamable}); leer nur bei Blättern (Name zurücksetzen). */
+        void rename(String id, String name);
 
         /** Eintrag oder Ordner samt Inhalt entfernen; die Rückfrage ist schon erfolgt. */
         void remove(String id);
@@ -111,6 +116,13 @@ public final class FolderTree<T> {
     private Predicate<T> filter;
     private boolean rebuilding;
     private List<T> dragged;
+    /** Ob das laufende Ziehen über dem Baum gerade abgelegt werden darf (für die Einfügemarke). */
+    private boolean dropAccepted;
+    /** Ordner, der nach dem nächsten Neuaufbau ins Umbenennen geht (neu angelegt, die Ablage meldet sich später). */
+    private String pendingEdit;
+    /** Von außen gezogene Daten: Format und was das Ablegen damit tut; {@code null} = nur Ziehen im Baum. */
+    private DataFlavor externalFlavor;
+    private java.util.function.BiPredicate<Object, Target> externalDrop;
     /** Fragt „Ordner … wirklich entfernen?“ mit Ja/Nein; austauschbar für Tests ohne Bildschirm. */
     private BiPredicate<JComponent, String> confirm = (parent, question) ->
             com.aresstack.spaceharvester.app.ui.Dialogs.confirm(parent, REMOVE, question);
@@ -118,13 +130,7 @@ public final class FolderTree<T> {
     public FolderTree(Shape<T> shape, Actions actions) {
         this.shape = Objects.requireNonNull(shape, "shape");
         this.actions = Objects.requireNonNull(actions, "actions");
-        tree.setRootVisible(false);
-        tree.setShowsRootHandles(true);
-        tree.setRowHeight(0);
-        tree.setOpaque(false);
-        tree.setFont(Comic.regular(13f));
-        tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
-        tree.setToggleClickCount(2);
+        // Aussehen, Klicks (Doppelklick klappt) und Tooltip vom gemeinsamen Baum (NavigationTree).
         tree.setEditable(true);
         tree.setInvokesStopCellEditing(true);
         tree.setCellRenderer(new ComicTreeRenderer() {
@@ -169,16 +175,43 @@ public final class FolderTree<T> {
             }
         });
         bind(KeyEvent.VK_DELETE, "folder-tree-remove", this::removeSelected);
-        bind(KeyEvent.VK_F2, "folder-tree-rename", () -> {
-            TreePath path = tree.getSelectionPath();
-            if (path != null) {
-                tree.startEditingAtPath(path);
-            }
-        });
+    }
+
+    /**
+     * Nimmt von außen gezogene Daten im Format {@code flavor} an (etwa Knoten aus dem Quellenbaum); {@code drop} bekommt
+     * die Daten und die Ablagestelle und meldet, ob es sie übernommen hat.
+     */
+    public void acceptExternal(DataFlavor flavor, java.util.function.BiPredicate<Object, Target> drop) {
+        this.externalFlavor = Objects.requireNonNull(flavor, "flavor");
+        this.externalDrop = Objects.requireNonNull(drop, "drop");
+    }
+
+    /** Für Tests ohne Bildschirm: ein Mausklick (Drücken, dann Klick) an der Stelle, ohne die Swing-Oberfläche. */
+    void click(MouseEvent pressed, MouseEvent clicked) {
+        tree.renamePressed(pressed);
+        tree.renameClicked(clicked);
+    }
+
+    /** Für Tests: das Eingabefeld des Umbenennens. */
+    javax.swing.text.JTextComponent editorField() {
+        return tree.renameField().orElse(null);
+    }
+
+    /** Ob gerade ein Eintrag im Baum umbenannt wird. */
+    public boolean isEditing() {
+        return tree.isEditing();
+    }
+
+    /** Startet das Umbenennen des Eintrags {@code id}, wenn er umbenennbar ist (Kontextmenü, Tests). */
+    public void rename(String id) {
+        DefaultMutableTreeNode node = find(rootNode, id);
+        if (node != null) {
+            edit(new TreePath(node.getPath()), null);
+        }
     }
 
     /** Der Baum selbst; ein Rollbereich gehört zur Ansicht. */
-    public JTree component() {
+    public NavigationTree component() {
         return tree;
     }
 
@@ -270,12 +303,16 @@ public final class FolderTree<T> {
             collapsed.remove(parentId); // der neue Ordner soll sichtbar sein
         }
         String id = actions.createFolder(parentId, NEW_FOLDER);
-        if (id != null) {
+        if (id == null) {
+            return;
+        }
+        DefaultMutableTreeNode node = find(rootNode, id);
+        if (node != null) {
             select(List.of(id));
-            DefaultMutableTreeNode node = find(rootNode, id);
-            if (node != null) {
-                tree.startEditingAtPath(new TreePath(node.getPath()));
-            }
+            edit(new TreePath(node.getPath()), null);
+        } else {
+            // Die Ablage meldet den neuen Baum erst später (auf dem EDT nachgereicht): dann umbenennen.
+            pendingEdit = id;
         }
     }
 
@@ -319,6 +356,14 @@ public final class FolderTree<T> {
         this.folderItems = java.util.Objects.requireNonNull(items, "items");
     }
 
+    /** Weitere Einträge des Kontextmenüs eines einzelnen Blatts. */
+    private java.util.function.BiConsumer<String, JPopupMenu> leafItems = (id, menu) -> { };
+
+    /** Trägt weitere Einträge in das Kontextmenü eines einzelnen Blatts bei (ID des Eintrags, Menü). */
+    public void leafItems(java.util.function.BiConsumer<String, JPopupMenu> items) {
+        this.leafItems = java.util.Objects.requireNonNull(items, "items");
+    }
+
     /** Das Kontextmenü zur aktuellen Auswahl (für Tests ohne Mausereignis). */
     public JPopupMenu menu() {
         JPopupMenu menu = new JPopupMenu();
@@ -330,10 +375,16 @@ public final class FolderTree<T> {
         T first = selected.get(0);
         if (selected.size() == 1 && shape.isFolder(first)) {
             menu.add(item(NEW_SUBFOLDER, () -> createFolder(shape.id(first))));
-            menu.add(item(RENAME, () -> tree.startEditingAtPath(tree.getSelectionPath())));
+            menu.add(item(RENAME, () -> edit(tree.getSelectionPath(), null)));
             folderItems.accept(shape.id(first), menu);
         } else {
             menu.add(item(NEW_FOLDER, this::createFolder));
+            if (selected.size() == 1 && shape.renamable(first)) {
+                menu.add(item(RENAME, () -> edit(tree.getSelectionPath(), null)));
+            }
+            if (selected.size() == 1) {
+                leafItems.accept(shape.id(first), menu);
+            }
         }
         JMenu moveTo = new JMenu(MOVE_TO + " …");
         moveTo.add(item(TOP_LEVEL, () -> moveSelectedTo(null)));
@@ -399,6 +450,16 @@ public final class FolderTree<T> {
 
     private void rebuild() {
         List<String> selected = selection().stream().map(shape::id).toList();
+        // Ein laufendes Umbenennen übersteht das Neuaufbauen samt getipptem Text (Angelo 30.11.2026: der neue Ordner
+        // stand nie im Umbenennen, weil die Meldung der Ablage es sofort wieder abbrach).
+        String editingId = null;
+        String typed = null;
+        if (tree.isEditing()) {
+            T entry = entryOf(tree.getEditingPath().getLastPathComponent());
+            editingId = entry == null ? null : shape.id(entry);
+            Object value = tree.getCellEditor().getCellEditorValue();
+            typed = value == null ? null : value.toString();
+        }
         rebuilding = true;
         try {
             if (tree.isEditing()) {
@@ -417,6 +478,23 @@ public final class FolderTree<T> {
         } finally {
             rebuilding = false;
         }
+        if (pendingEdit != null && find(rootNode, pendingEdit) != null) {
+            String id = pendingEdit;
+            pendingEdit = null;
+            select(List.of(id));
+            edit(new TreePath(find(rootNode, id).getPath()), null);
+        } else if (editingId != null && find(rootNode, editingId) != null) {
+            select(List.of(editingId));
+            edit(new TreePath(find(rootNode, editingId).getPath()), typed);
+        }
+    }
+
+    /**
+     * Startet das Umbenennen von {@code path}, wenn der Eintrag umbenennbar ist; mit {@code text} statt des Namens im
+     * Feld (nach einem Neuaufbau). Der Text ist ganz markiert, Tippen ersetzt ihn.
+     */
+    private void edit(TreePath path, String text) {
+        tree.rename(path, text);
     }
 
     /** Ein Knoten samt Kindern; null, wenn der Filter weder ihn noch ein Kind annimmt. */
@@ -509,24 +587,24 @@ public final class FolderTree<T> {
         public void valueForPathChanged(TreePath path, Object value) {
             T entry = entryOf(path.getLastPathComponent());
             String name = value == null ? "" : value.toString().trim();
-            if (entry != null && shape.isFolder(entry) && !name.isEmpty() && !name.equals(shape.name(entry))) {
-                actions.renameFolder(shape.id(entry), name);
+            // Ein Ordner braucht einen Namen; ein leerer Name bei einem Blatt setzt ihn zurück (Originalname).
+            if (entry == null || !shape.renamable(entry)) {
+                return;
+            }
+            boolean allowed = !name.isEmpty() || !shape.isFolder(entry);
+            if (allowed && !name.equals(shape.name(entry))) {
+                actions.rename(shape.id(entry), name);
             }
         }
     }
 
     /** Der Baum: füllt die Höhe (Ablegen und Rechtsklick auf der freien Fläche) und zeichnet eine deutliche Marke. */
-    private final class Tree extends JTree {
+    private final class Tree extends NavigationTree {
         Tree(DefaultTreeModel model) {
-            super(model);
-            setCellEditor(new DefaultTreeCellEditor(this, new DefaultTreeCellRenderer()) {
-                @Override
-                public boolean isCellEditable(java.util.EventObject event) {
-                    // Nur per F2 oder Menü, nie per Mausklick (der Klick wählt bzw. öffnet).
-                    TreePath path = getSelectionPath();
-                    T entry = path == null ? null : entryOf(path.getLastPathComponent());
-                    return event == null && entry != null && shape.isFolder(entry) && super.isCellEditable(null);
-                }
+            super(model, "Ordnerbaum");
+            renaming(node -> {
+                T entry = entryOf(node);
+                return entry != null && shape.renamable(entry);
             });
         }
 
@@ -546,7 +624,7 @@ public final class FolderTree<T> {
         protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
             JTree.DropLocation location = getDropLocation();
-            if (location == null || dragged == null) {
+            if (location == null || !dropAccepted) {
                 return;
             }
             Graphics2D g = (Graphics2D) graphics.create();
@@ -633,6 +711,10 @@ public final class FolderTree<T> {
         @Override
         public boolean canImport(TransferSupport support) {
             boolean ok = target(support) != null;
+            if (ok && external(support) && (support.getSourceDropActions() & COPY) != 0) {
+                support.setDropAction(COPY);
+            }
+            dropAccepted = ok;
             tree.repaint();
             return ok;
         }
@@ -640,17 +722,44 @@ public final class FolderTree<T> {
         @Override
         public boolean importData(TransferSupport support) {
             Target target = target(support);
-            return target != null && move(dragged, target);
+            if (target == null) {
+                return false;
+            }
+            if (!external(support)) {
+                return move(dragged, target);
+            }
+            try {
+                if (target.folderId() != null) {
+                    collapsed.remove(target.folderId()); // hineingezogen = sichtbar
+                }
+                return externalDrop.test(support.getTransferable().getTransferData(externalFlavor), target);
+            } catch (UnsupportedFlavorException | java.io.IOException e) {
+                return false;
+            }
+        }
+
+        /** Ob von außen gezogen wird (nicht aus diesem Baum) und das Format angenommen wird. */
+        private boolean external(TransferSupport support) {
+            return dragged == null && externalFlavor != null && support.isDataFlavorSupported(externalFlavor);
         }
 
         @Override
         protected void exportDone(JComponent source, Transferable data, int action) {
             dragged = null;
+            dropAccepted = false;
             tree.repaint();
         }
 
         private Target target(TransferSupport support) {
-            if (dragged == null || filter != null || !support.isDrop() || !support.isDataFlavorSupported(FLAVOR)) {
+            if (filter != null || !support.isDrop()) {
+                return null;
+            }
+            List<T> moved;
+            if (dragged != null && support.isDataFlavorSupported(FLAVOR)) {
+                moved = dragged;
+            } else if (external(support)) {
+                moved = List.of();
+            } else {
                 return null;
             }
             JTree.DropLocation location = (JTree.DropLocation) support.getDropLocation();
@@ -667,7 +776,7 @@ public final class FolderTree<T> {
                 parent = entryOf(parentNode);
                 index = parentNode.getIndex(node);
             }
-            return FolderTree.this.target(dragged, onEntry, parent, index, location.getChildIndex());
+            return FolderTree.this.target(moved, onEntry, parent, index, location.getChildIndex());
         }
     }
 }

@@ -53,6 +53,33 @@ class ClosableTabTest {
         });
     }
 
+    /** Die Stecknadel (Angelo 02.12.2026): im Reiter vor dem Kreuz, der Text endet davor; sie meldet nur den Klick. */
+    @Test
+    void thePinSitsBeforeTheCrossAndOnlyReportsTheClick() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            String label = "Erfundene Seite";
+            int[] toggled = {0};
+            ClosableTab tab = new ClosableTab(null, label, label, "Schließen", () -> { });
+            assertThat(tab.pin()).as("ohne pinnable keine Stecknadel").isNull();
+            int plain = tab.getPreferredSize().width;
+            tab.pinnable("Anpinnen", "Lösen", () -> toggled[0]++);
+            assertThat(tab.getPreferredSize().width).isGreaterThanOrEqualTo(plain + ClosableTab.CROSS);
+            tab.setSize(tab.getPreferredSize());
+            tab.doLayout();
+            java.awt.Rectangle pin = tab.pin().getBounds();
+            java.awt.Rectangle cross = tab.cross().getBounds();
+            assertThat(pin.x + pin.width).as("Stecknadel vor dem Kreuz").isLessThanOrEqualTo(cross.x);
+            assertThat(tab.getWidth() - tab.getInsets().right).as("Text endet vor der Stecknadel")
+                    .isLessThanOrEqualTo(pin.x);
+            assertThat(tab.pin().getToolTipText()).isEqualTo("Anpinnen");
+            tab.pin().doClick();
+            assertThat(toggled[0]).isEqualTo(1);
+            assertThat(tab.isPinned()).as("den Zustand setzt der Besitzer").isFalse();
+            tab.setPinned(true);
+            assertThat(tab.pin().getToolTipText()).isEqualTo("Lösen");
+        });
+    }
+
     /** Kein Bereich des Command Deck baut sich einen eigenen Reiter mit Kreuz (Angelo, 23.11.2026). */
     @Test
     void noAreaOfTheCommandDeckBuildsItsOwnTabWithACross() throws IOException {

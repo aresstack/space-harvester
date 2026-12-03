@@ -1,5 +1,6 @@
 package com.aresstack.spaceharvester.app.chat;
 
+import com.aresstack.spaceharvester.app.runtime.ModelBudget;
 import java.awt.Component;
 import java.awt.Container;
 import java.util.ArrayList;
@@ -70,7 +71,7 @@ public final class ScreenText {
         return screen;
     }
 
-    /** Die Ansicht als Text; mehrzeilige Texte nur als Hinweis mit Nummer und Anfang. */
+    /** Die Ansicht als Text; mehrzeilige Texte nur als Hinweis mit Nummer und Länge. */
     public String view() {
         return view.toString().strip();
     }
@@ -85,22 +86,47 @@ public final class ScreenText {
         return view.isEmpty() && blocks.isEmpty();
     }
 
-    /** Die Ansicht samt Anfang jedes Textes, höchstens {@code max} Zeichen (für die Systemnachricht). */
-    public String format(int max, int perBlock) {
-        StringBuilder b = new StringBuilder(view());
+    /**
+     * Die Ansicht samt der Texte, höchstens {@code max} Zeicheneinheiten (für die Systemnachricht). Angelo 02.12.2026:
+     * Ein Text (Editor, Spool, Dokument) geht nie gekürzt mit: Passt er ganz in den noch freien Platz, steht er
+     * vollständig da, sonst nur als Bezug mit Nummer und Länge für
+     * {@code text_lesen}. Gekürzt wird höchstens die Ansicht selbst (Beschriftungen, Tabellen, Bäume).
+     */
+    public String format(int max) {
+        List<String> headers = new ArrayList<>();
+        int headersLength = 0;
         for (int i = 0; i < blocks.size(); i++) {
             Block block = blocks.get(i);
-            b.append("\n\n[Text ").append(i + 1).append(block.name().isEmpty() ? "" : " – " + block.name())
-                    .append(", ").append(block.text().length()).append(" Zeichen");
-            if (block.text().length() > perBlock) {
-                b.append(", hier nur der Anfang; ganz mit text_lesen nr=").append(i + 1);
-            }
-            b.append("]\n").append(ChatKnowledge.excerpt(block.text(), perBlock));
+            String header = "\n\n[Text " + (i + 1) + (block.name().isEmpty() ? "" : " – " + block.name()) + ", "
+                    + block.text().length() + " Zeichen";
+            headers.add(header);
+            headersLength += header.length() + REFERENCE.length() + 8;
         }
-        String text = b.toString().strip();
-        int end = com.aresstack.spaceharvester.app.runtime.ModelBudget.fit(text, 0, max);
-        return end >= text.length() ? text : text.substring(0, end) + "\n… (Ansicht gekürzt)";
+        String shownView = view();
+        int viewRoom = Math.max(0, max - headersLength);
+        int viewEnd = ModelBudget.fit(shownView, 0, viewRoom);
+        if (viewEnd < shownView.length()) {
+            shownView = shownView.substring(0, viewEnd) + "\n… (Ansicht gekürzt)";
+        }
+        StringBuilder b = new StringBuilder(shownView);
+        long free = (long) max - ModelBudget.units(shownView, 0, shownView.length()) - headersLength;
+        for (int i = 0; i < blocks.size(); i++) {
+            String text = blocks.get(i).text();
+            long cost = ModelBudget.units(text, 0, text.length());
+            b.append(headers.get(i));
+            if (cost <= free) {
+                b.append("]\n").append(text);
+                free -= cost;
+            } else {
+                b.append(REFERENCE).append(i + 1).append(']');
+            }
+        }
+        return b.toString().strip();
     }
+
+    /** Der Zusatz für einen Text, der nicht ganz in die Anfrage passt und darum nur als Bezug mitgeht. */
+    static final String REFERENCE = ", zu groß, um vollständig mitzugehen; nur als Bezug, lies ihn ganz mit "
+            + "text_lesen nr=";
 
     private void walk(Component component) {
         if (!component.isVisible() || component instanceof JScrollBar || component instanceof JTableHeader) {

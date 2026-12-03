@@ -2978,6 +2978,8 @@ public class Jobs implements AutoCloseable {
         volatile String component = COMPONENT;
         volatile String phase;
         volatile String rootTitle;
+        /** Der Bereich, den der Auftrag selbst gemeldet hat ({@link JobContext#area}), oder {@code null}. */
+        volatile String area;
 
         Job(String id, JobType type, String sourceId, String partitionKey, String rootPageId, String owner,
             Map<String, String> parameters, JobTask task, Instant createdAt) {
@@ -3031,7 +3033,8 @@ public class Jobs implements AutoCloseable {
             return new JobStatus(id, type, sourceId, partitionKey, owner, state,
                     new JobProgress(discovered.get(), processed.get(), written.get(), failedPages.get()), error,
                     cancelRequested && !state.terminal(), createdAt, startedAt, finishedAt, rootPageId,
-                    rootPageId == null ? null : rootTitle, parameters, incomplete && state == JobState.COMPLETED,
+                    rootPageId == null ? null : rootTitle, JobArea.with(parameters, area),
+                    incomplete && state == JobState.COMPLETED,
                     pauseRequested && cancelRequested && !state.terminal(), pauseReason,
                     state == JobState.QUEUED && awaiting != null ? JobStage.AWAITING : stage);
         }
@@ -3124,6 +3127,15 @@ public class Jobs implements AutoCloseable {
         @Override
         public void rootTitle(String title) {
             this.rootTitle = title;
+        }
+
+        @Override
+        public void area(String value) {
+            if (value == null || value.isBlank() || value.equals(area)) {
+                return;
+            }
+            this.area = value;
+            changed(id, owner);
         }
 
         @Override

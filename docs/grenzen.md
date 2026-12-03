@@ -137,6 +137,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiQueryExpansion.MAX_VARIANT_CHARS` | `200` | fest | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_DEADLINE_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
+| `AiServiceSettings.DEFAULT_EMBEDDING_BATCH` | `32` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
 | `FlowLabels.Layout.DEFAULT` | `140` / `600` / `44` Zeichen | Vorgabe | Lesbarkeit der Diagrammknoten | Einstellungen › Diagramme |
 | `AiServiceSettings.DEFAULT_IMAGE_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
@@ -151,6 +152,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiServiceSettings.DEFAULT_TIMEOUT` | `Duration.ofSeconds(30)` | Vorgabe | Timeout | einstellbar |
 | `AiServiceSettings.MAX_CHAT_MAX_TOKENS` | `1_000_000` | fest | Obergrenze einer Einstellung | prüfen: entfallen oder einstellbar |
 | `AiServiceSettings.MAX_CONTEXT_TOKENS` | `1_048_576` | fest | Obergrenze einer Einstellung | prüfen: entfallen oder einstellbar |
+| `AiServiceSettings.MAX_EMBEDDING_BATCH` | `2048` | fest | Protokollgrenze | bleibt: OpenAI-kompatible Dienste nehmen höchstens 2048 Eingaben je Anfrage |
 | `AiServiceSettings.MAX_LOAD_TIMEOUT` | `Duration.ofHours(1)` | fest | Timeout | einstellbar |
 | `AiServiceSettings.MAX_TASK_TIMEOUT` | `Duration.ofMillis(Integer.MAX_VALUE)` | fest | Protokollgrenze | bleibt: Socket-Timeouts sind `int`-Millisekunden (etwa 24 Tage) |
 | `AiServiceSettings.MAX_PARALLEL` | `32` | fest | Parallelität | einstellbar |
@@ -207,8 +209,10 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `EnrichmentFacts.ID_BYTES` | `16` | fest | Invariante/Darstellung | im Code belassen |
 | `EnrichmentFacts.MAX_PER_RESULT` | `2_000` | fest | Bestandsgrenze | beseitigen |
 | `EnrichmentSettings.DEFAULT_EMBEDDING_MAX_CHARS` | `2_000_000` | Vorgabe | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
-| `Enrichments.ATTEMPTS` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
+| `Enrichments.LOCAL_ATTEMPTS` | `3` | fest; nur Ein-/Ausgabe ohne KI-Dienst, Ausfälle des KI-Dienstes werden unbegrenzt wiederholt (Angelo 30.11.2026) | Speicher-/Ressourcenbudget | einstellbar |
 | `Enrichments.MAX_PARALLEL` | `16` | fest | Parallelität | einstellbar |
+| `Enrichments.RETRY_MAX_DELAY` | `Duration.ofMinutes(5)` | fest; längste Pause zwischen zwei Versuchen der KI-Aufbereitung | Timeout | einstellbar |
+| `Enrichments.RETRY_WAIT_STEP` | `Duration.ofSeconds(1)` | fest; Takt, in dem die Pause Anhalten und Abbrechen prüft | Technische Invariante | im Code belassen |
 | `Enrichments.TEXT_CHANGE_ATTEMPTS` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `EntityProcessor.MAX_ENTITIES` | `500` | fest | Bestandsgrenze | beseitigen |
 | `ExportConversions.MAX_NOTICES` | `1000` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
@@ -431,6 +435,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `SemanticVariantSearch.TIME_BUDGET` | `Duration.ofSeconds(60)` | fest | Timeout | einstellbar |
 | `SemanticVariantSearch.VARIANT_TIMEOUT` | `SemanticPreparation.DEFAULT_WAIT.plusSeconds(10)` | fest | Timeout | einstellbar |
 | `SentenceSimplifier.MAX_SENTENCE_CHARS` | `1_000` | fest | Modellkontext | aus Modellfähigkeit ableiten |
+| `SentenceVectors.MAX_FLOATS` | `4_000_000L` | fest; Speicher der gemerkten Satzvektoren (16 MB), älteste fallen heraus | Speicher-/Ressourcenbudget | einstellbar |
 | `SignInFailures.MAX_DETAIL` | `120` | fest | Invariante/Darstellung | im Code belassen |
 | `SignInRequests.DEFAULT_WAIT` | `Duration.ofMinutes(15)` | Vorgabe | Timeout | einstellbar |
 | `SimplificationSettings.DEFAULT_PARALLEL` | `2` | Vorgabe | Parallelität | einstellbar |
@@ -561,16 +566,23 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `BlockMarkerSpacing.MAX_ORDERED_DIGITS` | `9` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
 | `CachingMermaidImageRenderer.DEFAULT_CACHE_SIZE` | `32` | Vorgabe | Cache-Aufbewahrung | einstellbar |
 | `ChatKnowledge.MAX_HIT_CHARS` | `3_000` | fest | Invariante/Darstellung | im Code belassen: Vorschau einer Quelle in der Quellenliste der Oberfläche; an das Modell geht, was in die Anfrage passt (`ChatRoom`) |
+| `AttachmentChatTools.MAX_HIT_CHARS` | `600` | fest | Invariante/Darstellung | im Code belassen: Ausschnitt um einen Treffer von anhang_durchsuchen (wie search_attachment im EAC); die ganze Datei liest anhang_lesen abschnittsweise nach dem Platz der Anfrage |
+| `AttachmentChatTools.MAX_HITS` | `20` | fest | Modellkontext | im Code belassen: Treffer je Aufruf von anhang_durchsuchen (wie search_attachment im EAC); mehr liefert anhang_lesen mit der ganzen Datei |
 | `ChatPanel.MAX_NORMAL_EDITOR_HEIGHT` | `400` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.PARALLEL_MAX` | `com.aresstack.spaceharvester.app.ui.ParallelChoice.CUSTOM_MAX` | fest | Parallelität | einstellbar |
 | `ChatPanel.QUOTE_CHIP_CHARS` | `28` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.QUOTE_TOOLTIP_CHARS` | `240` | fest | Invariante/Darstellung | im Code belassen |
+| `ChatPanel.PAGE_CHIP_CHARS` | `32` | fest | Invariante/Darstellung | im Code belassen: nur die Beschriftung der gestrichelten Pille „aktuelle Seite“, der ganze Titel steht im Tooltip |
+| `LeftSidebarPane.NO_MAX_WIDTH` | `Integer.MAX_VALUE` | fest | keine Grenze (Seitenleisten ohne Höchstbreite, Angelo 30.11.2026) | **beseitigt**: früher 520 px (Space Harvester) bzw. 1200 px (Deck); nur die Arbeitsfläche behält `Comic.WORKSPACE_MIN_WIDTH` |
+| `ReaderTabs.MAX_LABEL` | `TabStrip.MAX_LABEL` | fest | Invariante/Darstellung | im Code belassen: übernimmt `TabStrip.MAX_LABEL` |
+| `TabStrip.MAX_LABEL` | `28` | fest | Invariante/Darstellung | im Code belassen: Reiterzeile von Leseansicht und Suche, wie `DocumentPane.MAX_PILL` |
 | `SvgElements.LABEL_CHARS` | `60` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.QUIET_ROUNDS_DEFAULT` | `3` | Vorgabe | Stillstand der Werkzeugrunden (askai `stagnationRounds`) | einstellbar (Menü am Dreieck des Chats) |
 | `ChatPanel.WEB_DELAY_MAX` | `10000` | fest | Timeout | einstellbar |
 | `ChatPanel.WEB_DELAY_SLIDER_MAX` | `2000` | fest | Timeout | einstellbar |
 | `ChatRoom.UNLIMITED` | `Integer.MAX_VALUE` | fest | Invariante/Darstellung | im Code belassen: Kennwert „keine Grenze“ (Kontextlänge unbekannt oder außerhalb eines Turns) |
 | `ChatTools.MAX_TERM_CHARS` | `200` | fest | Modellkontext | aus Modellfähigkeit ableiten |
+| `ChatTools.SHOWN_CHARS` | `60` | fest | Invariante/Darstellung | im Code belassen: nur die Anzeige eines Suchbegriffs oder Seitentitels in einem Schritt der Gedankenblase, nie was das Modell bekommt |
 | `ChatTurn.MAX_QUERY_CHARS` | `KeywordSearch.MAX_TEXT_LENGTH` | fest | Invariante/Darstellung | im Code belassen: die Grenze der Suche selbst (früher fest 500; die Suche lehnte über 200 Zeichen ab) |
 | `ComicDivider.GRIP_MAX` | `36` | fest | Invariante/Darstellung | im Code belassen |
 | `DeckHome.MAX_COLUMNS` | `3` | fest | Invariante/Darstellung | im Code belassen |
@@ -599,6 +611,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `MediaStreamBridge.CHUNK_BYTES` | `256 * 1024` | fest | Stapel-/Seitengröße | einstellbar |
 | `MermaidDiagramPanel.MAX_RENDER_WIDTH` | `2400` | fest | Invariante/Darstellung | im Code belassen |
 | `ModelRetry.MAX` | `Duration.ofSeconds(60)` | fest | Timeout | einstellbar |
+| `ModelRetry.MAX_BACKOFF_MILLIS` | `30_000` | fest | Timeout | einstellbar |
 | `Mp4AudioOnlySource.MAX_BOX_BYTES` | `32 * 1024 * 1024` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `Mp4AudioOnlySource.MAX_CHUNKS` | `2_000_000` | fest | Stapel-/Seitengröße | einstellbar |
 | `Mp4AudioOnlySource.REMOTE_READ_BYTES` | `256 * 1024` | fest | Stapel-/Seitengröße | einstellbar |
@@ -641,6 +654,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `TextToolCalls.ANNOUNCE_MAX_CHARS` | `300` | fest | Invariante/Darstellung (Erkennung eines Werkzeugaufrufs als Text) | im Code belassen |
 | `TextWithPicture.MAX_PICTURE_WIDTH` | `280` | fest | Invariante/Darstellung | im Code belassen |
 | `TiledDiagramRenderer.MAX_TILE_SVG_SIZE` | `800.0` | fest | Invariante/Darstellung | im Code belassen |
+| `ToolSymbolSvg.MAX_CHARS` | `8000` | fest; Prüfung eines von der KI gezeichneten Werkzeug-Symbols, größere Antworten kommen nicht in die Sammlung | Technische Invariante | im Code belassen |
 | `VlcPcmAudioDecoder.READ_BYTES` | `64 * 1024` | fest | Stapel-/Seitengröße | einstellbar |
 | `WhisperSpeechTranscriber.READ_BYTES` | `16_000 * 2 * 5` | fest | Stapel-/Seitengröße | einstellbar |
 | `WordDocumentPreview.MAX_PREVIEW_CHARACTERS` | `2_000_000` | fest | Bestandsgrenze | beseitigen |

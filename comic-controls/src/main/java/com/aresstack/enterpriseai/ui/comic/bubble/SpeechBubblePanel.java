@@ -207,7 +207,7 @@ public final class SpeechBubblePanel extends JPanel
     private void applyDetailsState() {
         detailsArea.setVisible(isDetailsExpanded());
         detailsToggle.setText((isDetailsExpanded() ? hideDetailsLabel : showDetailsLabel)
-                + (isDetailsExpanded() ? " \u25B4" : " \u25BE"));
+                + (isDetailsExpanded() ? " \u25B2" : " \u25BC"));
     }
 
     /**

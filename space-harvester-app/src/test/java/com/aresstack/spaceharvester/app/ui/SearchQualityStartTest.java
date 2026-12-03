@@ -148,7 +148,7 @@ class SearchQualityStartTest {
             collect(surface, circles, buttons);
             assertThat(circles).hasSize(1);
             assertThat(buttons).allSatisfy(button -> assertThat(button.getText())
-                    .isIn(com.aresstack.spaceharvester.app.ui.controls.FileField.BROWSE_LABEL, "✕",
+                    .isIn(com.aresstack.spaceharvester.app.ui.controls.FileField.BROWSE_LABEL, "×",
                             SearchQualityStart.START));
             circles.get(0).click();
             assertThat(cancelled).isTrue();

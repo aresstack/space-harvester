@@ -7,7 +7,9 @@ import com.aresstack.enterpriseai.proasteion.emporion.holkas.confluence.FakeConf
 import com.aresstack.spaceharvester.ai.AiServiceSettings;
 import com.aresstack.spaceharvester.application.configuration.ConfigurationManager;
 import com.aresstack.spaceharvester.application.configuration.HarvesterConfiguration;
+import com.aresstack.spaceharvester.application.background.BackgroundJobs;
 import com.aresstack.spaceharvester.application.enrichment.Enrichment;
+import com.aresstack.spaceharvester.application.enrichment.ReleaseRecomputation;
 import com.aresstack.spaceharvester.application.passages.NavigationPayload;
 import com.aresstack.spaceharvester.application.passages.NavigationProcessor;
 import com.aresstack.spaceharvester.application.passages.PassagePayload;
@@ -157,8 +159,8 @@ class HarvesterReleaseChangeTest {
 
     @Test
     void aRevocationWhileStoppedTakesEffectAtTheNextStartWithoutTheModel() throws InterruptedException {
+        enrichedWithModel();
         try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of("wiki"))))) {
-            load(harvester);
             awaitTrue(() -> PAGES.stream().allMatch(id -> withModel(harvester, id)), "Anreicherung mit Modell");
         }
         calls.set(0);
@@ -187,9 +189,13 @@ class HarvesterReleaseChangeTest {
 
     @Test
     void atTheStartOnlyPagesThatDoNotFitTheReleaseCallTheModel() throws InterruptedException {
+        enrichedWithModel();
         try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of("wiki"))))) {
-            load(harvester);
             awaitTrue(() -> PAGES.stream().allMatch(id -> withModel(harvester, id)), "Anreicherung mit Modell");
+            // Die Ergebnisse stammen aus dem vorigen Start und stehen sofort da; der Abgleich dieses Starts läuft dann
+            // noch im Hintergrund. Fände er die Seite schon ohne Embedding, rechnete er sie hier neu, und der nächste
+            // Start hätte nichts mehr zu tun.
+            awaitTrue(() -> startReconciliationDone(harvester), "Abgleich der Freigabe beim Start");
             // Wie ein abgebrochener Lauf: einer Seite fehlt das Embedding.
             harvester.enrichments().store().remove(new PageKey("wiki", PAGES.getLast()), "embedding");
         }
@@ -203,6 +209,22 @@ class HarvesterReleaseChangeTest {
             assertThat(calledPages).isNotEmpty().containsOnly(PAGES.getLast());
             assertThat(PAGES).allMatch(id -> withModel(harvester, id));
         }
+    }
+
+    /**
+     * Seiten mit Modell angereichert: Laden legt sie nur in den Cache (Angelo 01.12.2026: Suche und Abruf starten keine
+     * KI-Anreicherung), die Freigabe beim nächsten Start rechnet sie mit dem Modell.
+     */
+    private void enrichedWithModel() throws InterruptedException {
+        try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of())))) {
+            load(harvester);
+            awaitTrue(() -> PAGES.stream().allMatch(id -> notApproved(harvester, id)), "Absätze nach Struktur");
+        }
+        try (Harvester harvester = harvester(new ConfigurationManager(configuration(Set.of("wiki"))))) {
+            awaitTrue(() -> PAGES.stream().allMatch(id -> withModel(harvester, id)), "Anreicherung beim Start");
+        }
+        calls.set(0);
+        calledPages.clear();
     }
 
     private Harvester harvester(ConfigurationManager manager) {
@@ -243,6 +265,12 @@ class HarvesterReleaseChangeTest {
     private static boolean navigationNotApproved(Harvester harvester, String pageId) {
         return result(harvester, pageId, NavigationProcessor.ID).map(navigation ->
                 NavigationPayload.REASON_NOT_APPROVED.equals(navigation.path("reason").asText())).orElse(false);
+    }
+
+    /** Ob der Abgleich der Freigabe beim Start („KI-Freigabe prüfen“) durch ist: kein Teil wartet oder läuft mehr. */
+    private static boolean startReconciliationDone(Harvester harvester) {
+        return harvester.backgroundJobs().parts(ReleaseRecomputation.BACKGROUND_KIND).stream()
+                .noneMatch(BackgroundJobs::open);
     }
 
     private static boolean withoutEmbedding(Harvester harvester, String pageId) {

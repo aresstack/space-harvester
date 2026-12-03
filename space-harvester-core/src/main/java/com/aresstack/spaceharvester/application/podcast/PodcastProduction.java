@@ -156,7 +156,7 @@ final class PodcastProduction {
                     Turn turn = script.get(i);
                     if (!turn.text().isBlank()) {
                         lines.add(new Podcast.Line(turn.speaker() == PodcastPlan.Speaker.HOST, turn.text(),
-                                measured ? starts.get(i) : -1));
+                                measured ? starts.get(i) : -1, turn.code()));
                     }
                 }
                 parts.add(new Podcast.Part(t, s, topicTitle, segments.get().get(s).title(),

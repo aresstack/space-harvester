@@ -167,7 +167,8 @@ tasks.named('bootJar') {
     }
     manifest {
         // Spring Boot setzt Main-Class nur, wenn keine angegeben ist; Start-Class bleibt SpaceHarvesterApp.
-        attributes 'Main-Class': launcherClass,
+        // Add-Opens: der Thread der Swing-Zeitgeber lässt sich nach seinem Tod neu starten (SwingTimerGuard)
+        attributes 'Main-Class': launcherClass, 'Add-Opens': 'java.desktop/javax.swing',
                 'Implementation-Title': 'Space Harvester Desktop', 'Implementation-Version': project.version
     }
 }
@@ -201,6 +202,8 @@ tasks.named('check') {
 tasks.named('test') {
     useJUnitPlatform()
     systemProperty 'java.awt.headless', 'true'
+    // Wie im App-JAR: SwingTimerGuard startet den Thread der Swing-Zeitgeber neu.
+    jvmArgs '--add-opens=java.desktop/javax.swing=ALL-UNNAMED'
     // Der Treiber-Prozess der Chat-Websuche bekommt in Tests die JARs direkt aus der Konfiguration.
     def driverJars = configurations.playwrightDriver
     inputs.files(driverJars)
@@ -221,7 +224,7 @@ tasks.named('test') {
     maxHeapSize = '2g'
     // Echttest des Chats mit Werkzeugen (ADR 0033) gegen einen Ollama-Server, nur auf Anfrage:
     // -PchatLiveOllama=http://localhost:11434 [-PchatLiveModel=gemma4:12b] [-PchatLiveNoToolsModel=qwen2.5-coder:1.5b-base]
-    ['chatLiveOllama', 'chatLiveModel', 'chatLiveNoToolsModel'].each { name ->
+    ['chatLiveOllama', 'chatLiveOpenAi', 'chatLiveModel', 'chatLiveNoToolsModel', 'chatLiveContext', 'chatLiveSlides', 'chatLiveChapters', 'chatLiveEffort'].each { name ->
         if (project.hasProperty(name)) {
             systemProperty "chat.live.${name.substring('chatLive'.length()).uncapitalize()}", project.property(name)
         }

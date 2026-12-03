@@ -40,6 +40,18 @@ import org.junit.jupiter.api.Test;
  */
 class RemoteAiTest {
 
+    @Test
+    void anAnswerWithoutTextNamesWhatTheServiceProducedAndWhatArrived() {
+        ChatResponse response = new ChatResponse(ChatMessage.assistant(""),
+                com.aresstack.enterpriseai.astu.chat.ChatFinishReason.STOP,
+                com.aresstack.enterpriseai.astu.chat.ChatUsage.of(1200, 340, 1540), "gpt-oss-120b");
+
+        assertThat(RemoteAi.delivered(response, 210)).isEqualTo("Der Dienst meldete 1200 Token Anfrage und 340 "
+                + "erzeugte Token; angekommen sind 210 Zeichen Gedanken, kein Antworttext und kein Werkzeugaufruf.");
+        assertThat(RemoteAi.delivered(null, 0)).startsWith("Tokenzahlen meldete der Dienst nicht;");
+    }
+
+
     private static final String KEY = "sk-test-geheim-0815";
 
     private HttpServer server;
@@ -120,6 +132,30 @@ class RemoteAiTest {
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    /** Angelo 30.11.2026: „ConnectException“ allein sagte nicht, woran die Verbindung scheiterte. */
+    @Test
+    void aConnectionFailureNamesTheReasonOfTheNetwork() {
+        var refused = new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
+                com.aresstack.enterpriseai.chat.api.ChatErrorKind.TRANSPORT, "connection to dienst failed: ConnectException",
+                new java.net.ConnectException("Connection refused: connect"));
+        assertThat(RemoteAi.withNetworkReason(refused))
+                .isEqualTo("connection to dienst failed: ConnectException (Connection refused: connect)");
+        var rejected = new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
+                com.aresstack.enterpriseai.chat.api.ChatErrorKind.AUTHENTICATION, "HTTP 401",
+                new IOException("geheim"));
+        assertThat(RemoteAi.withNetworkReason(rejected)).isEqualTo("HTTP 401");
+    }
+
+    /** Angelo 02.12.2026: „SocketTimeoutException“ allein sagte nicht, in welcher Phase die Verbindung scheiterte. */
+    @Test
+    void aConnectionFailureSaysInWhichPhaseItCame() {
+        assertThat(RemoteAi.phase(false, false, 30_400)).isEqualTo("noch keine Antwort des Dienstes (30 s nach dem Absenden)");
+        assertThat(RemoteAi.phase(true, false, 31_000))
+                .isEqualTo("der Dienst hatte geantwortet, aber noch keinen Text geschickt (31 s nach dem Absenden)");
+        assertThat(RemoteAi.phase(true, true, 95_000))
+                .isEqualTo("der Strom brach mitten in der Antwort ab (95 s nach dem Absenden)");
     }
 
     @Test
@@ -322,7 +358,9 @@ class RemoteAiTest {
         assertThat(bodies).singleElement().asString().contains("\"model\":\"qwen-vl\"")
                 .contains("Beschreibe dieses Bild sachlich auf Deutsch in höchstens fünf Sätzen")
                 .contains("\"type\":\"image_url\"").contains("data:image/png;base64,AQID")
-                .doesNotContain("gpt-x");
+                .doesNotContain("gpt-x")
+                // Auch die Bildbeschreibung des Enterprise AI Client, die complete() ruft, streamt (Angelo 02.12.2026).
+                .contains("\"stream\":true");
     }
 
     @Test
@@ -525,6 +563,46 @@ class RemoteAiTest {
         assertThat(chats.get(3)).contains("\"think\":\"medium\"");
     }
 
+    /** Angelo 30.11.2026: Eine Antwort ohne Text (etwa nur Nachdenken bis zum Tokenlimit) endet sichtbar, nie leer. */
+    @Test
+    void anAnswerWithoutTextFailsWithTheReasonOfTheService() throws Exception {
+        server.createContext("/api/ps", exchange -> respond(exchange, """
+                {"models":[{"name":"text-model","model":"text-model"}]}"""));
+        server.createContext("/api/chat", exchange -> respond(exchange, """
+                {"message":{"role":"assistant","content":"","thinking":"Ich überlege lange …"},"done":true,\
+                "done_reason":"length"}"""));
+        AiServiceSettings settings = new AiServiceSettings(ollama(), null, "text-model", null, null, null, null,
+                Set.of()).withProvider(AiProvider.OLLAMA);
+        java.util.concurrent.CompletableFuture<String> done = new java.util.concurrent.CompletableFuture<>();
+        remote(settings).chat().stream(new com.aresstack.spaceharvester.ai.AiChat.Request(
+                List.of(com.aresstack.spaceharvester.ai.AiChat.Message.user("Hallo?")), "text-model", "medium"),
+                new com.aresstack.spaceharvester.ai.AiChat.Listener() {
+                    @Override
+                    public void delta(String text) {
+                    }
+
+                    @Override
+                    public void completed(String text) {
+                        done.complete(text);
+                    }
+
+                    @Override
+                    public void failed(com.aresstack.spaceharvester.ai.AiChatException error) {
+                        done.completeExceptionally(error);
+                    }
+
+                    @Override
+                    public void cancelled() {
+                        done.cancel(false);
+                    }
+                });
+
+        assertThat(done).failsWithin(java.time.Duration.ofSeconds(30))
+                .withThrowableOfType(java.util.concurrent.ExecutionException.class)
+                .havingCause().isInstanceOf(com.aresstack.spaceharvester.ai.AiChatException.class)
+                .withMessageContaining("keinen Text").withMessageContaining("LENGTH");
+    }
+
     @Test
     void anOpenAiCompatibleServiceGetsTheConfiguredReasoningEffortAndNothingWhenOff() {
         ChatRequest plain = new ChatRequest(List.of(ChatMessage.user("Hallo")), ChatOptions.defaults());
@@ -532,13 +610,13 @@ class RemoteAiTest {
         ChatCompletionPort port = new ChatCompletionPort() {
             @Override
             public ChatResponse complete(ChatRequest request) {
-                seen.add(request);
-                return null;
+                throw new UnsupportedOperationException("auch complete() streamt");
             }
 
             @Override
             public ChatTask stream(ChatRequest request, ChatStreamListener listener) {
-                throw new UnsupportedOperationException();
+                seen.add(request);
+                return answered(listener);
             }
         };
 
@@ -562,17 +640,18 @@ class RemoteAiTest {
         ChatCompletionPort port = new ChatCompletionPort() {
             @Override
             public ChatResponse complete(ChatRequest request) {
-                seen.add(request);
-                if (request.options().reasoningEffort() != null) {
-                    throw new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
-                            com.aresstack.enterpriseai.chat.api.ChatErrorKind.INVALID_REQUEST, "HTTP 400");
-                }
-                return null;
+                throw new UnsupportedOperationException("auch complete() streamt");
             }
 
             @Override
             public ChatTask stream(ChatRequest request, ChatStreamListener listener) {
-                throw new UnsupportedOperationException();
+                seen.add(request);
+                if (request.options().reasoningEffort() != null) {
+                    listener.onError(new com.aresstack.enterpriseai.chat.api.ChatCompletionException(
+                            com.aresstack.enterpriseai.chat.api.ChatErrorKind.INVALID_REQUEST, "HTTP 400"));
+                    return finished();
+                }
+                return answered(listener);
             }
         };
 
@@ -1036,5 +1115,31 @@ class RemoteAiTest {
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
+    }
+
+    /** Ein Strom, der sofort mit einer leeren Antwort endet. */
+    private static ChatTask answered(ChatStreamListener listener) {
+        listener.onComplete(new ChatResponse(ChatMessage.assistant(""),
+                com.aresstack.enterpriseai.astu.chat.ChatFinishReason.STOP,
+                com.aresstack.enterpriseai.astu.chat.ChatUsage.notReported(), null));
+        return finished();
+    }
+
+    private static ChatTask finished() {
+        return new ChatTask() {
+            @Override
+            public void cancel() {
+            }
+
+            @Override
+            public boolean isDone() {
+                return true;
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return false;
+            }
+        };
     }
 }

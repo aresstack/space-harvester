@@ -2419,7 +2419,7 @@ public final class Workspace {
 
     /**
      * Wie {@link #startBook(String, com.aresstack.spaceharvester.application.jobs.JobTask)}; der Auftrag trägt den
-     * Ordner ({@link #BOOK_FOLDER}), damit ▶ ihn nach Abbruch oder Neustart wieder aufbauen kann.
+     * Ordner ({@link #BOOK_FOLDER}), damit ► ihn nach Abbruch oder Neustart wieder aufbauen kann.
      */
     public JobStatus startBook(String folderId, String folderName,
                                com.aresstack.spaceharvester.application.jobs.JobTask task) {
@@ -2451,7 +2451,7 @@ public final class Workspace {
     private volatile java.util.function.Function<JobStatus, JobStatus> bookResumer;
 
     /**
-     * Wer ▶ an „Buch schreiben“ ausführt (Angelo 27.11.2026: nach Abbruch oder Neustart fortsetzen): bekommt den
+     * Wer ► an „Buch schreiben“ ausführt (Angelo 27.11.2026: nach Abbruch oder Neustart fortsetzen): bekommt den
      * Auftrag und startet ihn mit {@link #rerunBook} im selben Eintrag neu.
      */
     public void bookResumer(java.util.function.Function<JobStatus, JobStatus> resumer) {
@@ -3000,7 +3000,7 @@ public final class Workspace {
     }
 
     /**
-     * Ein Abschlussteil „Wissensgraph erzeugen“ (W5): ▶ setzt ihn nur mit den Rechten seines Eigentümers fort, sonst
+     * Ein Abschlussteil „Wissensgraph erzeugen“ (W5): ► setzt ihn nur mit den Rechten seines Eigentümers fort, sonst
      * hält er wieder gelb an.
      */
     private boolean graphRun(JobStatus status) {
@@ -3436,7 +3436,7 @@ public final class Workspace {
     /**
      * Wiederholt einzelne Unteraufträge einer Hintergrundgruppe (W5: der Kreispfeil hinter einer gescheiterten Stufe
      * von „Wissensgraph erzeugen“): nur die aus {@code jobIds}, die zu dieser Gruppe gehören, gescheitert sind (nie
-     * vom Benutzer abgebrochene, Auflage W5) und sich fortsetzen lassen, über denselben Weg wie ▶ in der Auftragsverwaltung
+     * vom Benutzer abgebrochene, Auflage W5) und sich fortsetzen lassen, über denselben Weg wie ► in der Auftragsverwaltung
      * ({@link #performJobAction}, mit den Rechten des Aufrufers; ein fremder Teil hält dort wieder gelb an). Andere
      * Teile der Gruppe bleiben, wie sie sind. Nie auf dem EDT.
      */

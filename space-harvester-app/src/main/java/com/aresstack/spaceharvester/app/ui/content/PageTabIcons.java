@@ -16,7 +16,7 @@ public final class PageTabIcons {
     }
 
     /** Leseansicht: das aufgeschlagene Buch. */
-    static Icon reading() {
+    public static Icon reading() {
         return ComposerIcons.openBook();
     }
 

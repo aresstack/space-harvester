@@ -12,7 +12,7 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 
 /**
- * Der Chat als Seitenleiste rechts neben der Arbeitsfläche (Angelo, 21.11.2026): oben „Chat: ‹Name› ▾“, rechts davon
+ * Der Chat als Seitenleiste rechts neben der Arbeitsfläche (Angelo, 21.11.2026): oben „Chat: ‹Name› ▼“, rechts davon
  * Neuer Chat, Chat löschen, Groß anzeigen und das Dreieck mit „Seitenleiste einklappen“, darunter Verlauf und Eingabe des {@link ChatPanel}. Die Leiste ersetzt den
  * früheren Reiter „Chat“; das Hauptfenster stellt sie neben die Arbeitsfläche und klappt sie auf und zu.
  */

@@ -61,6 +61,8 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
     private final boolean remote;
     /** Absätze wie askai arch statt fester Stücke; {@code null}: Zerlegung nach Token-Budget. */
     private final PassageChunking passages;
+    /** Satzvektoren, die {@code embedding} und {@code passages} teilen; alle abgeleiteten Prozessoren dieselben. */
+    private final SentenceVectors sentenceVectors;
 
     /** Für alle Quellen, im aufrufenden Thread (Tests, eingebettete Modelle). */
     public EmbeddingProcessor(EmbeddingProvider provider, int maxChunkChars, TextSegmentation segmentation) {
@@ -104,6 +106,7 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         }
         this.maxChunkChars = maxChunkChars;
         this.passages = null;
+        this.sentenceVectors = new SentenceVectors();
     }
 
     private EmbeddingProcessor(EmbeddingProcessor base, PassageChunking passages, Predicate<PageKey> pages) {
@@ -114,6 +117,7 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         this.provider = base.provider;
         this.maxChunkChars = base.maxChunkChars;
         this.passages = passages;
+        this.sentenceVectors = base.sentenceVectors;
     }
 
     /**
@@ -239,7 +243,8 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         if (!released(key)) {
             throw new ProcessingNotAllowedException("Seite nicht für den KI-Dienst freigegeben");
         }
-        return process(text);
+        // Auch jede Anfrage danach prüft die Freigabe, unmittelbar bevor sie hinausgeht (ServiceRelease).
+        return ServiceRelease.during(() -> released(key), () -> process(text));
     }
 
     /** Auch Anhänge und enthaltene Dateien (ADR 0026, AP9a), mit der Grenze je Dokument. */
@@ -260,6 +265,10 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         if (!released(document.page())) {
             throw new ProcessingNotAllowedException("Seite nicht für den KI-Dienst freigegeben");
         }
+        return ServiceRelease.during(() -> released(document.page()), () -> process(text, position));
+    }
+
+    private EnrichmentOutput process(PageText text, DocumentPosition position) {
         long budget = position.embeddingBudget();
         int length = text.text().length();
         if (budget >= length) {
@@ -380,22 +389,46 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
          *                                       endlichen Vektor der Dimension liefert
          */
         public List<float[]> embed(List<String> texts) {
-            List<float[]> vectors = provider.embed(List.copyOf(texts));
-            if (vectors == null || vectors.size() != texts.size()) {
+            // Angelo 30.11.2026: Jeder Satz geht nur einmal an den Dienst. embedding und passages zerlegen dieselbe
+            // Seite gleich; was einer schon eingebettet hat, nimmt der andere aus SentenceVectors.
+            String model = provider.modelId() + "#" + provider.dimensions();
+            List<float[]> result = new ArrayList<>(texts.size());
+            java.util.Set<String> missing = new java.util.LinkedHashSet<>();
+            for (String text : texts) {
+                float[] known = sentenceVectors.get(model, text);
+                result.add(known);
+                if (known == null) {
+                    missing.add(text);
+                }
+            }
+            if (missing.isEmpty()) {
+                return result;
+            }
+            List<String> asked = List.copyOf(missing);
+            List<float[]> vectors = provider.embed(asked);
+            if (vectors == null || vectors.size() != asked.size()) {
                 throw new EmbeddingUnavailableException("Modell lieferte nicht je Text einen Vektor");
             }
-            for (float[] vector : vectors) {
+            java.util.Map<String, float[]> fetched = new java.util.HashMap<>();
+            for (int i = 0; i < asked.size(); i++) {
+                float[] vector = vectors.get(i);
                 if (vector == null || vector.length != provider.dimensions()) {
-                    throw new EmbeddingUnavailableException("Modell lieferte keinen Vektor der Dimension "
-                            + provider.dimensions());
+                    throw wrongDimension(vector, provider);
                 }
                 for (float v : vector) {
                     if (!Float.isFinite(v)) {
                         throw new EmbeddingUnavailableException("Modell lieferte keinen endlichen Vektor");
                     }
                 }
+                fetched.put(asked.get(i), vector);
             }
-            return vectors;
+            fetched.forEach((text, vector) -> sentenceVectors.put(model, text, vector));
+            for (int i = 0; i < texts.size(); i++) {
+                if (result.get(i) == null) {
+                    result.set(i, fetched.get(texts.get(i)).clone());
+                }
+            }
+            return result;
         }
 
         /**
@@ -419,13 +452,23 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         return embedQuery(provider(), text);
     }
 
+    /**
+     * Die Vektorlänge des Modells passt nicht zur eingestellten Dimension: Die Meldung nennt beide Zahlen und wo man es
+     * ändert (Angelo 01.12.2026: jede Seite scheiterte ohne Grund im Log). Nie Text.
+     */
+    private static EmbeddingUnavailableException wrongDimension(float[] vector, EmbeddingProvider provider) {
+        return new EmbeddingUnavailableException(vector == null
+                ? "Modell lieferte keinen Vektor"
+                : "Modell lieferte Vektoren der Länge " + vector.length + ", eingestellt ist die Dimension "
+                        + provider.dimensions() + " (Einstellungen › KI › Dimension)");
+    }
+
     private float[] embedQuery(EmbeddingProvider provider, String text) {
         Objects.requireNonNull(text, "text");
         List<float[]> vectors = provider.embedQueries(List.of(shortened(text)));
         float[] vector = vectors == null || vectors.size() != 1 ? null : vectors.get(0);
         if (vector == null || vector.length != provider.dimensions()) {
-            throw new EmbeddingUnavailableException("Modell lieferte keinen Vektor der Dimension "
-                    + provider.dimensions());
+            throw wrongDimension(vector, provider);
         }
         for (float v : vector) {
             if (!Float.isFinite(v)) {

@@ -39,6 +39,11 @@ public final class SearchResultCandidate {
     public final UrlResolutionStatus urlResolution;
     /** The provider's URL before resolution (e.g. a Google {@code /goto} link); empty when there was none. */
     public final String originalUrl;
+    /**
+     * The category the result page files this hit under (an intranet portal's groups or tabs, Angelo 29.11.2026);
+     * empty when the page shows none.
+     */
+    public final String category;
 
     public SearchResultCandidate(String candidateId, String snapshotId, String resolvedTargetUrl,
                                  String rawSearchHref, String title, String snippet,
@@ -69,6 +74,19 @@ public final class SearchResultCandidate {
                                  double structuralConfidence, double primaryLinkConfidence,
                                  List<SearchResultSiteLink> siteLinks, String engineHost,
                                  UrlResolutionStatus urlResolution, String originalUrl) {
+        this(candidateId, snapshotId, resolvedTargetUrl, rawSearchHref, title, snippet, displayedDomain,
+                originalRank, resultContainerId, resultBlockContainerId, structuralConfidence,
+                primaryLinkConfidence, siteLinks, engineHost, urlResolution, originalUrl, "");
+    }
+
+    public SearchResultCandidate(String candidateId, String snapshotId, String resolvedTargetUrl,
+                                 String rawSearchHref, String title, String snippet,
+                                 String displayedDomain, int originalRank,
+                                 String resultContainerId, String resultBlockContainerId,
+                                 double structuralConfidence, double primaryLinkConfidence,
+                                 List<SearchResultSiteLink> siteLinks, String engineHost,
+                                 UrlResolutionStatus urlResolution, String originalUrl, String category) {
+        this.category = category == null ? "" : category;
         this.engineHost = engineHost == null ? "" : engineHost;
         this.urlResolution = urlResolution == null ? UrlResolutionStatus.DIRECT : urlResolution;
         this.originalUrl = originalUrl == null ? "" : originalUrl;
@@ -92,7 +110,18 @@ public final class SearchResultCandidate {
         return new SearchResultCandidate(candidateId, snapshotId, resolvedTargetUrl, rawSearchHref,
                 title, snippet, displayedDomain, originalRank, resultContainerId,
                 resultBlockContainerId, structuralConfidence, primaryLinkConfidence, siteLinks,
-                engine, urlResolution, originalUrl);
+                engine, urlResolution, originalUrl, category);
+    }
+
+    /**
+     * This hit filed under {@code name}: a portal's "all" page listed it without a category, its category tab names
+     * the category (Angelo 29.11.2026).
+     */
+    public SearchResultCandidate inCategory(String name) {
+        return new SearchResultCandidate(candidateId, snapshotId, resolvedTargetUrl, rawSearchHref,
+                title, snippet, displayedDomain, originalRank, resultContainerId,
+                resultBlockContainerId, structuralConfidence, primaryLinkConfidence, siteLinks,
+                engineHost, urlResolution, originalUrl, name);
     }
 
     /** {@code true} when {@link #resolvedTargetUrl} is a verified target address (DIRECT or RESOLVED). */

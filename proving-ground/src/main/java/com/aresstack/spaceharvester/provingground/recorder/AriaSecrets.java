@@ -127,7 +127,7 @@ public final class AriaSecrets {
     }
 
     /** {@code snapshot} of a step with every secret replaced by its variable (a page state that is only shown). */
-    static String shown(String snapshot, Collection<Secret> secrets) {
+    public static String shown(String snapshot, Collection<Secret> secrets) {
         return replaced(snapshot, secrets, false);
     }
 

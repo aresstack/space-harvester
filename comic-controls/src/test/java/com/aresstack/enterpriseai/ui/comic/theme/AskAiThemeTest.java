@@ -158,6 +158,17 @@ public class AskAiThemeTest {
         assertEquals("classic", AskAiTheme.themeNames().get(0));
     }
 
+    @Test
+    public void textOnAccentPlatesStaysLightWhenAThemeTurnsThePlateDark() {
+        assertEquals(new Color(0xFFFFFF), AskAiTheme.classic().color("comic.onAccent"));
+        Map<String, Color> table = new LinkedHashMap<String, Color>();
+        table.put("comic.buttonPlate", new Color(0x1E1E1E));
+        AskAiTheme.registerTheme("plate-dark-test", table);
+        AskAiTheme dark = AskAiTheme.resolve("plate-dark-test");
+        assertEquals(new Color(0x1E1E1E), dark.color("comic.buttonPlate"));
+        assertEquals(new Color(0xFFFFFF), dark.color("comic.onAccent"));
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void theDefaultThemeCannotBeReplaced() {
         AskAiTheme.registerTheme(" Classic ", new LinkedHashMap<String, Color>());

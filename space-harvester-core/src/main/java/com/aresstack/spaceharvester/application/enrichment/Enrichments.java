@@ -106,7 +106,7 @@ public class Enrichments {
     /** Info an Teilen von vor dem Neustart: ihre Warteschlange lag nur im Speicher (Abnahme #1077). */
     static final String EMPTY_AFTER_RESTART = "Warteschlange nach Neustart leer";
     /** Code des gelben Ereignisses, wenn eine Berechnung des Teils scheitert und er mit der nächsten weitermacht. */
-    static final String WORK_FAILED = "ENRICHMENT_WORK_FAILED";
+    public static final String WORK_FAILED = "ENRICHMENT_WORK_FAILED";
     /** Info am gescheiterten Teil von vor dem Neustart, dessen Arbeit ein neuer Teil übernommen hat. */
     static final String HANDED_OVER = "Arbeit nach dem Neustart an einen neuen Teil übergeben";
     /** Code des gelben Ereignisses, wenn ein von einem Benutzer gestarteter Teil nach dem Neustart anhält. */
@@ -449,7 +449,16 @@ public class Enrichments {
      * nicht wiederholt; dafür gibt es {@link #recompute}. Prozessoren im Hintergrund zählen nicht in {@link Run}.
      */
     public Run refresh(PageSnapshot snapshot) {
-        return run(snapshot, null, false);
+        return run(snapshot, null, false, false);
+    }
+
+    /**
+     * Wie {@link #refresh(PageSnapshot)}, aber nur Prozessoren, die für die Seite ohne Netz rechnen. Für Seiten, die
+     * Suche oder Abruf nur in den Cache legen: KI-Anreicherung (Embedding, Bildbeschreibung …) startet nie ohne Klick
+     * (Angelo 01.12.2026, „Warum läuft da überhaupt sowas?“).
+     */
+    public Run refreshLocal(PageSnapshot snapshot) {
+        return run(snapshot, null, false, true);
     }
 
     /**
@@ -462,7 +471,7 @@ public class Enrichments {
         if (!processors.containsKey(processorId)) {
             throw new IllegalArgumentException("Unbekannter Prozessor: " + processorId);
         }
-        return run(snapshot, processorId, false);
+        return run(snapshot, processorId, false, false);
     }
 
     /**
@@ -477,7 +486,7 @@ public class Enrichments {
         if (processorId != null && !processors.containsKey(processorId)) {
             throw new IllegalArgumentException("Unbekannter Prozessor: " + processorId);
         }
-        return run(snapshot, processorId, true);
+        return run(snapshot, processorId, true, false);
     }
 
     /**
@@ -702,11 +711,12 @@ public class Enrichments {
                 .recognizes(snapshot.payload());
     }
 
-    private Run run(PageSnapshot snapshot, String only, boolean force) {
+    private Run run(PageSnapshot snapshot, String only, boolean force, boolean localOnly) {
         var local = com.aresstack.spaceharvester.application.snapshot.LocalOriginalReference.read(snapshot.payload());
         if (local.isPresent() && processors.values().stream().noneMatch(processor ->
                 (only == null || only.equals(processor.id())) && !sectionOwned(snapshot, processor)
-                        && processor.appliesTo(snapshot.key()))) {
+                        && processor.appliesTo(snapshot.key())
+                        && !(localOnly && processor.background(snapshot.key())))) {
             return new Run(local.get().extractionKey() != null, 0, 0, 0);
         }
         Optional<PageText> projected = projection(snapshot);
@@ -724,7 +734,7 @@ public class Enrichments {
         int failed = 0;
         for (EnrichmentProcessor processor : processors.values()) {
             if (only != null && !only.equals(processor.id()) || sectionOwned(snapshot, processor)
-                    || !processor.appliesTo(snapshot.key())) {
+                    || !processor.appliesTo(snapshot.key()) || localOnly && processor.background(snapshot.key())) {
                 continue;
             }
             Enrichment previous = stored.get(processor.id());
@@ -1743,6 +1753,9 @@ public class Enrichments {
             persist(groupId);
         }
         writeQueue();
+        // Angelo 30.11.2026: „Space“ stand leer. Der Teil rechnet einzelne Seiten seiner Quelle; ihre Spaces sind sein
+        // Bereich.
+        context.area(spaces(mine));
         // Jeder Lauf beginnt bei null (Jobs#rerun): Was vorher scheiterte und noch nicht wiederholt ist, zählt weiter als
         // Fehler, damit ↻ auch nach Fortsetzen oder Neustart angeboten wird (Codex #1109).
         context.discovered(waitingAtStart + carried);
@@ -1775,6 +1788,7 @@ public class Enrichments {
                 finished.drainPermits();
                 Work next = null;
                 boolean blocked;
+                String step;
                 synchronized (pendingLock) {
                     if (closed || groups.get(groupId) != mine || mine.work.isEmpty()) {
                         slots.release();
@@ -1792,6 +1806,12 @@ public class Enrichments {
                         }
                     }
                     blocked = next == null;
+                    step = earliestStep(mine);
+                }
+                if (step != null) {
+                    // Angelo 30.11.2026: „Phase“ stand leer. Der früheste Schritt, der noch wartet oder rechnet; je Seite
+                    // laufen die Schritte in Reihenfolge, die Phase wechselt also höchstens einmal je Schritt.
+                    context.phase(COMPONENT, step);
                 }
                 if (blocked) {
                     // Alles Wartende gehört zu Seiten, die gerade rechnen: auf deren Ende warten, dann neu wählen.
@@ -1831,6 +1851,64 @@ public class Enrichments {
         }
     }
 
+    /** Höchstens so viele Spaces nennt der Bereich eines Teils, danach „und n weitere“. */
+    static final int AREA_SPACES = 5;
+
+    /**
+     * Die Spaces der Seiten, die der Teil rechnet, in Worten, etwa „DEV, OPS“; {@code null}, wenn keine Seite einen
+     * Space nennt. Liest jeden gespeicherten Snapshot einmal, wenn der Teil anfängt.
+     */
+    private String spaces(Pending mine) {
+        Set<PageKey> keys = new java.util.LinkedHashSet<>();
+        synchronized (pendingLock) {
+            mine.work.forEach(work -> keys.add(work.key()));
+            mine.running.forEach(work -> keys.add(work.key()));
+        }
+        java.util.SortedSet<String> spaces = new java.util.TreeSet<>();
+        for (PageKey key : keys) {
+            try {
+                lookup.apply(key).map(PageSnapshot::spaceKey).filter(space -> !space.isBlank()).ifPresent(spaces::add);
+            } catch (RuntimeException e) {
+                // Nur die Anzeige des Bereichs: Eine nicht lesbare Seite rechnet der Teil trotzdem und meldet sie dort.
+                LOG.log(System.Logger.Level.DEBUG, "Space einer Seite nicht lesbar ({0})", e.getClass().getName());
+            }
+        }
+        if (spaces.isEmpty()) {
+            return null;
+        }
+        List<String> named = spaces.stream().limit(AREA_SPACES).toList();
+        int more = spaces.size() - named.size();
+        return String.join(", ", named) + (more > 0 ? " und " + more + " weitere" : "");
+    }
+
+    /** Der früheste Schritt (in Ausführungsreihenfolge), der im Teil noch wartet oder rechnet, in Worten. */
+    private String earliestStep(Pending mine) {
+        int earliest = Integer.MAX_VALUE;
+        String processorId = null;
+        List<String> order = processorIds();
+        for (Collection<Work> works : List.<Collection<Work>>of(mine.work, mine.running)) {
+            for (Work work : works) {
+                int index = order.indexOf(work.processorId());
+                if (index >= 0 && index < earliest) {
+                    earliest = index;
+                    processorId = work.processorId();
+                }
+            }
+        }
+        return processorId == null ? null : stepLabel(processorId);
+    }
+
+    /** Ein Schritt der KI-Aufbereitung in Worten (Angelo 30.11.2026: „Was heißt das überhaupt?“). */
+    static String stepLabel(String processorId) {
+        return switch (processorId) {
+            case "embedding" -> "Abschnitte für die semantische Suche einbetten";
+            case "passages" -> "Absätze nach Themen teilen";
+            case "navigation" -> "Themen-Navigation erzeugen";
+            case "statements" -> "Aussagen analysieren";
+            default -> "Schritt " + processorId;
+        };
+    }
+
     /**
      * Woher ein Teil der Warteschlange seine Breite nimmt (ai.parallel, Angelo 22.11.2026: jeder Auftrag hält sich an
      * die Job-Parallel-Einstellungen, auch innerhalb seines Schritts). Ohne Angabe rechnet er nacheinander.
@@ -1850,11 +1928,51 @@ public class Enrichments {
     /** Höchstens so viele Berechnungen eines Teils zugleich, gleich was ai.parallel sagt. */
     static final int MAX_PARALLEL = 16;
     /**
-     * So oft rechnet ein Teil eine Berechnung, die am Dienst scheiterte (nicht erreichbar, Frist), bevor sie als
-     * gescheitert zählt (Angelo 22.11.2026: selbstheilend, nie stumm scheitern). Jeder Fehlversuch steht mit Grund in
-     * der Diagnose.
+     * Pause vor dem zweiten Versuch einer Berechnung, die am Dienst scheiterte (nicht erreichbar, Frist); jede weitere
+     * doppelt so lang bis {@link #RETRY_MAX_DELAY}. Angelo 30.11.2026: KI-Fehler nie aufgeben, sondern exponentiell bis
+     * zu einem Höchstwert unbegrenzt wiederholen. Jeder Fehlversuch steht mit Grund in der Diagnose.
      */
-    static final int ATTEMPTS = 3;
+    static final Duration RETRY_FIRST_DELAY = Duration.ofSeconds(2);
+    /** Längste Pause zwischen zwei Versuchen derselben Berechnung. */
+    static final Duration RETRY_MAX_DELAY = Duration.ofMinutes(5);
+    /** So lange schläft das Warten zwischen zwei Versuchen höchstens am Stück, damit Anhalten und Abbrechen greifen. */
+    private static final Duration RETRY_WAIT_STEP = Duration.ofSeconds(1);
+    /** Erste und längste Pause zwischen Versuchen; Tests verkürzen sie ({@link #retryDelays}). */
+    private volatile Duration retryFirst = RETRY_FIRST_DELAY;
+    private volatile Duration retryMax = RETRY_MAX_DELAY;
+
+    /** Nur für Tests: kürzere Pausen zwischen den Versuchen. */
+    void retryDelays(Duration first, Duration max) {
+        this.retryFirst = Objects.requireNonNull(first, "first");
+        this.retryMax = Objects.requireNonNull(max, "max");
+    }
+
+    /** Die Pause nach dem {@code failedTries}-ten Fehlversuch (ab 1): verdoppelt, höchstens {@code max}. */
+    static Duration retryDelay(int failedTries, Duration first, Duration max) {
+        Duration delay = first;
+        for (int i = 1; i < failedTries && delay.compareTo(max) < 0; i++) {
+            delay = delay.multipliedBy(2);
+        }
+        return delay.compareTo(max) > 0 ? max : delay;
+    }
+
+    /** Wartet die Pause vor dem nächsten Versuch; Anhalten, Abbrechen und Beenden greifen auch währenddessen. */
+    private void awaitRetry(Duration delay, JobContext context) {
+        long until = System.nanoTime() + delay.toNanos();
+        while (!closed) {
+            context.checkpoint();
+            long left = until - System.nanoTime();
+            if (left <= 0) {
+                return;
+            }
+            try {
+                Thread.sleep(Duration.ofNanos(Math.min(left, RETRY_WAIT_STEP.toNanos())));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new JobCancelledException(context.jobId());
+            }
+        }
+    }
 
     /** Wartet auf einen Platz; Anhalten und Abbrechen greifen auch währenddessen. */
     private static void acquire(java.util.concurrent.Semaphore slots, int permits, JobContext context) {
@@ -1872,9 +1990,10 @@ public class Enrichments {
     }
 
     /**
-     * Eine Berechnung des Teils, auf ihrem eigenen Thread: am Dienst gescheiterte rechnet sie bis {@link #ATTEMPTS}-mal
-     * (erzwungen, ein gescheitertes Ergebnis gälte sonst als aktuell), jeder Fehlversuch mit Grund in der Diagnose;
-     * erst der letzte zählt als gescheitert und wartet auf ↻.
+     * Eine Berechnung des Teils, auf ihrem eigenen Thread: am Dienst gescheiterte rechnet sie nach wachsender Pause
+     * ({@link #retryDelay}) so lange neu, bis der Dienst antwortet (erzwungen, ein gescheitertes Ergebnis gälte sonst
+     * als aktuell), jeder Fehlversuch mit Grund in der Diagnose. Nur was ein neuer Versuch nicht heilt (unbrauchbare
+     * Antwort, fehlende Freigabe, eigener Fehler), zählt sofort als gescheitert und wartet auf ↻.
      */
     private void computeOne(BackgroundPart part, JobContext context, String groupId, Pending mine, Work next,
                             java.util.concurrent.atomic.AtomicInteger sinceSaved) {
@@ -1884,7 +2003,23 @@ public class Enrichments {
         com.aresstack.spaceharvester.application.network.NetworkState net = network;
         com.aresstack.spaceharvester.application.network.NetworkWait wait = net == null ? null
                 : new com.aresstack.spaceharvester.application.network.NetworkWait(net, context, COMPONENT);
+        ServiceBackoff gate = backoff(next.processorId());
         while (true) {
+            // Gemeinsamer Backoff des Dienstes (Angelo 01.12.2026): Ist er ausgefallen, wartet diese Berechnung mit
+            // allen anderen, bis eine einzige Probe ihn wieder erreicht, statt selbst anzufragen.
+            ServiceBackoff.Entry entry = gate.enter(RETRY_WAIT_STEP);
+            if (!entry.allowed()) {
+                try {
+                    awaitRetry(entry.pause(), context);
+                    if (closed) {
+                        throw new JobCancelledException(context.jobId());
+                    }
+                } catch (RuntimeException e) {
+                    backToFront(groupId, mine, next);
+                    throw e;
+                }
+                continue;
+            }
             tries++;
             try {
                 if (wait != null) {
@@ -1893,13 +2028,14 @@ public class Enrichments {
                 queued = computeWork(attempt);
             } catch (JobCancelledException e) {
                 // Angehalten, abgebrochen oder beim Beenden unterbrochen: Die Berechnung kommt wieder vorn an.
+                gate.released(entry);
                 backToFront(groupId, mine, next);
                 throw e;
             } catch (RuntimeException e) {
                 // Abnahme #1077: Sonst scheiterte der Teil, und jeder Ersatzteil verlöre die nächste Berechnung. Im Log
-                // nur Quelle und Exception-Klasse, die Meldung könnte Text der Seite enthalten.
+                // nur Quelle, Exception-Klasse und Befund, die Meldung könnte Text der Seite enthalten.
                 LOG.log(System.Logger.Level.WARNING, "KI-Anreicherung {0} in Quelle {1} gescheitert ({2})",
-                        next.processorId(), mine.sourceId, e.getClass().getName());
+                        next.processorId(), mine.sourceId, reason(e));
                 queued = new Queued(Outcome.FAILED, e);
             }
             if (wait != null && !closed) {
@@ -1908,10 +2044,12 @@ public class Enrichments {
                     // Wartet ohne Netz, bis es zurück ist (Beobachter, kein Abfragen); dann dieselbe Seite erneut.
                     offline = queued.outcome() == Outcome.FAILED && wait.failed(queued.cause());
                 } catch (RuntimeException e) {
+                    gate.released(entry);
                     backToFront(groupId, mine, next);
                     throw e;
                 }
                 if (offline) {
+                    gate.released(entry);
                     tries--;
                     attempt = new Work(next.processorId(), next.key(), true);
                     continue;
@@ -1920,12 +2058,34 @@ public class Enrichments {
                     wait.answered();
                 }
             }
-            if (queued.outcome() != Outcome.FAILED || closed || tries >= ATTEMPTS || !retryable(queued.cause())) {
+            boolean service = queued.outcome() == Outcome.FAILED && serviceFailure(queued.cause());
+            if (queued.outcome() == Outcome.WRITTEN) {
+                gate.answered(entry);
+            } else if (!service) {
+                gate.released(entry);
+            }
+            if (queued.outcome() != Outcome.FAILED || closed || !retryable(queued.cause())
+                    || !service && tries >= LOCAL_ATTEMPTS) {
+                if (service) {
+                    gate.released(entry);
+                }
                 break;
             }
-            context.record(failure(next, mine.sourceId, queued.cause(), tries));
+            if (service) {
+                // Gebündelt: Die Pause gehört dem Dienst, nicht der Seite; gewartet wird oben am gemeinsamen Tor.
+                ServiceBackoff.Failure shared = gate.failed(entry, retryFirst, retryMax);
+                context.record(failure(next, mine.sourceId, queued.cause(), shared.tries(), shared.delay()));
+                attempt = new Work(next.processorId(), next.key(), true);
+                continue;
+            }
+            Duration delay = retryDelay(tries, retryFirst, retryMax);
+            context.record(failure(next, mine.sourceId, queued.cause(), tries, delay));
             try {
-                context.checkpoint();
+                awaitRetry(delay, context);
+                if (closed) {
+                    // Beim Beenden während der Pause: keine neue Anfrage mehr, die Berechnung wartet wieder vorn.
+                    throw new JobCancelledException(context.jobId());
+                }
             } catch (RuntimeException e) {
                 // Zwischen zwei Versuchen angehalten oder abgebrochen: Die Berechnung kommt wieder vorn an.
                 backToFront(groupId, mine, next);
@@ -1967,12 +2127,43 @@ public class Enrichments {
         }
     }
 
+    /** Je Prozessor ein gemeinsamer Backoff seines Dienstes, für alle Seiten und Teile zugleich. */
+    private final java.util.concurrent.ConcurrentMap<String, ServiceBackoff> backoffs =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private ServiceBackoff backoff(String processorId) {
+        return backoffs.computeIfAbsent(processorId, ignored -> new ServiceBackoff());
+    }
+
     /**
      * Ob ein Fehlschlag am Dienst lag und ein neuer Versuch helfen kann: nicht erreichbar oder Frist überschritten,
      * auch als Netz-Ausnahme in der Kette. Eine unbrauchbare Antwort, eine fehlende Freigabe oder ein Fehler im eigenen
      * Code wiederholt sich nicht.
      */
     static boolean retryable(Throwable cause) {
+        return serviceFailure(cause) || localIo(cause);
+    }
+
+    /**
+     * Wie oft eine Berechnung wiederholt wird, die an einer Ein-/Ausgabe ohne KI-Dienst in der Kette scheiterte, etwa
+     * an der eigenen Ablage: Unbegrenzt wiederholt werden nur Ausfälle des KI-Dienstes (Codex #1895).
+     */
+    static final int LOCAL_ATTEMPTS = 3;
+
+    /** Ob der KI-Dienst nicht erreichbar war oder seine Frist überschritt (unbegrenzt wiederholt, Angelo 30.11.2026). */
+    static boolean serviceFailure(Throwable cause) {
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
+            if (each instanceof com.aresstack.spaceharvester.ai.AiServiceException service) {
+                return service.reason() == com.aresstack.spaceharvester.ai.AiServiceException.Reason.UNREACHABLE
+                        || service.reason() == com.aresstack.spaceharvester.ai.AiServiceException.Reason.TIMEOUT;
+            }
+        }
+        return false;
+    }
+
+    /** Eine Ein-/Ausgabe-Ausnahme in der Kette ohne Urteil des KI-Dienstes davor. */
+    private static boolean localIo(Throwable cause) {
         java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
             if (each instanceof com.aresstack.spaceharvester.ai.AiServiceException service) {
@@ -2003,20 +2194,50 @@ public class Enrichments {
      * TLS, Stelle im Space Harvester), nie Meldungstexte, denn die könnten Seiteninhalt oder eine Modellantwort
      * enthalten.
      */
+    /**
+     * Der Grund eines Fehlschlags ohne Meldungstexte, die Seitentext enthalten könnten: Klasse, Ursache, Fehlerart des
+     * KI-Dienstes, HTTP-Status und Bauteil, etwa „EmbeddingUnavailableException ← ConnectException, UNREACHABLE“.
+     */
+    static String reason(Throwable cause) {
+        return reason(cause, com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.of(cause, WORK_FAILED));
+    }
+
+    private static String reason(Throwable cause,
+                                 com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.Findings findings) {
+        Throwable root = cause;
+        com.aresstack.spaceharvester.ai.AiServiceException.Reason service = null;
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable each = cause; each != null && seen.add(each); each = each.getCause()) {
+            root = each;
+            if (service == null && each instanceof com.aresstack.spaceharvester.ai.AiServiceException ai) {
+                service = ai.reason();
+            }
+        }
+        // Nur die Meldung der EmbeddingUnavailableException: Sie nennt nie eingebettete Texte (etwa die gelieferte und
+        // die eingestellte Vektorlänge); alle anderen Meldungen könnten Text der Seite enthalten.
+        String said = cause instanceof com.aresstack.spaceharvester.application.enrichment.embedding
+                .EmbeddingUnavailableException && cause.getMessage() != null ? ": " + cause.getMessage() : "";
+        return cause.getClass().getSimpleName() + said
+                + (root == cause ? "" : " ← " + root.getClass().getSimpleName())
+                + (service == null ? "" : ", " + service.name())
+                + (findings.httpStatus() == null ? "" : ", HTTP " + findings.httpStatus())
+                + (findings.component() == null ? "" : ", in " + findings.component());
+    }
+
     static JobEvent.Draft failure(Work work, String sourceId, Throwable cause) {
-        return failure(work, sourceId, cause, 0);
+        return failure(work, sourceId, cause, 0, Duration.ZERO);
     }
 
     /**
-     * Wie {@link #failure(Work, String, Throwable)}; mit {@code attempt > 0} ein Fehlversuch, der wiederholt wird
-     * (Angelo 22.11.2026: Versuchszähler und Grund in der Diagnose), als Warnung statt als Fehler.
+     * Wie {@link #failure(Work, String, Throwable)}; mit {@code attempt > 0} ein Fehlversuch, der nach {@code delay}
+     * wiederholt wird (Angelo 22.11.2026: Versuchszähler und Grund in der Diagnose), als Warnung statt als Fehler.
      */
-    static JobEvent.Draft failure(Work work, String sourceId, Throwable cause, int attempt) {
-        String where = "Berechnung " + work.processorId() + " der Seite " + work.key().pageId() + " in Quelle "
-                + sourceId + " gescheitert";
+    static JobEvent.Draft failure(Work work, String sourceId, Throwable cause, int attempt, Duration delay) {
+        String where = "„" + stepLabel(work.processorId()) + "“ (" + work.processorId() + ") für Seite "
+                + work.key().pageId() + " in Quelle " + sourceId + " gescheitert";
         boolean retried = attempt > 0;
         JobEvent.Severity severity = retried ? JobEvent.Severity.WARNING : JobEvent.Severity.ERROR;
-        String then = retried ? "; Versuch " + attempt + " von " + ATTEMPTS + ", wird wiederholt"
+        String then = retried ? "; Versuch " + attempt + ", nächster in " + seconds(delay)
                 : "; weiter mit der nächsten";
         if (cause == null) {
             return new JobEvent.Draft(severity, JobEvent.Category.JOB, COMPONENT, WORK_FAILED,
@@ -2024,15 +2245,7 @@ public class Enrichments {
         }
         com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.Findings findings =
                 com.aresstack.spaceharvester.application.jobs.FailureDiagnosis.of(cause, WORK_FAILED);
-        Throwable root = cause;
-        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        while (root.getCause() != null && seen.add(root)) {
-            root = root.getCause();
-        }
-        String reason = cause.getClass().getSimpleName()
-                + (root == cause ? "" : " ← " + root.getClass().getSimpleName())
-                + (findings.httpStatus() == null ? "" : ", HTTP " + findings.httpStatus())
-                + (findings.component() == null ? "" : ", in " + findings.component());
+        String reason = reason(cause, findings);
         // Der TLS-Befund trägt sonst die Meldung der Ausnahme (Codex #1103): nur ihre Klasse.
         String tls = findings.tlsFinding();
         if (tls != null && tls.indexOf(": ") >= 0) {
@@ -2040,6 +2253,12 @@ public class Enrichments {
         }
         return new JobEvent.Draft(severity, findings.category(), COMPONENT, WORK_FAILED,
                 where + ": " + reason + then, findings.httpStatus(), tls, null);
+    }
+
+    /** Eine Pause in Worten, etwa „4 s“ oder „5 min“. */
+    private static String seconds(Duration delay) {
+        long total = Math.max(0, delay.toSeconds());
+        return total >= 60 && total % 60 == 0 ? total / 60 + " min" : total + " s";
     }
 
     /** Rechnet eine Berechnung der Warteschlange mit dem Snapshot von jetzt. */
@@ -2122,10 +2341,32 @@ public class Enrichments {
     private record Computed(Enrichment result, RuntimeException cause) {
     }
 
+    /** Alle so viele gelungenen Berechnungen eines Netz-Prozessors steht eine Zeile im Log (nicht je Seite). */
+    static final int SUCCESS_LOG_EVERY = 25;
+    private final java.util.concurrent.ConcurrentMap<String, java.util.concurrent.atomic.AtomicInteger> successes =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Fortschritt ohne Fluten (Angelo 01.12.2026: „Sind auch welche gelungen?“): die erste gelungene Berechnung eines
+     * Netz-Prozessors seit dem Start und danach jede {@value #SUCCESS_LOG_EVERY}-te.
+     */
+    private void succeeded(EnrichmentProcessor processor) {
+        if (!processor.background()) {
+            return;
+        }
+        int count = successes.computeIfAbsent(processor.id(),
+                ignored -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+        if (count == 1 || count % SUCCESS_LOG_EVERY == 0) {
+            LOG.log(System.Logger.Level.INFO, "Prozessor {0}: {1} Seiten seit dem Start berechnet", processor.id(),
+                    count);
+        }
+    }
+
     /** Wie {@link #compute}, mit der Ausnahme eines gescheiterten Prozessors für die Diagnose des Teils. */
     private Computed attempt(EnrichmentProcessor processor, PageSnapshot snapshot, PageText text, String input) {
         try {
             EnrichmentOutput output = processor.process(snapshot, text);
+            succeeded(processor);
             String version = output.version() != null ? output.version() : processor.version();
             return new Computed(new Enrichment(snapshot.key(), processor.id(), version, input, snapshot.revision(),
                     Enrichment.Status.OK, output.payloadJson(), output.warnings(), null, clock.instant()), null);
@@ -2138,7 +2379,7 @@ public class Enrichments {
             // Keine Meldung in Ergebnis oder Log: sie könnte Text der Seite enthalten.
             LOG.log(System.Logger.Level.WARNING, "Prozessor {0} {1} scheiterte an Seite {2}/{3} ({4})",
                     processor.id(), processor.version(), snapshot.key().sourceId(), snapshot.key().pageId(),
-                    e.getClass().getName());
+                    reason(e));
             return new Computed(new Enrichment(snapshot.key(), processor.id(), processor.version(), input,
                     snapshot.revision(), Enrichment.Status.FAILED, "{}", List.of(), PROCESSOR_ERROR, clock.instant()), e);
         }

@@ -67,6 +67,12 @@ public final class Comic {
      * und die Fußleisten des Command Deck. Samt Linie darüber.
      */
     public static final int FOOT_HEIGHT = 43;
+    /**
+     * Kleinste Breite der Arbeitsfläche in der Mitte. Die Seitenleisten links und rechts haben keine Höchstbreite
+     * (Angelo 30.11.2026: wie breit sie sind, entscheidet der Benutzer); sie lassen sich nur so weit aufziehen, dass
+     * die Mitte diese Breite behält.
+     */
+    public static final int WORKSPACE_MIN_WIDTH = 320;
     /** Fläche einer Meldungsplatte mit Hinweis (helles Gelb, Rand {@link #YELLOW}). */
     public static final Color NOTICE = AppColors.of("app.Comic.notice");
     /** Markierung eines neuen Absatzes in der Leseansicht (wie bei Git grün). */
@@ -345,12 +351,12 @@ public final class Comic {
 
     /**
      * Aufklappbare Überschrift wie „Erweitert“ im Assistenten von AskAI ({@code CollapsiblePanel}): linksbündig,
-     * ohne Knopfrahmen, halbfett, mit gezeichnetem Pfeil davor (kein Textzeichen: Segoe UI Semibold hat ▸/▾ nicht und
+     * ohne Knopfrahmen, halbfett, mit gezeichnetem Pfeil davor (kein Textzeichen: Segoe UI Semibold hat ▸/▼ nicht und
      * zeigt sonst ein Kästchen). Der Aufrufer schaltet mit {@link #disclose} den Pfeil und die Zeilen darunter.
      */
     public static javax.swing.JButton disclosure(String text, String tooltip) {
         javax.swing.JButton header = new javax.swing.JButton(text);
-        header.setIcon(new DisclosureIcon(header));
+        header.setIcon(new DisclosureIcon(() -> disclosed(header)));
         header.setIconTextGap(6);
         header.putClientProperty(DISCLOSED, Boolean.FALSE);
         header.setHorizontalAlignment(SwingConstants.LEFT);
@@ -379,12 +385,20 @@ public final class Comic {
         return Boolean.TRUE.equals(header.getClientProperty(DISCLOSED));
     }
 
+    /**
+     * Dasselbe Auf-/Zuklapp-Dreieck wie in {@link #disclosure} für eigene Zeilen (etwa die Gedankenzeile im Chat):
+     * zu rechts zeigend, offen nach unten; {@code open} fragt den Zustand beim Zeichnen.
+     */
+    public static javax.swing.Icon disclosureIcon(java.util.function.BooleanSupplier open) {
+        return new DisclosureIcon(open);
+    }
+
     /** Gefülltes Dreieck in Textfarbe, unabhängig von der Schrift. */
     private static final class DisclosureIcon implements javax.swing.Icon {
-        private final javax.swing.JButton owner;
+        private final java.util.function.BooleanSupplier open;
 
-        DisclosureIcon(javax.swing.JButton owner) {
-            this.owner = owner;
+        DisclosureIcon(java.util.function.BooleanSupplier open) {
+            this.open = open;
         }
 
         @Override
@@ -394,7 +408,7 @@ public final class Comic {
                 g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                 g.setColor(c.isEnabled() ? c.getForeground() : MUTED);
                 java.awt.geom.Path2D.Double arrow = new java.awt.geom.Path2D.Double();
-                if (disclosed(owner)) {
+                if (open.getAsBoolean()) {
                     arrow.moveTo(x + 1, y + 3);
                     arrow.lineTo(x + 9, y + 3);
                     arrow.lineTo(x + 5, y + 8);
@@ -421,7 +435,15 @@ public final class Comic {
         }
     }
 
-    /** Eingabefeld mit Knopf IM Feld (etwa ▾): das Feld füllt die Breite, der Knopf sitzt rechts innen. */
+    /** Eine Liste im Stil der App: normale Schrift, gelbe Auswahl mit Tusche (wie {@link #table}). */
+    public static <T> javax.swing.JList<T> list(javax.swing.JList<T> list) {
+        list.setFont(regular(13f));
+        list.setSelectionBackground(YELLOW);
+        list.setSelectionForeground(INK);
+        return list;
+    }
+
+    /** Eingabefeld mit Knopf IM Feld (etwa ▼): das Feld füllt die Breite, der Knopf sitzt rechts innen. */
     public static JPanel fieldWithButton(JComponent field, JComponent button) {
         com.aresstack.spaceharvester.app.ui.controls.InputFrame frame =
                 new com.aresstack.spaceharvester.app.ui.controls.InputFrame(field);

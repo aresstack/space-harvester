@@ -57,6 +57,14 @@ public interface JobContext {
     }
 
     /**
+     * Nennt den Bereich eines Auftrags, sobald er ihn kennt ({@link JobArea}), etwa die Spaces der Seiten, die ein Teil
+     * der KI-Aufbereitung rechnet (Angelo 30.11.2026: „Space“ stand leer). Die Angabe ersetzt einen beim Anlegen
+     * gesetzten Bereich; {@code null} oder leer lässt ihn, wie er ist. Ohne Diagnose wirkungslos.
+     */
+    default void area(String area) {
+    }
+
+    /**
      * Meldet, dass das Ergebnis unvollständig ist, obwohl der Auftrag regulär endet ({@link JobStatus#incomplete()}),
      * etwa weil Seiten oder Bilder fehlen. Ohne Wirkung außerhalb eines Auftrags.
      */

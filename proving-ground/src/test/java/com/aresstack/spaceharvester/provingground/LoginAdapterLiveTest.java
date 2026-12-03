@@ -43,6 +43,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,6 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -76,6 +78,22 @@ class LoginAdapterLiveTest {
               <label>Code <input name="otp"></label>
               <button type="submit">Anmelden</button>
             </form></body></html>
+            """;
+
+    /**
+     * Task 3: user name, one-time code and password typed into the application again, then a note. The fields stand
+     * below a heading: the top middle of a page is under Playwright's recorder toolbar ({@code x-pw-overlay}, top 0,
+     * centred, above everything, catching the pointer), which the tester drags aside, a test cannot.
+     */
+    private static final String FORM = """
+            <!doctype html><html lang="de"><head><meta charset="utf-8"><title>Formular</title></head><body>
+            <h1>Formular</h1>
+            <p><label>Benutzer <input name="kennung"></label></p>
+            <p><label>Code <input name="code"></label></p>
+            <p><label>Passwort <input name="kennwort" type="password"></label></p>
+            <p><label>Notiz <input name="notiz"></label></p>
+            <button type="button" onclick="document.getElementById('ok').textContent='Gespeichert'">Speichern</button>
+            <p id="ok"></p></body></html>
             """;
 
     @TempDir
@@ -114,8 +132,10 @@ class LoginAdapterLiveTest {
             }
             send(exchange, 200, "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>Konto</title>"
                     + "</head><body><h1 id=\"status\">Angemeldet als " + cookie.substring("session=".length())
-                    + "</h1></body></html>", null);
+                    + "</h1><a href=\"/formular\">Formular</a></body></html>", null);
         });
+        // task 3: a form where the tester types the role's values again (as a careless application might ask)
+        server.createContext("/formular", exchange -> send(exchange, 200, FORM, null));
         // back from the central login server with its ticket: the app sets its own session
         server.createContext("/rueckkehr", exchange -> {
             String query = exchange.getRequestURI().getQuery();
@@ -455,6 +475,375 @@ class LoginAdapterLiveTest {
         assertFalse(result.passed(), report);
         assertEquals(0, logins.get(), "nobody logs in: " + report);
         assertTrue(report.contains("Angemeldet als"), "fails at the check on the login page: " + report);
+    }
+
+    /**
+     * A limit of the handler on body (review of #1842): Playwright runs it before an action and before a waiting
+     * check, also one on the page ({@code assertThat(page).hasURL}, seen here: it logs in). A call that does not wait
+     * ({@code page.title()}) right after the redirect still sees the login page.
+     */
+    @Test
+    void aCallThatDoesNotWaitRightAfterTheRedirectSeesTheLoginPage() throws Exception {
+        ProjectRunResult url = runWithFirst("assertThat(page).hasURL(java.util.regex.Pattern.compile(\".*/konto$\"));");
+        assertTrue(url.passed(), url.render());
+        assertEquals(1, logins.get(), "the waiting check on the page logs in: " + url.render());
+
+        logins.set(0);
+        ProjectRunResult title = runWithFirst("org.junit.jupiter.api.Assertions.assertEquals(\"Konto\", page.title());");
+        assertFalse(title.passed(), title.render());
+        assertTrue(title.render().contains("but was: <Anmeldung>"), title.render());
+        assertEquals(0, logins.get(), title.render());
+    }
+
+    /** The account case as a Java test case whose first call after opening the page is {@code probe}. */
+    private ProjectRunResult runWithFirst(String probe) throws Exception {
+        TestProject project = javaCase(project("sb", null), source -> source.replaceFirst(
+                "(assertThat\\(page\\.locator\\(\"#status\"\\)\\)\\.hasText\\()",
+                java.util.regex.Matcher.quoteReplacement(probe + "\n    ") + "$1"));
+        assertTrue(Files.readString(data.resolve("tests/konto/KontoTest.java")).contains(probe));
+        ProjectRunResult result = new ProjectRunner().run(project, data.resolve("tests"), user -> {
+            throw new AssertionError("the Java test opens its own browser");
+        }, vault(), RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+        System.out.println(result.render());
+        return result;
+    }
+
+    /**
+     * Task 3, acceptance: a test session logged in by the adapter, several actions, feedback passed and failed with a
+     * reason, a remark typed and one spoken; times in order on one clock; user name and one-time code as
+     * placeholders, no secret value in the file (also not in any page state after the password field was filled);
+     * readable while the session is still open (as after a crash); a section cut from it plays as a test case.
+     */
+    @Test
+    void aTestSessionLogsInRecordsAndCutsAPlayableTestCase() throws Exception {
+        TestProject project = project("sb", null);
+        TestUser sb = project.user("sb");
+        Credentials vault = vault(base + "konto");
+        Path file = data.resolve("sitzung" + com.aresstack.spaceharvester.provingground.session.SessionLog.EXTENSION);
+        java.time.Clock clock = java.time.Clock.systemUTC();
+        String code;
+        List<com.aresstack.spaceharvester.provingground.session.SessionEntry> whileOpen;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false);
+             com.microsoft.playwright.BrowserContext context = browser.browser().newContext()) {
+            var log = com.aresstack.spaceharvester.provingground.session.SessionLog.open(file, 0, null);
+            var placeholders = new com.aresstack.spaceharvester.provingground.session.Placeholders(vault.of(sb),
+                    List.of(), clock, com.aresstack.spaceharvester.provingground.session.Placeholders.DEFAULT_OTP_WINDOWS);
+            var session = com.aresstack.spaceharvester.provingground.session.TestSession.start(context, log, clock,
+                    placeholders, "Testseite", "sb", null, failed -> { throw new AssertionError(failed); });
+            com.microsoft.playwright.Page page = new ProjectRunner().logIn(project, sb, context, vault,
+                    RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+            assertEquals(1, logins.get(), "logged in by the adapter");
+            // no recorder while the adapter logs in: the glass of its toolbar caught the click on the login button
+            // (Firefox in CI: „x-pw-glass intercepts pointer events“)
+            assertNull(session.recorder(), "the recorder starts with record()");
+            session.record(page);
+            page.getByText("Formular").click();
+            page.waitForURL("**/formular");
+            session.recorder().processPending();
+            // a spoken section comes while the user name is half typed: it writes only itself and finishes no step
+            // (review of #1847, F), so the half value is nowhere in the file
+            page.getByLabel("Benutzer").click();
+            page.keyboard().type("sb.lo");
+            session.recorder().processPending();
+            session.spoken(clock.millis(), clock.millis(), "Ich tippe gerade den Namen");
+            page.keyboard().type("gin");
+            session.recorder().processPending();
+            code = Totp.code(SB_SECRET, clock.instant());
+            type(session, page, "Code", code);
+            type(session, page, "Passwort", "pw-sb");
+            type(session, page, "Notiz", "Zweiter Versuch");
+            page.getByText("Speichern").click();
+            session.recorder().processPending();
+            session.feedback(true, null);
+            // a step written by a feedback keeps no page state in the recorder either (review of #1845)
+            page.getByLabel("Notiz").click();
+            session.recorder().processPending();
+            List<TestStep> kept = session.recorder().testCase().steps();
+            kept.subList(0, kept.size() - 1).forEach(step -> assertTrue(step.ariaSnapshot() == null,
+                    "written, no page state kept: " + step.name()));
+            long opened = clock.millis();
+            session.feedback(false, "Eine Bestätigung mit Datum");
+            session.remark("Speichern dauert lange");
+            var speech = new com.aresstack.spaceharvester.provingground.session.SpeechTime(opened);
+            session.spoken(speech.at(10), speech.at(20), "Das Feld Notiz ist zu kurz");
+            whileOpen = com.aresstack.spaceharvester.provingground.session.SessionLog.read(file);
+            session.end();
+        }
+        String stored = java.nio.file.Files.readString(file);
+        System.out.println(stored);
+        assertFalse(stored.contains("pw-sb") || stored.contains(code) || stored.contains("sb.login"),
+                "no value of the role in the file");
+        assertFalse(stored.contains("sb.lo"), "no half typed value in the file: " + stored);
+        assertTrue(stored.contains("{{user.login}}") && stored.contains("{{otp()}}")
+                && stored.contains("{{secret.Passwort}}"), stored);
+        var entries = com.aresstack.spaceharvester.provingground.session.SessionLog.read(file);
+        assertTrue(whileOpen.size() >= entries.size() - 2, "written while the session runs: " + whileOpen.size());
+        assertTrue(entries.get(0) instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Started);
+        assertTrue(entries.get(entries.size() - 1)
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Ended);
+        for (int i = 1; i < entries.size(); i++) {
+            assertTrue(entries.get(i - 1).at() <= entries.get(i).at(), "in the order of the one clock: " + stored);
+        }
+        assertEquals(2, entries.stream().filter(entry -> entry
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Feedback).count());
+        assertEquals(3, entries.stream().filter(entry -> entry
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Remark).count());
+        assertEquals(1, entries.stream().filter(entry -> entry
+                instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Action action
+                && "fill".equals(action.step().name()) && "{{user.login}}".equals(action.step().text())).count(),
+                "the user name step exactly once, as a placeholder: " + stored);
+
+        // the recorder started on the open page (after the login): exactly one step opens it before the first click
+        List<String> beforeClick = new java.util.ArrayList<>();
+        for (var entry : entries.subList(1, entries.size())) {
+            if (entry instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Action action) {
+                if ("click".equals(action.step().name())) {
+                    break;
+                }
+                beforeClick.add(action.step().name());
+            }
+        }
+        assertEquals(List.of("navigate"), beforeClick, "one step opens the page: " + stored);
+        // a section from the first entry after „start“ plays with one page and one login
+        TestCase whole = com.aresstack.spaceharvester.provingground.session.SessionCut.testCase("Alles", entries, 1,
+                entries.size() - 1);
+        assertEquals(1, whole.steps().stream().map(TestStep::pageGuid).distinct().count(), "one page: " + stored);
+        assertEquals(1, play(whole, "alles", vault), "one login for the whole section");
+
+        // the section from the click on „Formular“ to the end plays as a test case, logged in by the adapter
+        int from = -1;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i) instanceof com.aresstack.spaceharvester.provingground.session.SessionEntry.Action action
+                    && "click".equals(action.step().name())) {
+                from = i;
+                break;
+            }
+        }
+        assertTrue(from > 0, stored);
+        TestCase cut = com.aresstack.spaceharvester.provingground.session.SessionCut.testCase("Formular", entries,
+                from, entries.size() - 1);
+        cut = new TestCase("Formular", new java.util.ArrayList<>(cut.steps()));
+        cut.add(TestStep.assertText(cut.step(1).pageGuid(), "#ok", "Gespeichert", false)
+                .withCode("assertThat(page.locator(\"#ok\")).hasText(\"Gespeichert\");"));
+        assertEquals(1, play(cut, "formular", vault), "logged in once by the adapter");
+    }
+
+    /**
+     * ADR 0050, step 8 (Angelo 01.12.2026): a test session recorded while the tester tells what he does becomes a Gherkin
+     * proposal whose lines name their actions (here as the chat would map them), and the proposal runs as it is, without
+     * writing a feature or a step class into the project: the steps are the code Playwright recorded, the role logs in
+     * through the adapter. With {@code GHERKIN_SESSION_OUT} set, the session log is kept there (for the chat's run).
+     */
+    @Test
+    void aToldTestSessionBecomesAGherkinProposalThatRunsFromTheRecording() throws Exception {
+        TestProject project = project("sb", null);
+        TestUser sb = project.user("sb");
+        Credentials vault = vault(base + "konto");
+        Path directory = data.resolve("tests");
+        Path file = directory.resolve(com.aresstack.spaceharvester.provingground.session.SessionLog.FOLDER)
+                .resolve("20261201-101500" + com.aresstack.spaceharvester.provingground.session.SessionLog.EXTENSION);
+        java.time.Clock clock = java.time.Clock.systemUTC();
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false);
+             com.microsoft.playwright.BrowserContext context = browser.browser().newContext()) {
+            var log = com.aresstack.spaceharvester.provingground.session.SessionLog.open(file, 0, null);
+            var placeholders = new com.aresstack.spaceharvester.provingground.session.Placeholders(vault.of(sb),
+                    List.of(), clock, com.aresstack.spaceharvester.provingground.session.Placeholders.DEFAULT_OTP_WINDOWS);
+            var session = com.aresstack.spaceharvester.provingground.session.TestSession.start(context, log, clock,
+                    placeholders, "Testseite", "sb", null, failed -> { throw new AssertionError(failed); });
+            com.microsoft.playwright.Page page = new ProjectRunner().logIn(project, sb, context, vault,
+                    RunOptions.defaults().withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+            session.record(page);
+            long said = clock.millis();
+            page.getByText("Formular").click();
+            page.waitForURL("**/formular");
+            session.recorder().processPending();
+            session.spoken(said, clock.millis(), "Ich öffne das Formular für eine neue Notiz");
+            said = clock.millis();
+            type(session, page, "Notiz", "Rückruf am Montag");
+            session.spoken(said, clock.millis(), "Als Notiz schreibe ich Rückruf am Montag");
+            said = clock.millis();
+            page.getByText("Speichern").click();
+            session.recorder().processPending();
+            session.spoken(said, clock.millis(), "Jetzt speichere ich, danach muss Gespeichert dastehen");
+            session.feedback(true, null);
+            session.end();
+        }
+        var entries = com.aresstack.spaceharvester.provingground.session.SessionLog.read(file);
+        var timeline = com.aresstack.spaceharvester.provingground.session.SessionTimeline.of(entries);
+        System.out.println(timeline.render());
+        String out = System.getenv("GHERKIN_SESSION_OUT");
+        if (out != null && !out.isBlank()) {
+            java.nio.file.Files.createDirectories(Path.of(out));
+            java.nio.file.Files.copy(file, Path.of(out).resolve(file.getFileName()),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        // the chat's mapping: opening and the click on „Formular“, typing the note, saving
+        List<Integer> open = new java.util.ArrayList<>();
+        List<Integer> note = new java.util.ArrayList<>();
+        List<Integer> save = new java.util.ArrayList<>();
+        for (var action : timeline.actions()) {
+            String selector = String.valueOf(action.step().selector());
+            if (selector.contains("Speichern")) {
+                save.add(action.number());
+            } else if (selector.contains("Notiz")) {
+                note.add(action.number());
+            } else {
+                open.add(action.number());
+            }
+        }
+        // stage 1, as the chat would annotate the recording: each section of code gets its sentence; the value the
+        // tester named becomes a parameter
+        List<com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step> steps = List.of(
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step("Angenommen",
+                        "ich habe das Formular für eine neue Notiz geöffnet", open),
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step("Wenn",
+                        "ich als Notiz \"Rückruf am Montag\" eintrage", note),
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Step("Und",
+                        "ich die Notiz speichere", save));
+        var draft = com.aresstack.spaceharvester.provingground.session.GherkinDraft.ofSteps(steps, "von Hand",
+                clock.millis());
+        var stepsCheck = draft.checkSteps(timeline);
+        assertTrue(stepsCheck.fits(), stepsCheck.render());
+        String stepClass = draft.steps("Sitzung", timeline, List.of());
+        System.out.println(stepClass);
+        assertTrue(stepClass.contains("@Wenn(\"ich als Notiz {string} eintrage\")"), stepClass);
+        // stage 2: a feature of the known steps, the second scenario uses the step with another value
+        draft = draft.withFeature("Notizen", List.of(
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Scenario("Rückruf notieren",
+                        List.of(new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Angenommen",
+                                        "ich habe das Formular für eine neue Notiz geöffnet"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Wenn",
+                                        "ich als Notiz \"Rückruf am Montag\" eintrage"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Und",
+                                        "ich die Notiz speichere"))),
+                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Scenario("Termin notieren",
+                        List.of(new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Angenommen",
+                                        "ich habe das Formular für eine neue Notiz geöffnet"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Wenn",
+                                        "ich als Notiz \"Termin am Dienstag\" eintrage"),
+                                new com.aresstack.spaceharvester.provingground.session.GherkinDraft.Line("Und",
+                                        "ich die Notiz speichere")))), "von Hand", clock.millis());
+        var featureCheck = draft.checkFeature(timeline, ProjectFile.readSteps(directory));
+        assertTrue(featureCheck.fits(), featureCheck.render());
+        draft.write(file);
+        var runnable = com.aresstack.spaceharvester.provingground.session.DraftProject.of(project, directory,
+                "20261201-101500",
+                com.aresstack.spaceharvester.provingground.session.GherkinDraft.read(file).orElseThrow(), timeline,
+                com.aresstack.spaceharvester.provingground.session.DraftProject.role(timeline), data.resolve("lauf"));
+        ProjectRunResult result;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            result = new ProjectRunner().run(runnable.project(), runnable.source(),
+                    user -> browser.browser().newContext(), vault, RunOptions.defaults()
+                            .withActionTimeout(Duration.ofSeconds(5)).withLogin(fields())
+                            .withOnly(List.of(runnable.reference())));
+        }
+        String report = result.render();
+        System.out.println(report);
+        assertTrue(result.passed(), report);
+        assertEquals(6, result.cases().get(0).steps().steps().size(), "one result per line: " + report);
+        assertFalse(java.nio.file.Files.exists(directory.resolve("schritte")), "no step class in the project");
+    }
+
+    /**
+     * ADR 0050, step 5: a Gherkin test case on Cucumber-JVM. Its first line plays the recorded test case „Konto“ as a
+     * step, the other lines are Java steps of the project compiled at run time; the steps get the run's pages, logged
+     * in through the adapter, also a second role's page opened in the middle of a line, once each.
+     */
+    @Test
+    void aGherkinTestCaseRunsOnCucumberWithTheRunsLoggedInPages() throws Exception {
+        Path directory = data.resolve("tests");
+        TestProject recorded = project("sb", null);
+        java.nio.file.Files.writeString(directory.resolve("konto/formular.feature"), """
+                # language: de
+                Funktionalität: Formular
+
+                  Szenario: Notiz speichern
+                    Angenommen der Testfall "konto/konto" wurde abgespielt
+                    Wenn ich im Formular die Notiz "Hallo" speichere
+                    Dann steht "Gespeichert" unter dem Formular
+                    Und als pruefer steht "Angemeldet als pruefer.login" auf dem Konto
+                """);
+        java.nio.file.Files.createDirectories(directory.resolve(ProjectFile.STEPS_FOLDER));
+        java.nio.file.Files.writeString(ProjectFile.stepFile(directory, "Formular"), """
+                package schritte;
+
+                import com.aresstack.spaceharvester.provingground.gherkin.Browser;
+                import com.microsoft.playwright.Page;
+                import io.cucumber.java.de.Dann;
+                import io.cucumber.java.de.Wenn;
+
+                import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+
+                public class Formular {
+
+                    @Wenn("ich im Formular die Notiz {string} speichere")
+                    public void speichern(String notiz) {
+                        Page page = Browser.page();
+                        page.navigate(Browser.value("{{start}}formular"));
+                        page.getByLabel("Notiz").fill(notiz);
+                        page.getByText("Speichern").click();
+                    }
+
+                    @Dann("steht {string} unter dem Formular")
+                    public void gespeichert(String text) {
+                        assertThat(Browser.page().locator("#ok")).hasText(text);
+                    }
+
+                    @Dann("als {word} steht {string} auf dem Konto")
+                    public void konto(String rolle, String text) {
+                        Page page = Browser.page(rolle);
+                        page.navigate(Browser.value("{{start}}konto"));
+                        assertThat(page.locator("#status")).hasText(text);
+                    }
+                }
+                """);
+        TestSuite suite = recorded.suites().get(0);
+        TestProject project = new TestProject(recorded.name(), recorded.scope(), recorded.preconditions(),
+                recorded.users(), recorded.defaultUser(), List.of(TestSuite.of(suite.id(), suite.name(),
+                List.of(suite.cases().get(0), TestCaseEntry.of("formular", "Formular", "konto/konto.jsonl")
+                        .withFeatureFile("konto/formular.feature")))));
+        ProjectFile.write(project, directory);
+        ProjectRunResult result;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            result = new ProjectRunner().run(ProjectFile.read(directory), directory,
+                    user -> browser.browser().newContext(), vault(), RunOptions.defaults()
+                            .withActionTimeout(Duration.ofSeconds(5)).withLogin(fields())
+                            .withOnly(List.of("konto/formular")));
+        }
+        String report = result.render();
+        System.out.println(report);
+        assertTrue(result.passed(), report);
+        assertTrue(report.contains("Notiz speichern › Wenn ich im Formular die Notiz \"Hallo\" speichere"), report);
+        assertEquals(2, logins.get(), "sb by the recorded case, pruefer in the middle of a line, once each: "
+                + report);
+        assertFalse(report.contains("pw-sb") || report.contains("pw-pruefer"), report);
+    }
+
+    /** Plays {@code cut} as the only case of a project as role sb; passes or fails the test, gives the logins. */
+    private int play(TestCase cut, String id, Credentials vault) throws Exception {
+        Path directory = data.resolve("schnitt-" + id);
+        TestCaseFile.write(cut, directory.resolve(id + "/" + id + ".jsonl"));
+        ProjectFile.write(new TestProject("Live", Scope.EMPTY, List.of(), List.of(new TestUser("sb", "Test/SB", "")),
+                "sb", List.of(TestSuite.of(id, cut.name(), List.of(TestCaseEntry.of(id, cut.name(),
+                        id + "/" + id + ".jsonl"))))), directory);
+        logins.set(0);
+        ProjectRunResult played;
+        try (RunningBrowser browser = runtime.ephemeral(true, null, false)) {
+            played = new ProjectRunner().run(ProjectFile.read(directory), directory,
+                    user -> browser.browser().newContext(), vault, RunOptions.defaults()
+                            .withActionTimeout(Duration.ofSeconds(5)).withLogin(fields()));
+        }
+        System.out.println(played.render());
+        assertTrue(played.passed(), played.render());
+        return logins.get();
+    }
+
+    /** Clicks the field labelled {@code label} and types {@code text}, as a tester does. */
+    private static void type(com.aresstack.spaceharvester.provingground.session.TestSession session,
+                             com.microsoft.playwright.Page page, String label, String text) {
+        page.getByLabel(label).click();
+        page.keyboard().type(text);
+        session.recorder().processPending();
     }
 
     /** {@code project}'s case made a Java test case: its exported class, changed by {@code edit}, as its source. */

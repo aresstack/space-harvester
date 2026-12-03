@@ -54,12 +54,12 @@ public final class TerminalMacro {
                 return "\"" + value + "\"";
             }
             if (kind == Kind.TAB) {
-                return "⇥ Tab";
+                return "Tab";
             }
             return key().map(aid -> switch (aid) {
-                case ENTER -> "⏎ Enter";
-                case CLEAR -> "⌧ Clear";
-                case SYSREQ -> "⚡ SysReq";
+                case ENTER -> "Enter";
+                case CLEAR -> "Clear";
+                case SYSREQ -> "SysReq";
                 case PA1, PA2, PA3 -> aid.name();
                 default -> "F" + aid.pfNumber();
             }).orElse(value);

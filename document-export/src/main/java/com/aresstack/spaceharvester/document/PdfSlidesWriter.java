@@ -5,8 +5,6 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
 import java.io.IOException;
@@ -44,17 +42,16 @@ public final class PdfSlidesWriter {
             throw new IllegalArgumentException("Keine Folien");
         }
         try (PDDocument document = new PDDocument()) {
-            PDFont regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
-            PDFont bold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+            PdfFonts fonts = PdfFonts.dejaVu(document);
             for (PptxExportWriter.Slide slide : slides) {
-                add(document, slide, regular, bold);
+                add(document, slide, fonts);
             }
             document.save(out);
         }
     }
 
-    private static void add(PDDocument document, PptxExportWriter.Slide slide, PDFont regular, PDFont bold)
-            throws IOException {
+    private static void add(PDDocument document, PptxExportWriter.Slide slide, PdfFonts fonts) throws IOException {
+        PDFont bold = fonts.bold;
         PDImageXObject image;
         try {
             image = PDImageXObject.createFromByteArray(document, slide.image(), "slide");
@@ -65,9 +62,8 @@ public final class PdfSlidesWriter {
             throw new IOException("Folienbild ist kein lesbares Bild");
         }
         float imageHeight = PAGE_WIDTH * image.getHeight() / image.getWidth();
-        String title = slide.title() == null ? "" : printable(slide.title().strip(), bold);
-        List<String> lines = slide.notes() == null || slide.notes().isBlank() ? List.of()
-                : wrap(printable(slide.notes().strip(), regular), regular, TEXT_SIZE, PAGE_WIDTH - 2 * MARGIN);
+        String title = slide.title() == null ? "" : printable(slide.title().strip(), bold, fonts);
+        List<Row> lines = rows(slide, fonts);
         boolean text = !title.isEmpty() || !lines.isEmpty();
         float titleHeight = title.isEmpty() ? 0 : LEADING;
         // So viele Zeilen, wie unter das Bild passen; der Rest folgt auf Seiten ohne Bild.
@@ -81,12 +77,12 @@ public final class PdfSlidesWriter {
             float baseline = height - imageHeight - MARGIN - TEXT_SIZE;
             if (!title.isEmpty()) {
                 stream.setNonStrokingColor(0.45f, 0.45f, 0.45f);
-                line(stream, title, bold, TITLE_SIZE, baseline);
+                line(stream, fonts, title, bold, TITLE_SIZE, baseline);
                 baseline -= LEADING;
             }
             stream.setNonStrokingColor(0f, 0f, 0f);
             for (int i = 0; i < first; i++) {
-                line(stream, lines.get(i), regular, TEXT_SIZE, baseline);
+                line(stream, fonts, lines.get(i).text(), lines.get(i).font(), TEXT_SIZE, baseline);
                 baseline -= LEADING;
             }
         }
@@ -99,33 +95,69 @@ public final class PdfSlidesWriter {
             try (PDPageContentStream stream = new PDPageContentStream(document, more)) {
                 float baseline = rest - MARGIN - TEXT_SIZE;
                 for (int i = from; i < to; i++) {
-                    line(stream, lines.get(i), regular, TEXT_SIZE, baseline);
+                    line(stream, fonts, lines.get(i).text(), lines.get(i).font(), TEXT_SIZE, baseline);
                     baseline -= LEADING;
                 }
             }
         }
     }
 
-    private static void line(PDPageContentStream stream, String text, PDFont font, float size, float baseline)
-            throws IOException {
+    /** Eine Zeile des Vortragstexts mit ihrer Schrift. */
+    private record Row(String text, PDFont font) {
+    }
+
+    /**
+     * Die Zeilen des Vortragstexts: aus den Absätzen der Folie, hervorgehobene fett und vor jedem hervorgehobenen
+     * (außer dem ersten) eine Leerzeile; ohne Absätze der Text der Notiz.
+     */
+    private static List<Row> rows(PptxExportWriter.Slide slide, PdfFonts fonts) throws IOException {
+        PDFont regular = fonts.regular;
+        PDFont bold = fonts.bold;
+        float width = PAGE_WIDTH - 2 * MARGIN;
+        List<Row> rows = new ArrayList<>();
+        boolean paragraphs = slide.paragraphs().stream().anyMatch(paragraph -> !paragraph.text().isEmpty());
+        if (!paragraphs) {
+            if (slide.notes() != null && !slide.notes().isBlank()) {
+                for (String text : wrap(printable(slide.notes().strip(), regular, fonts), fonts, regular, TEXT_SIZE, width)) {
+                    rows.add(new Row(text, regular));
+                }
+            }
+            return rows;
+        }
+        for (PptxExportWriter.Paragraph paragraph : slide.paragraphs()) {
+            if (paragraph.text().isEmpty()) {
+                continue;
+            }
+            PDFont font = paragraph.emphasis() ? bold : regular;
+            if (paragraph.emphasis() && !rows.isEmpty()) {
+                rows.add(new Row("", regular));
+            }
+            for (String text : wrap(printable(paragraph.text(), font, fonts), fonts, font, TEXT_SIZE, width)) {
+                rows.add(new Row(text, font));
+            }
+        }
+        return rows;
+    }
+
+    private static void line(PDPageContentStream stream, PdfFonts fonts, String text, PDFont font, float size,
+                             float baseline) throws IOException {
         if (text.isEmpty()) {
             return;
         }
         stream.beginText();
-        stream.setFont(font, size);
         stream.newLineAtOffset(MARGIN, baseline);
-        stream.showText(text);
+        fonts.show(stream, text, font, size);
         stream.endText();
     }
 
     /** Bricht an Leerzeichen um; Absätze bleiben, ein überlanges Wort wird in der Zeile geteilt. */
-    static List<String> wrap(String text, PDFont font, float size, float width) throws IOException {
+    static List<String> wrap(String text, PdfFonts fonts, PDFont font, float size, float width) throws IOException {
         List<String> lines = new ArrayList<>();
         for (String paragraph : text.split("\n", -1)) {
             StringBuilder line = new StringBuilder();
             for (String word : paragraph.strip().split("\\s+")) {
                 String candidate = line.isEmpty() ? word : line + " " + word;
-                if (width(candidate, font, size) <= width) {
+                if (fonts.width(candidate, font, size) <= width) {
                     line.setLength(0);
                     line.append(candidate);
                     continue;
@@ -135,10 +167,17 @@ public final class PdfSlidesWriter {
                     line.setLength(0);
                 }
                 String rest = word;
-                while (width(rest, font, size) > width && rest.length() > 1) {
-                    int cut = rest.length() - 1;
-                    while (cut > 1 && width(rest.substring(0, cut), font, size) > width) {
-                        cut--;
+                while (fonts.width(rest, font, size) > width && rest.codePointCount(0, rest.length()) > 1) {
+                    int cut = rest.offsetByCodePoints(rest.length(), -1);
+                    while (cut > 0 && fonts.width(rest.substring(0, cut), font, size) > width) {
+                        int shorter = rest.offsetByCodePoints(cut, -1);
+                        if (shorter == 0) {
+                            break;
+                        }
+                        cut = shorter;
+                    }
+                    if (cut == 0) {
+                        cut = rest.offsetByCodePoints(0, 1);
                     }
                     lines.add(rest.substring(0, cut));
                     rest = rest.substring(cut);
@@ -150,24 +189,21 @@ public final class PdfSlidesWriter {
         return lines;
     }
 
-    private static float width(String text, PDFont font, float size) throws IOException {
-        return font.getStringWidth(text) / 1000f * size;
-    }
-
-    /** Zeichen, die die Schrift nicht kennt (etwa Emoji), werden zu „?“; Tabulatoren und Zeilenenden zu Leerraum. */
-    static String printable(String text, PDFont font) {
+    /**
+     * Zeichen, die keine Schrift kennt (weder DejaVu noch eine Ersatzschrift), werden zu „?“; Tabulatoren und
+     * Zeilenenden zu Leerraum.
+     */
+    static String printable(String text, PDFont font, PdfFonts fonts) {
         StringBuilder result = new StringBuilder(text.length());
         text.replace("\r\n", "\n").replace('\r', '\n').replace('\t', ' ').codePoints().forEach(point -> {
             if (point == '\n') {
                 result.append('\n');
+            } else if (Character.isISOControl(point)) {
                 return;
-            }
-            String character = new String(Character.toChars(point));
-            try {
-                font.encode(character);
-                result.append(character);
-            } catch (IOException | IllegalArgumentException e) {
-                result.append('?');
+            } else if (fonts.canShowAny(point, font)) {
+                result.appendCodePoint(point);
+            } else {
+                result.append(PdfFonts.REPLACEMENT);
             }
         });
         return result.toString();

@@ -6,6 +6,7 @@ import com.aresstack.spaceharvester.app.runtime.AppRuntime;
 import com.aresstack.spaceharvester.app.runtime.SearchMethods;
 import com.aresstack.spaceharvester.app.ui.controls.InfoPopup;
 import com.aresstack.spaceharvester.app.ui.controls.MarkedTextRenderer;
+import com.aresstack.spaceharvester.app.ui.controls.SourceTints;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 import com.aresstack.spaceharvester.application.query.progressive.NeighborLoader;
 import com.aresstack.spaceharvester.application.query.DocumentKind;
@@ -59,8 +60,8 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
  * mit {@code sourceId}, mehrere mit {@code sourceIds} (ADR 0009). Die Space-Auswahl bietet die Spaces der angehakten
  * Quellen an. Das Häkchen „Semantische Suche“ ist die progressive Suche des Core (ADR 0017): Originalanfrage zuerst,
  * dann Varianten (vom Chat-Modell, sonst nach Regeln) als Schlagwörter, alle Treffer gegen die Originalanfrage
- * bewertet und eingeordnet, bis der Core einen Abschlussgrund meldet; ohne „Weitere laden“.
- * „Weitere laden“ folgt dem Cursor des Core, der nur für dieselbe Anfrage gilt. Nur die jeweils letzte Anfrage darf die
+ * bewertet und eingeordnet, bis der Core einen Abschlussgrund meldet; ohne „Nachladen“.
+ * „Nachladen“ folgt dem Cursor des Core, der nur für dieselbe Anfrage gilt. Nur die jeweils letzte Anfrage darf die
  * Liste ändern.
  */
 public final class SearchView implements View {
@@ -259,6 +260,8 @@ public final class SearchView implements View {
     final JCheckBox wordDocuments = checkBox(WORD_DOCUMENTS, "Begriffe der Anhänge und enthaltenen Dateien durchsuchen");
     /** Die Wörter der Wortsuche in der Mitte statt der Seiten. */
     final WordHitsPanel wordsPanel;
+    /** Der Bereich der zuletzt gezeigten Wortsuche, für ihren Reiter. */
+    private List<Explorer.Scope> wordScopes = List.of();
     /** Der zuletzt in der Wortsuche gesuchte Text; wechselt der Bereich links, sucht sie damit neu. */
     private String searchedWords;
     /** Zählt Wortsuchen; Antworten einer überholten verfallen. */
@@ -276,7 +279,7 @@ public final class SearchView implements View {
     /** Beobachtet das Nachladen fehlender Nachbarn der laufenden Anfrage; {@code null} ohne. */
     private Subscription neighborLoadWatch;
     /**
-     * Zählt Anfragen, nicht Stapel: „Weitere laden“ bleibt dieselbe Anfrage, nachgeladene Nachbarn gehören weiter
+     * Zählt Anfragen, nicht Stapel: „Nachladen“ bleibt dieselbe Anfrage, nachgeladene Nachbarn gehören weiter
      * dazu (Auflage AT). {@link #request} zählt dagegen jeden Stapel.
      */
     private volatile int searchId;
@@ -289,7 +292,7 @@ public final class SearchView implements View {
     private final List<KeywordSearch.Hit> heldNeighbors = new ArrayList<>();
     /** Seiten zu Fachbegriffen, die während eines ladenden Stapels kamen; sie folgen nach ihm (wie die Nachbarn). */
     private final List<KeywordSearch.Hit> heldTermPages = new ArrayList<>();
-    /** Läuft die Nachbarsuche dieser Anfrage, wartet „Weitere laden“: Der nächste Stapel verwürfe sonst ihre Treffer. */
+    /** Läuft die Nachbarsuche dieser Anfrage, wartet „Nachladen“: Der nächste Stapel verwürfe sonst ihre Treffer. */
     private int neighborsPending = -1;
     /** Die Suchanfragen der semantischen Suche als Schlagwörter; die ursprüngliche steht im Suchfeld. */
     final JPanel tags = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -318,7 +321,7 @@ public final class SearchView implements View {
             com.aresstack.spaceharvester.app.ui.controls.InputFrame.search(query, modeIcon);
     /** Pfeil rechts im Suchfeld: öffnet {@link #options}. */
     final javax.swing.JButton optionsButton =
-            com.aresstack.spaceharvester.app.ui.controls.InputFrame.flatButton("\u25BE", "Suchoptionen");
+            com.aresstack.spaceharvester.app.ui.controls.InputFrame.flatButton("\u25BC", "Suchoptionen");
     /** Die Suchoptionen als Popup am Suchfeld: Quellen, Dateitypen, Semantische Suche, Umfang, Modus, Hinweise. */
     final javax.swing.JPopupMenu options = new javax.swing.JPopupMenu();
     /** Warum die semantische Suche gesperrt ist bzw. woher ihre Varianten kommen, lesbar im Popup. */
@@ -326,10 +329,24 @@ public final class SearchView implements View {
     /** Läuft vor jeder Suche aus dem Suchfeld: das Hauptfenster zeigt die Trefferansicht. */
     private Runnable onSubmit = () -> { };
     private final ComposerButton run = Comic.primary("Suchen", "Im gewählten Umfang suchen (Titel und Inhalt)");
-    private final ComposerButton more = Comic.button("Weitere laden", "Die nächsten Treffer derselben Suche laden");
+    /**
+     * Ob der Core weitere Treffer derselben Suche kennt und der nächste Stapel geladen werden darf. Statt „Weitere
+     * laden“ lädt die Liste endlos nach, sobald ihr Ende in Sicht kommt (Angelo 30.11.2026, {@code ScrollEnd}).
+     */
+    private boolean more;
     /** Paketweit für Tests. */
     final HitsModel model = new HitsModel();
-    private final JTable table = Comic.table(new JTable(model));
+    private final JTable table = Comic.table(new JTable(model) {
+        /** Jede Quelle hinterlegt ihre Trefferzeilen dezent in ihrer Farbe (Angelo, 30.11.2026); die Auswahl bleibt. */
+        @Override
+        public java.awt.Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
+            java.awt.Component cell = super.prepareRenderer(renderer, row, column);
+            if (!isRowSelected(row)) {
+                cell.setBackground(hitBackground(convertRowIndexToModel(row), getBackground()));
+            }
+            return cell;
+        }
+    });
     /** Einzelheiten des Treffergrunds (R1). */
     private final InfoPopup reasons = new InfoPopup();
     /** Auszug mit der Marke des Treffergrunds vorn. */
@@ -339,7 +356,8 @@ public final class SearchView implements View {
      * Drehender Ring über der Trefferliste, solange eine Suche läuft, mit roter Stopp-Fläche „Abbrechen“ in der Mitte
      * (Klick oder Esc). Die Treffer, die schon da sind, bleiben stehen und bedienbar, der Schleier lässt die Maus durch.
      */
-    final BusyOverlay overlay = new BusyOverlay(Comic.scroll(table));
+    private final javax.swing.JScrollPane hitsScroll = Comic.scroll(table);
+    final BusyOverlay overlay = new BusyOverlay(hitsScroll);
     /** Die laufende Schlagwortsuche bzw. das Laden des nächsten Stapels im Hintergrund; {@code null} ohne. */
     /** Der laufende Stapel; paketweit für Tests. */
     Future<?> searching;
@@ -382,7 +400,7 @@ public final class SearchView implements View {
     private boolean cancelled;
     /** Zeile, ab der der angezeigte Stapel in der Liste steht; nur er wird neu geordnet. */
     private int batchStart;
-    /** Anfrage und Cursor der zuletzt angezeigten Suche, für „Weitere laden“; der Cursor gilt nur für sie. */
+    /** Anfrage und Cursor der zuletzt angezeigten Suche, für „Nachladen“; der Cursor gilt nur für sie. */
     private KeywordSearch.Query lastQuery;
     /** Der zuletzt gesuchte Text; wechselt der Bereich links, sucht die Suche damit neu (Angelo, 21.11.2026). */
     private String searchedText;
@@ -395,7 +413,7 @@ public final class SearchView implements View {
     private String nextCursor;
     /** Cursor des zuletzt angezeigten Stapels ({@code null} für den ersten); das Nachfragen wiederholt genau ihn. */
     private String shownCursor;
-    /** Zählt Suchen und „Weitere laden“; Ergebnisse einer überholten Anfrage werden verworfen. */
+    /** Zählt Suchen und „Nachladen“; Ergebnisse einer überholten Anfrage werden verworfen. */
     private int request;
     /** Quellen aus der Auswahl im Explorer; leer für alle. */
     private final Set<String> chosen = new TreeSet<>();
@@ -410,8 +428,19 @@ public final class SearchView implements View {
         this.context = context;
         root.setBackground(Comic.SURFACE);
         frame.setBackground(Comic.SURFACE);
-        frame.add(heading, BorderLayout.NORTH);
+        // Angelo 02.12.2026: Jede Suche in einem eigenen Reiter, die Reiterzeile direkt unter dem Kopf wie in der
+        // Leseansicht.
+        tabs = new SearchTabs<>(this::parked, this::showParked);
+        tabs.onSwitched(this::shownChanged);
+        JPanel top = new JPanel(new BorderLayout());
+        top.setOpaque(false);
+        top.add(heading, BorderLayout.NORTH);
+        top.add(tabs.component(), BorderLayout.SOUTH);
+        frame.add(top, BorderLayout.NORTH);
         frame.add(root, BorderLayout.CENTER);
+        // Erst nachdem die Tabelle (und ihr Sortierer) die Änderung verarbeitet hat; sonst läse chatHits() die alte
+        // Zeilenzuordnung gegen die neuen Zeilen.
+        model.addTableModelListener(e -> SwingUtilities.invokeLater(this::shownChanged));
         backVisit = new com.aresstack.spaceharvester.app.ui.controls.BackButton("Zurück zur vorigen Suche bzw. zum vorigen Filter")
                 .navigator(new com.aresstack.spaceharvester.app.ui.controls.BackButton.Navigator() {
                     @Override
@@ -450,20 +479,22 @@ public final class SearchView implements View {
             context.navigator().hintPage(hit.sourceId(), hit.spaceKey(), hit.pageId());
         });
         pinned.onOpen(hit -> context.navigator().openPage(hit.sourceId(), hit.pageId()));
+        // Derselbe Stern wie in der Trefferliste (Angelo 30.11.2026).
+        pinned.star(hit -> GroupMenu.star(isFavorite(hit), colorOf(hit)), this::toggleFavorite, this::starMenu);
         query.setToolTipText("Wörter in Titel und Inhalt; die Quellen werden live durchsucht");
         query.addActionListener(e -> {
             onSubmit.run();
-            search();
+            submitSearch();
         });
-        run.addActionListener(e -> search());
-        more.addActionListener(e -> loadMore());
-        more.setEnabled(false);
+        run.addActionListener(e -> submitSearch());
+        // Endloses Scrollen: Kommt das Ende der Trefferliste in Sicht, folgt der nächste Stapel.
+        com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.watch(hitsScroll, () -> 4 * table.getRowHeight(),
+                this::atListEnd);
         cancel.addActionListener(e -> cancelLoading());
         endState.setFont(Comic.semiBold(13f));
         endState.setForeground(Comic.INK);
         endState.setVisible(false);
         cancel.setVisible(false);
-        more.setVisible(false);
         semantic.setSelected(false);
         semantic.addItemListener(e -> mode());
         termsPanel = new TechnicalTermsPanel(error -> feedback.problem(error));
@@ -473,7 +504,7 @@ public final class SearchView implements View {
         wordExcerpts = new com.aresstack.spaceharvester.app.ui.content.ExcerptList(
                 place -> context.navigator().openPage(place.sourceId(), place.pageId()));
         wordsPanel.onPreview(() -> previewOpen, place -> {
-            preview.show(place.sourceId(), place.pageId(), place.title());
+            preview.show(place.sourceId(), place.pageId());
             below(PAGE_CARD);
         }, (word, pager) -> {
             wordExcerpts.show(word.text(), pager);
@@ -606,7 +637,10 @@ public final class SearchView implements View {
                 }
             }
         });
-        context.favorites().onChange(() -> javax.swing.SwingUtilities.invokeLater(table::repaint));
+        context.favorites().onChange(() -> javax.swing.SwingUtilities.invokeLater(() -> {
+            table.repaint();
+            pinned.refreshStars();
+        }));
         table.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
@@ -626,7 +660,6 @@ public final class SearchView implements View {
         head.add(tags, BorderLayout.CENTER);
         head.add(feedback, BorderLayout.SOUTH);
         root.add(head, BorderLayout.NORTH);
-        // „Weitere laden“ über die volle Breite, direkt unter der Trefferliste; nur, solange weitere Treffer folgen.
         JPanel list = new JPanel(new BorderLayout(0, 6));
         list.setOpaque(false);
         overlay.setHighlight(Comic.BLUE);
@@ -634,9 +667,6 @@ public final class SearchView implements View {
         overlay.onCancel(this::cancelSearch);
         list.add(overlay, BorderLayout.CENTER);
         list.add(pinned, BorderLayout.NORTH);
-        more.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
-        more.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, more.getPreferredSize().height));
-        list.add(more, BorderLayout.SOUTH);
         center.setOpaque(false);
         center.add(list, HITS_CARD);
         center.add(termsPanel, TERMS_CARD);
@@ -844,6 +874,15 @@ public final class SearchView implements View {
         }
     }
 
+    /** Der Hintergrund einer Trefferzeile: der Grund der Tabelle mit der Farbe der Quelle ({@link SourceTints}). */
+    private java.awt.Color hitBackground(int modelRow, java.awt.Color ground) {
+        if (modelRow < 0 || modelRow >= model.rows.size() || context.settings() == null) {
+            return ground;
+        }
+        return SourceTints.row(SourceTints.of(context.settings().sources(), model.rows.get(modelRow).sourceId()),
+                ground);
+    }
+
     /** Ob die Maus auf der Marke des Treffergrunds steht; dasselbe Maß wie beim Zeichnen. */
     private boolean onMark(MouseEvent e) {
         int row = table.rowAtPoint(e.getPoint());
@@ -877,7 +916,7 @@ public final class SearchView implements View {
         optionsButton.getAccessibleContext().setAccessibleName("Suchoptionen");
         optionsButton.setFocusable(true);
         optionsButton.addActionListener(e -> showOptions());
-        // Wie in AskAI: Lupe links, ✕ (bei Text) und ▾ rechts IM Feld, kein loser Knopf daneben.
+        // Wie in AskAI: Lupe links, ✕ (bei Text) und ▼ rechts IM Feld, kein loser Knopf daneben.
         searchBar.addButton(optionsButton);
         // Alt+Pfeil nach unten im Feld öffnet die Optionen auch per Tastatur.
         query.getInputMap().put(javax.swing.KeyStroke.getKeyStroke("alt DOWN"), "searchOptions");
@@ -900,7 +939,7 @@ public final class SearchView implements View {
         recent = com.aresstack.spaceharvester.app.ui.controls.RecentTermsPopup.install(query, searchBar, recentTerms,
                 term -> {
                     onSubmit.run();
-                    search();
+                    submitSearch();
                 });
         JPanel panel = new JPanel();
         panel.setLayout(new javax.swing.BoxLayout(panel, javax.swing.BoxLayout.Y_AXIS));
@@ -1100,7 +1139,7 @@ public final class SearchView implements View {
         int row = table.getSelectedRow();
         if (previewOpen && row >= 0 && table.getSelectedRowCount() == 1) {
             Hit hit = model.rows.get(table.convertRowIndexToModel(row));
-            preview.show(hit.sourceId(), hit.pageId(), hit.title());
+            preview.show(hit.sourceId(), hit.pageId());
             below(PAGE_CARD);
         }
     }
@@ -1139,7 +1178,28 @@ public final class SearchView implements View {
     /** Sucht nach einem Text, z. B. aus dem Suchfeld der Kopfleiste. */
     public void search(String text) {
         query.setText(text);
+        submitSearch();
+    }
+
+    /**
+     * Eine Suche, die der Benutzer selbst startet (Eingabe, „Suchen“, Suchverlauf, Suche aus einer anderen Ansicht):
+     * Angelo 02.12.2026: Sie öffnet sich in einem eigenen Reiter ({@link SearchTabs}); die bisherige bleibt in ihrem
+     * Reiter mit ihren Treffern stehen. Dieselbe Suche im selben Bereich noch einmal läuft im selben Reiter.
+     */
+    private void submitSearch() {
+        String text = query.getText();
+        // Ohne Suchtext (Seitensuche) meldet search() nur „Suchtext fehlt“; dafür kein neuer Reiter.
+        if ((words || !text.isBlank()) && !sameAsShown(text.trim())) {
+            tabs.beforeSearch();
+            query.setText(text);
+        }
         search();
+    }
+
+    /** Ob der vordere Reiter schon genau diese Suche im jetzigen Bereich zeigt. */
+    private boolean sameAsShown(String text) {
+        String shown = words ? searchedWords : searchedText;
+        return shown != null && shown.equals(text) && (words || java.util.Objects.equals(searchedScopes, scopes));
     }
 
     /** Wie {@link #scope(List)} für ganze Quellen. */
@@ -1264,11 +1324,11 @@ public final class SearchView implements View {
                 .withGlossarySynonyms(synonymsOn()).withHeadingsOnly(headingsOnly.isSelected());
         // Eigene Anfragenummer: Antworten der vorigen Suche (Neusortieren, Nachbarn, Ladestand) dürfen die
         // nachgesuchte Quelle nicht mehr überschreiben. Bis 23.11.2026 kam ein spätes Neusortieren der alten Quelle
-        // nach dem ersten Stapel an, setzte deren (leeren) Cursor und „Weitere laden“ blieb aus (CI 45213208517).
-        // Dem Laden des vorigen Stapels folgt die Ansicht ab jetzt nicht mehr (wie bei „Weitere laden“): Lud die alte
+        // nach dem ersten Stapel an, setzte deren (leeren) Cursor und „Nachladen“ blieb aus (CI 45213208517).
+        // Dem Laden des vorigen Stapels folgt die Ansicht ab jetzt nicht mehr (wie bei „Nachladen“): Lud die alte
         // Quelle noch Seiten in den Cache, stieß ihre nächste Meldung sonst ein Neusortieren mit der alten Anfrage
         // unter der neuen Anfragenummer an; kam es nach dem ersten Stapel der nachgesuchten Quelle an, setzte es
-        // deren Cursor auf den (leeren) der alten, und „Weitere laden“ blieb aus (CI auf main, 28.11.2026).
+        // deren Cursor auf den (leeren) der alten, und „Nachladen“ blieb aus (CI auf main, 28.11.2026).
         untrack();
         progressId = null;
         int before = request;
@@ -1291,7 +1351,7 @@ public final class SearchView implements View {
             model.set(interleave(searchedText, model.rows, hits(results)));
             batchStart = 0;
             select(selected);
-            // „Weitere laden“ setzt ab jetzt die Suche der nachgesuchten Quellen fort.
+            // „Nachladen“ setzt ab jetzt die Suche der nachgesuchten Quellen fort.
             keywordSearchId = core;
             shownCursor = null;
             show(q, results);
@@ -1807,6 +1867,234 @@ public final class SearchView implements View {
     private boolean restoringHistory;
     private java.util.function.Consumer<SearchLocation> searchLocationListener = location -> { };
 
+    // ------------------------------------------------------------------ Reiter (Angelo 02.12.2026)
+
+    /** Die Reiter der Suche; jede Suche, die der Benutzer startet, bekommt einen eigenen. */
+    final SearchTabs<Parked> tabs;
+    /** Wer erfährt, dass sich die gezeigte Suche oder ihre Treffer geändert haben (der Chat mit der Seiten-Pille). */
+    private Runnable shownListener = () -> { };
+    /** Statuszusatz einer Suche, die beim Wechsel des Reiters noch lief und darum angehalten wurde. */
+    static final String HALTED = "beim Wechsel des Reiters angehalten; der Kreispfeil sucht erneut";
+
+    /**
+     * Der Stand eines Reiters im Hintergrund: was die Ansicht zeigte, damit der Wechsel zurück ihn ohne neues Suchen
+     * zeigt. Eine Wortsuche merkt sich nur Begriff und Bereich; sie sucht beim Zurückwechseln im lokalen Index neu.
+     */
+    record Parked(String query, boolean words, String searchedText, String searchedWords,
+                  List<Explorer.Scope> searchedScopes, Set<String> covered, List<Hit> rows, String pinnedTitle,
+                  List<Hit> pinnedHits, String heading, boolean repeatable, String status, java.awt.Color statusColor,
+                  String progress, boolean progressVisible, String end, boolean endVisible,
+                  KeywordSearch.Query lastQuery, String nextCursor, String shownCursor,
+                  Map<String, KeywordSearch.SourceState> states, boolean incomplete, int batchStart,
+                  List<java.awt.Component> tags, int scroll, boolean halted, SearchLocation location) {
+
+        /**
+         * Ob dieser Reiter die Suche {@code wanted} aus dem Verlauf zeigt: Begriff, Bereich, Art und alle Optionen, die
+         * das Ergebnis bestimmen (Dateitypen, semantisch, nur Überschriften, …).
+         */
+        boolean shows(SearchLocation wanted) {
+            return location != null && location.equals(wanted);
+        }
+    }
+
+    /** Der Stand des vorderen Reiters; {@code null}, solange er noch keine Suche zeigt. Ändert nichts. */
+    Parked parked() {
+        if (searchedText == null && searchedWords == null && model.rows.isEmpty()) {
+            return null;
+        }
+        javax.swing.JViewport port = viewport();
+        boolean busy = searching != null || running != null || progressId != null || overlay.isBusy();
+        // Das Suchfeld trägt beim Parken oft schon den nächsten Begriff; der Reiter merkt sich den gesuchten.
+        String shownText = words ? searchedWords : searchedText;
+        return new Parked(shownText == null ? query.getText() : shownText, words, searchedText, searchedWords,
+                words ? List.copyOf(wordScopes) : searchedScopes == null ? null : List.copyOf(searchedScopes),
+                Set.copyOf(covered),
+                List.copyOf(model.rows), pinned.caption(), pinned.hits(), heading.titleText(), repeat.isEnabled(),
+                status.getText(), status.getForeground(), progressText.getText(), progressText.isVisible(),
+                endState.getText(), endState.isVisible(), lastQuery, nextCursor, shownCursor,
+                new LinkedHashMap<>(states), incomplete, batchStart, List.of(tags.getComponents()),
+                port == null ? 0 : port.getViewPosition().y, busy, shownLocation);
+    }
+
+    /**
+     * Zeigt den Stand eines Reiters; {@code null} leert die Ansicht für einen leeren Reiter. Was für den bisherigen
+     * Reiter noch lief, hält an: Die Ansicht folgt immer nur der Suche des vorderen Reiters.
+     */
+    void showParked(Parked parked) {
+        halt();
+        feedback.clear();
+        restoringHistory = true;
+        revisiting = true;
+        try {
+            if (parked == null) {
+                clearShown();
+            } else if (parked.words()) {
+                if (!words) {
+                    switchMode(true);
+                }
+                // Im Bereich, in dem diese Wortsuche lief, nicht in dem, der gerade links gewählt ist.
+                if (parked.searchedScopes() != null) {
+                    use(parked.searchedScopes());
+                }
+                query.setText(parked.searchedWords());
+                searchWords();
+            } else {
+                if (words) {
+                    switchMode(false);
+                }
+                restorePage(parked);
+            }
+        } finally {
+            revisiting = false;
+            restoringHistory = false;
+        }
+        shownChanged();
+    }
+
+    /** Alles, was noch für die bisher gezeigte Suche lief, endet; späte Antworten verfallen. */
+    private void halt() {
+        stopLoading();
+        resetTermPages();
+        request++;
+        searchId++;
+        titleRequest++;
+        wordRequest++;
+        pageScopeRequest++;
+        neighborsFor = -1;
+        termPagesFor = -1;
+        neighborsPending = -1;
+        awaitingHits = false;
+        refreshing = false;
+        cancelled = false;
+        runningCancelRequested = false;
+        synonymNote = "";
+        run.setEnabled(true);
+    }
+
+    /** Ein leerer Reiter: keine Suche, keine Treffer, leere Überschrift und leeres Suchfeld. */
+    private void clearShown() {
+        query.setText("");
+        shownLocation = null;
+        wordScopes = List.of();
+        searchedText = null;
+        searchedWords = null;
+        searchedScopes = null;
+        cover(Set.of(), true);
+        lastQuery = null;
+        nextCursor = null;
+        shownCursor = null;
+        states.clear();
+        incomplete = false;
+        batchStart = 0;
+        model.set(List.of());
+        applyFilter();
+        pinned.clear();
+        showVariants(List.of());
+        wordsPanel.clear();
+        heading.title(HEADING_EMPTY);
+        heading.selected(false);
+        repeat.setEnabled(false);
+        status.setText(" ");
+        status.setForeground(Comic.MUTED);
+        progressText.setText("");
+        progressText.setVisible(false);
+        idle(null);
+        updateMore();
+    }
+
+    /** Zeigt eine gemerkte Seitensuche wieder: Treffer, Überschrift, Statuszeilen und wo die Liste stand. */
+    private void restorePage(Parked parked) {
+        query.setText(parked.query());
+        shownLocation = parked.location();
+        searchedText = parked.searchedText();
+        searchedWords = null;
+        searchedScopes = parked.searchedScopes();
+        cover(parked.covered(), true);
+        lastQuery = parked.lastQuery();
+        nextCursor = parked.nextCursor();
+        shownCursor = parked.shownCursor();
+        states.clear();
+        states.putAll(parked.states());
+        incomplete = parked.incomplete();
+        batchStart = parked.batchStart();
+        model.set(parked.rows());
+        applyFilter();
+        pinned.show(parked.pinnedTitle(), parked.pinnedHits());
+        tags.removeAll();
+        parked.tags().forEach(tags::add);
+        tags.setVisible(tags.getComponentCount() > 0);
+        tags.revalidate();
+        tags.repaint();
+        heading.title(parked.heading());
+        heading.selected(false);
+        repeat.setEnabled(parked.repeatable());
+        if (parked.halted()) {
+            status.setText(Texts.count(parked.rows().size(), "Treffer", "Treffer") + " · " + HALTED);
+            status.setForeground(Comic.ORANGE);
+            // Ohne fertigen Stapel gilt kein Cursor: Weitere Treffer erst nach erneutem Suchen.
+            nextCursor = null;
+            progressText.setText("");
+            progressText.setVisible(false);
+            idle("Angehalten");
+        } else {
+            status.setText(parked.status());
+            status.setForeground(parked.statusColor());
+            progressText.setText(parked.progress());
+            progressText.setVisible(parked.progressVisible());
+            idle(parked.endVisible() ? parked.end() : null);
+        }
+        if (!technicalOn()) {
+            centerCards.show(center, HITS_CARD);
+        }
+        tabs.titled(parked.searchedText());
+        updateMore();
+        javax.swing.JViewport port = viewport();
+        if (port != null) {
+            int y = parked.scroll();
+            SwingUtilities.invokeLater(() -> port.setViewPosition(new java.awt.Point(0, y)));
+        }
+    }
+
+    /** Meldet {@code listener}, wenn sich die gezeigte Suche oder ihre Treffer ändern. */
+    public void onShownChanged(Runnable listener) {
+        shownListener = java.util.Objects.requireNonNull(listener, "listener");
+    }
+
+    private void shownChanged() {
+        shownListener.run();
+    }
+
+    /**
+     * Die Trefferliste des vorderen Reiters für den Chat (Angelo 02.12.2026: mit eingeschalteter Seiten-Pille geht sie
+     * mit, wenn die Suche vorne ist): oben abgesetzte Treffer zuerst, dann die Liste in der gezeigten Reihenfolge und
+     * nur, was der Bereichsfilter zeigt. Nur Bezüge, keine Seitentexte; {@code null}, solange keine Seitensuche
+     * gezeigt wird.
+     */
+    public com.aresstack.spaceharvester.app.chat.SearchHits chatHits() {
+        if (words || searchedText == null) {
+            return null;
+        }
+        List<com.aresstack.spaceharvester.app.chat.SearchHits.Entry> entries = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        List<Hit> shown = new ArrayList<>(pinned.hits());
+        for (int row = 0; row < table.getRowCount(); row++) {
+            int at = table.convertRowIndexToModel(row);
+            if (at >= 0 && at < model.rows.size()) {
+                shown.add(model.rows.get(at));
+            }
+        }
+        for (Hit hit : shown) {
+            if (hit.sourceId() == null || hit.pageId() == null || !seen.add(hit.sourceId() + "/" + hit.pageId())) {
+                continue;
+            }
+            entries.add(new com.aresstack.spaceharvester.app.chat.SearchHits.Entry(
+                    new com.aresstack.spaceharvester.application.snapshot.PageKey(hit.sourceId(), hit.pageId()),
+                    hit.title(), title(hit.sourceId()), hit.spaceKey(), hit.attachment()));
+        }
+        return new com.aresstack.spaceharvester.app.chat.SearchHits(searchedText,
+                searchedScopes == null ? "" : areaTitle(searchedScopes), entries);
+    }
+
     record SearchLocation(String text, List<Explorer.Scope> area, boolean words, boolean technical, boolean semantic,
                           boolean neighbors, boolean synonyms, boolean termPages, Set<DocumentKind> kinds, String label,
                           Set<WordSearch.Kind> wordKinds, boolean wordSynonyms, boolean headingsOnly,
@@ -1823,19 +2111,30 @@ public final class SearchView implements View {
     }
 
     private void publishSearchLocation(String text, List<Explorer.Scope> area) {
+        Set<DocumentKind> selectedKinds = kindBoxes.entrySet().stream()
+                .filter(entry -> entry.getValue().isSelected()).map(Map.Entry::getKey)
+                .collect(java.util.stream.Collectors.toSet());
+        SearchLocation location = new SearchLocation(text, area, words, technicalTerms.isSelected(),
+                semantic.isSelected(), neighbors.isSelected(), glossarySynonyms.isSelected(), termPages.isSelected(),
+                selectedKinds, "Suche: " + visitName(new Visit(text, area)), chosenWordKinds(),
+                wordSynonyms.isSelected(), headingsOnly.isSelected(),
+                wordPages.isSelected(), wordDocuments.isSelected());
+        // Der Reiter merkt sich Begriff, Bereich und alle Optionen seiner Suche (für den Abgleich mit dem Verlauf).
+        shownLocation = location;
         if (!restoringHistory) {
-            Set<DocumentKind> selectedKinds = kindBoxes.entrySet().stream()
-                    .filter(entry -> entry.getValue().isSelected()).map(Map.Entry::getKey)
-                    .collect(java.util.stream.Collectors.toSet());
-            searchLocationListener.accept(new SearchLocation(text, area, words, technicalTerms.isSelected(),
-                    semantic.isSelected(), neighbors.isSelected(), glossarySynonyms.isSelected(), termPages.isSelected(),
-                    selectedKinds, "Suche: " + visitName(new Visit(text, area)), chosenWordKinds(),
-                    wordSynonyms.isSelected(), headingsOnly.isSelected(),
-                    wordPages.isSelected(), wordDocuments.isSelected()));
+            searchLocationListener.accept(location);
         }
     }
 
+    /** Die gezeigte Suche mit Bereich und Optionen, wie sie zuletzt startete; {@code null} ohne. */
+    private SearchLocation shownLocation;
+
     void restoreSearchLocation(SearchLocation location) {
+        // Steht die Suche noch in einem Reiter, kommt er nach vorn, ohne neu zu suchen; sonst ein eigener Reiter.
+        if (tabs.select(parked -> parked.shows(location))) {
+            return;
+        }
+        tabs.beforeSearch();
         restoringHistory = true;
         revisiting = true;
         try {
@@ -1865,6 +2164,7 @@ public final class SearchView implements View {
 
     /** Merkt eine startende Suche im Verlauf; Vor-Einträge hinter der gezeigten fallen weg. */
     private void remember(String text, List<Explorer.Scope> area) {
+        tabs.titled(text);
         publishSearchLocation(text, area);
         recentTerms.add(text);
         if (revisiting) {
@@ -2356,6 +2656,7 @@ public final class SearchView implements View {
             return;
         }
         feedback.clear();
+        wordScopes = List.copyOf(scopes);
         remember(text, scopes);
         heading.title(HEADING_PREFIX + areaTitle(scopes));
         if (kinds.contains(WordSearch.Kind.VERBS)) {
@@ -2686,7 +2987,7 @@ public final class SearchView implements View {
         // Das Laden der vorigen Suche endet; ihr Nachfragen darf die Adressauflösung nicht überholen.
         stopLoading();
         run.setEnabled(false);
-        more.setVisible(false);
+        more = false;
         feedback.clear();
         pinned.clear();
         starting("Adresse wird aufgelöst …");
@@ -2853,7 +3154,7 @@ public final class SearchView implements View {
         termPagesFor = termPagesOn() ? id : -1;
         resetTermPages();
         run.setEnabled(false);
-        more.setVisible(false);
+        more = false;
         feedback.clear();
         // Die alte Liste geht; die Funde der Quellen füllen die neue, sobald eine Quelle antwortet.
         model.set(List.of());
@@ -2885,7 +3186,7 @@ public final class SearchView implements View {
                 feedback.clear();
             } else if (results.nextCursor() != null) {
                 // Dieser Stapel war leer, weitere Kandidaten folgen noch: kein endgültiges „Keine Treffer“.
-                feedback.info("Noch keine Treffer", "Im ersten Stapel war nichts Passendes; „Weitere laden“ sucht weiter.");
+                feedback.info("Noch keine Treffer", "Im ersten Stapel war nichts Passendes; Weiterscrollen sucht weiter.");
             } else if (!results.complete()) {
                 feedback.warning("Keine Treffer, Suche unvollständig",
                         "Nicht jede Quelle konnte vollständig suchen; siehe Zeile unter der Liste.");
@@ -3162,7 +3463,7 @@ public final class SearchView implements View {
             track(results.progress());
             releaseNeighbors();
             if (model.rows.isEmpty() && results.nextCursor() != null) {
-                feedback.info("Noch keine Treffer", "Auch dieser Stapel war leer; „Weitere laden“ sucht weiter.");
+                feedback.info("Noch keine Treffer", "Auch dieser Stapel war leer; Weiterscrollen sucht weiter.");
             } else if (model.rows.isEmpty()) {
                 feedback.info("Keine Treffer", "Keine Quelle kennt eine passende Seite, die du lesen darfst.");
             } else {
@@ -3252,7 +3553,7 @@ public final class SearchView implements View {
     /**
      * Stellt den angezeigten Stapel erneut und ordnet ihn nach der Rangfolge des Core neu ({@code ranked()}): geladene
      * Seiten rücken nach vorn, kein Treffer verschwindet, die Auswahl bleibt. Nie den nächsten Cursor: Neue Funde holt
-     * nur „Weitere laden“.
+     * nur „Nachladen“.
      */
     private void refresh() {
         AppRuntime runtime = context.runtime();
@@ -3327,7 +3628,7 @@ public final class SearchView implements View {
             overlay.setBusy(false);
             run.setEnabled(true);
             awaitingHits = false;
-            // Ohne fertigen Stapel gibt es keinen Cursor: „Weitere laden“ gilt erst wieder nach einer vollständigen
+            // Ohne fertigen Stapel gibt es keinen Cursor: „Nachladen“ gilt erst wieder nach einer vollständigen
             // Suche.
             nextCursor = null;
             finished(true);
@@ -3841,15 +4142,42 @@ public final class SearchView implements View {
         progressText.setText(text);
         progressText.setVisible(true);
         updateCancel();
-        more.setVisible(false);
-        more.setEnabled(false);
+        more = false;
     }
 
-    /** „Weitere laden“ nur nach Abschluss des Ladens und nur, wenn der Core weitere Treffer kennt. */
+    /** Weitere Treffer nur nach Abschluss des Ladens und nur, wenn der Core weitere kennt. */
     private void updateMore() {
-        boolean available = nextCursor != null && progressId == null;
-        more.setVisible(available);
-        more.setEnabled(available && neighborsPending != request);
+        more = nextCursor != null && progressId == null && neighborsPending != request;
+        // Steht das Ende der Liste schon in Sicht (wenige Treffer), folgt der nächste Stapel gleich; nach „Abbrechen“
+        // nicht von selbst, erst wenn der Benutzer weiterscrollt.
+        if (more && !cancelled) {
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.near(hitsScroll,
+                        4 * table.getRowHeight())) {
+                    atListEnd();
+                }
+            });
+        }
+    }
+
+    /** Das Ende der sichtbaren Trefferliste ist in Sicht: den nächsten Stapel laden, wenn es einen gibt. */
+    private void atListEnd() {
+        if (more && hitsScroll.isShowing()) {
+            scrolledToEnd();
+        }
+    }
+
+    /** Lädt den nächsten Stapel, als wäre ans Ende gescrollt; paketweit für Tests. */
+    void scrolledToEnd() {
+        if (more) {
+            more = false;
+            loadMore();
+        }
+    }
+
+    /** Für Tests: ob beim Scrollen ans Ende weitere Treffer folgen. */
+    boolean moreAvailable() {
+        return more;
     }
 
     /** „12 von 25 Seiten im Cache · 7 Treffer“: geladene gegen gefundene Seiten dieser Suche. */

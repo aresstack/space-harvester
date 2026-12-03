@@ -76,17 +76,8 @@ final class TermDirectory extends JPanel {
         top.add(lettersSlot, BorderLayout.CENTER);
         add(top, BorderLayout.NORTH);
         scroll = Comic.scroll(table);
-        scroll.getVerticalScrollBar().addAdjustmentListener(e -> {
-            if (!e.getValueIsAdjusting()) {
-                nearEnd();
-            }
-        });
-        scroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override
-            public void componentResized(java.awt.event.ComponentEvent e) {
-                nearEnd();
-            }
-        });
+        com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.watch(scroll, () -> 4 * table.getRowHeight(),
+                this::nearEnd);
         add(scroll, BorderLayout.CENTER);
         south.setOpaque(false);
         south.add(hint, BorderLayout.NORTH);
@@ -248,7 +239,13 @@ final class TermDirectory extends JPanel {
     void more(boolean more) {
         this.more = more;
         updateCount();
-        SwingUtilities.invokeLater(this::nearEnd);
+        // Nur nachladen, wenn das Ende schon in Sicht ist; sonst erst beim Scrollen.
+        SwingUtilities.invokeLater(() -> {
+            if (scroll != null
+                    && com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.near(scroll, 4 * table.getRowHeight())) {
+                nearEnd();
+            }
+        });
     }
 
     boolean hasMore() {
@@ -274,11 +271,7 @@ final class TermDirectory extends JPanel {
     }
 
     private void nearEnd() {
-        if (!more || onScrolledToEnd == null || scroll == null) {
-            return;
-        }
-        javax.swing.JScrollBar bar = scroll.getVerticalScrollBar();
-        if (bar.getValue() + bar.getVisibleAmount() >= bar.getMaximum() - 4 * table.getRowHeight()) {
+        if (more && onScrolledToEnd != null) {
             onScrolledToEnd.run();
         }
     }

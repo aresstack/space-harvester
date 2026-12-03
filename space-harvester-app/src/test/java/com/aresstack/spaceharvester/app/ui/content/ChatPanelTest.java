@@ -168,7 +168,10 @@ class ChatPanelTest {
                 boolean question = javax.swing.SwingUtilities.getAncestorOfClass(
                         com.aresstack.enterpriseai.ui.comic.bubble.SpeechBubblePanel.class, controls) != null;
                 if (question) {
-                    assertThat(index).isEqualTo(controls.getComponentCount() - 1);
+                    // Hinter dem QR-Knopf nur noch das „…“-Menü (Angelo 01.12.2026).
+                    assertThat(index).isEqualTo(controls.getComponentCount() - 2);
+                    assertThat(((javax.swing.JComponent) controls.getComponent(index + 1)).getToolTipText())
+                            .isEqualTo(ChatPanel.MESSAGE_MORE);
                     java.awt.Container header = copies.get(i).getParent();
                     assertThat(header).isNotSameAs(controls);
                     int copyIndex = header.getComponentZOrder(copies.get(i));
@@ -232,7 +235,7 @@ class ChatPanelTest {
             assertThat(panel[0].chat().id()).isEqualTo(earlier.id());
             assertThat(panel[0].bubbles()).isEqualTo(5);
             assertThat(panel[0].knowledge()).startsWith("Wissen: Handbuch · alle Spaces");
-            // Unter ▾ zuerst die Chats des gewählten Bereichs, darunter abgetrennt alle übrigen; der offene mit Haken.
+            // Unter ▼ zuerst die Chats des gewählten Bereichs, darunter abgetrennt alle übrigen; der offene mit Haken.
             assertThat(menuTexts(panel[0])).containsExactly(ChatPanel.CHATS_HERE, "    Ganz andere Frage", "—",
                     ChatPanel.CHATS_ELSEWHERE, "✓ Zugriffsrechte");
             // Ein Chat aus der Liste öffnet sich aus seinem eigenen Bereich und bleibt dort gespeichert.
@@ -264,6 +267,17 @@ class ChatPanelTest {
             panel[0].send();
             assertThat(panel[0].status()).isEqualTo(ChatPanel.NO_CHAT_MODEL);
             assertThat(panel[0].bubbles()).isZero();
+            // Die Sprechblase der Code-Boxen (UX 30.11.2026) fragt dieselbe Prüfung ab und geht über denselben Weg:
+            // ausgegraut ohne Modell, und eine angefangene Eingabe wird nie überschrieben oder abgeschickt.
+            assertThat(panel[0].unavailable()).isEqualTo(ChatPanel.NO_CHAT_MODEL);
+            assertThat(panel[0].askAbout("Erkläre", "WRITE #A", "Code (Natural)")).isFalse();
+            assertThat(((javax.swing.JTextArea) panel[0].editor()).getText()).isEqualTo("Worum geht es hier?");
+            assertThat(panel[0].bubbles()).isZero();
+            ((javax.swing.JTextArea) panel[0].editor()).setText("");
+            assertThat(panel[0].askAbout("Erkläre", "WRITE #B", "Code (Natural)")).isTrue();
+            assertThat(panel[0].status()).isEqualTo(ChatPanel.NO_CHAT_MODEL);
+            assertThat(panel[0].bubbles()).isZero();
+            ((javax.swing.JTextArea) panel[0].editor()).setText("");
         });
         assertThat(store.load(spaceNode, earlier.id()).title()).isEqualTo("Zugriffsrechte");
         // Die Fußzeile der Eingabe in der schmalen Leiste: erst die Modellwahl, dann der Denkaufwand nur als Symbol,
@@ -607,7 +621,7 @@ class ChatPanelTest {
             trash.doClick();
             enabled[1] = trash.isEnabled();
             assertThat(panel.chat().id()).isNotEqualTo(deletedId[0]);
-            // Bis zum Neustart steht er durchgestrichen unter ▾; ein Klick holt ihn zurück.
+            // Bis zum Neustart steht er durchgestrichen unter ▼; ein Klick holt ihn zurück.
             for (Component item : panel.chatMenuItems()) {
                 if (item instanceof javax.swing.JMenuItem menuItem && menuItem.getText().startsWith("<html><s>")) {
                     struck.add(menuItem.getText());
@@ -679,6 +693,27 @@ class ChatPanelTest {
             com.aresstack.spaceharvester.app.ui.AppState.shared().put(ChatPanel.SWITCH_APP_SEARCH, (String) null);
         }
         assertThat(on).as("nur Klicks werden gemerkt").containsExactly(false, false, true, true);
+    }
+
+    @Test
+    void theChosenEffortIsRememberedGloballyAcrossRestarts() throws Exception {
+        // Angelo 30.11.2026: Die Denkstufe gilt einmal global (Bedienzustand), nicht je Chat, und überlebt den Neustart.
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        String[] level = new String[3];
+        try {
+            com.aresstack.spaceharvester.app.ui.AppState.shared().put(ChatPanel.EFFORT_KEY, (String) null);
+            SwingUtilities.invokeAndWait(() -> {
+                level[0] = new ChatPanel(context).effortLevel();
+                new ChatPanel(context).chooseEffort("Hoch");
+                level[1] = new ChatPanel(context).effortLevel();
+                level[2] = com.aresstack.spaceharvester.app.ui.AppState.shared().get(ChatPanel.EFFORT_KEY);
+            });
+        } finally {
+            com.aresstack.spaceharvester.app.ui.AppState.shared().put(ChatPanel.EFFORT_KEY, (String) null);
+        }
+        assertThat(level).containsExactly("Mittel", "Hoch", "high");
     }
 
     /** Klickt den Knopf mit diesem zugänglichen Namen. */
@@ -768,6 +803,37 @@ class ChatPanelTest {
         });
         assertThat(labels).containsExactly("Indexieren", "Nicht jetzt");
         assertThat(answers).containsExactly(com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.REJECTED);
+    }
+
+    /**
+     * Angelo 30.11.2026: Zwischen Frage und Antwort darf keine leere Fläche stehen. Eine beantwortete Rückfrage platzt
+     * und ist danach leer; ihre Zeile verschwindet wie im EAC ({@code ChatTranscriptPanel.showApproval}), statt mit
+     * ihrer alten Höhe als weißer Block im Verlauf zu bleiben.
+     */
+    @Test
+    void anAnsweredQuestionLeavesNoEmptyRowBehind() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        ChatPanel[] panel = new ChatPanel[1];
+        SwingUtilities.invokeAndWait(() -> {
+            panel[0] = new ChatPanel(context);
+            var handle = panel[0].showApproval("Bestätigung nötig", "example.org möchte geöffnet werden", true, false,
+                    outcome -> { });
+            assertThat(approvalRows(panel[0])).isEqualTo(1);
+            handle.close(true, "Erlaubt");
+        });
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        int[] rows = new int[1];
+        do {
+            Thread.sleep(50);
+            SwingUtilities.invokeAndWait(() -> rows[0] = approvalRows(panel[0]));
+        } while (rows[0] != 0 && System.nanoTime() < until);
+        assertThat(rows[0]).as("die geplatzte Rückfrage steht nicht mehr im Verlauf").isZero();
+    }
+
+    private static int approvalRows(ChatPanel panel) {
+        return (int) panel.transcriptRows().stream().filter(row -> "transcript.approval".equals(row.getName())).count();
     }
 
     private static void collect(java.awt.Container container, java.util.List<javax.swing.JButton> into) {
@@ -903,6 +969,24 @@ class ChatPanelTest {
     }
 
     @Test
+    void theThoughtBubbleNamesOnlyTheAreaNeverTheHintsOfTheStatusLine() {
+        // Angelo 30.11.2026: Ohne Auswahl stand „Keine Wissensquelle gewählt: Der Chat nutzt nur Websuche …“ in der
+        // Blase, obwohl die Websuche aus war; Hinweise sind keine Tätigkeit.
+        assertThat(ChatPanel.bubbleKnowledge(null, null)).isEmpty();
+        assertThat(ChatPanel.NO_SELECTION).doesNotContain("Websuche").doesNotContain("interne Suche");
+        Selection source = new Selection.Node("wiki", null, null, "Beta");
+        assertThat(ChatPanel.bubbleKnowledge(source, new HoldingCounts(2010, 176, 8, 0)))
+                .isEqualTo("Wissen: Beta · alle Spaces · 2010 Seiten · 1826 davon nicht geladen")
+                .doesNotContain(ChatPanel.NOT_ALLOWED);
+        assertThat(ChatPanel.notLoadedAnchor(ChatPanel.bubbleKnowledge(source, new HoldingCounts(2010, 176, 8, 0))))
+                .isEqualTo("1826 davon nicht geladen");
+        KnowledgeCard card = new KnowledgeCard(true, (title, body) -> null);
+        card.knowledge(ChatPanel.bubbleKnowledge(null, null));
+        card.step("Interne Suche nach ‚Spool‘");
+        assertThat(card.body()).isEqualTo("Interne Suche nach ‚Spool‘");
+    }
+
+    @Test
     void theKnowledgeLineNamesTheSelectionItsPagesAndWhatIsMissing() {
         assertThat(ChatPanel.knowledgeText(null, null, true, true, 0)).isEqualTo(ChatPanel.NO_SELECTION);
         Selection page = new Selection.Node("wiki", "DEV", "42", "Handbuch");
@@ -985,24 +1069,112 @@ class ChatPanelTest {
                 .isEqualTo("> (Bezug: Dokument D1 \u201EGartenfibel\u201C, Abschnitt a2)\n> Humus.\n\nKürzer, bitte.");
     }
 
+    /** Dateianhänge sehen aus wie die Zitat-Pillen (Angelo 30.11.2026): dieselbe Komponente, ✕ entfernt. */
+    @Test
+    void fileAttachmentsUseTheQuotePill() throws Exception {
+        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        List<java.awt.Component> found = new ArrayList<>();
+        List<Integer> after = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            panel.attach(notes);
+            collectNamed(panel, "chat.attachmentChip", found);
+            ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) found.get(0)).removeButton().doClick();
+            List<java.awt.Component> left = new ArrayList<>();
+            collectNamed(panel, "chat.attachmentChip", left);
+            after.add(left.size());
+        });
+        assertThat(found).singleElement().isInstanceOf(com.aresstack.spaceharvester.app.ui.controls.QuoteChip.class);
+        assertThat(after).containsExactly(0);
+    }
+
+    /**
+     * Angelo 02.12.2026: Knoten aus dem Quellenbaum in den Chat ziehen. Derselbe Empfang wie für Dateien nimmt die
+     * Verweise an (vor dem Text, den der Baum zusätzlich liefert); sie erscheinen als Anhang-Pille mit eigenem Namen,
+     * derselbe Knoten nur einmal, ✕ entfernt.
+     */
+    @Test
+    void treeNodesDropInAsReferencePills() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        ChatRecord.Reference page = new ChatRecord.Reference("Betriebshandbuch", "wiki", "OPS", "42");
+        ChatRecord.Reference space = new ChatRecord.Reference("Operations", "wiki", "OPS", null);
+        java.awt.datatransfer.Transferable dragged = new java.awt.datatransfer.Transferable() {
+            @Override
+            public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                return new java.awt.datatransfer.DataFlavor[]{ChatPanel.REFERENCES,
+                        java.awt.datatransfer.DataFlavor.stringFlavor};
+            }
+
+            @Override
+            public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+                return List.of(getTransferDataFlavors()).contains(flavor);
+            }
+
+            @Override
+            public Object getTransferData(java.awt.datatransfer.DataFlavor flavor) {
+                return ChatPanel.REFERENCES.equals(flavor) ? new ChatPanel.References(List.of(page, space))
+                        : "Betriebshandbuch\nOperations";
+            }
+        };
+        List<Object> seen = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            javax.swing.TransferHandler.TransferSupport drop = new javax.swing.TransferHandler.TransferSupport(panel,
+                    dragged);
+            seen.add(panel.getTransferHandler().canImport(drop));
+            seen.add(panel.getTransferHandler().importData(drop));
+            panel.reference(page); // derselbe Knoten nur einmal
+            seen.add(panel.references());
+            List<java.awt.Component> found = new ArrayList<>();
+            collectNamed(panel, "chat.referenceChip", found);
+            seen.add(found.size());
+            ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) found.get(0)).removeButton().doClick();
+            seen.add(panel.references());
+        });
+        assertThat(seen).containsExactly(true, true, List.of(page, space), 2, List.of(space));
+    }
+
+    private static void collectNamed(java.awt.Container root, String name, List<java.awt.Component> into) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (name.equals(child.getName())) {
+                into.add(child);
+            }
+            if (child instanceof java.awt.Container container) {
+                collectNamed(container, name, into);
+            }
+        }
+    }
+
+    /** Angelo 30.11.2026: Ein Anhang geht nur mit seinem Namen in die Frage, nie mit seinem Inhalt. */
+    @Test
+    void attachmentsGoOnlyByNameIntoTheQuestion() throws Exception {
+        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
+
+        String asked = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks("Was steht da?",
+                List.of(notes));
+
+        assertThat(asked).isEqualTo("Was steht da?\n\n(Anhang: notiz.txt)").doesNotContain("Termin Freitag");
+    }
+
     @Test
     void imageAttachmentsAreReadByTheVisionModel() throws Exception {
         Path png = home.resolve("tafel.png");
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
                 "png", png.toFile());
-        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
         List<String> questions = new ArrayList<>();
 
-        String asked = ChatPanel.withAttachments("Was steht auf der Tafel?", List.of(png, notes), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "Was steht auf der Tafel?",
                 new ChatPanel.AttachmentImageReading("gemma4:12b", (bytes, type, instruction) -> {
                     questions.add(instruction);
                     return "Sprint-Ziele: Login fertig";
-                }));
+                }), null);
 
-        assertThat(asked).isEqualTo("Was steht auf der Tafel?"
-                + "\n\n--- Anhang: tafel.png ---\n(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\n"
-                + "Sprint-Ziele: Login fertig"
-                + "\n\n--- Anhang: notiz.txt ---\nTermin Freitag");
+        assertThat(read).isEqualTo("(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\nSprint-Ziele: Login fertig");
         assertThat(questions).singleElement().asString().endsWith("Was steht auf der Tafel?");
     }
 
@@ -1013,12 +1185,12 @@ class ChatPanelTest {
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
                 "png", png.toFile());
 
-        String asked = ChatPanel.withAttachments("?", List.of(png), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "?",
                 new ChatPanel.AttachmentImageReading(null, (bytes, type, instruction) -> {
                     throw new AssertionError("ohne Modell geht nichts hinaus");
-                }));
+                }), null);
 
-        assertThat(asked).endsWith(ChatPanel.NO_VISION_MODEL);
+        assertThat(read).isEqualTo(ChatPanel.NO_VISION_MODEL);
     }
 
     /** Antwortet das Vision-Modell nicht, steht der Grund im Anhang. */
@@ -1028,15 +1200,15 @@ class ChatPanelTest {
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
                 "png", png.toFile());
 
-        String asked = ChatPanel.withAttachments("?", List.of(png), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "?",
                 new ChatPanel.AttachmentImageReading("gemma", (bytes, type, instruction) -> {
                     throw new IllegalStateException("Zeitüberschreitung");
-                }));
+                }), null);
 
-        assertThat(asked).endsWith("(Bild: Das Vision-Modell gemma hat nicht geantwortet: Zeitüberschreitung)");
+        assertThat(read).isEqualTo("(Bild: Das Vision-Modell gemma hat nicht geantwortet: Zeitüberschreitung)");
     }
 
-    /** Angelo 27.11.2026: Das Bild wird schon beim Anhängen gelesen; beim Senden wird nur noch auf diesen Text gewartet. */
+    /** Angelo 27.11.2026: Das Bild wird schon beim Anhängen gelesen; liest das Modell es, wird nur darauf gewartet. */
     @Test
     void anImageReadWhenAttachedIsNotReadAgainWhenSent() throws Exception {
         Path png = home.resolve("tafel.png");
@@ -1049,19 +1221,140 @@ class ChatPanelTest {
                     return "Sprint-Ziele: Login fertig";
                 }), Runnable::run);
 
-        String asked = ChatPanel.withAttachments("Was steht da?", List.of(png), 10_000,
+        String read = ChatPanel.imageText(png, 10_000, "Was steht da?",
                 new ChatPanel.AttachmentImageReading("gemma4:12b", (bytes, type, instruction) -> {
-                    throw new AssertionError("beim Senden nicht noch einmal lesen");
-                }), java.util.Map.of(png, early));
+                    throw new AssertionError("nicht noch einmal lesen");
+                }), early);
 
-        assertThat(asked).endsWith("(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\nSprint-Ziele: Login fertig");
+        assertThat(read).endsWith("(Bildinhalt, abgelesen vom Vision-Modell gemma4:12b)\nSprint-Ziele: Login fertig");
         // Beim Anhängen steht die Frage noch nicht fest: das Modell liest mit der allgemeinen Anweisung.
         assertThat(instructions).containsExactly(com.aresstack.spaceharvester.app.chat.AttachmentImages.PROMPT);
+    }
+
+    /**
+     * Angelo 30.11. und 01.12.2026: Die aktuelle Seite steht als gestrichelte Pille mit kleinem Schieberegler ganz
+     * links über der Eingabe, ohne gemerkten Wert an. Aus schrumpft sie auf den Regler, bleibt aber stehen; der Regler
+     * schaltet „Aktuelle Seite mitsenden“ und merkt es sich.
+     */
+    @Test
+    void theCurrentPageShowsAsDashedPillWithASliderOnTheFarLeft() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        List<Object> seen = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            seen.add(panel.sendingPageOn());
+            panel.reading(ExportPanel.Selection.of("src", "SP", "42", "Betriebshandbuch"));
+            panel.readingFront(true);
+            com.aresstack.spaceharvester.app.ui.controls.PagePill pill = pagePill(panel);
+            seen.add(pill.getParent().getComponent(0) == pill);
+            seen.add(SwingUtilities.isDescendingFrom(pill, panel.composerSurface()));
+            seen.add(pill.full());
+            seen.add(pageTitle(pill));
+            pill.slider().doClick();
+            seen.add(panel.sendingPageOn());
+            seen.add(pill.isShowing() || pill.getParent() != null);
+            seen.add(pill.full());
+            pill.slider().doClick();
+            seen.add(panel.sendingPageOn());
+        });
+        assertThat(seen).containsExactly(true, true, false, true, "Betriebshandbuch", false, true, false, true);
+    }
+
+    /**
+     * Angelo 01.12.2026: Anhänge stehen über der Eingabefläche rechts neben der Seiten-Pille, nicht darin; mit einem
+     * Anhang verschwinden die Vorschläge, ohne ihn kommen sie wieder. Die Seiten-Pille bleibt immer stehen.
+     */
+    @Test
+    void attachmentsSitAboveTheComposerAndHideTheSuggestions() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        Path notes = Files.writeString(home.resolve("notiz.txt"), "Termin Freitag");
+        List<Boolean> shown = new ArrayList<>();
+        List<Boolean> inside = new ArrayList<>();
+        List<Boolean> pill = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            panel.selection(new Selection.Node("handbuch", "HB", null, "Handbuch"));
+            shown.add(panel.quickActionsShown());
+            panel.attach(notes);
+            shown.add(panel.quickActionsShown());
+            pill.add(pagePill(panel).isVisible());
+            List<java.awt.Component> found = new ArrayList<>();
+            collectNamed(panel, "chat.attachmentChip", found);
+            for (java.awt.Component chip : found) {
+                inside.add(SwingUtilities.isDescendingFrom(chip, panel.composerSurface()));
+                ((com.aresstack.spaceharvester.app.ui.controls.QuoteChip) chip).removeButton().doClick();
+            }
+            shown.add(panel.quickActionsShown());
+        });
+        assertThat(inside).containsExactly(false);
+        assertThat(shown).containsExactly(true, false, true);
+        assertThat(pill).containsExactly(true);
+    }
+
+    /** Angelo 01.12.2026: Auch im Command Deck steht die offene Datei in der gestrichelten Seiten-Pille. */
+    @Test
+    void theOpenFileOfAPerspectiveShowsAsDashedPill() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        List<Object> shown = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            panel.sendingPage(true);
+            panel.toolScope(() -> new ChatPanel.ToolScope("Command Deck › Dateien", "command-deck/files", null,
+                    "mit Ansicht", "ohne Ansicht"), () -> new ChatPanel.ToolHints("Hinweis", List.of(), "bericht.pdf"));
+            com.aresstack.spaceharvester.app.ui.controls.PagePill pill = pagePill(panel);
+            shown.add(pageTitle(pill));
+            panel.sendingPage(false);
+            shown.add(pill.full());
+        });
+        assertThat(shown).containsExactly("bericht.pdf", false);
+        ChatPanel.ToolScope scope = new ChatPanel.ToolScope("a", "k", null, "mit Ansicht", "ohne Ansicht");
+        assertThat(scope.system(true)).isEqualTo("mit Ansicht");
+        assertThat(scope.system(false)).isEqualTo("ohne Ansicht");
+    }
+
+    private static com.aresstack.spaceharvester.app.ui.controls.PagePill pagePill(java.awt.Container panel) {
+        List<java.awt.Component> found = new ArrayList<>();
+        collectNamed(panel, "chat.pageChip", found);
+        assertThat(found).hasSize(1);
+        return (com.aresstack.spaceharvester.app.ui.controls.PagePill) found.get(0);
+    }
+
+    private static String pageTitle(java.awt.Container pill) {
+        List<java.awt.Component> found = new ArrayList<>();
+        collectNamed(pill, "chat.pageChip.title", found);
+        return ((javax.swing.JLabel) found.get(0)).getText();
     }
 
     @Test
     void enterDoesNotStopARunningAnswer() {
         assertThat(ChatPanel.enterSends(false)).isTrue();
         assertThat(ChatPanel.enterSends(true)).isFalse();
+    }
+
+    @Test
+    void modelChoicesListServiceTextModelsWithCurrentFirst() {
+        List<com.aresstack.spaceharvester.ai.AiModel> loaded = List.of(
+                new com.aresstack.spaceharvester.ai.AiModel("openai/gpt-oss-120b", null,
+                        java.util.Set.of(com.aresstack.spaceharvester.ai.AiModel.CHAT)),
+                new com.aresstack.spaceharvester.ai.AiModel("qwen3-coder", null,
+                        java.util.Set.of(com.aresstack.spaceharvester.ai.AiModel.CHAT)),
+                new com.aresstack.spaceharvester.ai.AiModel("bge-m3", null,
+                        java.util.Set.of(com.aresstack.spaceharvester.ai.AiModel.EMBEDDING)));
+
+        assertThat(ChatPanel.modelChoices(loaded, "openai/gpt-oss-120b"))
+                .contains("openai/gpt-oss-120b", "qwen3-coder")
+                .doesNotContain("bge-m3")
+                .doesNotHaveDuplicates()
+                .startsWith("openai/gpt-oss-120b");
+        assertThat(ChatPanel.modelChoices(loaded, "eigenes-modell")).startsWith("eigenes-modell")
+                .contains("qwen3-coder");
+        assertThat(ChatPanel.modelChoices(null, "openai/gpt-oss-120b")).containsExactly("openai/gpt-oss-120b");
+        assertThat(ChatPanel.modelChoices(null, null)).isEmpty();
     }
 }

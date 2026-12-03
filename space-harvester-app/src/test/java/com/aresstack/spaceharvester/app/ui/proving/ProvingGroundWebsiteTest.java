@@ -1,10 +1,13 @@
 package com.aresstack.spaceharvester.app.ui.proving;
 
 import com.aresstack.spaceharvester.app.proving.WebsiteBook;
+import com.aresstack.spaceharvester.app.ui.sites.RolesEditor;
 import com.aresstack.spaceharvester.app.ui.sites.WebsiteEditor;
+import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.provingground.model.TestProject;
 import com.aresstack.spaceharvester.provingground.model.TestUser;
 import com.aresstack.spaceharvester.provingground.site.LoginAdapter;
+import com.aresstack.spaceharvester.provingground.site.PasswordChange;
 import com.aresstack.spaceharvester.provingground.site.Website;
 import com.aresstack.spaceharvester.provingground.store.ProjectFile;
 import com.aresstack.spaceharvester.provingground.store.WebsiteLibrary;
@@ -17,6 +20,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import javax.swing.JTable;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 
@@ -70,6 +74,11 @@ class ProvingGroundWebsiteTest {
             assertThat(workspace.get().loginTest().isEnabled()).isFalse();
             assertThat(workspace.get().loginTest().getToolTipText())
                     .isEqualTo(ProvingGroundWorkspace.LOGIN_TEST_NO_ADAPTER);
+            // die Testsitzung braucht dasselbe und sagt denselben Grund
+            assertThat(workspace.get().sessionBar().start.isEnabled()).isFalse();
+            assertThat(workspace.get().sessionBar().start.getToolTipText())
+                    .isEqualTo("Testsitzung starten: die Webseite hat keinen Anmelde-Adapter");
+            assertThat(workspace.get().sessionBar().cut.isEnabled()).as("Schneiden geht auch ohne Sitzung").isTrue();
             assertThat(workspace.get().site().wayRow().isVisible()).isFalse();
             workspace.get().site().kind().setSelectedItem(LoginAdapter.Kind.FIELDS);
         });
@@ -78,6 +87,8 @@ class ProvingGroundWebsiteTest {
         SwingUtilities.invokeAndWait(() -> {
             assertThat(workspace.get().site().wayRow().isVisible()).as("über Felder: nichts darunter").isFalse();
             assertThat(workspace.get().loginTest().isEnabled()).as("Standardrolle hat einen Eintrag").isTrue();
+            assertThat(workspace.get().sessionBar().start.isEnabled()).isTrue();
+            assertThat(workspace.get().sessionBar().start.getToolTipText()).isEqualTo(SessionBar.START_TIP);
             // ein ungültiger Statuscode wird nicht übernommen
             workspace.get().site().statusCodes().setText("302 weiter");
             workspace.get().site().statusCodes().postActionEvent();
@@ -105,6 +116,51 @@ class ProvingGroundWebsiteTest {
         String text = Files.readString(libraryDirectory.resolve(java.adapter().javaFile()));
         int line = (int) text.lines().takeWhile(each -> !each.contains("page.klick(")).count() + 1;
         assertThat(code.editor().lineProblems().get(0).line()).isEqualTo(line);
+    }
+
+    /**
+     * Auftrag 3b: „Passwort ändern“ geht nur an einer gewählten Rolle mit KeePass-Eintrag, bei eingetragener
+     * Wechselseite und solange nichts läuft; Aufnahme, Testsitzung und Läufe schalten „Abspielen“ aus und sperren ihn.
+     */
+    @Test
+    void changingThePasswordIsLockedWithoutRoleEntryOrWhileSomethingRuns() throws Exception {
+        Path libraryDirectory = data.resolve(WebsiteBook.DIRECTORY);
+        Website shop = new Website("obstladen", "Obstladen", List.of(new TestUser("kasse", "Obstladen/Kasse", ""),
+                new TestUser("gast", "", "")), "kasse", null, null, false, false,
+                PasswordChange.NONE.withPath("/konto/passwort").withFields("#alt", "#neu", "#wdh", "#ok"));
+        WebsiteLibrary.write(List.of(shop), libraryDirectory);
+        Path project = data.resolve("projekt");
+        Files.createDirectories(project);
+        Files.writeString(project.resolve(ProjectFile.FILE_NAME), """
+                {"provingGround":1,"name":"Obstladen","defaultUser":"kasse","website":"obstladen",
+                 "suites":[{"id":"a","name":"Kasse","cases":[{"id":"k","name":"Kassieren","file":"a/k.jsonl"}]}]}
+                """, StandardCharsets.UTF_8);
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> data)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(project));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 3);
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(0));
+        await(() -> workspace.get().site().shown() != null);
+        SwingUtilities.invokeAndWait(() -> {
+            IconButton change = workspace.get().site().changePasswordButton();
+            JTable roles = find(workspace.get().site().roles(), JTable.class);
+            roles.clearSelection();
+            assertThat(change.isEnabled()).isFalse();
+            assertThat(change.getToolTipText()).isEqualTo(ProvingGroundWorkspace.PASSWORD_NO_ROLE);
+            roles.setRowSelectionInterval(1, 1);
+            assertThat(change.isEnabled()).isFalse();
+            assertThat(change.getToolTipText()).isEqualTo(ProvingGroundWorkspace.PASSWORD_NO_ENTRY);
+            roles.setRowSelectionInterval(0, 0);
+            assertThat(change.isEnabled()).isTrue();
+            assertThat(change.getToolTipText()).isEqualTo(RolesEditor.CHANGE_PASSWORD_TIP);
+            // eine Aufnahme (oder Sitzung, Lauf) schaltet „Abspielen“ aus
+            workspace.get().runButton().setEnabled(false);
+            assertThat(change.isEnabled()).isFalse();
+            assertThat(change.getToolTipText()).isEqualTo(ProvingGroundWorkspace.PASSWORD_BUSY);
+            workspace.get().runButton().setEnabled(true);
+            assertThat(change.isEnabled()).isTrue();
+        });
     }
 
     @Test
