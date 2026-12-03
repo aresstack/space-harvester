@@ -649,7 +649,7 @@ public final class AppRuntime implements AutoCloseable {
             };
             return new SourceSettingsConfig(config.id(), config.type(), config.title(), config.baseUrl(), filled,
                     config.options(), config.clientCertificate(), config.trustBundle(),
-                    config.showInExplorer(), config.includeInGlobalSearch());
+                    config.showInExplorer(), config.includeInGlobalSearch(), config.legalSource());
         }
 
         /** API-Key des KI-Dienstes für diese Sitzung oder {@code null}; das übergebene Feld wird geleert. */

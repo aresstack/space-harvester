@@ -633,6 +633,10 @@ public final class SourcesView implements View {
                     "Globale Suche umschalten; explizite Auswahl bleibt möglich",
                     () -> saveField(entry, d -> d.withUsage(d.showInExplorer(), !d.includeInGlobalSearch()),
                             () -> { }, feedback::problem)));
+            // ADR 0035 §5, Paket 4b1: Die Fristprüfung sucht in markierten Quellen nach Ausnahmen; Standard aus.
+            row(EditableProperty.action("Rechtsquelle", config.legalSource() ? "Ja" : "Nein", Comic.INK,
+                    "Als Rechtsquelle markieren: Die Fristprüfung sucht hier nach Erlassen und Genehmigungen",
+                    () -> saveField(entry, d -> d.withLegalSource(!d.legalSource()), () -> { }, feedback::problem)));
             row(EditableProperty.action(ExclusionsDialog.TITLE, "Übersicht …", Comic.INK,
                     "Ausgeschlossene Ordner ansehen, wieder einblenden oder weitere ausschließen",
                     () -> ExclusionsDialog.open(root, context, entry.id(),
@@ -750,7 +754,7 @@ public final class SourcesView implements View {
         return new SourceDraft(d.id(), d.type(), title, baseUrl, directory, d.include(), d.authType(), d.username(),
                 d.secretVariable(), d.certificateType(), d.certificatePath(), d.certificatePasswordVariable(),
                 d.certificateAlias(), d.thumbprint(), d.trustBundle(), d.extraOptions(), d.baseUrlType(),
-                d.showInExplorer(), d.includeInGlobalSearch(), d.color());
+                d.showInExplorer(), d.includeInGlobalSearch(), d.color(), d.legalSource());
     }
 
     /**

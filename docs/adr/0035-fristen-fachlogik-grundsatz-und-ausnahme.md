@@ -258,3 +258,19 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
   Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).
+
+## Nachtrag 03.12.2026: Rechtsquelle markieren, Treffer in die Auswertung (Paket 4b1)
+
+- **Markierung**: `SourceSettingsConfig.legalSource`, in der Datei `legal-source: true` (Standard aus, dann keine
+  Zeile). In Einstellungen › Wissensquellen als Zeile „Rechtsquelle Ja/Nein“ wie „Im Wissensbaum anzeigen“ und „In
+  globale Suche einbeziehen“. Rechtsquellen bleiben normale Wissensquellen ohne eigenen Index.
+- **Suche**: `DeadlineReviews` fragt je Sachverhalt `SearchLegalKnowledge` (vorhandene Stichwortsuche, nur markierte
+  Quellen) mit den normalisierten Kennzeichen (Bewirtschafternummer, Objektkonto, Buchungsstelle, Haushaltsstelle) und
+  dem Buch, höchstens fünf Treffer. Ohne Kennzeichen wird nicht gesucht. Der Evaluator sucht nie selbst; die Treffer
+  kommen über `Request.legalHits`.
+- **Treffer**: immer ein offener Kandidat (`rechtsquelle:<Quelle>/<Dokument>`, alle drei Merkmale offen), nie ein
+  Beleg. In der Liste „Was fehlt“: „Die Rechtsquelle „…“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine
+  Ausnahme regelt.“ Solange er offen ist, geht kein Abschluss; erledigen lässt er sich erst mit dem bestätigten
+  Steckbrief aus 4b2.
+- **Wissensstand**: die markierten Quellen mit ihrer Seitenzahl. Kommt eine Quelle oder Seite hinzu, ist ein Abschluss
+  veraltet.

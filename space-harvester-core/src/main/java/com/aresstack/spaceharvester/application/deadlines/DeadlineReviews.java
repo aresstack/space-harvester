@@ -19,18 +19,20 @@ import java.util.function.Supplier;
  * Abschluss entgegen und prüft danach sofort neu (das ist der Klick, kein Hintergrund). Ablage über den Port
  * {@link DeadlineReviewStore}; Änderungen gehen per Beobachter hinaus (ADR 0027), kein Polling.
  *
- * <p>Kein Aufruf auf dem Swing-Thread: Der Zustand des Rechtswissens darf blockieren.
+ * <p>Kein Aufruf auf dem Swing-Thread: Zustand und Suche des Rechtswissens blockieren.
  */
 public final class DeadlineReviews {
 
     static final String NOT_COMPLETE = "Geht erst, wenn nichts mehr fehlt (noch %d offen).";
     static final String NO_MATTER = "Kein solcher Sachverhalt im Dokument";
     static final String NOT_ANALYZED = "Das Dokument ist noch nicht fertig analysiert";
+    /** So viele Treffer aus den Rechtsquellen je Sachverhalt werden Kandidaten. */
+    static final int LEGAL_HITS = 5;
 
     private final DeadlineReviewer reviewer;
     private final DeadlineReviewStore store;
     private final Function<DocumentRef, DocumentAnalysis> analyses;
-    private final Supplier<LegalKnowledgeRepository.State> knowledge;
+    private final LegalKnowledgeRepository knowledge;
     private final Supplier<String> knowledgeGeneration;
     private final Clock clock;
     private final Listeners<Consumer<DocumentRef>> listeners = new Listeners<>("Fristprüfungen");
@@ -39,13 +41,14 @@ public final class DeadlineReviews {
      * @param reviewer            die eine Stelle, an der die Liste entsteht
      * @param store               Ablage für Angaben, Abschlüsse und Ergebnisse
      * @param analyses            das vorliegende Analyseergebnis je Dokumentstand
-     * @param knowledge           Zustand des Rechtswissens; ohne markierte Rechtsquellen {@code NOT_CONFIGURED}
+     * @param knowledge           die Rechtsquellen (Paket 4b1): Zustand und Suche je Sachverhalt; ohne markierte
+     *                            Quellen {@link LegalKnowledgeRepository#NONE}
      * @param knowledgeGeneration Stand des Rechtswissens; ein Abschluss gilt nur für ihn
      * @param clock               Zeitpunkt eines Abschlusses oder einer Angabe
      */
     public DeadlineReviews(DeadlineReviewer reviewer, DeadlineReviewStore store,
                            Function<DocumentRef, DocumentAnalysis> analyses,
-                           Supplier<LegalKnowledgeRepository.State> knowledge, Supplier<String> knowledgeGeneration,
+                           LegalKnowledgeRepository knowledge, Supplier<String> knowledgeGeneration,
                            Clock clock) {
         this.reviewer = Objects.requireNonNull(reviewer, "reviewer");
         this.store = Objects.requireNonNull(store, "store");
@@ -62,10 +65,11 @@ public final class DeadlineReviews {
     public DeadlineReview refresh(DocumentAnalysis analysis) {
         Objects.requireNonNull(analysis, "analysis");
         DocumentRef document = analysis.document();
-        LegalKnowledgeRepository.State state = knowledge.get();
+        LegalKnowledgeRepository.State state = knowledge.state();
         DeadlineReview review = reviewer.review(analysis, store.inputs(document.origin(), document.id()),
                 matterKey -> store.closure(document.origin(), document.id(), matterKey),
-                state == null ? LegalKnowledgeRepository.State.NOT_CONFIGURED : state, generation());
+                state == null ? LegalKnowledgeRepository.State.NOT_CONFIGURED : state, generation(),
+                query -> knowledge.search(query, LEGAL_HITS));
         // Nur Änderungen melden: Ein Beobachter, der nach der Meldung liest, löst sonst die nächste Meldung aus.
         boolean changed = !store.review(document).filter(review::equals).isPresent();
         store.save(review);
