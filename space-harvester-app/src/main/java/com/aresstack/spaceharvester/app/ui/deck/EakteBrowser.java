@@ -84,11 +84,18 @@ final class EakteBrowser extends JPanel {
     static final String TEXT = "Text";
     static final String EXTRACTION = "Extraktion";
     static final String EXPORTS = "Exporte";
-    static final String ANNOTATE = "Annotiert exportieren: Kopie des PDFs mit Kommentaren, Textmarker und "
-            + "Analyseseite. Bei einer Mappe alle ihre PDFs. Das Ergebnis steht unter ‚Exporte‘.";
-    static final String ANNOTATE_FOLDER = "Alle PDFs annotiert exportieren";
+    /** Wortlaut der Texte zum annotierten Export: UX-Manager, 03.12.2026. */
+    static final String ANNOTATE = "Annotiert exportieren: Kopie des PDFs oder Word-Dokuments mit Kommentaren, "
+            + "Textmarker und Analyseseite. Bei einer Mappe alle ihre PDFs und Word-Dokumente. Das Ergebnis steht "
+            + "unter ‚Exporte‘.";
+    static final String ANNOTATE_FOLDER = "Alle Dokumente annotiert exportieren";
     static final String ANNOTATE_DOCUMENT = "Annotiert exportieren";
-    static final String ANNOTATE_MAIL = "PDF-Anlagen annotiert exportieren";
+    static final String ANNOTATE_MAIL = "Anlagen annotiert exportieren";
+    /** Statuszeile hinter dem Namen einer Datei anderer Art. */
+    static final String NOT_ANNOTATABLE = "ist weder PDF noch Word (.docx). Annotiert exportieren geht nur für diese "
+            + "beiden.";
+    /** Tooltip der Menüeinträge: welche Arten von Dokumenten der Export annotiert. */
+    static final String ANNOTATE_KINDS = "PDF und Word (.docx)";
     static final String EXPORT_FOLDER = "E-Akte annotiert";
     /** Herkunft der Dokumentreferenzen der Extraktion. */
     static final String ORIGIN = "eakte";
@@ -324,8 +331,9 @@ final class EakteBrowser extends JPanel {
     }
 
     /**
-     * „Annotiert exportieren“ für das, was im Baum gewählt ist: ein PDF (auch die Anlage einer E-Mail) allein, bei
-     * einer E-Mail ihre PDF-Anlagen, bei einer Mappe alle ihre PDFs. Startet einen Auftrag, der erst analysiert und
+     * „Annotiert exportieren“ für das, was im Baum gewählt ist: ein PDF oder Word-Dokument (auch die Anlage einer
+     * E-Mail) allein, bei
+     * einer E-Mail ihre Anlagen dieser Art, bei einer Mappe alle. Startet einen Auftrag, der erst analysiert und
      * dann die Kopien schreibt, und zeigt „Exporte“.
      */
     void annotateSelected() {
@@ -336,18 +344,17 @@ final class EakteBrowser extends JPanel {
         } else if (selected() != null) {
             annotateDocument(selected());
         } else {
-            report(StatusNote.plain("Bitte ein PDF oder eine Mappe wählen"));
+            report(StatusNote.plain("Bitte ein Dokument oder eine Mappe wählen"));
         }
     }
 
     private void annotateDocument(EakteEntry entry) {
-        if (EakteExports.pdf(entry.name(), entry.contentType())) {
+        if (EakteExports.document(entry.name(), entry.contentType())) {
             startExport(entry.name(), true, () -> EakteExports.single(exportContent, entry));
         } else if (EakteExports.mail(entry)) {
             startExport(entry.name(), false, () -> EakteExports.mail(session, entry));
         } else {
-            report(new StatusNote("Annotiert exportieren geht bisher nur für PDFs; „" + entry.name()
-                    + "“ ist keins", StatusNote.Tone.WARNING, null, null));
+            report(new StatusNote("„" + entry.name() + "“ " + NOT_ANNOTATABLE, StatusNote.Tone.WARNING, null, null));
         }
     }
 
@@ -386,8 +393,8 @@ final class EakteBrowser extends JPanel {
     }
 
     /**
-     * Rechtsklick im Baum: der annotierte Export für die Mappe, das PDF oder die E-Mail darunter, dann „Link kopieren“
-     * und „Im Browser öffnen“.
+     * Rechtsklick im Baum: der annotierte Export für die Mappe, das Dokument oder die E-Mail darunter, dann „Link
+     * kopieren“ und „Im Browser öffnen“.
      */
     javax.swing.JPopupMenu contextMenu() {
         javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
@@ -396,10 +403,11 @@ final class EakteBrowser extends JPanel {
         EakteEntry entry = selected();
         String label = node instanceof Folder ? ANNOTATE_FOLDER
                 : entry == null ? null
-                : EakteExports.pdf(entry.name(), entry.contentType()) ? ANNOTATE_DOCUMENT
+                : EakteExports.document(entry.name(), entry.contentType()) ? ANNOTATE_DOCUMENT
                 : EakteExports.mail(entry) ? ANNOTATE_MAIL : null;
         if (label != null) {
             javax.swing.JMenuItem item = new javax.swing.JMenuItem(label);
+            item.setToolTipText(ANNOTATE_KINDS);
             item.addActionListener(e -> annotateSelected());
             menu.add(item);
         }

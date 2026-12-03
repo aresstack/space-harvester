@@ -15,16 +15,20 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 
 /**
- * Liefert dem annotierten Export ({@link AnnotatedExports}) die PDFs aus der E-Akte (Angelo, 03.12.2026): ein
- * einzelnes Dokument, alle PDFs einer Mappe samt ihren Untermappen oder die PDF-Anlagen einer E-Mail. E-Mails selbst
- * werden nicht analysiert, nur ihre PDF-Anlagen. Liest nur ({@code PROPFIND}, {@code GET}), im Auftrag und nie auf dem
- * Swing-Thread. Was sich nicht lesen lässt, steht mit seinem Grund im Ergebnis des Laufs, die übrigen Dokumente laufen
- * weiter; nur wenn schon die bestellte Mappe nicht lesbar ist, scheitert der Lauf.
+ * Liefert dem annotierten Export ({@link AnnotatedExports}) die Dokumente aus der E-Akte (Angelo, 03.12.2026): ein
+ * einzelnes Dokument, alle PDFs und Word-Dokumente einer Mappe samt ihren Untermappen oder die Anlagen dieser Art an
+ * einer E-Mail. Andere Arten von Dateien liefert sie nicht. E-Mails selbst werden nicht analysiert, nur ihre Anlagen.
+ * Liest nur ({@code PROPFIND}, {@code GET}), im Auftrag und nie auf dem Swing-Thread. Was sich nicht lesen lässt, steht
+ * mit seinem Grund im Ergebnis des Laufs, die übrigen Dokumente laufen weiter; nur wenn schon die bestellte Mappe
+ * nicht lesbar ist, scheitert der Lauf.
  */
 final class EakteExports {
 
-    private static final String PDF = ".pdf";
-    private static final String PDF_TYPE = "application/pdf";
+    /** Endungen, die der Export prüft: PDF und Word; ein altes {@code .doc} meldet er als nicht unterstützt. */
+    private static final List<String> EXTENSIONS = List.of(".pdf", ".docx", ".doc");
+    /** Dieselben Arten als Medientyp, für Einträge ohne Endung. */
+    private static final List<String> TYPES = List.of("application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword");
     /** Grund im Ergebnis, wenn ein Dokument zwischen der Auflistung seiner Mappe und dem Lesen verschwunden ist. */
     static final String GONE = "Das Dokument liegt nicht mehr in der Mappe";
     private static final Comparator<EakteEntry> ORDER =
@@ -33,14 +37,18 @@ final class EakteExports {
     private EakteExports() {
     }
 
-    /** Ob der Eintrag ein PDF ist: nach der Endung, ohne Endung nach dem Medientyp. */
-    static boolean pdf(String name, String mediaType) {
+    /**
+     * Ob der Export den Eintrag prüft, also ob er ein PDF oder ein Word-Dokument ist: nach der Endung, ohne Endung
+     * nach dem Medientyp. Was der Inhalt wirklich ist, entscheidet danach der Auftrag.
+     */
+    static boolean document(String name, String mediaType) {
         String lower = name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
         int dot = lower.lastIndexOf('.');
         if (dot >= 0 && dot < lower.length() - 1) {
-            return lower.endsWith(PDF);
+            return EXTENSIONS.contains(lower.substring(dot));
         }
-        return mediaType != null && mediaType.strip().toLowerCase(Locale.ROOT).startsWith(PDF_TYPE);
+        String type = mediaType == null ? "" : mediaType.strip().toLowerCase(Locale.ROOT);
+        return TYPES.stream().anyMatch(type::startsWith);
     }
 
     /** Ob der Eintrag eine E-Mail ist, deren Anlagen der Export durchsieht. */
@@ -55,7 +63,7 @@ final class EakteExports {
         return visitor -> visitor.document(document, entry.name(), content.read(document));
     }
 
-    /** Die PDF-Anlagen dieser E-Mail. */
+    /** Die PDF- und Word-Anlagen dieser E-Mail. */
     static AnnotatedExports.Documents mail(EakteSession session, EakteEntry mail) {
         return visitor -> {
             visitor.checkpoint();
@@ -65,7 +73,7 @@ final class EakteExports {
         };
     }
 
-    /** Alle PDFs der Mappe {@code href} und ihrer Untermappen, dazu die PDF-Anlagen ihrer E-Mails. */
+    /** Alle PDFs und Word-Dokumente der Mappe {@code href} und ihrer Untermappen, dazu die Anlagen ihrer E-Mails. */
     static AnnotatedExports.Documents folder(EakteSession session, String href) {
         return visitor -> walk(session, href, "", visitor, true);
     }
@@ -87,7 +95,7 @@ final class EakteExports {
             String path = prefix + entry.name();
             if (entry.folder()) {
                 walk(session, entry.href(), path + "/", visitor, false);
-            } else if (pdf(entry.name(), entry.contentType())) {
+            } else if (document(entry.name(), entry.contentType())) {
                 visitor.checkpoint();
                 EakteDocumentContent.Current current = read(session, entry, path, visitor);
                 if (current != null) {
@@ -133,11 +141,11 @@ final class EakteExports {
         }
     }
 
-    /** Jede PDF-Anlage der E-Mail als eigenes Dokument: Kennung der E-Mail plus Nummer der Anlage. */
+    /** Jede PDF- und Word-Anlage der E-Mail als eigenes Dokument: Kennung der E-Mail plus Nummer der Anlage. */
     private static void attachments(EakteEntry mail, String prefix, byte[] bytes, AnnotatedExports.Visitor visitor)
             throws java.io.IOException {
         for (MailMessage.Attachment attachment : MailMessage.read(mail.name(), bytes).attachments()) {
-            if (!pdf(attachment.name(), attachment.mediaType())) {
+            if (!document(attachment.name(), attachment.mediaType())) {
                 continue;
             }
             visitor.checkpoint();

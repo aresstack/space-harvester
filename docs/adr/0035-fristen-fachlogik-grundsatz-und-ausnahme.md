@@ -261,10 +261,23 @@ wurden, nicht unter den Aufträgen.
 - **Stand je Dokument**: Auch der Lauf über eine Mappe liest jedes Dokument wie die Analyse eines einzelnen (Mappe,
   dann Inhalt); die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung der Mappe.
 - **E-Akte** (`EakteBrowser`, `EakteExports`, `EakteExportsView`): Knopf rechtsbündig in der Leiste mit der Lupe,
-  Rechtsklick im Baum (Mappe: alle PDFs samt Untermappen und PDF-Anlagen der E-Mails; E-Mail: ihre PDF-Anlagen;
-  E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text mit Stand je Lauf,
-  Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
-- **Offen**: Word-Dokumente mit Kommentaren (eigener Schritt).
+  Rechtsklick im Baum (Mappe: alle PDFs und Word-Dokumente samt Untermappen und Anlagen der E-Mails; E-Mail: ihre
+  Anlagen dieser Art; E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text
+  mit Stand je Lauf, Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
+- **Word-Dokumente** (`document-export`, `DocxAnnotator`; Angelo, 03.12.2026: „In einem Word-Dokument könnte man zum
+  Beispiel auch Kommentare machen“): dieselbe Bedienung, derselbe Auftrag, die Kopie bleibt ein `.docx`. Jede belegte
+  Angabe bekommt einen Word-Kommentar „Bezeichnung: Wert (Stand)“ genau über ihrer Textstelle und ist in der Farbe
+  ihres Stands unterstrichen; Schlagworte sind hervorgehoben (gelb, verneinte hellgrau); die Analyse steht am Ende auf
+  einer neuen Seite und springt per Textmarke zur Stelle. Eine Stelle mitten in einem Lauf teilt den Lauf, seine
+  Formatierung bleibt; eine Unterstreichung oder Hervorhebung, die das Original schon hat, wird nicht ersetzt; die
+  Kopie trägt keine Änderungsmarken. Gelesen wird der Fließtext samt Tabellen und Inhaltssteuerelementen, nicht Kopf-
+  und Fußzeilen, Fußnoten und Textfelder. Die Wahl unter mehreren gleichen Auszügen und die Texte kommen aus derselben
+  Quelle wie beim PDF.
+- **Was es ist, sagt der Inhalt**: PDF, `.docx`, mit Kennwort verschlüsseltes Word-Dokument oder altes `.doc` erkennt
+  der Auftrag am Inhalt, nicht am Namen. Ein verschlüsseltes Dokument wird nicht verändert. Ein altes `.doc` wird
+  nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
+  speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
+  Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
 
 ## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
 

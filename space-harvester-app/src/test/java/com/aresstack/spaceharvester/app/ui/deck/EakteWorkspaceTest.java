@@ -374,7 +374,8 @@ class EakteWorkspaceTest {
             assertThat(button.getToolTipText()).isEqualTo(EakteBrowser.ANNOTATE);
         });
 
-        // Rechtsklick auf die Mappe „Arbeitsvorrat“: ein Auftrag über alle PDFs; hier steckt eines in einer E-Mail.
+        // Rechtsklick auf die Mappe „Arbeitsvorrat“: ein Auftrag über alle Dokumente; hier steckt ein PDF in einer
+        // E-Mail.
         SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().stream()
                 .filter(entry -> entry.name().equals("Arbeitsvorrat")).findFirst().orElseThrow().href()));
         await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
@@ -383,6 +384,8 @@ class EakteWorkspaceTest {
             assertThat(menu.getComponentCount()).as("Export, Trenner, Link kopieren, Im Browser öffnen").isEqualTo(4);
             javax.swing.JMenuItem item = (javax.swing.JMenuItem) menu.getComponent(0);
             assertThat(item.getText()).isEqualTo(EakteBrowser.ANNOTATE_FOLDER);
+            assertThat(item.getToolTipText()).as("welche Arten der Export annotiert")
+                    .isEqualTo(EakteBrowser.ANNOTATE_KINDS);
             item.doClick();
         });
         await(() -> exports.runs().size() == 1 && exports.runs().get(0).state()
