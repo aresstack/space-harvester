@@ -62,7 +62,7 @@ public final class BearerSecret implements AutoCloseable {
     }
 
     /** Ob beide dasselbe Token halten; die Dauer des Vergleichs verrät nicht, wo sie sich unterscheiden. */
-    boolean sameAs(BearerSecret other) {
+    public boolean sameAs(BearerSecret other) {
         byte[] mine = bytes(value);
         byte[] theirs = bytes(other.value);
         try {
