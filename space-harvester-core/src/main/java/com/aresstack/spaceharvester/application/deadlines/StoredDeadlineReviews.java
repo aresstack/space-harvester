@@ -138,10 +138,8 @@ public final class StoredDeadlineReviews implements DeadlineReviewStore, Documen
     public synchronized Optional<LegalSourceProfile> profile(String sourceId, String pageId) {
         Objects.requireNonNull(sourceId, "sourceId");
         Objects.requireNonNull(pageId, "pageId");
-        for (Enrichment found : store.find(new PageKey(PROFILE_PREFIX + sourceId, pageId))) {
-            if (!PROFILE.equals(found.processorId())) {
-                continue;
-            }
+        for (Enrichment found : store.find(new PageKey(PROFILE_PREFIX + sourceId, pageId), PROFILE).stream()
+                .toList()) {
             try {
                 JsonNode payload = JSON.readTree(found.payloadJson());
                 if (!PROFILE_SCHEMA.equals(payload.path("schema").asString(""))) {
@@ -209,8 +207,8 @@ public final class StoredDeadlineReviews implements DeadlineReviewStore, Documen
     @Override
     public synchronized Optional<DocumentAnalysis> load(DocumentRef document) {
         Objects.requireNonNull(document, "document");
-        for (Enrichment found : store.find(key(document.origin(), document.id()))) {
-            if (!ANALYSIS.equals(found.processorId()) || !document.version().equals(found.revision())) {
+        for (Enrichment found : store.find(key(document.origin(), document.id()), ANALYSIS).stream().toList()) {
+            if (!document.version().equals(found.revision())) {
                 continue;
             }
             try {
@@ -275,10 +273,7 @@ public final class StoredDeadlineReviews implements DeadlineReviewStore, Documen
 
     private Inputs read(String origin, String documentId) {
         Inputs content = new Inputs();
-        for (Enrichment found : store.find(key(origin, documentId))) {
-            if (!INPUTS.equals(found.processorId())) {
-                continue;
-            }
+        for (Enrichment found : store.find(key(origin, documentId), INPUTS).stream().toList()) {
             try {
                 JsonNode payload = JSON.readTree(found.payloadJson());
                 if (!INPUTS_SCHEMA.equals(payload.path("schema").asString(""))) {

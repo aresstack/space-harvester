@@ -39,9 +39,11 @@ public final class CobolBusinessEnrichment implements EnrichmentProcessor {
         throw new ProcessingNotAllowedException("Fachliche KI-Analyse nur auf ausdrücklichen Abruf");
     }
 
-    @Override public boolean outdated(Enrichment stored) {
-        if (stored.status() != Enrichment.Status.OK) return true;
+    @Override public boolean outdated(com.aresstack.spaceharvester.application.enrichment.EnrichmentStore.State state,
+                                      java.util.function.Supplier<Enrichment> result) {
+        if (state.status() != Enrichment.Status.OK) return true;
         try {
+            Enrichment stored = result.get();
             var artifact = read(stored.payloadJson());
             var key = stored.key();
             if (!Objects.equals(libraries.get(key.sourceId()), artifact.syslib())) return true;

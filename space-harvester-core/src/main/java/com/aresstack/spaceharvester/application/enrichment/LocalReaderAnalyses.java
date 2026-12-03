@@ -4,9 +4,11 @@ import com.aresstack.spaceharvester.application.assets.DocumentKey;
 import com.aresstack.spaceharvester.application.passages.DocumentNavigationBuilder;
 import com.aresstack.spaceharvester.application.passages.DocumentNavigationView;
 import com.aresstack.spaceharvester.application.passages.DocumentPassages;
+import com.aresstack.spaceharvester.application.passages.NavigationProcessor;
 import com.aresstack.spaceharvester.application.passages.NavigationSection;
 import com.aresstack.spaceharvester.application.passages.PagePassages;
 import com.aresstack.spaceharvester.application.passages.PassagePayload;
+import com.aresstack.spaceharvester.application.passages.PassageProcessor;
 import com.aresstack.spaceharvester.application.snapshot.PageSnapshot;
 import com.aresstack.spaceharvester.application.terms.PageTerms;
 import com.aresstack.spaceharvester.application.terms.TermOccurrence;
@@ -22,6 +24,10 @@ import java.util.Optional;
 
 /** Adapt stored document analyses to the bounded reader without recalculating or storing page analyses. */
 public final class LocalReaderAnalyses {
+
+    /** Die Prozessoren, deren Ergebnisse die Lese-Ansicht je Abschnitt liest. */
+    private static final List<String> READ = List.of(PageAcronyms.PROCESSOR, TermPayload.PROCESSOR,
+            PassageProcessor.ID, NavigationProcessor.ID);
 
     private final LocalReadingText reading;
     private final Enrichments enrichments;
@@ -43,12 +49,6 @@ public final class LocalReaderAnalyses {
 
     private Result combine(PageSnapshot snapshot, LocalReadingText.Reading reading) {
         String basis = DocumentEnrichments.basis(reading.extraction()) + "|";
-        Map<DocumentKey, List<Enrichment>> documents = new HashMap<>();
-        for (Enrichment result : enrichments.store().findDocuments(snapshot.key())) {
-            if (result.document().localOriginal()) {
-                documents.computeIfAbsent(result.document(), key -> new ArrayList<>()).add(result);
-            }
-        }
         Map<String, String> versions = enrichments.processorVersions();
         Map<DocumentKey, Map<Integer, List<String>>> ids = new HashMap<>();
         List<PagePassages.Passage> passages = new ArrayList<>();
@@ -67,9 +67,14 @@ public final class LocalReaderAnalyses {
         boolean semanticNavigation = false;
         int sentenceOffset = 0;
         for (LocalReadingText.Slice slice : reading.slices()) {
-            List<Enrichment> own = documents.getOrDefault(slice.document(), List.of());
-            List<Enrichments.View> views = own.stream().filter(result -> result.section() == slice.section())
-                    .map(result -> new Enrichments.View(result, freshness(result, slice, versions, basis))).toList();
+            // Je Abschnitt nur die vier Ergebnisse, die hier gelesen werden: Alle Ergebnisse des Originals auf einmal
+            // hielten auch die Vektoren jedes Abschnitts im Speicher.
+            List<Enrichments.View> views = new ArrayList<>();
+            for (String processorId : READ) {
+                enrichments.store().find(slice.document(), slice.section(), processorId)
+                        .filter(result -> result.document().localOriginal()).ifPresent(result ->
+                                views.add(new Enrichments.View(result, freshness(result, slice, versions, basis))));
+            }
             PageAcronyms sectionAcronyms = PageAcronyms.read(snapshot.key(), views, slice.text());
             PageTerms sectionTerms = PageTerms.read(snapshot.key(), views, slice.text());
             PagePassages sectionPassages = PagePassages.read(snapshot.key(), views, slice.text());
@@ -108,8 +113,9 @@ public final class LocalReaderAnalyses {
                 }
             }
             Map<Integer, List<String>> documentIds = ids.computeIfAbsent(slice.document(), key ->
-                    DocumentPassages.sectionIds(key, own.stream().filter(result -> result.extraction() != null
-                            && result.extraction().startsWith(basis)).toList()));
+                    DocumentPassages.sectionIds(key, enrichments.store().find(key, PassageProcessor.ID).stream()
+                            .filter(result -> result.document().localOriginal() && result.extraction() != null
+                                    && result.extraction().startsWith(basis)).toList()));
             List<String> sectionIds = documentIds.getOrDefault(slice.section(), List.of());
             Map<Integer, String> passageAt = new HashMap<>();
             if (sectionPassages.state() == PagePassages.State.CURRENT) {

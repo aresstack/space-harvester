@@ -311,9 +311,8 @@ public final class RelatedSections {
 
     /** Die Stücke des aktuellen Embedding-Ergebnisses einer Seite. */
     private Optional<List<EmbeddingPayload.Chunk>> chunks(PageKey page) {
-        for (Enrichment found : store.find(page)) {
-            if ("embedding".equals(found.processorId()) && found.status() == Enrichment.Status.OK
-                    && found.processorVersion().equals(embedding.version())) {
+        for (Enrichment found : store.find(page, "embedding").stream().toList()) {
+            if (found.status() == Enrichment.Status.OK && found.processorVersion().equals(embedding.version())) {
                 try {
                     return Optional.of(EmbeddingPayload.parse(found.payloadJson()).chunks());
                 } catch (IllegalArgumentException e) {

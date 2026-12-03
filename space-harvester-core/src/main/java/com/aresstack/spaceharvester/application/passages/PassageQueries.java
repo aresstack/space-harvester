@@ -80,8 +80,8 @@ public final class PassageQueries {
         if (requested.document().isPresent()) {
             // Ein Absatz eines Anhangs (ADR 0026, AP9a): Rechte wie die Seite, nie still die Absätze der Seite.
             DeliveredPage page = pages.page(caller, requested.sourceId(), requested.pageId(), false);
-            return DocumentPassages.resolve(requested, enrichments.store().findDocuments(page.snapshot().key()),
-                    documentTexts, NEIGHBOURS);
+            return DocumentPassages.resolve(requested, enrichments.store(), page.snapshot().key(), documentTexts,
+                    NEIGHBOURS);
         }
         return PassageLookup.of(requested, page(caller, requested.sourceId(), requested.pageId()), NEIGHBOURS);
     }
