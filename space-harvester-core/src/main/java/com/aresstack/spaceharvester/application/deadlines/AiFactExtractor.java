@@ -49,7 +49,7 @@ import static com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKe
 public final class AiFactExtractor implements ExtractionStage {
 
     /** Steigt, wenn sich Anweisung oder Antwortform ändern. */
-    public static final String PROMPT_VERSION = "prompt-2";
+    public static final String PROMPT_VERSION = "prompt-3";
     /** Zeichenbudget je Aufruf, wenn die Modellzeile keines vorgibt. */
     public static final int DEFAULT_MAX_CHARS = 12_000;
     /** Kennung der Stufe; die Version trägt Modell und Anweisung. */
@@ -57,6 +57,10 @@ public final class AiFactExtractor implements ExtractionStage {
 
     /** Die Schlüssel, die das Modell liefern darf, mit ihrer Bedeutung für die Anweisung. */
     static final Map<String, String> KEYS = keys();
+    /** Die Kontenkategorien als geschlossene Liste: genau die des Regelkatalogs. */
+    static final Map<String, String> CATEGORIES = PublicDeadlineRules.CATEGORIES;
+    /** Feldname einer Kategorie, die nicht im Regelkatalog steht. */
+    static final String UNKNOWN_CATEGORY = "Unbekannte Kategorie";
 
     static final String INSTRUCTION = """
             Du liest einen Ausschnitt aus einem Erlass oder einer Verfügung der Bundesverwaltung zu Vorschuss- und \
@@ -78,13 +82,18 @@ public final class AiFactExtractor implements ExtractionStage {
             - Widersprechen sich zwei Stellen, gib beide Angaben zurück.
             - Gehören Angaben zur selben Fristaussage, gib ihnen dieselbe Zahl in "group" (1, 2, …), sonst null.
             - "note" nur für einen kurzen Hinweis, etwa eine Bedingung oder einen Verweis.
+            - "konto.kategorie": "value" ist genau einer der erlaubten Kategorien unten, Zeichen für Zeichen. Passt \
+            keine, gib als "value" den Begriff aus dem Text; er wird als unbekannte Kategorie angezeigt.
 
             Erlaubte Schlüssel ("key"):
             %s
 
+            Erlaubte Kategorien (nur für "konto.kategorie"):
+            %s
+
             Antworte ausschließlich mit einem JSON-Objekt dieser Form:
             {"facts":[{"key":"...","value":"...","quote":"...","qualifier":"none","group":null,"note":""}]}
-            Gibt es nichts, antworte {"facts":[]}.""".formatted(keyList());
+            Gibt es nichts, antworte {"facts":[]}.""".formatted(keyList(), categoryList());
 
     private final StepModel model;
     private final IntSupplier lanes;
@@ -196,9 +205,11 @@ public final class AiFactExtractor implements ExtractionStage {
                     highest = Math.max(highest, fact.group());
                 }
                 String section = title.equals(SECTION_DOCUMENT) ? SECTION_DOCUMENT : part.matter();
-                ExtractedField field = new ExtractedField(fact.key(), label(fact.key()), normalize(fact.key(),
-                        fact.value()), fact.value(), FieldStatus.EXPLICIT, ExtractionOrigin.AI, processor, false,
-                        new SourceReference(section, 0, 0, fact.quote()), fact.qualifier(), group, fact.note());
+                boolean unknown = fact.key().equals(ACCOUNT_CATEGORY) && category(fact.value()).isEmpty();
+                ExtractedField field = new ExtractedField(fact.key(), unknown ? UNKNOWN_CATEGORY : label(fact.key()),
+                        normalize(fact.key(), fact.value()), fact.value(), FieldStatus.EXPLICIT, ExtractionOrigin.AI,
+                        processor, false, new SourceReference(section, 0, 0, fact.quote()), fact.qualifier(), group,
+                        unknown ? unknownCategoryNote(fact) : fact.note());
                 FieldMerge.add(byTitle.computeIfAbsent(title, t -> new ArrayList<>()), field);
             }
             groupBase += highest;
@@ -272,12 +283,42 @@ public final class AiFactExtractor implements ExtractionStage {
             case FILE_REFERENCE, DOK_ID, DIVISION -> Optional.of(IdentifierNormalizer.fileReference(raw));
             case DOCUMENT_DATE, VALID_FROM, VALID_UNTIL, DEADLINE_END ->
                     IdentifierNormalizer.germanDate(raw).map(Object::toString);
-            // Wie die Regex-Stufe („durchlaufende-gelder“): Live-Test 23.11.2026, gemma4 schrieb „durchlaufende Gelder“.
-            case BOOK, ACCOUNT_SCOPE, DEADLINE_REFERENCE, ACCOUNT_CATEGORY ->
+            case BOOK, ACCOUNT_SCOPE, DEADLINE_REFERENCE ->
                     Optional.of(raw.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", "-"));
+            // Nur auf die Liste des Regelkatalogs; ein anderer Wert bleibt in der Schreibweise des Modells.
+            case ACCOUNT_CATEGORY -> category(raw);
             default -> Optional.empty();
         };
         return value.filter(v -> !v.isEmpty()).orElse(raw.strip());
+    }
+
+    /**
+     * Die Kategorie des Regelkatalogs zu einem Wert des Modells: der Wert selbst oder ihre Bedeutung, ohne Rücksicht auf
+     * Groß-/Kleinschreibung, Leerraum, Bindestriche und Umlaut-Umschreibung (Live-Test 23.11.2026: gemma4 schrieb
+     * „durchlaufende Gelder“). Leer, wenn der Wert nicht im Katalog steht.
+     */
+    static Optional<String> category(String raw) {
+        String wanted = fold(raw);
+        return CATEGORIES.entrySet().stream()
+                .filter(e -> fold(e.getKey()).equals(wanted) || fold(meaning(e.getValue())).equals(wanted))
+                .map(Map.Entry::getKey).findFirst();
+    }
+
+    /** Die Bedeutung ohne den Verweis auf die Fundstelle in Klammern. */
+    private static String meaning(String description) {
+        int cut = description.indexOf(" (");
+        return cut < 0 ? description : description.substring(0, cut);
+    }
+
+    private static String fold(String value) {
+        return value.strip().toLowerCase(Locale.ROOT).replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+                .replace("ß", "ss").replaceAll("[^\\p{L}\\p{N}]+", "-").replaceAll("^-|-$", "");
+    }
+
+    private static String unknownCategoryNote(Fact fact) {
+        String hint = "„" + fact.value().strip() + "“ steht nicht im Regelkatalog (" + PublicDeadlineRules.VERSION
+                + "); keine Fristregel knüpft daran an";
+        return fact.note().isEmpty() ? hint : fact.note() + "; " + hint;
     }
 
     private static String titleOf(String key) {
@@ -336,6 +377,13 @@ public final class AiFactExtractor implements ExtractionStage {
         return out.toString().stripTrailing();
     }
 
+    private static String categoryList() {
+        StringBuilder out = new StringBuilder();
+        CATEGORIES.forEach((value, meaning) -> out.append("- ").append(value).append(": ").append(meaning)
+                .append('\n'));
+        return out.toString().stripTrailing();
+    }
+
     private static Map<String, String> keys() {
         Map<String, String> keys = new LinkedHashMap<>();
         keys.put(DOCUMENT_KIND, "Dokumentart; z. B. Erlass, Verfügung, Genehmigung");
@@ -361,8 +409,7 @@ public final class AiFactExtractor implements ExtractionStage {
         keys.put(BUDGET_ITEM, "Haushaltsstelle");
         keys.put(ACCOUNT_SCOPE, "Kontoumfang; nur \"einzelkonto\" oder \"sammelkonto\"");
         keys.put(ACCOUNT_PURPOSE, "Zweck des Kontos");
-        keys.put(ACCOUNT_CATEGORY, "Kategorie; z. B. \"durchlaufende-gelder\", Sockelbetrag einer Geldstelle, "
-                + "Sicherheitsleistung, beschlagnahmte Gelder, unanbringliche Auszahlung");
+        keys.put(ACCOUNT_CATEGORY, "Kategorie; nur ein Wert aus \"Erlaubte Kategorien\"");
         keys.put(DEADLINE_STATEMENT, "Fristaussage; der Satz, der eine Frist regelt");
         keys.put(DEADLINE_START, "Fristbeginn; wovon die Frist an läuft");
         keys.put(DEADLINE_DURATION, "Fristdauer");

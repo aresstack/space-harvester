@@ -226,7 +226,7 @@ class ImageViewerTest {
     }
 
     @Test
-    void aDiagramIsSavedAsSvgOrAsPngInTheCurrentZoomSize() throws Exception {
+    void aDiagramIsSavedAsSvgOrAsPngInExportSizeNotInTheFittedSize() throws Exception {
         var vector = diagram();
         File svg = folder.resolve("stages").toFile();
         File png = folder.resolve("stages.png").toFile();
@@ -241,7 +241,8 @@ class ImageViewerTest {
             assertThat(viewer.saveTo(png)).isEqualTo(ImageViewer.SAVED_PREFIX + "stages.png");
         });
         assertThat(java.nio.file.Files.readAllBytes(folder.resolve("stages.svg"))).isEqualTo(vector.svg());
-        assertThat(ImageIO.read(png).getWidth()).isEqualTo(750);
+        // Gezeigt sind es 750 Pixel (Zoom 25 %); gespeichert wird aus dem Vektor in doppelter Eigengröße.
+        assertThat(ImageIO.read(png).getWidth()).isEqualTo(6000);
     }
 
     @Test

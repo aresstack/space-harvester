@@ -525,6 +525,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `UpdateSummarizer.MAX_PATH` | `4` | fest | Modellkontext | aus Modellfähigkeit ableiten |
 | `UpdateSummarizer.MAX_TITLE_CHARS` | `300` | fest | Modellkontext | aus Modellfähigkeit ableiten |
 | `UpdateText.MAX_LIMIT` | `200` | fest | Modellkontext | aus Modellfähigkeit ableiten |
+| `VectorDiagram.MAX_EXPORT_PIXELS` | `64L * 1024 * 1024` | fest | Speicher-/Ressourcenbudget | im Code belassen: nur Speicherschutz beim PNG-Export eines riesigen Diagramms, das dann so groß wie möglich gerastert wird statt gar nicht; SVG-Export ohne Grenze |
 | `VerbQueries.MAX_LIMIT` | `500` | fest | Stapel-/Seitengröße | einstellbar |
 | `VerbValence.MAX_EVIDENCE` | `3` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
 | `VersionRecomputation.CLOSE_WAIT` | `Duration.ofSeconds(10)` | fest | Timeout | einstellbar |
