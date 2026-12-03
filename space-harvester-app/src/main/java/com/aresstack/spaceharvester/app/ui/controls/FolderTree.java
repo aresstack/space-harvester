@@ -346,10 +346,11 @@ public final class FolderTree<T> {
         }
         List<T> filled = selected.stream().filter(e -> shape.isFolder(e) && !shape.children(e).isEmpty()).toList();
         if (!filled.isEmpty()) {
-            String content = keepsContent ? "" : " samt Inhalt";
+            // Bleibt der Inhalt, geht nichts verloren: ohne „wirklich“ (UX-Manager 03.12.2026).
+            String ask = keepsContent ? " entfernen?" : " samt Inhalt wirklich entfernen?";
             String question = filled.size() == 1
-                    ? "Ordner „" + shape.name(filled.get(0)) + "“" + content + " wirklich entfernen?"
-                    : filled.size() + " Ordner" + content + " wirklich entfernen?";
+                    ? "Ordner „" + shape.name(filled.get(0)) + "“" + ask
+                    : filled.size() + " Ordner" + ask;
             if (keepsContent) {
                 question += " " + CONTENT_MOVES_UP;
             }

@@ -59,7 +59,7 @@ final class ArtifactPage {
     static final String NO_ATTACHMENTS = "Keine Anhänge";
     static final String ATTACHMENTS_HEAD = "Eingebettete Grafiken";
     /** Die Artefakte, die der Benutzer im Baum links unter das Dokument gelegt hat (ADR 0053 §5). */
-    static final String FILED_HEAD = "Abgelegte Anhänge";
+    static final String FILED_HEAD = "Angehängte Artefakte";
     static final String KIND = "Art";
     static final String TITLE = "Titel";
     static final String REVISION = "Stand";

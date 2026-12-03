@@ -489,6 +489,11 @@ final class ArtifactList {
         });
     }
 
+    /** Für Tests: Ordner und Stand der Bücher setzen, ohne Dateien zu lesen. */
+    void books(BookStates states) {
+        applyBooks(states);
+    }
+
     private void applyBooks(BookStates states) {
         bookFolders.clear();
         bookFolders.putAll(states.folders());
@@ -501,6 +506,10 @@ final class ArtifactList {
             }
         }
         list.repaint();
+        // Auch der Baum misst die Zeilen neu: „Veraltet“ macht sie breiter.
+        if (!grouped()) {
+            show();
+        }
     }
 
     /** Für Tests: die Bücher mit veralteter neuester Auflage. */
@@ -768,9 +777,13 @@ final class ArtifactList {
                 String title = artifact.title() == null ? "" : artifact.title();
                 boolean gone = trashed.contains(artifact.id());
                 boolean old = !gone && staleBooks.contains(artifact.id());
-                setText(gone ? "<html><s>" + Explorer.escape(title) + "</s></html>" : title);
+                // „Veraltet“ sieht man, ohne mit der Maus zu suchen: gedämpft hinter dem Titel (UX-Manager 03.12.2026).
+                setText(gone ? "<html><s>" + Explorer.escape(title) + "</s></html>"
+                        : old ? "<html>" + Explorer.escape(title) + " <font color='#7a7a7a'>· "
+                        + com.aresstack.spaceharvester.app.ui.controls.TabHeader.STALE + "</font></html>" : title);
                 setIcon(icon(artifact));
-                setToolTipText(gone ? RESTORE_TIP : old ? title + " · " + STALE_TIP : title);
+                String when = when(changedAt(artifact), java.time.ZoneId.systemDefault(), java.time.LocalDate.now());
+                setToolTipText(gone ? RESTORE_TIP : (old ? title + " · " + STALE_TIP : title) + " · " + when);
             } else {
                 setText("");
             }

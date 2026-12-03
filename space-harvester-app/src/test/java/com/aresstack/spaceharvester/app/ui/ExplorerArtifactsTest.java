@@ -137,6 +137,11 @@ class ExplorerArtifactsTest {
                         ? "[" + f.name() + "]" : shown.id());
             }
             assertThat(rows).containsExactly(book.id(), "[Jahresabschluss]", notes.id(), flow.id());
+            // „Veraltet“ am Buch steht sichtbar hinter dem Titel, nicht nur im Tooltip (UX-Manager 03.12.2026).
+            list.books(new ArtifactList.BookStates(java.util.Map.of(book.id(), "ordner"), java.util.Set.of(book.id())));
+            assertThat(shelf.component().getCellRenderer().getTreeCellRendererComponent(shelf.component(),
+                    shelf.component().getPathForRow(0).getLastPathComponent(), false, false, true, 0, false)
+                    .toString()).contains(com.aresstack.spaceharvester.app.ui.controls.TabHeader.STALE);
             shoot(holder[0].component(), "artefakt-baum.png");
             // Gruppiert zeigt die Leiste wieder die Liste nach Art, ohne „Neuer Ordner“.
             holder[0].groupByKindButton().doClick();
