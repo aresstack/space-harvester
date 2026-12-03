@@ -270,11 +270,11 @@ class AnnotatedExportsTest {
                 field("Stichtag", new SourceReference("", 0, 0, "Frist bis 31.12.2026")),
                 field("Aussteller", new SourceReference("", 0, 0, 5, 10, "Frist"))))));
 
-        List<PdfAnnotator.Fact> facts = AnnotationPlan.of("Vermerk.pdf", analysis, read, DeadlineReview.none(analysis.document())).facts();
+        List<PdfAnnotator.Fact> facts = AnnotationPlan.of("Vermerk.pdf", analysis, read).facts();
 
         assertThat(facts).extracting(PdfAnnotator.Fact::occurrence).containsExactly(
                 new PdfAnnotator.Occurrence(2, 2), PdfAnnotator.Occurrence.UNKNOWN, new PdfAnnotator.Occurrence(1, 2));
-        assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "", DeadlineReview.none(analysis.document())).facts())
+        assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "").facts())
                 .as("ohne den Text der Analyse ist keine Stelle bekannt")
                 .allSatisfy(fact -> assertThat(fact.occurrence()).isEqualTo(PdfAnnotator.Occurrence.UNKNOWN));
     }
@@ -381,21 +381,5 @@ class AnnotatedExportsTest {
         public String complete(String instructions, String input) {
             throw new IllegalStateException("Die KI darf hier nicht gerufen werden");
         }
-    }
-
-    @Test
-    void theOpenPointsAreTheEntriesOfWhatIsMissing() {
-        com.aresstack.spaceharvester.application.extraction.DocumentRef ref =
-                new com.aresstack.spaceharvester.application.extraction.DocumentRef("eakte", "/erfunden.pdf", "e1");
-        WhatIsMissing.Entry year = WhatIsMissing.Entry.open(WhatIsMissing.Kind.INFORMATION_MISSING,
-                DeadlineReviewer.ORIGIN_YEAR_MISSING, null, WhatIsMissing.Remedy.INPUT, "ORIGIN_YEAR");
-        WhatIsMissing.Entry legal = WhatIsMissing.Entry.open(WhatIsMissing.Kind.LEGAL_SOURCES_EMPTY,
-                DeadlineReviewer.KNOWLEDGE_NOT_CONFIGURED, null, WhatIsMissing.Remedy.SETUP, "NOT_CONFIGURED");
-        DeadlineReview review = new DeadlineReview(ref, new DeadlineReview.Classification(UserInput.SINGLE_CASE,
-                false, ""), new WhatIsMissing(List.of(legal), List.of()), List.of(new DeadlineReview.Matter("kz:1",
-                "sachverhalt-1", "Konto 1", java.util.Optional.empty(), List.of(),
-                new WhatIsMissing(List.of(year), List.of()), java.util.Optional.empty(), false)), "c", "g");
-        assertThat(AnnotationPlan.open(review)).containsExactly(DeadlineReviewer.KNOWLEDGE_NOT_CONFIGURED,
-                "Konto 1: " + DeadlineReviewer.ORIGIN_YEAR_MISSING);
     }
 }

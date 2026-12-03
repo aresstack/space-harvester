@@ -112,6 +112,24 @@ class DeadlineAnalysisServiceTest {
     }
 
     @Test
+    void aFailingRuleCheckLeavesTheAnalysisCompleted() {
+        AiFactExtractor ai = new AiFactExtractor(model, ModelRetry.Listener.LOG_ONLY, 1000,
+                IdentifierExtractor::parts, () -> 2);
+        DeadlineAnalysisService service = new DeadlineAnalysisService(jobs, "tester", new PlainText(),
+                new IdentifierExtractor(SENTENCES), ai, new ExtractionValidator(IdentifierExtractor::parts),
+                (origin, id) -> false, new DeadlineRuleEvaluator(new PublicDeadlineRules()),
+                new InMemoryDeadlineReviewStore(), () -> {
+                    throw new IllegalStateException("Rechtswissen nicht lesbar");
+                }, () -> "", Clock.systemUTC());
+        service.content(content(DECREE));
+
+        service.startAnalysis(DOC);
+
+        assertThat(service.result(DOC).state()).isEqualTo(AnalysisState.COMPLETED);
+        assertThat(jobs.listAll(JobType.DOCUMENT_ANALYSIS).get(0).state()).isEqualTo(JobState.COMPLETED);
+    }
+
+    @Test
     void anUnreadableDocumentFailsWithItsReason() {
         DeadlineAnalysisService service = service(true);
         service.content(new DocumentContent() {

@@ -251,6 +251,10 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Speicher-Port** `DeadlineReviewStore` mit `InMemoryDeadlineReviewStore`; die dauerhafte Ablage folgt mit 4c.
 - **Rechtswissen**: bis 4b1 ist keine Quelle als Rechtsquelle markierbar; der Harvester gibt `NOT_CONFIGURED`, die
   Liste nennt das, und eine Standardfrist bleibt vorläufig.
-- **Annotierter Export**: `AnnotationPlan.of` bekommt das Prüfergebnis; die offenen Punkte der Analyseseite sind die
-  offenen Einträge der Liste, der Plan leitet sie nicht mehr selbst ab.
+- **Annotierter Export**: bleibt in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
+  Ableitung). Der Export ist heute schon sichtbar; mit der Liste stünden darin Punkte, die erst mit 4b1 (Rechtsquelle
+  markieren) und 4d (Angaben eingeben) erledigt werden können, und Kandidaten aus einer Extraktion ohne Verneinung am
+  Satz. Der Umbau auf die Liste kommt als eigener PR mit 4d, wenn 4b1 und B6/B7/B14 auf develop sind.
+- **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
+  Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).

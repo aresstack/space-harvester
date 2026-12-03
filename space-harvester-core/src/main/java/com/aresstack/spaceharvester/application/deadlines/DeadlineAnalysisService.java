@@ -265,7 +265,13 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         context.checkpoint();
         // ADR 0035, Nachtrag Paket 4a: je Sachverhalt die Regelauswertung, im selben Auftrag.
         context.phase("deadline-rules", "Regeln prüfen");
-        reviews.refresh(completed);
+        try {
+            reviews.refresh(completed);
+        } catch (RuntimeException e) {
+            // Ein Fehler der Prüfung entwertet die Extraktion nicht: Die Analyse bleibt abgeschlossen.
+            LOG.log(System.Logger.Level.WARNING, "Regelprüfung gescheitert ({0}, {1})", document.origin(),
+                    e.getClass().getSimpleName());
+        }
         return completed;
     }
 
