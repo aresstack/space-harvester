@@ -555,35 +555,34 @@ class ChatToolsTurnTest {
         assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
     }
 
-    /** Wie der KI-Dienst eine Runde ohne Text und ohne Aufruf meldet (RemoteAi, Angelo 01.12.2026). */
+    /** Wie der KI-Dienst eine Runde ohne Text und ohne Aufruf meldet (RemoteAi, Angelo 03.12.2026). */
     private static AiChatException empty() {
         return new AiChatException(AiChatException.Kind.EMPTY, 0,
-                "Die Antwort enthielt keinen Text (finish_reason=STOP).", null);
+                "Die Antwort enthielt keinen Text (finish_reason=STOP). Der Dienst meldete 7956 Token Anfrage und 94 "
+                        + "erzeugte Token; angekommen sind 134 Zeichen Gedanken, kein Antworttext und kein "
+                        + "Werkzeugaufruf.", null);
     }
 
     @Test
-    void aRoundWithOnlyThoughtsGetsOneReminderInsteadOfFailing() throws Exception {
-        // Angelo 01.12.2026: gpt-oss-120b dachte nur „Need to read … Use anhang_lesen“, danach STOP ohne Aufruf.
+    void aRoundWithOnlyThoughtsEndsAtOnceWithTheReasonOfTheService() throws Exception {
+        // Angelo 03.12.2026: Der Dienst hatte den Aufruf erzeugt, aber nicht geliefert; eine Erinnerungsrunde wiederholte
+        // nur dieselben Gedanken in der Blase. Erfundene Daten.
         ScriptedChat port = new ScriptedChat(List.of(
                 (request, listener) -> {
-                    listener.reasoning("The user pasted a summary. Need to read the attachments. Use the search.");
+                    listener.reasoning("Need to read the attachment. Let's open the file.");
                     listener.failed(empty());
                 },
-                (request, listener) -> listener.toolCalls("", List.of(
-                        new AiChat.ToolCall("c1", ChatTools.SEARCH, "{\"text\":\"Nachtlauf\"}"))),
-                (request, listener) -> listener.completed("Bei vollem Spool [1].")));
+                (request, listener) -> listener.completed("Darf nie gefragt werden.")));
         Events events = new Events();
 
         new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
                 events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(port.requests).hasSize(3);
-        List<AiChat.Message> reminded = port.requests.get(1).messages();
-        assertThat(reminded.get(reminded.size() - 1).text()).isEqualTo(ChatTurn.EMPTY_REMINDER);
-        assertThat(port.requests.get(1).tools()).isNotEmpty();
-        assertThat(events.failed).isNull();
-        assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
+        assertThat(port.requests).hasSize(1);
+        assertThat(events.thoughts).containsExactly("Need to read the attachment. Let's open the file.");
+        assertThat(events.failed).contains("keinen Text (finish_reason=STOP)").contains("94 erzeugte Token");
+        assertThat(events.completed).isNull();
     }
 
     @Test
@@ -594,18 +593,15 @@ class ChatToolsTurnTest {
                     listener.reasoning("Do not call " + ChatTools.SEARCH + " {\"text\":\"Nachtlauf\"}");
                     listener.failed(empty());
                 },
-                (request, listener) -> listener.completed("Bei vollem Spool [1].")));
+                (request, listener) -> listener.completed("Darf nie gefragt werden.")));
         Events events = new Events();
 
         new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
                 events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(port.requests).hasSize(2);
-        List<AiChat.Message> second = port.requests.get(1).messages();
-        assertThat(second.get(second.size() - 1).text()).isEqualTo(ChatTurn.EMPTY_REMINDER);
-        assertThat(second).noneMatch(message -> message.role() == AiChat.Role.TOOL);
-        assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
+        assertThat(port.requests).hasSize(1);
+        assertThat(events.failed).contains("keinen Text");
     }
 
     @Test
@@ -614,33 +610,14 @@ class ChatToolsTurnTest {
                 (request, listener) -> {
                     listener.delta("\n ");
                     listener.failed(empty());
-                },
-                (request, listener) -> listener.completed("Bei vollem Spool [1].")));
+                }));
         Events events = new Events();
 
         new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
                 events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(port.requests).hasSize(2);
-        assertThat(events.failed).isNull();
-        assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
-    }
-
-    @Test
-    void anAnswerThatStaysEmptyAfterTheReminderEndsWithTheReasonOfTheService() throws Exception {
-        BiConsumer<AiChat.Request, AiChat.Listener> thinkingOnly = (request, listener) -> {
-            listener.reasoning("Hmm.");
-            listener.failed(empty());
-        };
-        ScriptedChat port = new ScriptedChat(List.of(thinkingOnly, thinkingOnly));
-        Events events = new Events();
-
-        new ChatTurn(workspace, port, "modell", null, List.of(), "Frage", space, "Handbuch", events, Runnable::run)
-                .knowledgeByTools(null).start();
-        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
-
-        assertThat(port.requests).hasSize(2);
+        assertThat(port.requests).hasSize(1);
         assertThat(events.failed).contains("keinen Text (finish_reason=STOP)");
     }
 
@@ -1694,6 +1671,12 @@ class ChatToolsTurnTest {
         String completed;
         String failed;
         String cancelled;
+        final List<String> thoughts = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void reasoning(String text) {
+            thoughts.add(text);
+        }
 
         @Override
         public void context(ChatKnowledge.Context context) {
