@@ -10,7 +10,9 @@ import com.aresstack.spaceharvester.app.ui.AppContext;
 import com.aresstack.spaceharvester.app.ui.markdown.AssistantMarkdownMessage;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.aresstack.spaceharvester.app.chat.ChatRecord;
 import java.awt.Component;
+import java.awt.Container;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -23,6 +25,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import javax.swing.JButton;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.AfterEach;
@@ -43,8 +49,17 @@ class ChatEndStateTest {
     private AppContext context;
     private HttpServer model;
 
+    /** Pause vor dem ersten neuen Versuch, für die Dauer des Tests kurz. */
+    private final long backoffBefore = com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis;
+
+    @org.junit.jupiter.api.BeforeEach
+    void quickRetries() {
+        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = 10;
+    }
+
     @AfterEach
     void shutdown() {
+        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = backoffBefore;
         if (context != null) {
             context.shutdown();
         }
@@ -132,9 +147,26 @@ class ChatEndStateTest {
         }, "Nach der Suche.");
     }
 
+    /** Antwort des Dienstes, sobald er wieder erreichbar ist. */
+    private static final String AFTER_RETRY = "Antwort nach neuem Versuch.";
+
+    /**
+     * Angelo 30.11./02.12.2026: Vorübergehende Fehler (5xx, abgerissener Strom, keine Verbindung) beenden die Antwort
+     * nicht, sondern dieselbe Anfrage kommt mit wachsender Pause neu; die Antwort des nächsten Versuchs steht da.
+     */
+    private static Behavior failingOnce(Behavior failure) {
+        return (exchange, call) -> {
+            if (call == 0) {
+                failure.answer(exchange, call);
+            } else {
+                stream(content(AFTER_RETRY)).answer(exchange, call);
+            }
+        };
+    }
+
     @Test
-    void aServiceErrorIsShownWithItsCause() throws Exception {
-        assertEndsVisibly((exchange, call) -> {
+    void aServiceErrorIsAskedAgainAndTheNextAnswerIsShown() throws Exception {
+        assertEndsVisibly(failingOnce((exchange, call) -> {
             byte[] body = "{\"error\":{\"message\":\"Bad gateway vom Proxy\",\"code\":\"proxy\"}}"
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -142,29 +174,36 @@ class ChatEndStateTest {
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(body);
             }
-        }, "502");
+        }), AFTER_RETRY);
     }
 
     @Test
-    void aStreamThatBreaksOffWithoutAnyTextEndsVisibly() throws Exception {
-        assertEndsVisibly((exchange, call) -> {
+    void aStreamThatBreaksOffWithoutAnyTextIsAskedAgain() throws Exception {
+        assertEndsVisibly(failingOnce((exchange, call) -> {
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
             exchange.getResponseBody().flush();
             exchange.close();
-        }, null);
+        }), AFTER_RETRY);
     }
 
     @Test
-    void aStreamThatEndsWithoutFinishOrDoneEndsVisibly() throws Exception {
-        assertEndsVisibly((exchange, call) -> {
+    void aStreamThatEndsWithoutFinishOrDoneStartsAgainWithoutTheHalfAnswer() throws Exception {
+        ChatPanel panel = start(failingOnce((exchange, call) -> {
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(("data: {\"choices\":[{\"delta\":{\"content\":\"Halb\"}}]}\n\n")
                         .getBytes(StandardCharsets.UTF_8));
             }
-        }, "Halb");
+        }));
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, AFTER_RETRY);
+        SwingUtilities.invokeAndWait(() -> {
+            List<Component> rows = panel.transcriptRows();
+            assertThat(((AssistantMarkdownMessage) rows.get(rows.size() - 1)).view().getMarkdown())
+                    .doesNotContain("Halb");
+        });
     }
 
     @Test
@@ -173,20 +212,32 @@ class ChatEndStateTest {
     }
 
     @Test
-    void aBrokenConnectionAfterTheInternalSearchEndsVisibly() throws Exception {
+    void aBrokenConnectionAfterTheInternalSearchIsAskedAgain() throws Exception {
         assertEndsVisibly((exchange, call) -> {
             if (call == 0) {
                 sse(exchange, toolCall("wissensquellen_durchsuchen", "{\\\"text\\\":\\\"Giraffe\\\"}"),
                         "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
-            } else {
+            } else if (call == 1) {
                 exchange.close();
+            } else {
+                stream(content(AFTER_RETRY)).answer(exchange, call);
             }
-        }, null);
+        }, AFTER_RETRY);
     }
 
     @Test
-    void anUnreachableServiceEndsVisibly() throws Exception {
-        assertEndsVisibly(null, null);
+    void anUnreachableServiceShowsWhenItTriesAgainAndStopEndsIt() throws Exception {
+        // Lange Pause: Der Hinweis bleibt stehen, bis Stopp ihn beendet.
+        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis = 60_000;
+        ChatPanel panel = start(null);
+        await(() -> onEdt(() -> panel.transcriptRows().stream()
+                .filter(row -> row instanceof AssistantMarkdownMessage)
+                .map(row -> ((AssistantMarkdownMessage) row).view().getMarkdown())
+                .anyMatch(text -> text.contains("neuer Versuch in") && text.contains("ConnectException"))));
+        SwingUtilities.invokeAndWait(() -> assertThat(panel.sendButton().getText()).isEqualTo(ChatPanel.STOP));
+        SwingUtilities.invokeAndWait(panel::send); // derselbe Knopf: Stopp
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, ChatPanel.CANCELLED);
     }
 
     @Test
@@ -210,6 +261,101 @@ class ChatEndStateTest {
         } finally {
             release.countDown();
         }
+    }
+
+    /**
+     * „Erneut versuchen“ (Angelo 02.12.2026, wie in ChatGPT) an einer Fehlermeldung: Dieselbe Frage geht noch einmal
+     * hinaus, die neue Antwort ersetzt die Fehlermeldung an derselben Stelle; die Frage steht nur einmal da und der
+     * Entwurf im Eingabefeld bleibt.
+     */
+    @Test
+    void retryReplacesAFailedAnswerInPlace() throws Exception {
+        ChatPanel panel = start((exchange, call) -> {
+            if (call == 0) {
+                // Ein Fehler, der nicht von selbst wiederholt wird (vorübergehende wie 502 wiederholt der Chat selbst).
+                byte[] body = "{\"error\":{\"message\":\"Schlüssel abgelehnt\"}}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(401, body.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(body);
+                }
+            } else {
+                sse(exchange, content("Zweiter Anlauf."));
+            }
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "401");
+        SwingUtilities.invokeAndWait(() -> {
+            ((JTextComponent) panel.editor()).setText("Entwurf");
+            List<Component> rows = panel.messageRows();
+            menuItem(panel.messageMenu(rows.get(rows.size() - 1)), ChatPanel.RETRY).doClick();
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Zweiter Anlauf.");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(panel.chat().messages()).extracting(ChatRecord.Message::text)
+                    .containsExactly("Was frisst die Giraffe?", "Zweiter Anlauf.");
+            assertThat(panel.messageRows()).hasSize(2);
+            assertThat(((JTextComponent) panel.editor()).getText()).isEqualTo("Entwurf");
+        });
+    }
+
+    /**
+     * „Bearbeiten“ an einer früheren Frage (Angelo 02.12.2026): Der geänderte Text geht neu hinaus; die Frage und alles
+     * danach fallen weg, die neue Antwort steht an ihrer Stelle.
+     */
+    @Test
+    void editingAnEarlierQuestionDiscardsEverythingFromThere() throws Exception {
+        ChatPanel panel = start((exchange, call) -> sse(exchange, content("Antwort " + call + ".")));
+        awaitEnd(panel);
+        SwingUtilities.invokeAndWait(() -> {
+            ((JTextComponent) panel.editor()).setText("Und der Elefant?");
+            panel.send();
+        });
+        awaitEnd(panel);
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(panel.chat().messages()).hasSize(4);
+            JPopupMenu menu = panel.messageMenu(panel.messageRows().get(0));
+            assertThat(menu.getComponent(0)).extracting(item -> ((JMenuItem) item).getText())
+                    .isEqualTo(ChatPanel.EDIT_MESSAGE);
+            menuItem(menu, ChatPanel.EDIT_MESSAGE).doClick();
+            JTextArea field = find(panel, JTextArea.class, "transcript.editMessage");
+            assertThat(field.getText()).isEqualTo("Was frisst die Giraffe?");
+            field.setText("Was frisst das Zebra?");
+            find(panel, JButton.class, "transcript.editSend").doClick();
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Antwort 2.");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(panel.chat().messages()).extracting(ChatRecord.Message::text)
+                    .containsExactly("Was frisst das Zebra?", "Antwort 2.");
+            assertThat(panel.messageRows()).hasSize(2);
+        });
+    }
+
+    private static JMenuItem menuItem(JPopupMenu menu, String text) {
+        for (Component item : menu.getComponents()) {
+            if (item instanceof JMenuItem entry && text.equals(entry.getText())) {
+                assertThat(entry.isEnabled()).as(text).isTrue();
+                return entry;
+            }
+        }
+        throw new AssertionError(text);
+    }
+
+    private static <T extends Component> T find(Container root, Class<T> type, String name) {
+        for (Component child : root.getComponents()) {
+            if (type.isInstance(child) && name.equals(child.getName())) {
+                return type.cast(child);
+            }
+            if (child instanceof Container inner) {
+                try {
+                    return find(inner, type, name);
+                } catch (AssertionError notHere) {
+                    // weiter suchen
+                }
+            }
+        }
+        throw new AssertionError(name);
     }
 
     private void assertEndsVisibly(Behavior behavior, String expected) throws Exception {

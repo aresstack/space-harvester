@@ -136,6 +136,15 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
     }
 
     /**
+     * Derselbe Chat mit den Nachrichten vor {@code index} (Angelo 02.12.2026, wie in ChatGPT): „Erneut versuchen“ und
+     * „Bearbeiten“ verwerfen die Frage an {@code index} samt allem danach und schicken sie von dort neu ab.
+     */
+    public ChatRecord before(int index) {
+        Objects.checkIndex(index, messages.size());
+        return new ChatRecord(id, title, createdAt, modifiedAt, messages.subList(0, index), projectId, groupId);
+    }
+
+    /**
      * Die Stelle von {@code message} im Verlauf: zuerst dieselbe Nachricht, sonst die erste gleiche (ein Chat wird
      * zwischendurch neu von der Platte gelesen); {@code -1}, wenn es sie nicht mehr gibt.
      */
