@@ -687,12 +687,62 @@ class ChatToolsTurnTest {
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
 
         assertThat(port.requests).hasSize(3);
-        assertThat(port.requests.get(1).messages().get(port.requests.get(1).messages().size() - 1).text())
-                .isEqualTo(ChatTurn.WRITING_REMINDER);
+        List<AiChat.Message> reminded = port.requests.get(1).messages();
+        assertThat(reminded.get(reminded.size() - 1).text()).isEqualTo(ChatTurn.WRITING_REMINDER);
+        // Der Hinweis spricht von der Antwort eben; sie steht davor, sonst folgen zwei Benutzernachrichten aufeinander.
+        assertThat(reminded.get(reminded.size() - 2).role()).isEqualTo(AiChat.Role.ASSISTANT);
+        assertThat(reminded.get(reminded.size() - 2).text()).isEqualTo("Ich habe den Abschnitt Ernte angepasst.");
         assertThat(store.read(chats.folder(node), chat.id(), "D1").document().section("a1").text())
                 .isEqualTo("Ab Mitte Juli.");
         assertThat(events.completed).startsWith("Erledigt.").doesNotContain("angepasst");
         assertThat(tools.claimsWithoutWriting("Der Abschnitt wurde angepasst.")).as("nach dem Schreiben").isFalse();
+    }
+
+    @Test
+    void anExplanationOfTheDomainIsNoClaimedChangeWhileWritingIsOn() throws Exception {
+        // Angelo 03.12.2026: Mit „Schreiben“ fragte er nach einem Fachverfahren; eine Erklärung mit „wurden …
+        // aktualisiert“ wurde zurückgezogen, das Modell sollte eine Änderung ausführen, die niemand verlangt hatte, und
+        // drehte sich im Denken im Kreis. Erfundene Fachwelt: Erntelager.
+        ChatStore chats = new ChatStore(() -> home.resolve("fach-chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Erklär das Lager", 1), 1);
+        chats.save(node, chat);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(chats);
+        var tools = new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools(store, chats.folder(node),
+                chat.id(), () -> null, artifact -> { });
+        String answer = "Die Lagerdatei hält den Bestand. Nach jedem Nachtlauf wurden die Bestandssätze aus den "
+                + "Eingangsdateien aktualisiert, und Sperrsätze wurden um den Grund ergänzt.";
+        ScriptedChat port = new ScriptedChat(List.of((request, listener) -> {
+            listener.delta(answer);
+            listener.completed(answer);
+        }));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht in der Lagerdatei?", null, null, events,
+                Runnable::run).knowledgeByTools(null).writing(tools).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).hasSize(1);
+        assertThat(events.completed).startsWith(answer);
+        assertThat(port.requests.get(0).messages()).noneMatch(m -> ChatTurn.WRITING_REMINDER.equals(m.text()));
+    }
+
+    @Test
+    void onlyChangesToArtifactsCountAsClaims() {
+        ChatStore chats = new ChatStore(() -> home.resolve("anspruch-chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord chat = ChatRecord.fresh(1);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(chats);
+        var tools = new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools(store, chats.folder(node),
+                chat.id(), () -> null, artifact -> { });
+
+        assertThat(tools.claimsWithoutWriting("Ich habe den Abschnitt Ernte angepasst.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Hab die Liste ergänzt.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Der Abschnitt wurde angepasst.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("In D1 wurde a2 ersetzt.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Die Grafik ist jetzt um den Pfeil ergänzt.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Bestandssätze wurden nachts aktualisiert.")).isFalse();
+        assertThat(tools.claimsWithoutWriting("Die Sperrsätze wurden gelöscht. Danach folgt der Abschnitt Lager."))
+                .as("das Artefakt steht in einem anderen Satz").isFalse();
     }
 
     @Test
