@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Echttest zu Angelos Fall vom 01.12.2026 (leere Antwort mit finish_reason=STOP, wenn eine frühere KI-Antwort samt
  * zwei Mail-Anhängen erneut gesendet wird; danach scheitert jede Nachfrage), über den
  * OpenAI-kompatiblen Weg, dann eine Nachfrage „?“ im selben Chat. Läuft nur mit
- * {@code -PchatLiveOpenAi=http://localhost:11434/v1 -PchatLiveModel=…}; in der CI übersprungen.
+ * {@code -PchatLiveOpenAi=http://localhost:11434/v1 -PchatLiveModel=…} [{@code -PchatLiveResponses=true}: über
+ * {@code /responses}]; in der CI übersprungen.
  */
 @EnabledIfSystemProperty(named = "chat.live.openAi", matches = "https?://.+")
 class AttachmentFollowUpLiveTest {
@@ -255,6 +256,7 @@ class AttachmentFollowUpLiveTest {
                     api-key: test
                     chat-model: %s
                     context-tokens: %s
+                    responses-api: %s
                     timeout: 10m
                   sources:
                     - id: handbuch
@@ -263,7 +265,8 @@ class AttachmentFollowUpLiveTest {
                       options:
                         directory: %s
                 """.formatted(home.resolve("data"), System.getProperty("chat.live.openAi"), model(),
-                System.getProperty("chat.live.context", "32768"), files));
+                System.getProperty("chat.live.context", "32768"), System.getProperty("chat.live.responses", "false"),
+                files));
         context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
         CountDownLatch started = new CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));

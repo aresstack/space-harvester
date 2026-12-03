@@ -858,6 +858,36 @@ class RemoteAiTest {
     }
 
     @Test
+    void withTheResponsesInterfaceTheCallStandsInTheFinishedResponse() throws Exception {
+        // 03.12.2026: Über /chat/completions kam ein von gpt-oss erzeugter Aufruf nicht an; mit dem Häkchen
+        // „Responses-Schnittstelle verwenden“ geht der Chat an /responses, der Aufruf steht in response.completed.
+        server.createContext("/v1/responses", exchange -> {
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] bytes = ("data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"Let's open the file.\"}\n\n"
+                    + "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":["
+                    + "{\"type\":\"function_call\",\"call_id\":\"call_9\",\"name\":\"seite_lesen\","
+                    + "\"arguments\":\"{\\\"id\\\":\\\"42\\\"}\"}]}}\n\n").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of())
+                .withResponsesApi(true);
+        AiChat.Tool tool = new AiChat.Tool("seite_lesen", "Liest eine Seite des Bereichs.",
+                "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}}");
+
+        java.util.concurrent.CompletableFuture<List<AiChat.ToolCall>> calls = new java.util.concurrent.CompletableFuture<>();
+        remote(settings).chat().stream(new AiChat.Request(List.of(AiChat.Message.user("Was steht auf Seite 42?")),
+                "gpt-x", null, List.of(tool)), new ToolListener(calls));
+
+        assertThat(calls.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                .containsExactly(new AiChat.ToolCall("call_9", "seite_lesen", "{\"id\":\"42\"}"));
+        assertThat(bodies).singleElement().asString().contains("\"input\":[", "\"name\":\"seite_lesen\"")
+                .doesNotContain("\"messages\"");
+    }
+
+    @Test
     void theOllamaChatOffersToolsAndNumbersTheCallsOfTheModel() throws Exception {
         server.createContext("/api/ps", exchange -> respond(exchange, """
                 {"models":[{"name":"gemma4:12b","model":"gemma4:12b"}]}"""));
@@ -973,6 +1003,20 @@ class RemoteAiTest {
         assertThat(done.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo("OK");
         assertThat(loading.get()).as("„wird geladen“ einmal gemeldet").isEqualTo(1);
         assertThat(loads.get()).as("einmal angestoßen").isEqualTo(1);
+    }
+
+    @Test
+    void theResponsesInterfaceIsOffUnlessTheFileSwitchesItOn() {
+        java.util.Properties properties = new java.util.Properties();
+        properties.setProperty("space-harvester.ai.base-url", "https://ki.example/v1");
+
+        assertThat(AiServiceSettings.fromProperties(properties).responsesApi()).isFalse();
+        properties.setProperty("space-harvester.ai.responses-api", "true");
+        assertThat(AiServiceSettings.fromProperties(properties).responsesApi()).isTrue();
+        assertThat(AiServiceSettings.fromProperties(properties).toString()).contains("responsesApi=true");
+        properties.setProperty("space-harvester.ai.responses-api", "ja");
+        assertThatThrownBy(() -> AiServiceSettings.fromProperties(properties))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("responses-api");
     }
 
     @Test

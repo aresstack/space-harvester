@@ -97,6 +97,11 @@ import java.util.Set;
  *                                  ohne Modell heißt: keine Texterkennung, wie bisher
  * @param embeddingBatch            So viele Texte gehen höchstens in eine Embedding-Anfrage der Aufbereitung, wenn der
  *                                  Dienst Listen annimmt; {@code null} heißt {@link #DEFAULT_EMBEDDING_BATCH}
+ * @param responsesApi              Häkchen „Responses-Schnittstelle verwenden“ ({@code responses-api}): Der Chat eines
+ *                                  OpenAI-kompatiblen Dienstes geht an {@code /responses} statt
+ *                                  {@code /chat/completions}; {@code null} heißt aus (bisheriges Verhalten). Anlass
+ *                                  03.12.2026: vLLM vor 0.15 lieferte über {@code /chat/completions} von gpt-oss
+ *                                  erzeugte Werkzeugaufrufe nicht aus.
  */
 public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, String embeddingModel,
                                 Integer embeddingDimensions, Duration timeout, String trustBundle,
@@ -108,7 +113,8 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                                 String imageThinking, ModelUse summaryUse, ModelUse podcastUse,
                                 ModelUse summaryPlanUse, ModelUse imagePlanUse,
                                 ModelUse deadlineUse, Speech speech, Diagnosis diagnosis, Timeouts timeouts,
-                                ModelUse sourceCodeUse, Integer embeddingBatch, ModelUse recognitionUse) {
+                                ModelUse sourceCodeUse, Integer embeddingBatch, ModelUse recognitionUse,
+                                Boolean responsesApi) {
 
     /** Präfix der Properties im Server und in der Konfigurationsdatei der App. */
     public static final String PREFIX = "space-harvester.ai.";
@@ -133,6 +139,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
     public static final String PARALLEL = "parallel";
     /** Texte je Embedding-Anfrage der Aufbereitung, wenn der Dienst Listen annimmt. */
     public static final String EMBEDDING_BATCH = "embedding-batch";
+    public static final String RESPONSES_API = "responses-api";
     public static final String VISION_MAX_TOKENS = "vision-max-tokens";
     public static final String IMAGE_MODEL = "image-model";
     public static final String IMAGE_MAX_TOKENS = "image-max-tokens";
@@ -610,6 +617,35 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
         timeouts = timeouts == null ? Timeouts.DEFAULT : timeouts;
         sourceCodeUse = sourceCodeUse == null ? ModelUse.DEFAULT : sourceCodeUse;
         recognitionUse = recognitionUse == null ? ModelUse.DEFAULT : recognitionUse;
+        responsesApi = Boolean.TRUE.equals(responsesApi);
+    }
+
+    /** Ohne Häkchen „Responses-Schnittstelle verwenden“: der Chat geht an {@code /chat/completions}. */
+    public AiServiceSettings(URI baseUrl, String apiKey, String chatModel, String embeddingModel,
+                             Integer embeddingDimensions, Duration timeout, String trustBundle,
+                             Set<String> externalProcessingSources, String rerankModel, String visionModel,
+                             Integer chatMaxTokens, AiProvider provider, Integer contextTokens,
+                             Duration loadTimeout, Integer retries, Duration loadPollInterval,
+                             String stepThinking, Integer parallel, Integer visionMaxTokens,
+                             String imageModel, Integer imageMaxTokens, String visionThinking,
+                             String imageThinking, ModelUse summaryUse, ModelUse podcastUse,
+                             ModelUse summaryPlanUse, ModelUse imagePlanUse,
+                             ModelUse deadlineUse, Speech speech, Diagnosis diagnosis, Timeouts timeouts,
+                             ModelUse sourceCodeUse, Integer embeddingBatch, ModelUse recognitionUse) {
+        this(baseUrl, apiKey, chatModel, embeddingModel, embeddingDimensions, timeout, trustBundle,
+                externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
+                retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
+                visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
+                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, null);
+    }
+
+    /** Dieselben Einstellungen mit Häkchen „Responses-Schnittstelle verwenden“; {@code null} heißt aus. */
+    public AiServiceSettings withResponsesApi(Boolean responsesApi) {
+        return new AiServiceSettings(baseUrl, apiKey, chatModel, embeddingModel, embeddingDimensions, timeout, trustBundle,
+                externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
+                retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
+                visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
+                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Ohne Zeile „Texterkennung“ (keine Texterkennung, wie bisher). */
@@ -958,7 +994,8 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                         taskTimeout(properties, EXPANSION_TIMEOUT)),
                 use(properties, SOURCE_CODE_MODEL, SOURCE_CODE_MAX_TOKENS, SOURCE_CODE_THINKING),
                 tokens(properties, EMBEDDING_BATCH),
-                use(properties, RECOGNITION_MODEL, RECOGNITION_MAX_TOKENS, RECOGNITION_THINKING));
+                use(properties, RECOGNITION_MODEL, RECOGNITION_MAX_TOKENS, RECOGNITION_THINKING),
+                flag(properties, RESPONSES_API));
     }
 
     /** Dieselben Einstellungen für eine andere Art von Dienst. */
@@ -967,7 +1004,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderer Kontextlänge bei Ollama; {@code null} heißt Standard. */
@@ -976,7 +1013,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderer Ladefrist bei Ollama; {@code null} heißt Standard. */
@@ -986,7 +1023,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderer Zahl an Wiederholungen; {@code null} heißt Standard. */
@@ -996,7 +1033,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Ohne eigene Bündelgröße der Embeddings ({@link #DEFAULT_EMBEDDING_BATCH}). */
@@ -1024,7 +1061,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
                 visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
-                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderer Zahl gleichzeitiger Anfragen; {@code null} heißt Standard. */
@@ -1034,7 +1071,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderem Nachdenken bei Analyseschritten; {@code null} heißt Standard. */
@@ -1044,7 +1081,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderem Abstand der Frage nach dem Laden; {@code null} heißt Standard. */
@@ -1054,7 +1091,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1122,7 +1159,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderem Embedding-Modell und anderer Dimension. */
@@ -1131,7 +1168,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderem Rerank-Modell (#181). */
@@ -1140,7 +1177,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, model, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderem Vision-Modell (ADR 0021). */
@@ -1149,7 +1186,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, model, chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderem Ausgabelimit des Chat-Modells; {@code null} heißt Standard. */
@@ -1158,7 +1195,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, maxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderem Ausgabelimit des Vision-Modells; {@code null} heißt Standard. */
@@ -1167,7 +1204,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, maxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1179,7 +1216,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, model, maxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1191,7 +1228,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens, vision,
                 image, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1214,7 +1251,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, limit, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, level, parallel, visionMaxTokens, imageModel, imageMaxTokens, visionThinking,
                 imageThinking, summaryUse, podcastUse, summaryPlanUse,
-                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1239,7 +1276,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
         return new AiServiceSettings(baseUrl, apiKey, chatModel, embeddingModel, embeddingDimensions, timeout, trustBundle,
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
-                visionThinking, imageThinking, summary, podcast, summaryPlanUse, imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                visionThinking, imageThinking, summary, podcast, summaryPlanUse, imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1258,7 +1295,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
         return new AiServiceSettings(baseUrl, apiKey, chatModel, embeddingModel, embeddingDimensions, timeout, trustBundle,
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
-                visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, plan, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, plan, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1280,7 +1317,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
                 visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse,
-                speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit eigener Zeile der Fristenextraktion; {@code null} heißt Standard. */
@@ -1288,7 +1325,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
         return new AiServiceSettings(baseUrl, apiKey, chatModel, embeddingModel, embeddingDimensions, timeout, trustBundle,
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
-                visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, use, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, use, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1308,7 +1345,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
                 visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
-                diagnosis, timeouts, use, embeddingBatch, recognitionUse);
+                diagnosis, timeouts, use, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit eigener Zeile „Texterkennung“; {@code null} heißt: keine Texterkennung. */
@@ -1317,7 +1354,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
                 visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
-                diagnosis, timeouts, sourceCodeUse, embeddingBatch, use);
+                diagnosis, timeouts, sourceCodeUse, embeddingBatch, use, responsesApi);
     }
 
     /** Ob ein Modell für die Texterkennung eingestellt ist (Zeile „Texterkennung“). */
@@ -1341,7 +1378,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, model, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, tokens, imageModel, imageMaxTokens,
                 thinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
-                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1375,7 +1412,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
                 visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
-                use, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                use, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit anderen Fristen der Aufgaben; {@code null} heißt Vorgabe. */
@@ -1384,7 +1421,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
                 visionThinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
-                diagnosis, own, sourceCodeUse, embeddingBatch, recognitionUse);
+                diagnosis, own, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /** Dieselben Einstellungen mit eigenem Plan der Zusammenfassung; {@code null} heißt Standard. */
@@ -1392,7 +1429,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
         return new AiServiceSettings(baseUrl, apiKey, chatModel, embeddingModel, embeddingDimensions, timeout, trustBundle,
                 externalProcessingSources, rerankModel, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
-                visionThinking, imageThinking, summaryUse, podcastUse, plan, imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse);
+                visionThinking, imageThinking, summaryUse, podcastUse, plan, imagePlanUse, deadlineUse, speech, diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
     }
 
     /**
@@ -1452,6 +1489,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
         parts.add("imagePlanUse=" + imagePlanUse);
         parts.add("sourceCodeUse=" + sourceCodeUse);
         parts.add("recognitionUse=" + recognitionUse);
+        parts.add("responsesApi=" + responsesApi);
         parts.add("deadlineUse=" + deadlineUse);
         parts.add("speech=" + speech);
         return "AiServiceSettings[" + String.join(", ", parts) + "]";
