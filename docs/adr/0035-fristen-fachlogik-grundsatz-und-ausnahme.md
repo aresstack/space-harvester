@@ -129,10 +129,18 @@ Kennung. Die abgeleitete Lesung ist dabei nur ein Beleg für ein weiteres Konto,
 - **Nie ein Anfang.** Ein Kontowort beginnt nie den ersten Sachverhalt und beendet nie den Kopf. Erst die zweite,
   andere Nummer trennt; der erste Sachverhalt beginnt, wo er sonst beginnt, ohne Anrede und ohne offenen Sachverhalt
   rückwirkend am Absatz der ersten Nummer.
+- **Nur das eigene Kennzeichen.** Eine abgeleitete Nummer hält nur Grenzen ihres eigenen Kennzeichens auf (zwei
+  Kontonummern im selben Absatz). An den Grenzen der anderen Kennzeichen ändert sie nichts: Steht im neuen Absatz
+  erst ein Kontowort und dann eine andere Bewirtschafternummer, trennt diese wie ohne das Kontowort, und das Konto
+  vom Absatzanfang gehört zum neuen Sachverhalt.
 - **Kein Trennen** bei gleicher Nummer, bei einer Aufzählung in einem Satz, bei zwei Nummern im selben Absatz (sie
   bleiben ein Widerspruch), bei einer verneinten Nennung und bei einer Nummer, die vorher irgendwo im Dokument hinter
   einer Beschriftung stand. Die ist ein Rückverweis; steht sie in einem Sachverhalt mit anderem Konto, bleibt der
   Widerspruch sichtbar und hält in der Liste „Was fehlt“ den Abschluss offen.
+- **Verneint ist die Nennung,** wenn die Verneinung in ihrem Teilsatz vor ihr steht („Dies gilt nicht für das
+  Vorschusskonto …“). Eine Verneinung dahinter gehört zur Aussage über das Konto und lässt die Nennung gelten: „Für
+  das Vorschusskonto … dürfen die Beträge nicht über das Ende des Haushaltsjahres hinaus bestehen“ nennt ein
+  weiteres Konto samt seiner Frist.
 - **Nie stärker als die Beschriftung.** Eine abgeleitete Lesung trennt nie stärker als die beschriftete desselben
   Kennzeichens. Buchungsstellen sind keine Grenze, also trennt auch die zehnstellige Nummer hinter einem Kontowort
   nicht. Ob Buchungsstellen Grenzen sein sollen, wäre eine eigene Frage für beide Formen.

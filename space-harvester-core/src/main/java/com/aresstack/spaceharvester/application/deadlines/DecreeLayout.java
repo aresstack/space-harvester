@@ -313,8 +313,12 @@ final class DecreeLayout {
                 starts.add(new int[]{Math.max(paragraphStart(seen.firstLine), salutation + 1), 0});
             }
             if (heading || account.isPresent()) {
-                starts.add(new int[]{heading ? index : account.get().line(), heading ? 1 : 0});
+                int start = heading ? index : account.get().line();
+                starts.add(new int[]{start, heading ? 1 : 0});
                 seen.clear();
+                for (int line = start; line < index; line++) {
+                    seen.add(marks.get(line), line); // der Absatzanfang gehört schon zum neuen Sachverhalt
+                }
             }
             seen.add(marks.get(index), index);
             index++;
@@ -363,7 +367,11 @@ final class DecreeLayout {
         return first;
     }
 
-    /** Ob die Nennung an dieser Stelle verneint ist („nicht für das Vorschusskonto …“); gelesen wird ihr Absatz. */
+    /**
+     * Ob die Nennung an dieser Stelle verneint ist: Die Verneinung steht in ihrem Teilsatz vor ihr („nicht für das
+     * Vorschusskonto …“). Eine Verneinung dahinter gehört zur Aussage über das Konto („Für das Vorschusskonto …
+     * dürfen die Beträge nicht über … hinaus bestehen“) und lässt die Nennung gelten. Gelesen wird ihr Absatz.
+     */
     private boolean negated(int offset) {
         int first = lineAt(offset);
         int last = first;
@@ -374,7 +382,7 @@ final class DecreeLayout {
             last++;
         }
         int from = lines.get(first).start();
-        return Negations.at(text.substring(from, lines.get(last).end()), offset - from) == Negations.Reach.SAME_CLAUSE;
+        return Negations.before(text.substring(from, lines.get(last).end()), offset - from);
     }
 
     /**
@@ -397,7 +405,7 @@ final class DecreeLayout {
             }
             if (!tabular && seen.hasOther(mark.key(), mark.digits())) {
                 int paragraph = paragraphStart(index);
-                if (paragraph > seen.lastLine) {
+                if (paragraph > seen.lastLine(mark.key())) {
                     return Optional.of(new AccountStart(paragraph, true));
                 }
             }
@@ -541,8 +549,11 @@ final class DecreeLayout {
         private final Set<String> labelled = new HashSet<>();
         private final Set<String> keys = new HashSet<>();
         private final Set<String> values = new HashSet<>();
+        /** Je Kennzeichen die letzte Zeile mit einer Nummer hinter einem Kontowort. */
+        private final Map<String, Integer> derivedLines = new HashMap<>();
+        /** Die letzte Zeile mit einem beschrifteten Kennzeichen. */
+        private int labelledLine = -1;
         int firstLine = -1;
-        int lastLine = -1;
 
         /** Ob diese Beschriftung schon stand. */
         boolean repeats(String key) {
@@ -554,15 +565,27 @@ final class DecreeLayout {
             return keys.contains(key) && !values.contains(key + "=" + digits);
         }
 
+        /**
+         * Die letzte Zeile, hinter der ein Absatz für dieses Kennzeichen neu beginnt: die letzte mit einem
+         * beschrifteten Kennzeichen, gleich welchem, und die letzte mit einer Nummer desselben Kennzeichens hinter
+         * einem Kontowort. Eine abgeleitete Nummer hält nur ihr eigenes Kennzeichen auf; an den Grenzen der anderen
+         * ändert ein Kontowort nichts.
+         */
+        int lastLine(String key) {
+            return Math.max(labelledLine, derivedLines.getOrDefault(key, -1));
+        }
+
         void add(List<Mark> marks, int line) {
             for (Mark mark : marks) {
-                if (!mark.derived()) {
+                if (mark.derived()) {
+                    derivedLines.put(mark.key(), line);
+                } else {
                     labelled.add(mark.key());
+                    labelledLine = line;
                 }
                 keys.add(mark.key());
                 values.add(mark.key() + "=" + mark.digits());
                 firstLine = firstLine < 0 ? line : firstLine;
-                lastLine = line;
             }
         }
 
@@ -570,8 +593,9 @@ final class DecreeLayout {
             labelled.clear();
             keys.clear();
             values.clear();
+            derivedLines.clear();
+            labelledLine = -1;
             firstLine = -1;
-            lastLine = -1;
         }
     }
 }

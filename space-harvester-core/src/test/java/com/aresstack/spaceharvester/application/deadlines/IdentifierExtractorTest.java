@@ -489,6 +489,48 @@ class IdentifierExtractorTest {
     }
 
     @Test
+    void anAccountWordHoldsUpOnlyBoundariesOfItsOwnIdentifier() {
+        DocumentAnalysis result = extract(letter("""
+                für die Bewirtschafternummer 0991 2345 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Das Vorschusskonto 0755 1234 wird weiter geführt.
+                Für die Bewirtschafternummer 0991 2346 sind die Beträge spätestens bis zum 30.06.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1299 sind die Beträge spätestens bis zum 30.09.2027 auszugleichen.
+                """));
+
+        assertThat(matterIds(result)).as("die andere Bewirtschafternummer trennt wie ohne das Kontowort davor")
+                .containsExactly("sachverhalt-1", "sachverhalt-2", "sachverhalt-3");
+        assertThat(fields(section(result, "sachverhalt-1", SECTION_ACCOUNT), MANAGER_NUMBER))
+                .extracting(ExtractedField::value).containsExactly("09912345");
+        AnalysisSection second = section(result, "sachverhalt-2", SECTION_ACCOUNT);
+        assertThat(fields(second, MANAGER_NUMBER)).extracting(ExtractedField::value).containsExactly("09912346");
+        assertThat(fields(second, OBJECT_ACCOUNT)).as("der Absatzanfang gehört zum neuen Sachverhalt")
+                .extracting(ExtractedField::value).containsExactly("07551234");
+        assertThat(value(section(result, "sachverhalt-2", SECTION_DEADLINES), DEADLINE_END)).contains("2027-06-30");
+        assertThat(fields(section(result, "sachverhalt-3", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .as("das Konto vom Absatzanfang zählt für den neuen Sachverhalt weiter")
+                .extracting(ExtractedField::value).containsExactly("07551299");
+    }
+
+    @Test
+    void aProhibitionBehindAnAccountWordDoesNotNegateTheAccount() {
+        DocumentAnalysis result = extract(letter("""
+                für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1235 dürfen die Beträge nicht über das Ende des Haushaltsjahres 2027
+                hinaus bestehen.
+                """));
+
+        assertThat(matterIds(result)).as("verneint ist das Bestehenbleiben, nicht das Konto")
+                .containsExactly("sachverhalt-1", "sachverhalt-2");
+        assertThat(fields(section(result, "sachverhalt-2", SECTION_ACCOUNT), OBJECT_ACCOUNT))
+                .extracting(ExtractedField::value).containsExactly("07551235");
+        assertThat(field(section(result, "sachverhalt-2", SECTION_DEADLINES), DEADLINE_STATEMENT).orElseThrow().value())
+                .as("das Verbot ist die Fristaussage des zweiten Kontos").contains("0755 1235");
+    }
+
+    @Test
     void tenDigitNumbersBehindAccountWordsNeverSeparate() {
         DocumentAnalysis result = extract(letter("""
                 für das Verwahrkonto 9099 0000 55 gilt die Frist bis zum 31.03.2027.
