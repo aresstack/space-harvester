@@ -783,8 +783,8 @@ public final class Harvester implements AutoCloseable {
                             return snapshot.isPresent() && sections != null
                                     && sections.hasCurrentLocalAnalysis(snapshot.get(), "embedding");
                         }
-                        return enrichmentStore.find(key).stream().anyMatch(found -> "embedding".equals(found.processorId())
-                                && found.status() == Enrichment.Status.OK);
+                        return enrichmentStore.findState(key, "embedding")
+                                .filter(found -> found.status() == Enrichment.Status.OK).isPresent();
                     }, clock);
             LucenePageCacheReader reader = new LucenePageCacheReader(cache);
             LucenePageSearchIndex index = new LucenePageSearchIndex(cache, builder.searchTimeout);

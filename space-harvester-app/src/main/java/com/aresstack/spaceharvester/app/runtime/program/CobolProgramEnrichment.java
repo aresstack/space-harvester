@@ -70,9 +70,11 @@ public final class CobolProgramEnrichment implements EnrichmentProcessor {
     }
 
     @Override
-    public boolean outdated(Enrichment stored) {
-        if (stored.status() != Enrichment.Status.OK) return false;
+    public boolean outdated(com.aresstack.spaceharvester.application.enrichment.EnrichmentStore.State state,
+                            java.util.function.Supplier<Enrichment> result) {
+        if (state.status() != Enrichment.Status.OK) return false;
         try {
+            Enrichment stored = result.get();
             Artifact artifact = read(stored.payloadJson());
             if (!Objects.equals(libraries.get(stored.key().sourceId()), artifact.syslib())) return true;
             for (StoredCopybooks.Probe probe : artifact.probes()) {
