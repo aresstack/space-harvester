@@ -53,6 +53,13 @@ final class SupersetExecutor implements SqlExecutor {
     private final SqlLabApi sqlLab;
     private final QueriesApi queries;
     private final Pause pause;
+    /**
+     * Ausführungen, für die ein Abbruch verlangt wurde. Der Abbruch kann den Server erreichen, bevor dieser die
+     * Abfrage angenommen hat (die Oberfläche zeigt „läuft“ schon vor der Antwort auf das Ausführen); der Server kennt
+     * sie dann noch nicht, und sie liefe weiter. Nach der Annahme wird ein solcher Abbruch deshalb noch einmal
+     * geschickt.
+     */
+    private final java.util.Set<String> stopWanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** @param client Zugang, der nur ausführen, Zustand lesen, Ergebnis holen und abbrechen darf */
     SupersetExecutor(ApiClient client, Pause pause) {
@@ -63,6 +70,14 @@ final class SupersetExecutor implements SqlExecutor {
 
     @Override
     public SqlResult execute(SqlRun run, Consumer<SqlProgress> watch) throws IOException {
+        try {
+            return executeOnce(run, watch);
+        } finally {
+            stopWanted.remove(run.id());
+        }
+    }
+
+    private SqlResult executeOnce(SqlRun run, Consumer<SqlProgress> watch) throws IOException {
         ExecutePayloadSchema payload = new ExecutePayloadSchema()
                 .databaseId(run.databaseId())
                 .catalog(run.catalog())
@@ -86,6 +101,10 @@ final class SupersetExecutor implements SqlExecutor {
             watch.accept(new SqlProgress(SqlRunState.SUCCESS, DONE));
             return result(body);
         }
+        if (stopWanted.contains(run.id())) {
+            // Der Abbruch kam vor der Annahme an; jetzt kennt der Server die Abfrage.
+            sendStop(run);
+        }
         String resultsKey = awaitEnd(queryId(body), watch);
         watch.accept(new SqlProgress(SqlRunState.FETCHING, DONE));
         try {
@@ -100,6 +119,11 @@ final class SupersetExecutor implements SqlExecutor {
 
     @Override
     public void stop(SqlRun run) throws IOException {
+        stopWanted.add(run.id());
+        sendStop(run);
+    }
+
+    private void sendStop(SqlRun run) throws IOException {
         try {
             queries.apiV1QueryStopPost(new StopQuerySchema().clientId(run.id()));
         } catch (ApiException e) {
