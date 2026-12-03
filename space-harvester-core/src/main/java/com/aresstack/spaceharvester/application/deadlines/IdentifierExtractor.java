@@ -71,7 +71,7 @@ import static com.aresstack.spaceharvester.application.deadlines.FlowText.flat;
 public final class IdentifierExtractor implements ExtractionStage {
 
     /** Steigt, wenn sich die Muster ändern; Ergebnisse der alten Version gelten dann als veraltet. */
-    public static final Processor PROCESSOR = new Processor("deadline-regex", "3");
+    public static final Processor PROCESSOR = new Processor("deadline-regex", "4");
 
     private static final String LINE_VALUE = "(\\S[^\\n]*?)\\s*$";
 
@@ -776,14 +776,9 @@ public final class IdentifierExtractor implements ExtractionStage {
         return String.join(", ", notes);
     }
 
+    /** Ob der Satz eine Verneinung enthält; was eine ist, entscheidet {@link Negations}. */
     static boolean negated(String sentence) {
-        Matcher word = WORD.matcher(sentence);
-        while (word.find()) {
-            if (GermanLexicon.isNegation(word.group()) || GermanLexicon.isNegatingDeterminer(word.group())) {
-                return true;
-            }
-        }
-        return false;
+        return Negations.any(sentence);
     }
 
     private static Optional<String> reference(String sentence) {

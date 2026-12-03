@@ -151,6 +151,22 @@ Kennung. Die abgeleitete Lesung ist dabei nur ein Beleg für ein weiteres Konto,
 - Die Felder bleiben abgeleitet mit ihrer Bemerkung. Extraktion und `IdentifierExtractor.parts` nutzen dieselben
   Grenzen, weil beide `DecreeLayout` lesen.
 
+**Nachtrag 03.12.2026, Genehmigung in der Ich-Form** (Regex-Stufe Version 4, Validierung Version 3). Ein Erlass
+genehmigt meist in der Ich-Form. `ApprovalWording.namesGrant` liest deshalb neben den Genehmigungswörtern auch
+„genehmige ich“, „ich bewillige“, „gewähre ich“, „erteile ich“, „stimme ich … zu“, „willige ich … ein“, im Nebensatz
+„zustimme“ und „einwillige“, dazu „bin ich … einverstanden“ und „erkläre ich mich … einverstanden“, jeweils auch in
+der Wir-Form, sowie „keine Bedenken“, „keine Einwände“ und „keine Einwendungen“. Beide Stufen nutzen dieselbe Stelle:
+Die Regex-Stufe setzt damit `GRANTED`, die Validierung bestätigt damit eine „genehmigt“-Angabe der KI.
+- **Keine Entscheidung** ist die Grundform hinter einem Möglichkeitswort („kann ich nicht zustimmen“, „können wir
+  genehmigen“) und der Nebensatz einer Bedingung oder Frage („sofern ich zustimme“, „ob ich zustimme“, „sofern
+  keine Bedenken bestehen“).
+- **Unverändert:** Die Verneinung prüft der Aufrufer („stimme ich nicht zu“ ist keine Genehmigung). Steht im selben
+  Satz ein Antragswort („Ihrem Antrag … stimme ich zu“), bleibt die Regex-Stufe wie beim Genehmigungswort bei „bitte
+  prüfen“.
+- **„Keine Bedenken“ verneint nichts.** Das Verneinungswort gehört dort zur Zustimmung. `Negations` liest es deshalb
+  wie „nicht nur“ nicht als Verneinung; vorher stand an einer solchen Verlängerung die Bemerkung „verneint“. Was eine
+  Verneinung ist, entscheidet jetzt an einer Stelle `Negations`, auch für `IdentifierExtractor.negated`.
+
 **Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
 bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
 `IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:

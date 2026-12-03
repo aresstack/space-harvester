@@ -64,6 +64,19 @@ class NegationsTest {
     }
 
     @Test
+    void noObjectionIsConsentAndNegatesNothing() {
+        assertThat(reach("Gegen die Einstufung als durchlaufende Gelder bestehen keine Bedenken."))
+                .isEqualTo(Negations.Reach.NONE);
+        assertThat(reach("Gegen die Einstufung als durchlaufende Gelder habe ich keine rechtlichen Einwände."))
+                .isEqualTo(Negations.Reach.NONE);
+        assertThat(Negations.any("Gegen die Verlängerung bestehen keine Bedenken.")).isFalse();
+        assertThat(Negations.any("Gegen die Verlängerung bestehen keine Bedenken, sie gilt aber nicht rückwirkend."))
+                .as("eine weitere Verneinung zählt").isTrue();
+        assertThat(Negations.any("Die Frist wird nicht nur verlängert.")).isFalse();
+        assertThat(Negations.any("Für das Konto fallen keine durchlaufenden Gelder an.")).isTrue();
+    }
+
+    @Test
     void aContrastStatesWhatHoldsInstead() {
         assertThat(Negations.contrast("Die Beträge sind nicht innerhalb des Haushaltsjahres, sondern bis zum"
                 + " 31.03.2028 auszugleichen.")).isTrue();

@@ -40,6 +40,28 @@ class ExtractionValidatorTest {
     }
 
     @Test
+    void aQuoteInTheFirstPersonConfirmsAGrant() {
+        ExtractedField granted = check("Der Verlängerung der Frist bis zum 30.06.2028 stimme ich zu.",
+                DEADLINE_EXTENSION, "bis 30.06.2028", Qualifier.GRANTED);
+        assertThat(granted.verified()).as("die übliche Form einer Genehmigung im Erlass").isTrue();
+        assertThat(granted.note()).isEmpty();
+
+        ExtractedField refused = check("Der Verlängerung der Frist stimme ich nicht zu.", DEADLINE_EXTENSION,
+                "Verlängerung", Qualifier.GRANTED);
+        assertThat(refused.verified()).isFalse();
+
+        ExtractedField noObjection = check("Gegen die Verlängerung der Frist bis zum 30.06.2028 bestehen keine"
+                + " Bedenken.", DEADLINE_EXTENSION, "bis 30.06.2028", Qualifier.GRANTED);
+        assertThat(noObjection.verified()).as("„keine Bedenken“ stimmt zu und verneint nichts").isTrue();
+        assertThat(noObjection.note()).isEmpty();
+
+        ExtractedField onlyPossible = check("Der Verlängerung der Frist kann ich zustimmen.", DEADLINE_EXTENSION,
+                "Verlängerung", Qualifier.GRANTED);
+        assertThat(onlyPossible.verified()).as("die Grundform entscheidet nichts").isFalse();
+        assertThat(onlyPossible.note()).isEqualTo("Zitat nennt keine Genehmigung");
+    }
+
+    @Test
     void aNegationInAnotherClauseKeepsTheStatementButNotTheGrant() {
         String quote = "Die Verlängerung wird genehmigt, soweit das Konto nicht überzogen wird.";
 
