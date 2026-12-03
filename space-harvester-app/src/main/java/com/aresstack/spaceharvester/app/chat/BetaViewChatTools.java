@@ -318,12 +318,13 @@ public final class BetaViewChatTools implements ChatToolset {
         String saved = text(arguments, "gespeicherte_suche");
         BetaViewResearch.Search found;
         String applied;
+        SearchFilter filter = null;
         if (!saved.isEmpty()) {
             ToolProgress.report("BetaView: führt „" + saved + "“ aus …");
             found = research.runSaved(saved);
             applied = "gespeicherte Suche „" + saved + "“";
         } else {
-            SearchFilter filter = filter(arguments);
+            filter = filter(arguments);
             applied = describe(filter);
             ToolProgress.report("BetaView: sucht " + applied + " …");
             found = research.search(filter);
@@ -341,7 +342,71 @@ public final class BetaViewChatTools implements ChatToolset {
                 by.add(column);
             }
         });
-        return condensed(research.condense(found.id(), by), applied, from);
+        BetaViewResearch.Condensed condensed = research.condense(found.id(), by);
+        String text = condensed(condensed, applied, from);
+        return filter == null || condensed.pageText().isEmpty() ? text : text + "\n" + slices(filter, condensed);
+    }
+
+    /**
+     * Die Teile, in die sich ein womöglich nicht ganz gelesener Ausschnitt schneiden lässt, als fertige Suchen: die
+     * einzelnen Tage seines Zeitraums, bei einem Tag oder weniger die Anfangsbuchstaben der gelesenen Extensions.
+     * Ob der Ausschnitt ganz gelesen ist, entscheidet das Modell am Text der Ergebnisseite.
+     */
+    static String slices(SearchFilter filter, BetaViewResearch.Condensed condensed) {
+        List<java.time.LocalDate> days = days(filter.period());
+        StringBuilder b = new StringBuilder("Teile zum Weitersuchen, falls nicht ganz gelesen (jeden einzeln mit ")
+                .append(SEARCH).append(", übrige Filter wie eben): ");
+        List<String> parts = new ArrayList<>();
+        if (days.size() > 1) {
+            java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
+            for (java.time.LocalDate day : days) {
+                parts.add("zeitraum datum, von " + day.format(format) + ", bis " + day.format(format));
+            }
+        } else {
+            java.util.Set<String> prefixes = new java.util.TreeSet<>();
+            condensed.columns().stream().filter(column -> column.name().equalsIgnoreCase("Extension")).findFirst()
+                    .ifPresent(column -> column.values().forEach(value -> {
+                        if (!value.text().isEmpty()) {
+                            prefixes.add(filter.extension().replace("*", "") + value.text().charAt(
+                                    Math.min(filter.extension().replace("*", "").length(), value.text().length() - 1))
+                                    + "*");
+                        }
+                    }));
+            prefixes.forEach(prefix -> parts.add("extension " + prefix));
+            parts.add("weitere Anfangsstücke der Extension, die auf dieser Seite nicht vorkommen");
+        }
+        return b.append(String.join("; ", parts)).append('.').toString();
+    }
+
+    /** Die einzelnen Tage eines Zeitraums, neueste zuerst; ein Tag oder weniger ergibt einen. */
+    private static List<java.time.LocalDate> days(SearchFilter.Period period) {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate first;
+        java.time.LocalDate last = today;
+        switch (period.mode()) {
+            case TODAY -> first = today;
+            case YESTERDAY -> {
+                first = today.minusDays(1);
+                last = first;
+            }
+            case LAST_7_DAYS -> first = today.minusDays(6);
+            case INDIVIDUAL -> first = period.unit() == SearchFilter.Period.Unit.DAYS
+                    ? today.minusDays(Math.max(0, period.amount() - 1)) : today;
+            default -> {
+                java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
+                try {
+                    first = java.time.LocalDate.parse(period.from(), format);
+                    last = java.time.LocalDate.parse(period.to(), format);
+                } catch (java.time.format.DateTimeParseException e) {
+                    return List.of(today);
+                }
+            }
+        }
+        List<java.time.LocalDate> days = new ArrayList<>();
+        for (java.time.LocalDate day = last; !day.isBefore(first); day = day.minusDays(1)) {
+            days.add(day);
+        }
+        return days.isEmpty() ? List.of(last) : days;
     }
 
     /** Die Trefferliste ab Zeile {@code from}, ganze Zeilen, so viele, wie Platz ist. */
@@ -380,9 +445,9 @@ public final class BetaViewChatTools implements ChatToolset {
         head.append(pageText(condensed.pageText())).append('\n');
         if (!condensed.pageText().isEmpty()) {
             head.append("Prüfe: Nennt dieser Text mehr Treffer als die ").append(condensed.rows())
-                    .append(" gelesenen, ist dieser Ausschnitt nicht ganz gelesen. Dann schneide ihn kleiner (zuerst "
-                            + "den Zeitraum, etwa je ein Tag mit zeitraum datum, dann Anfangsstücke der Extension mit *) "
-                            + "und suche die Teile einzeln, bevor du ihn als abgesucht vermerkst.\n");
+                    .append(" gelesenen, ist dieser Ausschnitt nicht ganz gelesen, und die Gruppen unten sind nicht "
+                            + "alle Typen. Dann suche die Teile am Ende dieser Ausgabe einzeln, bevor du ihn als "
+                            + "abgesucht vermerkst oder antwortest.\n");
         }
         head.append("\nSpalten (verschiedene Werte; Werte mit Häufigkeit):\n");
         for (BetaViewResearch.Column column : condensed.columns()) {

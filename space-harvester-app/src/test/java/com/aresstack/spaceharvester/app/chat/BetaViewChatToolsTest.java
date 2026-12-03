@@ -117,6 +117,22 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void anIncompleteCutOffersItsPartsAsReadySearches() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        String week = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\","
+                + "\"bis\":\"03.12.2026\"}");
+        assertThat(week).contains("„Treffer 1 - 40 von 59“", "Teile zum Weitersuchen",
+                "zeitraum datum, von 03.12.2026, bis 03.12.2026; zeitraum datum, von 02.12.2026, bis 02.12.2026.");
+
+        fake.pageLimit(10);
+        String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
+        assertThat(day).contains("extension B*", "extension K*", "weitere Anfangsstücke der Extension");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"
+                .replace("}", ",\"zeilen\":true}"))).doesNotContain("Teile zum Weitersuchen");
+    }
+
+    @Test
     void periodsGoDownToHoursAndMasksPassThrough() throws Exception {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .now(java.time.LocalDateTime.of(2026, 12, 3, 23, 30)));
