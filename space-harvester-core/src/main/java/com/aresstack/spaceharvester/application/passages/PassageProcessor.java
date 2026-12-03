@@ -97,11 +97,14 @@ public class PassageProcessor implements EnrichmentProcessor {
      * Absätze eines Dokuments nach Struktur, weil die Quelle nicht freigegeben war, gelten nicht mehr, sobald sie es
      * ist, und umgekehrt Absätze, die mit Modell entstanden, nicht mehr, sobald die Seite ihre Freigabe verlor
      * (ADR 0028); bei Seiten erledigt das die Neuberechnung nach der Freigabe.
+     *
+     * <p>Liest das Ergebnis nur, wenn die Freigabe zählt: bei einem Dokument mit verfügbarem Embedding-Modell.
      */
     @Override
-    public boolean outdated(Enrichment stored) {
+    public boolean outdated(com.aresstack.spaceharvester.application.enrichment.EnrichmentStore.State stored,
+                            java.util.function.Supplier<Enrichment> result) {
         return !stored.document().isPage() && embedding != null && embedding.available()
-                && notApproved(stored) == embedding.covers(stored.key());
+                && notApproved(result.get()) == embedding.covers(stored.key());
     }
 
     /**
@@ -125,7 +128,7 @@ public class PassageProcessor implements EnrichmentProcessor {
      */
     @Override
     public boolean current(Enrichment stored, PageText text, DocumentPosition position) {
-        if (outdated(stored)) {
+        if (EnrichmentProcessor.outdated(this, stored)) {
             return false;
         }
         if (stored.document().isPage()) {

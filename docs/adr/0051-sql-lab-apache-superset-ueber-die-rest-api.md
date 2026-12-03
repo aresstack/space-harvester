@@ -87,8 +87,9 @@ Anmeldung über einen Identitätsanbieter abbilden.
   `SqlLabLoginField` an (`commandDeck.sqlLabLoginFields`). Das Formular kennt die Zeile nicht, es stellt sie nur dar
   und fragt sie vor dem Verbinden (`accept()`).
 - Dieser Auftrag liefert das Verfahren „ohne Anmeldung“ (`SupersetLogin.none()`), für Server ohne Anmeldung und für
-  die Tests. Das erste echte Verfahren (persönlicher API-Schlüssel als Bearer-Token) entsteht in einem eigenen Strang
-  auf diesem Erweiterungspunkt.
+  die Tests. Das erste echte Verfahren ist der persönliche API-Schlüssel als Bearer-Token
+  (`BearerTokenAuthentication` im Paket `deck.sqllab.superset.auth`, Schlüssel aus KeePass); Voraussetzung am Server,
+  Einrichtung und Schutz des Schlüssels stehen in [SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md).
 
 ## 5. Die technische Sperre gegen eine Ausführung durch die KI
 
@@ -198,5 +199,6 @@ echte Instanz:
 
 ## 11. Nicht Teil dieses Auftrags
 
-Die Anmeldung an der eingesetzten Superset-Instanz und die Tests gegen sie. Bis ein Verfahren eingehängt ist, lässt
-sich SQL Lab nur mit einem Server ohne Anmeldung verbinden.
+Die Tests gegen die eingesetzte Superset-Instanz. Die Anmeldung mit API-Schlüssel ist eingehängt
+([SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md)); sie setzt voraus, dass die Betreiber API-Schlüssel am Server einschalten.
+Ohne das lässt sich SQL Lab nur mit einem Server ohne Anmeldung verbinden.

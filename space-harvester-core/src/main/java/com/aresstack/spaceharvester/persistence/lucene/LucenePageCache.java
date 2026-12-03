@@ -413,6 +413,14 @@ public final class LucenePageCache implements SnapshotRepository, ChangeLogStore
         return first(new TermQuery(PageCacheSchema.pageTerm(key)), HEADER_FIELDS, PageCacheSchema::header);
     }
 
+    /** Nur die Felder des Standes, nie die Payload ({@link PageCacheSchema#RAW_JSON}). */
+    @Override
+    public Optional<StoredState> findStored(PageKey key) {
+        Objects.requireNonNull(key, "key");
+        return first(new TermQuery(PageCacheSchema.pageTerm(key)), PageCacheSchema.STORED_STATE_FIELDS,
+                doc -> PageCacheSchema.hasSnapshot(doc) ? PageCacheSchema.storedState(doc) : null);
+    }
+
     /** Entfernt alles einer Quelle in einem eigenen Schreiblauf, siehe {@link Batch#removeSource}. */
     public void removeSource(String sourceId) {
         try (Batch batch = begin()) {

@@ -30,6 +30,73 @@ class PassageSnippetsTest {
     private final List<Enrichment> stored = new ArrayList<>();
     private final PassageSnippets snippets = new PassageSnippets(index, key -> stored);
 
+    /**
+     * Die Wahl des Absatzes prüft jedes Wort des Textes, ohne es zu kopieren, und trifft dieselbe Wahl wie der
+     * Vergleich über die klein geschriebene Kopie: auch bei Zeichen, deren Kleinschreibung nicht Zeichen für Zeichen
+     * geht (ẞ, İ, Σ am Wortende, Kelvin-Zeichen, Zeichen außerhalb der Grundebene).
+     */
+    @Test
+    void theChoiceOfThePassageIsTheSameAsByLowercasingEveryWord() {
+        List<String> sentences = List.of("Die STRAẞE ist gesperrt.", "In İSTANBUL regnet es.", "Die ΟΔΟΣ ist lang.",
+                "Es sind 300 \u212Aelvin.", "Das Zeichen \uD801\uDC00 steht hier.", "Die Übung beginnt und die Übung endet.",
+                "Nichts davon steht hier.");
+        StringBuilder text = new StringBuilder();
+        List<PassageSegmentation.Passage> passages = new ArrayList<>();
+        for (String sentence : sentences) {
+            int start = text.length();
+            text.append(sentence).append(' ');
+            passages.add(new PassageSegmentation.Passage(start, start + sentence.length(), passages.size(), 1, null,
+                    PassageSegmentation.Kind.PARAGRAPH, PassageSegmentation.Boundary.STRUCTURE, null));
+        }
+        for (String query : List.of("straße", "STRAẞE", "İstanbul", "istanbul", "οδος", "οδοσ", "ΟΔΟΣ", "kelvin",
+                "\u212Aelvin", "\uD801\uDC00", "\uD801\uDC28", "übung endet", "ÜBUNG", "fehlt")) {
+            Set<String> terms = PassageSnippets.words(query);
+
+            assertThat(PassageSnippets.choose(text.toString(), passages, terms)).as(query)
+                    .isEqualTo(byLowercasing(text.toString(), passages, terms));
+        }
+    }
+
+    /** Die Wahl wie bis zum 03.12.2026: jedes Wort als klein geschriebene Kopie. */
+    private static Optional<PassageSnippets.Choice> byLowercasing(String text,
+                                                                  List<PassageSegmentation.Passage> passages,
+                                                                  Set<String> terms) {
+        PassageSnippets.Choice best = null;
+        int bestScore = 0;
+        for (int position = 0; position < passages.size(); position++) {
+            PassageSegmentation.Passage passage = passages.get(position);
+            Set<String> found = new java.util.LinkedHashSet<>();
+            int first = -1;
+            java.util.regex.Matcher word = java.util.regex.Pattern.compile("[\\p{L}\\p{N}]+").matcher(text)
+                    .region(passage.start(), passage.end());
+            while (word.find()) {
+                if (terms.contains(word.group().toLowerCase(java.util.Locale.ROOT))) {
+                    found.add(word.group().toLowerCase(java.util.Locale.ROOT));
+                    if (first < 0) {
+                        first = word.start();
+                    }
+                }
+            }
+            if (found.size() > bestScore) {
+                best = new PassageSnippets.Choice(passage, position, first);
+                bestScore = found.size();
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    /** Der Texthash kodiert blockweise und kommt auf denselben Wert wie über die ganze Kopie des Textes. */
+    @Test
+    void theTextHashIsTheSameAsOverTheWholeCopyOfTheText() throws Exception {
+        for (String text : List.of("", "Nachtlauf", "Übung ẞ € \uD83D\uDE00 ".repeat(3_000), "einzeln \uD801 hoch",
+                "einzeln \uDC00 tief", "x".repeat(8191) + "€", "x".repeat(8190) + "\uD83D\uDE00y", "am Ende \uD801")) {
+            String whole = "sha256:" + java.util.HexFormat.of().formatHex(java.security.MessageDigest
+                    .getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+            assertThat(PassagePayload.textSha256(text)).as("%d Zeichen", text.length()).isEqualTo(whole);
+        }
+    }
+
     @Test
     void snippetIsThePassageWithMostQueryWords() {
         stored.add(semantic(PassageProcessorTest.TEXT));

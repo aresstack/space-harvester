@@ -5,6 +5,7 @@ import com.aresstack.spaceharvester.application.enrichment.PageTextProjector;
 import com.aresstack.spaceharvester.application.snapshot.PageHeader;
 import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import com.aresstack.spaceharvester.application.snapshot.PageSnapshot;
+import com.aresstack.spaceharvester.application.snapshot.SnapshotRepository;
 import com.aresstack.spaceharvester.application.sources.PageMetadata;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -102,29 +103,63 @@ public final class PageTextIndexing {
      * oder einem neu aufgebauten Index, wird sie aus dem Cache nachindiziert. Maßgeblich ist die Version der
      * abgelegten Payload: Kopfdaten können neuer sein (Katalogabgleich ohne Inhaltsabruf, ADR 0014).
      *
+     * <p>Die Payload liest nur das Nachindizieren (Angelo 03.12.2026: Die Suche hält nicht alles im Speicher). Die
+     * Suche fragt hier je Treffer und Stapel; bis dahin las jede Frage den ganzen Snapshot, bei einer abgelegten Datei
+     * das ganze Original, nur für seine Versionsnummer. Führt der Index die Seite, genügt {@code stored}. Eine Seite,
+     * die der Index nicht führt, wird weiter bei jeder Frage gelesen: Ihr Lesetext kann ohne neue Payload entstehen
+     * (etwa das Transkript einer Videoseite), und dann nimmt die nächste Frage sie auf.
+     *
+     * @param stored    Stand des gespeicherten Snapshots ohne Payload ({@link SnapshotRepository#findStored})
+     * @param snapshots der gespeicherte Snapshot mit Payload, nur zum Nachindizieren gelesen
      * @return die Version der Payload im Cache, leer, wenn die Seite dort fehlt oder ihre Version unbekannt ist
      */
     public Optional<String> cachedVersion(PageKey key, Function<PageKey, Optional<PageHeader>> headers,
+                                          Function<PageKey, Optional<SnapshotRepository.StoredState>> stored,
                                           Function<PageKey, Optional<PageSnapshot>> snapshots) {
         Optional<PageHeader> header = headers.apply(key);
         if (header.isEmpty()) {
             return Optional.empty();
         }
-        Optional<PageSnapshot> snapshot;
         try {
-            snapshot = snapshots.apply(key);
+            Optional<SnapshotRepository.StoredState> state = stored.apply(key);
+            if (state.isEmpty()) {
+                return Optional.empty();
+            }
+            if (index.inputSha256(key).isPresent()) {
+                return Optional.ofNullable(state.get().revision());
+            }
+            Optional<PageSnapshot> snapshot = snapshots.apply(key);
             if (snapshot.isEmpty()) {
                 return Optional.empty();
             }
-            if (index.inputSha256(key).isEmpty() && index(snapshot.get(), header.get().metadata())) {
+            if (index(snapshot.get(), header.get().metadata())) {
                 flush();
             }
+            return Optional.ofNullable(snapshot.get().revision());
         } catch (RuntimeException e) {
             LOG.log(System.Logger.Level.WARNING, "Volltextindex einer Seite in {0} nicht prüfbar ({1})",
                     key.sourceId(), e.getClass().getName());
             return Optional.empty();
         }
-        return Optional.ofNullable(snapshot.get().revision());
+    }
+
+    /**
+     * Ob der Volltextindex für die Seite genau den Lesetext mit diesem Eingabe-Hash führt
+     * ({@link PageText#inputSha256()}), unter ihren aktuellen Kopfdaten. Damit lässt sich sagen, ob ein Ergebnis aus
+     * dem Text stammt, den die Suche gerade findet, ohne die Payload zu lesen und den Lesetext neu zu rechnen. Im
+     * Zweifel nein: nach einer Umbenennung ohne neues Indizieren, für Seiten ohne Eintrag oder wenn das Lesen
+     * scheitert.
+     */
+    public boolean holds(PageKey key, String textInputSha256, Function<PageKey, Optional<PageHeader>> headers) {
+        try {
+            Optional<PageHeader> header = headers.apply(key);
+            return header.isPresent() && textInputSha256 != null && index.inputSha256(key)
+                    .filter(entryState(textInputSha256, header.get().metadata())::equals).isPresent();
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Volltextindex einer Seite in {0} nicht prüfbar ({1})",
+                    key.sourceId(), e.getClass().getName());
+            return false;
+        }
     }
 
     /** Entfernt eine Seite, die es im Cache nicht mehr gibt. */

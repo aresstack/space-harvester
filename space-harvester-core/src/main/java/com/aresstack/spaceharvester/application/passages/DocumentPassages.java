@@ -3,9 +3,12 @@ package com.aresstack.spaceharvester.application.passages;
 import com.aresstack.spaceharvester.application.assets.DocumentKey;
 import com.aresstack.spaceharvester.application.enrichment.DocumentTexts;
 import com.aresstack.spaceharvester.application.enrichment.Enrichment;
+import com.aresstack.spaceharvester.application.enrichment.EnrichmentStore;
 import com.aresstack.spaceharvester.application.enrichment.PageText;
+import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -74,6 +77,29 @@ public final class DocumentPassages {
             }
             return ids;
         }).orElseGet(Map::of);
+    }
+
+    /**
+     * Wie {@link #resolve(PassageId, List, DocumentTexts, int)} mit den Ergebnissen der Dokumente der Seite aus der
+     * Ablage: Gelesen werden nur die Absatz-Ergebnisse des gefragten Dokuments, von den übrigen Dokumenten der Seite
+     * nur die Stände, also weder ihre Absätze noch ihre Vektoren.
+     */
+    public static PassageLookup resolve(PassageId requested, EnrichmentStore store, PageKey page, DocumentTexts texts,
+                                        int neighbours) {
+        String fileName = requested.document().orElseThrow();
+        Set<DocumentKey> others = new HashSet<>();
+        for (EnrichmentStore.State state : store.findDocumentStates(page)) {
+            DocumentKey document = state.document();
+            if (!PassageProcessor.ID.equals(state.processorId()) || others.contains(document)) {
+                continue;
+            }
+            if (document.page().sourceId().equals(requested.sourceId())
+                    && document.page().pageId().equals(requested.pageId()) && fileName.equals(document.fileName())) {
+                return resolve(requested, store.find(document, PassageProcessor.ID), texts, neighbours);
+            }
+            others.add(document);
+        }
+        return gone(requested);
     }
 
     /**

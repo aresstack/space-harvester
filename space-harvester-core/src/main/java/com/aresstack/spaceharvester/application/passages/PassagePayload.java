@@ -125,11 +125,36 @@ public final class PassagePayload {
                 textOrNull(root.path("textSha256")), passages);
     }
 
-    /** {@code sha256:<hex>} über den Text allein (UTF-8), ohne Schema und Gliederung. */
+    /** So viele Bytes des Textes gehen auf einmal in den Hash; der Text wird dafür nie als Ganzes kopiert. */
+    private static final int HASH_BLOCK = 8192;
+
+    /**
+     * {@code sha256:<hex>} über den Text allein (UTF-8), ohne Schema und Gliederung. Blockweise kodiert: Die Suche
+     * prüft damit je Treffer, ob die Absätze noch zum Text gehören, und {@code getBytes} kopierte dafür jedes Mal den
+     * ganzen Text. Derselbe Wert wie über {@code text.getBytes(UTF_8)}, auch bei einzelnen Surrogaten.
+     */
     public static String textSha256(String text) {
         try {
-            return "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(text.getBytes(StandardCharsets.UTF_8)));
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            java.nio.charset.CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE);
+            java.nio.CharBuffer chars = java.nio.CharBuffer.wrap(text);
+            java.nio.ByteBuffer block = java.nio.ByteBuffer.allocate(HASH_BLOCK);
+            java.nio.charset.CoderResult result;
+            do {
+                result = encoder.encode(chars, block, true);
+                block.flip();
+                digest.update(block);
+                block.clear();
+            } while (result.isOverflow());
+            do {
+                result = encoder.flush(block);
+                block.flip();
+                digest.update(block);
+                block.clear();
+            } while (result.isOverflow());
+            return "sha256:" + HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

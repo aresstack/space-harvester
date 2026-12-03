@@ -32,9 +32,8 @@ final class StoredVideoMarks implements VideoMarks {
 
     @Override
     public List<Long> find(PageKey page, String version) {
-        for (Enrichment found : store.find(page)) {
-            if (Enrichments.VIDEO_MARKS.equals(found.processorId()) && found.status() == Enrichment.Status.OK
-                    && Objects.equals(found.revision(), version)) {
+        for (Enrichment found : store.find(page, Enrichments.VIDEO_MARKS).stream().toList()) {
+            if (found.status() == Enrichment.Status.OK && Objects.equals(found.revision(), version)) {
                 try {
                     JsonNode payload = JSON.readTree(found.payloadJson());
                     if (!SCHEMA.equals(payload.path("schema").asString())) {

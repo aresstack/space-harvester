@@ -36,9 +36,8 @@ public final class ReadingViewStore {
 
     /** Die abgelegte Ansicht der Seite, gleich zu welchem Snapshot. */
     public Optional<StoredReadingView> find(PageKey key) {
-        for (Enrichment found : store.find(key)) {
-            if (Enrichments.READING_VIEW.equals(found.processorId()) && found.status() == Enrichment.Status.OK
-                    && found.revision() != null) {
+        for (Enrichment found : store.find(key, Enrichments.READING_VIEW).stream().toList()) {
+            if (found.status() == Enrichment.Status.OK && found.revision() != null) {
                 try {
                     return Optional.of(read(key, found));
                 } catch (JacksonException | IllegalArgumentException | NullPointerException e) {

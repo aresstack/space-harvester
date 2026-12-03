@@ -693,6 +693,11 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
         return read(searcher -> {
             // Je Seite nur ihr bestes Dokument: so viele Dokumente lesen, bis genug Seiten beisammen sind.
             int documents = Math.min(limit * 2, MAX_DOCUMENTS);
+            StoredFields stored = searcher.storedFields();
+            // Jedes Dokument höchstens einmal lesen, auch über die Runden hinweg, und seinen Text nur, wenn es der
+            // Treffer seiner Seite wird. Vorher las jede Runde alle Dokumente von vorn mit ihrem ganzen Text, auch die
+            // weiteren Abschnitte und Anhänge einer Seite, die schon ihren Treffer hatte.
+            Map<Integer, Candidate> candidates = new java.util.HashMap<>();
             while (true) {
                 TopDocs top = searcher.search(built, documents);
                 ScoreDoc[] exactHits = exactQuery == null ? new ScoreDoc[0]
@@ -704,32 +709,42 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
                 List<ScoreDoc> ordered = new ArrayList<>(exactHits.length + top.scoreDocs.length);
                 ordered.addAll(List.of(exactHits));
                 ordered.addAll(List.of(top.scoreDocs));
-                StoredFields stored = searcher.storedFields();
                 Map<String, Match> pages = new java.util.LinkedHashMap<>();
                 for (ScoreDoc hit : ordered) {
                     if (pages.size() == limit) {
                         break;
                     }
-                    Document doc = stored.document(hit.doc);
-                    String page = doc.get(SOURCE_ID) + SEPARATOR + doc.get(PAGE_ID);
-                    if (pages.containsKey(page)) {
+                    Candidate candidate = candidates.get(hit.doc);
+                    if (candidate == null) {
+                        Document head = stored.document(hit.doc, CANDIDATE_FIELDS);
+                        candidate = new Candidate(head.get(SOURCE_ID) + SEPARATOR + head.get(PAGE_ID), kind(head));
+                        candidates.put(hit.doc, candidate);
+                    }
+                    if (pages.containsKey(candidate.page)) {
                         continue;
                     }
-                    if (!kinds.isEmpty() && !kinds.contains(kind(doc))) {
+                    if (!kinds.isEmpty() && !kinds.contains(candidate.kind)) {
                         continue;
                     }
-                    // Exakte Überschrift oder nur Überschriften gesucht: Auszug an der passenden Überschrift.
-                    int heading = exactDocs.contains(hit.doc) ? headingStart(doc, exact)
-                            : headingsOnly ? headingStart(doc, wanted) : -1;
-                    String snippet = heading >= 0 ? window(doc.get(TEXT), heading) : window(doc.get(TEXT), wanted);
-                    // Nur für ausgelieferte Treffer: je Wort und Feld ein Blick in die Postings dieses Dokuments.
-                    Words words = words(searcher, hit.doc, terms);
-                    pages.put(page, (ATTACHMENT_KIND.equals(doc.get(KIND))
-                            ? new Match(doc.get(SOURCE_ID), doc.get(PAGE_ID), doc.get(SPACE_KEY), "", snippet,
-                                    doc.get(ATTACHMENT_ID), doc.get(TITLE), null, doc.get(PART_ID),
-                                    doc.get(PART_ID) == null ? null : doc.get(PART_TITLE))
-                            : new Match(doc.get(SOURCE_ID), doc.get(PAGE_ID), doc.get(SPACE_KEY), doc.get(TITLE),
-                                    snippet)).withWords(words));
+                    boolean exactHit = exactDocs.contains(hit.doc);
+                    if (candidate.match == null || candidate.exact != exactHit) {
+                        Document doc = stored.document(hit.doc);
+                        // Exakte Überschrift oder nur Überschriften gesucht: Auszug an der passenden Überschrift.
+                        int heading = exactHit ? headingStart(doc, exact)
+                                : headingsOnly ? headingStart(doc, wanted) : -1;
+                        String snippet = heading >= 0 ? window(doc.get(TEXT), heading)
+                                : window(doc.get(TEXT), wanted);
+                        // Nur für ausgelieferte Treffer: je Wort und Feld ein Blick in die Postings dieses Dokuments.
+                        Words words = words(searcher, hit.doc, terms);
+                        candidate.exact = exactHit;
+                        candidate.match = (ATTACHMENT_KIND.equals(doc.get(KIND))
+                                ? new Match(doc.get(SOURCE_ID), doc.get(PAGE_ID), doc.get(SPACE_KEY), "", snippet,
+                                        doc.get(ATTACHMENT_ID), doc.get(TITLE), null, doc.get(PART_ID),
+                                        doc.get(PART_ID) == null ? null : doc.get(PART_TITLE))
+                                : new Match(doc.get(SOURCE_ID), doc.get(PAGE_ID), doc.get(SPACE_KEY), doc.get(TITLE),
+                                        snippet)).withWords(words);
+                    }
+                    pages.put(candidate.page, candidate.match);
                 }
                 if (pages.size() == limit || top.scoreDocs.length < documents || documents >= MAX_DOCUMENTS) {
                     return List.copyOf(pages.values());
@@ -737,6 +752,26 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
                 documents = Math.min(documents * 2, MAX_DOCUMENTS);
             }
         });
+    }
+
+    /** Was die Suche von jedem Dokument braucht, um seine Seite und seine Art zu kennen; ohne den Text. */
+    private static final Set<String> CANDIDATE_FIELDS = Set.of(SOURCE_ID, PAGE_ID, TITLE, PART_ID, PART_TITLE,
+            MEDIA_TYPE);
+
+    /** Ein Dokument einer Suche: Seite und Art aus {@link #CANDIDATE_FIELDS}; der Treffer erst, wenn er gebraucht wird. */
+    private static final class Candidate {
+
+        private final String page;
+        private final DocumentKind kind;
+        /** Der Treffer mit Auszug, sobald das Dokument der Treffer seiner Seite wurde; sonst {@code null}. */
+        private Match match;
+        /** Ob {@link #match} als exakte Überschrift gebaut wurde; der Auszug sitzt dann an der Überschrift. */
+        private boolean exact;
+
+        private Candidate(String page, DocumentKind kind) {
+            this.page = page;
+            this.kind = kind;
+        }
     }
 
     /**
@@ -903,15 +938,20 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
         return -1;
     }
 
-    /** Zeichenposition des ersten Worts im Text, das eines der Suchwörter ist, sonst -1. */
+    /**
+     * Zeichenposition des ersten Worts im Text, das eines der Suchwörter ist, sonst -1. Verglichen wird im Puffer des
+     * Analyzers: Vorher entstand für jedes Wort bis zur Fundstelle eine Zeichenkette, bei einem Fund nur im Titel für
+     * jedes Wort des ganzen Textes.
+     */
     private int firstToken(String text, Set<String> terms) {
+        String[] wanted = terms.toArray(String[]::new);
         try (TokenStream tokens = analyzer.tokenStream(TEXT, text)) {
             CharTermAttribute term = tokens.addAttribute(CharTermAttribute.class);
             OffsetAttribute offset = tokens.addAttribute(OffsetAttribute.class);
             tokens.reset();
             int found = -1;
             while (tokens.incrementToken()) {
-                if (terms.contains(term.toString())) {
+                if (isOneOf(term, wanted)) {
                     found = offset.startOffset();
                     break;
                 }
@@ -921,6 +961,15 @@ public final class LucenePageTextIndex implements PageTextIndex, AutoCloseable {
         } catch (IOException e) {
             return -1;
         }
+    }
+
+    private static boolean isOneOf(CharTermAttribute term, String[] wanted) {
+        for (String word : wanted) {
+            if (word.length() == term.length() && word.contentEquals(term)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String id(PageKey key) {
