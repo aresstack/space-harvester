@@ -75,9 +75,12 @@ public record EakteLink(URI address) {
         return profile != null && profile.isEakte(address);
     }
 
-    /** Ob {@code href} (Mappe oder Dokument) gleich {@code other} ist; ein abschließender Schrägstrich zählt nicht. */
+    /**
+     * Ob {@code href} (Mappe oder Dokument) gleich {@code other} ist; ein abschließender Schrägstrich zählt nicht,
+     * Groß/klein schon (WebDAV unterscheidet {@code A.txt} und {@code a.txt}).
+     */
     public static boolean same(String href, String other) {
-        return href != null && other != null && trimmed(href).equalsIgnoreCase(trimmed(other));
+        return href != null && other != null && trimmed(href).equals(trimmed(other));
     }
 
     /** Ob {@code href} die Mappe {@code folder} selbst ist oder in ihr (auch tiefer) liegt. */
@@ -85,8 +88,8 @@ public record EakteLink(URI address) {
         if (href == null || folder == null) {
             return false;
         }
-        String inner = trimmed(href).toLowerCase(Locale.ROOT);
-        String outer = trimmed(folder).toLowerCase(Locale.ROOT);
+        String inner = trimmed(href);
+        String outer = trimmed(folder);
         return inner.equals(outer) || inner.startsWith(outer + "/");
     }
 

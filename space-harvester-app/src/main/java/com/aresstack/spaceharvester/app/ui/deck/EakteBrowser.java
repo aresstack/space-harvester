@@ -164,6 +164,13 @@ final class EakteBrowser extends JPanel {
     };
     /** Wartet, bis eine Mappe gelesen ist ({@code DAV:href} → was danach geschieht); für das Öffnen eines Favoriten. */
     private final Map<Folder, List<Runnable>> afterLoad = new HashMap<>();
+    /**
+     * Zählt die Navigationen: Jedes Öffnen eines Favoriten und jede Wahl im Baum durch den Nutzer erhöht ihn. Ein
+     * Favorit, dessen Mappe noch gelesen wird, macht danach nur weiter, wenn inzwischen nichts anderes gewählt wurde.
+     */
+    private int navigation;
+    /** Solange ein Favorit selbst im Baum wählt: zählt nicht als neue Navigation. */
+    private boolean revealing;
 
     EakteBrowser(EakteSession session, EditorSessions editors, DocumentStore preview, EakteFavorites favorites) {
         super(new BorderLayout());
@@ -593,6 +600,9 @@ final class EakteBrowser extends JPanel {
         if (path != null && !revisiting) {
             visits.add(path);
         }
+        if (!revealing) {
+            navigation++; // eigene Wahl im Baum: ein noch laufender Favorit springt nicht mehr dazwischen
+        }
         if (selected() != null) {
             previewDelay.restart();
         } else {
@@ -644,7 +654,13 @@ final class EakteBrowser extends JPanel {
             treeModel.nodeStructureChanged(folder);
             if (chosenPath != null && chosenPath.getLastPathComponent() instanceof DefaultMutableTreeNode still
                     && (still == folder || still.isNodeAncestor(folder))) {
-                tree.setSelectionPath(chosenPath);
+                boolean before = revealing;
+                revealing = true; // die Auswahl kommt nur wieder, das ist keine neue Navigation
+                try {
+                    tree.setSelectionPath(chosenPath);
+                } finally {
+                    revealing = before;
+                }
             }
             if (folder == chosenFolder()) {
                 tree.expandPath(new TreePath(folder.getPath()));
@@ -1041,16 +1057,19 @@ final class EakteBrowser extends JPanel {
             return;
         }
         report(StatusNote.plain("Öffne „" + name + "“ …"));
-        walk(root, href, name);
+        walk(root, href, name, ++navigation);
     }
 
-    private void walk(Folder folder, String href, String name) {
+    private void walk(Folder folder, String href, String name, int step) {
+        if (step != navigation || disposed) {
+            return; // inzwischen anders gewählt: dieser Favorit wird nicht mehr geöffnet
+        }
         if (EakteLink.same(folder.href, href)) {
             choose(folder);
             return;
         }
         if (!folder.loaded || !listing.containsKey(folder.href)) {
-            whenLoaded(folder, () -> walk(folder, href, name), name);
+            whenLoaded(folder, () -> walk(folder, href, name, step));
             return;
         }
         for (int i = 0; i < folder.getChildCount(); i++) {
@@ -1061,7 +1080,7 @@ final class EakteBrowser extends JPanel {
             }
             if (child instanceof Folder sub && EakteLink.within(href, sub.href)) {
                 tree.expandPath(new TreePath(folder.getPath()));
-                walk(sub, href, name);
+                walk(sub, href, name, step);
                 return;
             }
         }
@@ -1073,7 +1092,7 @@ final class EakteBrowser extends JPanel {
     }
 
     /** Liest die Mappe und macht danach weiter; ein Lesefehler steht schon in der Statuszeile. */
-    private void whenLoaded(Folder folder, Runnable then, String name) {
+    private void whenLoaded(Folder folder, Runnable then) {
         afterLoad.computeIfAbsent(folder, key -> new ArrayList<>()).add(then);
         if (!folder.loading) {
             listing.remove(folder.href);
@@ -1083,9 +1102,14 @@ final class EakteBrowser extends JPanel {
 
     private void choose(DefaultMutableTreeNode node) {
         TreePath path = new TreePath(node.getPath());
-        tree.expandPath(path.getParentPath());
-        tree.setSelectionPath(path);
-        tree.scrollPathToVisible(path);
+        revealing = true;
+        try {
+            tree.expandPath(path.getParentPath());
+            tree.setSelectionPath(path);
+            tree.scrollPathToVisible(path);
+        } finally {
+            revealing = false;
+        }
         leftCards.show(FOLDERS);
     }
 
