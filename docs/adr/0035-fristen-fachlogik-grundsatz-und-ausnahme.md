@@ -426,4 +426,8 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Format**: JSON-Baum mit Schema-Angabe (`deadline-inputs/v1`, `deadline-analysis/v1`), nie gebundene Records.
   Unbekannte Felder werden überlesen, eine unlesbare Angabe fällt allein weg, ein unlesbarer Eintrag gilt als nicht
   vorhanden (#1737). Inhalte der Dokumente kommen nie ins Log, nur Ablage und Ausnahmeklasse.
-- **Nicht enthalten**: Steckbriefe (Paket 4b2).
+- **Steckbriefe** (Paket 4b2, Nachtrag 03.12.): `StoredDeadlineReviews` ist auch `LegalSourceProfiles`. Schlüssel
+  `fristpruefung-steckbrief:<Rechtsquelle>` und Seiten-ID, Eintrag `legal-source-profile` mit Schema
+  `legal-source-profile/v1`: Fassung (leer = jede Fassung), Art, Aussteller, Datum, Geschäftszeichen, Gültigkeit (ISO,
+  fehlend = unbekannt), Kennzeichen als Ziffern, Bestätigt von und am. Eine unbekannte Art gilt als unbekannt, ein
+  unlesbares Datum als nicht angegeben.

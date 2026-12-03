@@ -112,9 +112,20 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
                                    DeadlineReviewStore store, LegalKnowledgeRepository knowledge,
                                    Supplier<String> knowledgeGeneration, Clock clock,
                                    DocumentAnalysisArchive archive) {
+        this(jobs, owner, texts, regex, ai, validator, mayProcess, evaluator, store, knowledge, knowledgeGeneration,
+                clock, archive, new InMemoryLegalSourceProfiles());
+    }
+
+    /** Wie oben, mit der Ablage der bestätigten Steckbriefe (Paket 4b2, dauerhaft mit 4c). */
+    public DeadlineAnalysisService(Jobs jobs, String owner, DocumentText texts, ExtractionStage regex,
+                                   ExtractionStage ai, ExtractionStage validator,
+                                   BiPredicate<String, String> mayProcess, DeadlineRuleEvaluator evaluator,
+                                   DeadlineReviewStore store, LegalKnowledgeRepository knowledge,
+                                   Supplier<String> knowledgeGeneration, Clock clock,
+                                   DocumentAnalysisArchive archive, LegalSourceProfiles profiles) {
         this.archive = Objects.requireNonNull(archive, "archive");
         this.reviews = new DeadlineReviews(new DeadlineReviewer(evaluator), store, document -> result(document), knowledge,
-                knowledgeGeneration, clock);
+                knowledgeGeneration, profiles, clock);
         this.jobs = Objects.requireNonNull(jobs, "jobs");
         this.owner = Objects.requireNonNull(owner, "owner");
         this.texts = Objects.requireNonNull(texts, "texts");
