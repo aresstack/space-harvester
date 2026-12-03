@@ -52,7 +52,8 @@ final class ThoughtLine extends JComponent
      * Farbe des Kometen in der Schrift (Angelo 03.12.2026): Die graue Schrift wird im Lauf weiß, nicht schwarz, der
      * Lauf ist also heller als die Schrift und nie dunkler.
      */
-    private static final Color TEXT_COMET = Color.WHITE;
+    private static final Color TEXT_COMET =
+            com.aresstack.spaceharvester.app.ui.theme.AppColors.of("app.ThoughtLine.comet");
     /** Höhe der Leiste, in Pixeln. */
     static final int BAR_HEIGHT = 4;
     private static final int MARGIN = 14;
