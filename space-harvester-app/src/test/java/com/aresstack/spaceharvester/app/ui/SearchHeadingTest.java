@@ -110,5 +110,8 @@ class SearchHeadingTest {
         assertThat(model.rows).as("auch nach neuen Stapeln immer ganz vorn").containsExactly(title, b, c, a);
         model.titles(List.of());
         assertThat(model.rows).as("ohne Titeltreffer gehen nur die reinen Titelzeilen").containsExactly(b, c, a);
+        int shift = model.titleShift();
+        model.titles(List.of(title));
+        assertThat(model.titleShift() - shift).as("eine Zeile vorn eingefügt").isEqualTo(1);
     }
 }
