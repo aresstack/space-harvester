@@ -59,26 +59,50 @@ public final class ChatRoom {
      * geteilt durch {@code parts}; ohne Budget {@link #UNLIMITED}, nie unter 0.
      */
     public static int left(ModelBudget budget, List<AiChat.Message> messages, List<AiChat.Tool> tools, int parts) {
+        return left(budget, null, messages, tools, parts);
+    }
+
+    /**
+     * Wie oben, aber mit den am Dienst gemessenen Tokens des Turns ({@link TokenGauge}): Die Anfrage zählt, wie der Dienst
+     * sie zählt, und der Platz in Zeichen schrumpft um das gemessene Verhältnis (Angelo 03.12.2026, HAR-Datei: drei
+     * Zeichen je Token waren zu viel). Ohne Messung wie oben.
+     */
+    static int left(ModelBudget budget, TokenGauge gauge, List<AiChat.Message> messages, List<AiChat.Tool> tools,
+                    int parts) {
         if (budget == null) {
             return UNLIMITED;
         }
-        long used = 0;
-        for (AiChat.Message message : messages == null ? List.<AiChat.Message>of() : messages) {
-            used += tokens(message.text());
-            for (AiChat.ToolCall call : message.toolCalls() == null ? List.<AiChat.ToolCall>of()
-                    : message.toolCalls()) {
-                used += tokens(call.name()) + tokens(call.argumentsJson());
-            }
-        }
-        for (AiChat.Tool tool : tools == null ? List.<AiChat.Tool>of() : tools) {
-            used += tokens(tool.name()) + tokens(tool.description()) + tokens(tool.parametersSchemaJson());
-        }
+        List<AiChat.Message> asked = messages == null ? List.of() : messages;
+        List<AiChat.Tool> offered = tools == null ? List.of() : tools;
+        long used = gauge == null ? estimate(asked, offered) : gauge.tokens(asked, offered);
         long room = budget.left((int) Math.min(Integer.MAX_VALUE, used));
         if (room <= 0) {
             return 0;
         }
-        long chars = room * ModelBudget.CHARACTERS_PER_TOKEN / Math.max(1, parts);
+        double ratio = gauge == null ? 1 : gauge.ratio();
+        long chars = (long) (room * ModelBudget.CHARACTERS_PER_TOKEN / ratio) / Math.max(1, parts);
         return (int) Math.min(UNLIMITED - 1L, chars);
+    }
+
+    /** Die geschätzten Tokens einer Anfrage aus Nachrichten (samt Werkzeugaufrufen) und Werkzeugbeschreibungen. */
+    static long estimate(List<AiChat.Message> messages, List<AiChat.Tool> tools) {
+        long used = 0;
+        for (AiChat.Message message : messages == null ? List.<AiChat.Message>of() : messages) {
+            used += tokens(message);
+        }
+        for (AiChat.Tool tool : tools == null ? List.<AiChat.Tool>of() : tools) {
+            used += tokens(tool.name()) + tokens(tool.description()) + tokens(tool.parametersSchemaJson());
+        }
+        return used;
+    }
+
+    /** Die geschätzten Tokens einer Nachricht samt ihren Werkzeugaufrufen. */
+    static long tokens(AiChat.Message message) {
+        long used = tokens(message.text());
+        for (AiChat.ToolCall call : message.toolCalls() == null ? List.<AiChat.ToolCall>of() : message.toolCalls()) {
+            used += tokens(call.name()) + tokens(call.argumentsJson());
+        }
+        return used;
     }
 
     private static int tokens(String text) {

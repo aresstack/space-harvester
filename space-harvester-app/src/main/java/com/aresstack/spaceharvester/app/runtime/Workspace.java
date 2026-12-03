@@ -745,6 +745,23 @@ public final class Workspace {
     }
 
     /**
+     * Liest genau diese Seiten einer Quelle über den gemeinsamen Ladeweg ein, auch wenn sie schon gespeichert sind,
+     * etwa eine eben als Rechtsquelle abgelegte Datei (ADR 0035, Paket 4b2). Läuft nur auf einen Klick des Benutzers.
+     *
+     * @param title Titel des Auftrags in der Auftragsliste
+     * @return die Ladeaufträge, auf die zu warten ist
+     */
+    public com.aresstack.spaceharvester.application.background.PageLoads.Joined loadPages(String sourceId,
+            java.util.Collection<String> pageIds, String title) {
+        java.util.Set<PageKey> keys = new java.util.LinkedHashSet<>();
+        for (String pageId : pageIds) {
+            access.require(caller, ResourceScope.page(sourceId, sourceId, pageId), AccessKind.CONTENT);
+            keys.add(new PageKey(sourceId, pageId));
+        }
+        return harvester.pageLoads().join(caller, title, keys, true);
+    }
+
+    /**
      * Schedule direct native resources through the shared acquisition and index pipeline. Stops at the first failure
      * of the source itself (refused login, unreachable host), so one visit never repeats a failing login per member.
      * Records the acquisition reason "navigation" for every scheduled resource (ADR 0037, point 3). Resources already

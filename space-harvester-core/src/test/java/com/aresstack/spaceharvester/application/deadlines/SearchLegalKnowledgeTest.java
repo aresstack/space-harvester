@@ -77,6 +77,40 @@ class SearchLegalKnowledgeTest {
     }
 
     @Test
+    void aFinishedSearchIsComplete() {
+        when(search.search(eq(CALLER), any(), isNull(), anyInt()))
+                .thenReturn(new KeywordSearch.Results(null, List.of(), List.of(), null, true, 0));
+        SearchLegalKnowledge knowledge = new SearchLegalKnowledge(search, () -> CALLER, () -> Set.of("gesetze"),
+                id -> true);
+
+        assertThat(knowledge.find(query(), 5).complete()).isTrue();
+    }
+
+    @Test
+    void sourcesStillLoadingMakeTheSearchIncomplete() {
+        when(search.search(eq(CALLER), any(), any(), anyInt()))
+                .thenReturn(new KeywordSearch.Results(null, List.of(), List.of(), "weiter", false, 1));
+        SearchLegalKnowledge knowledge = new SearchLegalKnowledge(search, () -> CALLER, () -> Set.of("gesetze"),
+                id -> true);
+
+        LegalKnowledgeRepository.Found found = knowledge.find(query(), 5);
+
+        assertThat(found.hits()).isEmpty();
+        assertThat(found.complete()).isFalse();
+    }
+
+    @Test
+    void anUnavailableLegalSourceMakesTheSearchIncomplete() {
+        when(search.search(eq(CALLER), any(), isNull(), anyInt()))
+                .thenReturn(new KeywordSearch.Results(null, List.of(), List.of(new KeywordSearch.SourceState(
+                        "gesetze", KeywordSearch.SourceState.Status.UNAVAILABLE, "TIMEOUT")), null, true, 0));
+        SearchLegalKnowledge knowledge = new SearchLegalKnowledge(search, () -> CALLER, () -> Set.of("gesetze"),
+                id -> true);
+
+        assertThat(knowledge.find(query(), 5).complete()).isFalse();
+    }
+
+    @Test
     void longQueriesAreCutAtAWordBoundary() {
         String text = SearchLegalKnowledge.text(new LegalQuery("wort ".repeat(60), "", "", "", "", null));
 
@@ -86,7 +120,7 @@ class SearchLegalKnowledgeTest {
 
     private static LegalQuery query() {
         return new LegalQuery("Vorschuss abwickeln", "§ 60 MHO", "Vorschuss", "vorschuss", "",
-                LocalDate.of(2026, 7, 27));
+                LocalDate.of(2026, 8, 14));
     }
 
     private static KeywordSearch.Hit hit(String source, String page, String title) {

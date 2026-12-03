@@ -69,7 +69,7 @@ import java.util.function.Supplier;
  *
  * <p>Übernehmen startet die Quellen neu. Laufen Aufträge, fragt {@link Dialogs#restartAllowed} vorher nach.
  */
-final class SettingDialogs {
+public final class SettingDialogs {
 
     static final String TRUST_TITLE = "Serverzertifikate prüfen";
     static final String TRUST_NETWORK = "Wie für alle Quellen";
@@ -1537,7 +1537,7 @@ final class SettingDialogs {
         return new SourceDraft(d.id(), d.type(), d.title(), d.baseUrl(), d.directory(), d.include(), authType,
                 username, variable, certificateType, certificatePath, certificatePasswordVariable, alias, thumbprint,
                 trustBundle, d.extraOptions(), d.baseUrlType(), d.showInExplorer(), d.includeInGlobalSearch(),
-                d.color());
+                d.color(), d.legalSource());
     }
 
     private static JPanel row(JTextField field, ComposerButton button) {
@@ -1776,26 +1776,42 @@ final class SettingDialogs {
     }
 
     /** Beschriftung, Feld und graue Hinweiszeile je Zeile; Zeilen lassen sich ausblenden. */
-    static final class Rows extends JPanel {
+    public static final class Rows extends JPanel {
 
         private record Row(JLabel label, JComponent field, javax.swing.text.JTextComponent hint) {
         }
 
         private final List<Row> rows = new ArrayList<>();
+        /** Abstand zwischen zwei Zeilen; negativ: wie bisher eine Hinweiszeile je Feld, auch eine leere. */
+        private final int rowGap;
 
-        Rows() {
-            super(new GridBagLayout());
-            setOpaque(false);
+        public Rows() {
+            this(-1);
         }
 
-        void add(String text, JComponent field, String hint) {
+        /**
+         * Zeilen mit gleichem Abstand {@code rowGap}: Ein Hinweis steht eng unter seinem Feld, ein Feld ohne Hinweis
+         * bekommt keine leere Hinweiszeile (UX-Manager 03.12.2026, Steckbrief).
+         */
+        public Rows(int rowGap) {
+            super(new GridBagLayout());
+            setOpaque(false);
+            this.rowGap = rowGap;
+        }
+
+        private boolean compact() {
+            return rowGap >= 0;
+        }
+
+        public void add(String text, JComponent field, String hint) {
             int y = rows.size() * 2;
             JLabel label = Comic.formLabel(text);
             GridBagConstraints left = new GridBagConstraints();
             left.gridx = 0;
             left.gridy = y;
             left.anchor = GridBagConstraints.WEST;
-            left.insets = new Insets(4, 0, 0, 14);
+            int top = compact() ? (rows.isEmpty() ? 0 : rowGap) : 4;
+            left.insets = new Insets(top, 0, 0, 14);
             add(label, left);
             GridBagConstraints right = new GridBagConstraints();
             right.gridx = 1;
@@ -1809,7 +1825,7 @@ final class SettingDialogs {
             // Eine FlowLayout-Zeile beginnt mit ihrem Abstand; zurückgenommen steht sie bündig mit den Feldern.
             int lead = field instanceof JPanel panel && panel.getLayout() instanceof java.awt.FlowLayout flow
                     && flow.getAlignment() == java.awt.FlowLayout.LEFT ? flow.getHgap() : 0;
-            right.insets = new Insets(4, -lead, 0, 0);
+            right.insets = new Insets(top, -lead, 0, 0);
             add(field, right);
             // Hinweise brechen um statt mit „…“ abgeschnitten zu werden.
             javax.swing.JTextArea hintLabel = Comic.hint(hint == null ? " " : hint);
@@ -1821,6 +1837,7 @@ final class SettingDialogs {
             below.fill = GridBagConstraints.HORIZONTAL;
             below.insets = new Insets(1, 2 - lead, 0, 0);
             add(hintLabel, below);
+            hintLabel.setVisible(!compact() || hint != null && !hint.isBlank());
             rows.add(new Row(label, field, hintLabel));
         }
 
@@ -1855,7 +1872,7 @@ final class SettingDialogs {
             Row row = find(field);
             row.label().setVisible(visible);
             row.field().setVisible(visible);
-            row.hint().setVisible(visible);
+            row.hint().setVisible(visible && (!compact() || !row.hint().getText().isBlank()));
         }
 
         boolean shows(JComponent field) {
@@ -1867,7 +1884,11 @@ final class SettingDialogs {
         }
 
         void hint(JComponent field, String text) {
-            find(field).hint().setText(text);
+            Row row = find(field);
+            row.hint().setText(text);
+            if (compact()) {
+                row.hint().setVisible(row.field().isVisible() && text != null && !text.isBlank());
+            }
         }
 
         String hint(JComponent field) {

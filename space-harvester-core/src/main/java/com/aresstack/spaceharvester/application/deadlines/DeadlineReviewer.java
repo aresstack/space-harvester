@@ -42,6 +42,8 @@ public final class DeadlineReviewer {
 
     static final String AI_NOT_RELEASED = "Die KI ist für dieses Dokument nicht freigegeben. Gelaufen ist nur die "
             + "Mustersuche.";
+    static final String OUTDATED = "Das gespeicherte Ergebnis stammt von einer früheren Version der Analyse. Bitte "
+            + "analysiere das Dokument neu.";
     static final String AI_UNAVAILABLE = "Die KI ist nicht gelaufen. Gelaufen ist nur die Mustersuche.";
     static final String AI_PARTIAL = "Die KI hat einen Teil des Dokuments nicht gelesen (%s).";
     static final String KNOWLEDGE_NOT_CONFIGURED = "Noch keine Wissensquelle ist als Rechtsquelle markiert. Ausnahmen "
@@ -51,8 +53,8 @@ public final class DeadlineReviewer {
             + "geführt wird.";
     static final String BOOK_CONFLICT = "Der Text nennt Vorschuss und Verwahrung. Wähle das Buch, in dem das Konto "
             + "geführt wird.";
-    static final String ORIGIN_YEAR_MISSING = "Das Entstehungsjahr fehlt. Ohne es nennt die App nur die abstrakte "
-            + "Frist.";
+    static final String ORIGIN_YEAR_MISSING = "Das Entstehungsjahr fehlt. Ohne das Jahr nennt die App nur die "
+            + "abstrakte Frist.";
     static final String NO_RULE = "Für das Buch „%s“ kennt der Regelkatalog keine Frist.";
     static final String EXCEPTIONS_CONFLICT = "Mehrere Ausnahmen sind nachgewiesen (%s). Welche Vorrang hat, muss "
             + "eine Rechtsquelle klären.";
@@ -70,6 +72,11 @@ public final class DeadlineReviewer {
             + "Bundesministerium der Finanzen (BMF).";
     static final String ISSUER_NOT_COMPETENT = "Die Verlängerung spricht nicht das Bundesministerium der Finanzen "
             + "(BMF) aus. Wirksam ist sie nur mit dessen Genehmigung.";
+    static final String LEGAL_SEARCH_INCOMPLETE = "Die Suche in den Rechtsquellen ist nicht vollständig: Quellen "
+            + "laden noch oder antworten nicht. Öffne das Dokument später erneut.";
+    static final String LEGAL_SEARCH_INCOMPLETE_SUBJECT = "rechtsquellen-unvollstaendig";
+    static final String LEGAL_HIT = "Die Rechtsquelle „%s“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine "
+            + "Ausnahme regelt.";
     static final String FIELD_CONFLICT = "%s: Der Text macht widersprüchliche Angaben (%s).";
     static final String FIELD_UNVERIFIED = "%s: Die KI nennt „%s“, die Stelle im Text ist nicht bestätigt.";
     static final String FIELD_NOT_FOUND = "%s steht nicht im Text.";
@@ -80,6 +87,7 @@ public final class DeadlineReviewer {
 
     static final String REASON_MATTERS = "Der Text nennt Konten oder Sachverhalte.";
     static final String REASON_LEGAL_SOURCE = "Der Text ist als „%s“ bezeichnet und nennt kein Konto.";
+    static final String REASON_DEFAULT_LEGAL_SOURCE = "Die Mustersuche ordnet den Text als Rechtsquelle ein.";
     static final String REASON_DEFAULT = "Der Text nennt kein Konto. Die App nimmt einen Einzelfall an.";
     /** Dokumentarten, die als Rechtsquelle gelten, wenn kein Konto genannt ist. */
     private static final Pattern LEGAL_SOURCE_KINDS = Pattern.compile(
@@ -112,7 +120,39 @@ public final class DeadlineReviewer {
     public DeadlineReview review(DocumentAnalysis analysis, List<UserInput> inputs,
                                  Function<String, Optional<ExceptionCheckClosure>> closures,
                                  LegalKnowledgeRepository.State knowledge, String knowledgeGeneration) {
+        return review(analysis, inputs, closures, knowledge, knowledgeGeneration,
+                query -> new LegalKnowledgeRepository.Found(List.of(), true));
+    }
+
+    /**
+     * Das Prüfergebnis mit Treffern aus den Rechtsquellen.
+     *
+     * @param legalSearch Suche in den markierten Rechtsquellen je Sachverhalt (Paket 4b1), nur bei {@code READY}
+     *                    gefragt; die Anfrage trägt die normalisierten Kennzeichen und das Buch
+     */
+    public DeadlineReview review(DocumentAnalysis analysis, List<UserInput> inputs,
+                                 Function<String, Optional<ExceptionCheckClosure>> closures,
+                                 LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
+                                 Function<LegalKnowledgeRepository.LegalQuery,
+                                         LegalKnowledgeRepository.Found> legalSearch) {
+        return review(analysis, inputs, closures, knowledge, knowledgeGeneration, legalSearch,
+                hit -> Optional.empty());
+    }
+
+    /**
+     * Das Prüfergebnis mit Treffern und ihren bestätigten Steckbriefen (Paket 4b2).
+     *
+     * @param profiles der bestätigte Steckbrief zu einem Treffer, sonst leer
+     */
+    public DeadlineReview review(DocumentAnalysis analysis, List<UserInput> inputs,
+                                 Function<String, Optional<ExceptionCheckClosure>> closures,
+                                 LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
+                                 Function<LegalKnowledgeRepository.LegalQuery,
+                                         LegalKnowledgeRepository.Found> legalSearch,
+                                 Function<LegalKnowledgeRepository.LegalHit, Optional<LegalSourceProfile>> profiles) {
         Objects.requireNonNull(analysis, "analysis");
+        Objects.requireNonNull(profiles, "profiles");
+        Objects.requireNonNull(legalSearch, "legalSearch");
         DocumentRef document = analysis.document();
         if (analysis.state() != AnalysisState.COMPLETED) {
             return DeadlineReview.none(document);
@@ -123,6 +163,9 @@ public final class DeadlineReviewer {
         for (AnalysisNote note : analysis.notes()) {
             if (note.code() == AnalysisNote.Code.AI_NOT_RELEASED) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, AI_NOT_RELEASED, SourceReference.NONE, Remedy.RELEASE,
+                        note.code().name()));
+            } else if (note.code() == AnalysisNote.Code.OUTDATED) {
+                documentOpen.add(Entry.open(Kind.OUTDATED, OUTDATED, SourceReference.NONE, Remedy.REANALYZE,
                         note.code().name()));
             } else if (note.code() == AnalysisNote.Code.AI_UNAVAILABLE) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, note.text().isBlank() ? AI_UNAVAILABLE : note.text(),
@@ -161,7 +204,7 @@ public final class DeadlineReviewer {
         List<DeadlineReview.Matter> matters = new ArrayList<>();
         for (Map.Entry<String, List<AnalysisSection>> group : byKey(grouped).entrySet()) {
             matters.add(matter(document, group.getKey(), group.getValue(), inputs, closures, knowledge, generation,
-                    issuer));
+                    issuer, legalSearch, profiles));
         }
         return new DeadlineReview(document, classification, documentMissing, matters, catalogVersion(), generation);
     }
@@ -170,7 +213,11 @@ public final class DeadlineReviewer {
                                          List<UserInput> inputs,
                                          Function<String, Optional<ExceptionCheckClosure>> closures,
                                          LegalKnowledgeRepository.State knowledge, String generation,
-                                         Optional<String> issuer) {
+                                         Optional<String> issuer,
+                                         Function<LegalKnowledgeRepository.LegalQuery,
+                                                 LegalKnowledgeRepository.Found> legalSearch,
+                                         Function<LegalKnowledgeRepository.LegalHit,
+                                                 Optional<LegalSourceProfile>> profiles) {
         List<ExtractedField> fields = new ArrayList<>();
         sections.forEach(section -> fields.addAll(section.fields()));
         String heading = sections.stream().map(AnalysisSection::matter).filter(m -> !m.isEmpty()).findFirst()
@@ -197,9 +244,17 @@ public final class DeadlineReviewer {
         }
         Optional<ExceptionCheckClosure> closure = closures.apply(matterKey);
         AnalysisSection matter = new AnalysisSection(matterKey, heading, MATTER_SECTION, evaluated);
+        LegalKnowledgeRepository.Found found = knowledge == LegalKnowledgeRepository.State.READY
+                ? legalQuery(evaluated).map(legalSearch).orElse(null) : null;
+        List<LegalKnowledgeRepository.LegalHit> hits = found == null ? List.of() : found.hits();
+        if (found != null && !found.complete()) {
+            open.add(Entry.open(Kind.LEGAL_SOURCES_EMPTY, LEGAL_SEARCH_INCOMPLETE, SourceReference.NONE,
+                    Remedy.CHECK, LEGAL_SEARCH_INCOMPLETE_SUBJECT));
+        }
         DeadlineRuleEvaluator.Result result = evaluator.evaluate(new DeadlineRuleEvaluator.Request(document, matter,
                 yearConfirmed ? Optional.of(year.get().year()) : Optional.empty(), knowledge, generation, closure,
-                issuer));
+                issuer, hits == null ? List.of() : hits,
+                hits == null ? List.of() : hits.stream().map(profiles).flatMap(Optional::stream).toList()));
 
         for (String missing : result.missing()) {
             if (missing.equals(DeadlineFieldKeys.BOOK)) {
@@ -238,6 +293,11 @@ public final class DeadlineReviewer {
                 }
                 continue;
             }
+            if (candidate.exception().id().startsWith(DeadlineRuleEvaluator.LEGAL_HIT)) {
+                open.add(Entry.open(Kind.PROOF_MISSING, LEGAL_HIT.formatted(candidate.exception().legalBasis()),
+                        SourceReference.NONE, Remedy.CHECK, candidate.exception().id()));
+                continue;
+            }
             open.add(candidate(candidate, fields));
         }
         fieldEntries(fields, bookConfirmed, open);
@@ -245,6 +305,34 @@ public final class DeadlineReviewer {
         return new DeadlineReview.Matter(matterKey, matterId, heading, result.assessment(), result.candidates(),
                 new WhatIsMissing(open, done), closure, stale);
     }
+
+    /**
+     * Die Anfrage an die Rechtsquellen: die normalisierten Kennzeichen des Sachverhalts als Suchtext, das Buch als
+     * Kontenart; leer ohne Kennzeichen (dann gibt es nichts, wonach sinnvoll zu suchen wäre).
+     */
+    static Optional<LegalKnowledgeRepository.LegalQuery> legalQuery(List<ExtractedField> fields) {
+        Set<String> identifiers = new LinkedHashSet<>();
+        String book = "";
+        for (ExtractedField field : fields) {
+            if (!usable(field)) {
+                continue;
+            }
+            if (IDENTIFIER_KEYS.contains(field.key())) {
+                IdentifierNormalizer.digits(field.value()).ifPresent(identifiers::add);
+            } else if (field.key().equals(DeadlineFieldKeys.BOOK) && book.isEmpty()) {
+                book = field.value();
+            }
+        }
+        if (identifiers.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new LegalKnowledgeRepository.LegalQuery(String.join(" ", identifiers), "", "", book, "",
+                null));
+    }
+
+    /** Kennzeichen, nach denen in den Rechtsquellen gesucht wird. */
+    static final List<String> IDENTIFIER_KEYS = List.of(DeadlineFieldKeys.MANAGER_NUMBER,
+            DeadlineFieldKeys.OBJECT_ACCOUNT, DeadlineFieldKeys.BOOKING_POINT, DeadlineFieldKeys.BUDGET_ITEM);
 
     /** Widersprüche, unbestätigte Angaben der KI und nicht Gefundenes aus den Feldern des Sachverhalts. */
     private static void fieldEntries(List<ExtractedField> fields, boolean bookSettled, List<Entry> open) {
@@ -382,6 +470,16 @@ public final class DeadlineReviewer {
 
     private static DeadlineReview.Classification guess(DocumentAnalysis analysis,
                                                        Map<String, List<AnalysisSection>> matters) {
+        // Die Zerlegung ordnet selbst ein (Mustersuche Version 2): Eine Rechtsquelle hat dann keine Sachverhalte.
+        for (AnalysisSection section : analysis.sections()) {
+            for (ExtractedField field : section.fields()) {
+                if (field.key().equals(DeadlineFieldKeys.DOCUMENT_CLASS) && usable(field)
+                        && field.value().equals(UserInput.LEGAL_SOURCE)) {
+                    return new DeadlineReview.Classification(UserInput.LEGAL_SOURCE, false,
+                            field.note().isBlank() ? REASON_DEFAULT_LEGAL_SOURCE : field.note());
+                }
+            }
+        }
         boolean namedMatters = matters.keySet().stream().anyMatch(id -> !id.isEmpty());
         if (namedMatters) {
             return new DeadlineReview.Classification(UserInput.SINGLE_CASE, false, REASON_MATTERS);
@@ -448,12 +546,12 @@ public final class DeadlineReviewer {
     }
 
     private static Entry toConfirm(UserInput input) {
-        return Entry.open(Kind.INFORMATION_MISSING, TO_CONFIRM.formatted(input.field().label(), input.value()),
+        return Entry.open(Kind.INFORMATION_MISSING, TO_CONFIRM.formatted(input.field().label(), input.shownValue()),
                 SourceReference.NONE, Remedy.INPUT, input.field().name());
     }
 
     private static Entry userDone(UserInput input) {
-        return new Entry(Kind.INFORMATION_MISSING, USER_VALUE.formatted(input.field().label(), input.value()),
+        return new Entry(Kind.INFORMATION_MISSING, USER_VALUE.formatted(input.field().label(), input.shownValue()),
                 SourceReference.NONE, Remedy.INPUT, input.field().name(), SETTLED_BY_USER);
     }
 }

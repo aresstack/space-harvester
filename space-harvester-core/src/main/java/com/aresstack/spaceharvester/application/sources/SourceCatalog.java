@@ -21,6 +21,16 @@ public interface SourceCatalog {
         return true;
     }
 
+    /** Ob der Benutzer die aktive Quelle als Rechtsquelle markiert hat (ADR 0035 §5); Standard nein. */
+    default boolean legalSource(String sourceId) {
+        return false;
+    }
+
+    /** Die aktiven Quellen, die als Rechtsquelle markiert sind. */
+    default List<HarvestSource> legalSources() {
+        return all().stream().filter(source -> legalSource(source.id())).toList();
+    }
+
     /** List active sources that participate in implicit global searches. */
     default List<HarvestSource> globalSearchSources() {
         return all().stream().filter(source -> includeInGlobalSearch(source.id())).toList();

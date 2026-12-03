@@ -255,6 +255,12 @@ final class AiSettingsPanel {
      * „Binärdiagnose …“ im FTP-Kontextmenü und ihre Werkzeuge im Chat) und das Modell dafür, in einer Zeile.
      */
     final javax.swing.JCheckBox diagnosisEnabled = Comic.checkBox(DIAGNOSIS_TEXT);
+    static final String RESPONSES_API_LABEL = "Schnittstelle";
+    static final String RESPONSES_API_TEXT = "Responses-Schnittstelle verwenden";
+    static final String RESPONSES_API_HINT = "Chat über /responses statt /chat/completions; für gpt-oss auf vLLM, "
+            + "wenn Werkzeugaufrufe nicht ankommen. Ohne Häkchen wie bisher";
+    /** Häkchen „Responses-Schnittstelle verwenden“, nur bei OpenAI-kompatiblen Diensten (Standard aus). */
+    final javax.swing.JCheckBox responsesApi = Comic.checkBox(RESPONSES_API_TEXT);
     final JTextField diagnosisModel = Comic.field(24);
     final TokenLengthBox diagnosisMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS, TOKENS_LIKE_CHAT);
@@ -620,6 +626,7 @@ final class AiSettingsPanel {
         rows.add(LOAD_TIMEOUT_LABEL, loadTimeout, LOAD_TIMEOUT_HINT);
         rows.add(LOAD_POLL_LABEL, loadPollInterval, LOAD_POLL_HINT);
         rows.add("API-Key", apiKey, " ");
+        rows.add(RESPONSES_API_LABEL, responsesApi, RESPONSES_API_HINT);
         modelRows.add("Modelle", loadModels, "Fragt die Modelle beim Dienst ab und wählt die Vorzugsmodelle vor; andere über das Auswahlmenü rechts");
         modelRows.add("Text-Modell", modelRow(Comic.fieldWithButton(chatModel, pickChat), chatMaxTokens,
                 stepThinking, "Text-Modell", CHAT_MAX_TOKENS_HELP), null);
@@ -880,6 +887,7 @@ final class AiSettingsPanel {
         // Die Vorbelegung steht sichtbar im Feld (Angelo 26.11.2026: „vorbelegen, GPT OSS“).
         diagnosisModel.setText(current.diagnosisSettings().model());
         diagnosisEnabled.setSelected(current.diagnosisSettings().on());
+        responsesApi.setSelected(Boolean.TRUE.equals(current.responsesApi()));
         summaryTimeout.value(current.timeouts().summaryTimeout());
         labelTimeout.value(current.timeouts().labelTimeout());
         expansionTimeout.value(current.timeouts().expansionTimeout());
@@ -986,6 +994,7 @@ final class AiSettingsPanel {
         rows.visible(access, !ollama);
         rows.visible(entryRow, !ollama && keePassChosen());
         rows.visible(apiKey, !ollama);
+        rows.visible(responsesApi, !ollama);
         // Die Kontextlänge gilt für jeden Dienst: bei Ollama gesendet, sonst nur für die Textmenge des Chats.
         rows.hint(contextTokens, ollama ? CONTEXT_TOKENS_HINT : CONTEXT_TOKENS_REMOTE_HINT);
         rows.visible(loadTimeout, ollama);
@@ -1226,7 +1235,8 @@ final class AiSettingsPanel {
                         own(expansionTimeout, AiServiceSettings.Timeouts.DEFAULT_EXPANSION)),
                 new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()),
                 embeddingBatch.getText(),
-                new AiDraft.Use(recognitionModel.getText(), recognitionMaxTokens.text(), recognitionThinking.level()));
+                new AiDraft.Use(recognitionModel.getText(), recognitionMaxTokens.text(), recognitionThinking.level()),
+                !ollamaChosen() && responsesApi.isSelected());
     }
 
     /** Die Frist eines Felds; die Vorgabe oder 0 heißt nichts eingestellt ({@code null}), dann gilt die des Core. */
@@ -1370,7 +1380,10 @@ final class AiSettingsPanel {
         return row;
     }
 
-    /** Je konfigurierte Quelle ein Häkchen mit ihrem Anzeigenamen; ohne Quellen eine Zeile Text. */
+    /**
+     * Je konfigurierte Quelle ein Häkchen mit ihrem Anzeigenamen, ohne Quellen eine Zeile Text; darunter immer die
+     * E-Akte, die das Command Deck immer anbietet (Architekt 03.12.2026, ADR 0035 Abschnitt 2: Quelle {@code eakte}).
+     */
     private void renderReleased(AppSettings settings, List<String> ids) {
         released.removeAll();
         releaseBoxes.clear();
@@ -1380,17 +1393,41 @@ final class AiSettingsPanel {
         }
         for (AppSettings.SourceEntry source : sources) {
             String title = source.config().title();
-            javax.swing.JCheckBox box = Comic.checkBox(title == null || title.isBlank() ? source.id() : title);
-            box.putClientProperty("sourceId", source.id());
-            box.setSelected(ids.contains(source.id()));
-            // Nur ein angefasstes Häkchen überschreibt die Datei; sonst gilt, was das Quellenformular inzwischen
-            // dort eingetragen hat.
-            box.addActionListener(e -> box.putClientProperty(TOUCHED, Boolean.TRUE));
-            releaseBoxes.add(box);
-            released.add(box);
+            addReleaseBox(title == null || title.isBlank() ? source.id() : title, source.id(), ids);
         }
+        addReleaseBox(EAKTE_TITLE, EAKTE_RELEASE, ids);
         released.revalidate();
         released.repaint();
+    }
+
+    private void addReleaseBox(String title, String sourceId, List<String> ids) {
+        javax.swing.JCheckBox box = Comic.checkBox(title);
+        box.putClientProperty("sourceId", sourceId);
+        box.setSelected(ids.contains(sourceId));
+        // Nur ein angefasstes Häkchen überschreibt die Datei; sonst gilt, was das Quellenformular inzwischen dort
+        // eingetragen hat.
+        box.addActionListener(e -> box.putClientProperty(TOUCHED, Boolean.TRUE));
+        releaseBoxes.add(box);
+        released.add(box);
+    }
+
+    /** Kennung der E-Akte in {@code ai.external-processing-sources}. */
+    static final String EAKTE_RELEASE = com.aresstack.spaceharvester.app.ui.deck.EakteWorkspace.ORIGIN;
+    /** Anzeigename der E-Akte bei den Freigaben. */
+    static final String EAKTE_TITLE = "E-Akte";
+
+    /**
+     * Zeigt das Häkchen einer Quelle bei den Freigaben und setzt den Fokus darauf, etwa aus dem Prüfpfad heraus
+     * (Remedy.RELEASE). Setzt nichts; den Haken setzt der Benutzer.
+     */
+    void showRelease(String sourceId) {
+        for (javax.swing.JCheckBox box : releaseBoxes) {
+            if (sourceId.equals(box.getClientProperty("sourceId"))) {
+                box.scrollRectToVisible(new java.awt.Rectangle(box.getSize()));
+                box.requestFocusInWindow();
+                return;
+            }
+        }
     }
 
     /** Markiert ein Häkchen der Freigabe, das jemand angeklickt hat. */
@@ -1430,7 +1467,7 @@ final class AiSettingsPanel {
         }
         List<String> names = new ArrayList<>();
         for (String id : ids) {
-            String name = id;
+            String name = EAKTE_RELEASE.equals(id) ? EAKTE_TITLE : id;
             if (settings != null) {
                 for (AppSettings.SourceEntry source : settings.sources()) {
                     if (source.id().equals(id) && source.config().title() != null && !source.config().title().isBlank()) {
@@ -1440,7 +1477,8 @@ final class AiSettingsPanel {
             }
             names.add(name);
         }
-        int total = settings == null ? ids.size() : settings.sources().size();
+        // Die E-Akte steht immer zur Wahl (renderReleased).
+        int total = settings == null ? ids.size() : settings.sources().size() + 1;
         return ids.size() + " von " + Texts.count(total, "Quelle", "Quellen") + ": " + String.join(", ", names);
     }
 

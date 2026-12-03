@@ -409,6 +409,10 @@ public final class RemoteAi {
                         full = received.length() > 0 || response == null || response.content() == null
                                 ? received.toString() : response.content();
                     }
+                    ChatUsage usage = response == null ? null : response.usage();
+                    if (usage != null && usage.isReported() && usage.promptTokens() > 0) {
+                        listener.measured(usage.promptTokens());
+                    }
                     if (response != null && response.message() != null && response.message().hasToolCalls()) {
                         listener.toolCalls(full, response.message().toolCalls().stream()
                                 .map(call -> new AiChat.ToolCall(call.id(), call.name(), call.argumentsJson()))
@@ -1219,7 +1223,8 @@ public final class RemoteAi {
                 .routes(routes)
                 .userAgent(userAgent)
                 .connectTimeoutMillis(timeoutMillis)
-                .readTimeoutMillis(timeoutMillis);
+                .readTimeoutMillis(timeoutMillis)
+                .responsesApi(Boolean.TRUE.equals(settings.responsesApi()));
         if (settings.apiKey() != null) {
             config.bearerToken(OpenAiCompatibleChatConfig.TokenSource.fixed(settings.apiKey()));
         }

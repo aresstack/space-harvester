@@ -64,11 +64,48 @@ class NegationsTest {
     }
 
     @Test
+    void noObjectionIsConsentAndNegatesNothing() {
+        assertThat(reach("Gegen die Einstufung als durchlaufende Gelder bestehen keine Bedenken."))
+                .isEqualTo(Negations.Reach.NONE);
+        assertThat(reach("Gegen die Einstufung als durchlaufende Gelder habe ich keine rechtlichen Einwände."))
+                .isEqualTo(Negations.Reach.NONE);
+        assertThat(Negations.any("Gegen die Verlängerung bestehen keine Bedenken.")).isFalse();
+        assertThat(Negations.any("Gegen die Verlängerung bestehen keine Bedenken, sie gilt aber nicht rückwirkend."))
+                .as("eine weitere Verneinung zählt").isTrue();
+        assertThat(Negations.any("Die Frist wird nicht nur verlängert.")).isFalse();
+        assertThat(Negations.any("Für das Konto fallen keine durchlaufenden Gelder an.")).isTrue();
+    }
+
+    @Test
     void aContrastStatesWhatHoldsInstead() {
         assertThat(Negations.contrast("Die Beträge sind nicht innerhalb des Haushaltsjahres, sondern bis zum"
                 + " 31.03.2028 auszugleichen.")).isTrue();
         assertThat(Negations.contrast("Die Beträge sind nicht bis zum 31.03.2028 auszugleichen.")).isFalse();
         assertThat(Negations.contrast("Die Beträge sind bis zum 31.03.2028 auszugleichen.")).isFalse();
+    }
+
+    @Test
+    void aNegationHitsFromTheFrontOnlyWhenItStandsBeforeThePlaceInItsClause() {
+        String excluded = "Dies gilt nicht für das Vorschusskonto 0755 1235.";
+        assertThat(Negations.before(excluded, excluded.indexOf("Vorschusskonto"))).isTrue();
+        String prohibited = "Für das Vorschusskonto 0755 1235 dürfen die Beträge nicht über das Jahresende hinaus"
+                + " bestehen.";
+        assertThat(Negations.before(prohibited, prohibited.indexOf("Vorschusskonto")))
+                .as("die Verneinung steht dahinter").isFalse();
+        assertThat(Negations.at(prohibited, prohibited.indexOf("Vorschusskonto")))
+                .as("im selben Teilsatz steht sie trotzdem").isEqualTo(Negations.Reach.SAME_CLAUSE);
+        String elsewhere = "Für Beträge, die nicht verzinst werden, gilt das Vorschusskonto 0755 1235.";
+        assertThat(Negations.before(elsewhere, elsewhere.indexOf("Vorschusskonto"))).as("anderer Teilsatz").isFalse();
+        String inserted = "Es handelt sich nicht, wie beantragt, um das Vorschusskonto 0755 1235.";
+        assertThat(Negations.before(inserted, inserted.indexOf("Vorschusskonto"))).as("über den Einschub").isTrue();
+    }
+
+    @Test
+    void byNoMeansIsANegation() {
+        assertThat(reach("Es handelt sich keineswegs um durchlaufende Gelder."))
+                .isEqualTo(Negations.Reach.SAME_CLAUSE);
+        assertThat(reach("Es handelt sich keinesfalls um durchlaufende Gelder."))
+                .isEqualTo(Negations.Reach.SAME_CLAUSE);
     }
 
     private static Negations.Reach reach(String sentence) {

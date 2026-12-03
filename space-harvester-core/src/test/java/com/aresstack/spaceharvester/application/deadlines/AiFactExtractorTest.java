@@ -34,11 +34,11 @@ class AiFactExtractorTest {
     private static final String TEXT = """
             Geschäftszeichen: Z 9 - H 4711/26/10001
             1. Verwahrungsbuch
-            Bewirtschafternummer: 0314 0421
+            Bewirtschafternummer: 0991 2341
             Die Beträge sind spätestens bis zum 31. März 2028 auszugleichen.
             Eine Verlängerung wurde beantragt.
             2. Vorschussbuch
-            Bewirtschafternummer: 0314 0422
+            Bewirtschafternummer: 0991 2342
             Die Verlängerung bis zum 30.06.2028 wird genehmigt.
             """;
     private static final List<DocumentPart> PARTS = List.of(
@@ -65,7 +65,7 @@ class AiFactExtractorTest {
                 """
                 {"facts":[
                  {"key":"konto.buch","value":"verwahrung","quote":"1. Verwahrungsbuch","qualifier":"none","group":null},
-                 {"key":"konto.bewirtschafternummer","value":"0314 0421","quote":"Bewirtschafternummer: 0314 0421"},
+                 {"key":"konto.bewirtschafternummer","value":"0991 2341","quote":"Bewirtschafternummer: 0991 2341"},
                  {"key":"frist.ende","value":"31. März 2028","quote":"spätestens bis zum 31. März 2028","group":1},
                  {"key":"frist.verlaengerung","value":"Verlängerung","quote":"Eine Verlängerung wurde beantragt.",
                   "qualifier":"granted","group":2},
@@ -97,10 +97,10 @@ class AiFactExtractorTest {
 
         AnalysisSection first = section(checked, "sachverhalt-1", SECTION_ACCOUNT);
         ExtractedField manager = field(first, MANAGER_NUMBER);
-        assertThat(manager.value()).isEqualTo("03140421");
+        assertThat(manager.value()).isEqualTo("09912341");
         assertThat(manager.verified()).isTrue();
         assertThat(TEXT.substring(manager.source().start(), manager.source().end()))
-                .isEqualTo("Bewirtschafternummer: 0314 0421");
+                .isEqualTo("Bewirtschafternummer: 0991 2341");
 
         AnalysisSection firstDeadlines = section(checked, "sachverhalt-1", SECTION_DEADLINES);
         ExtractedField end = field(firstDeadlines, DEADLINE_END);

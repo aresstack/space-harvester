@@ -262,7 +262,7 @@ final class OpenAiResponseParser {
         }
     }
 
-    private static JsonObject parseObject(String json) {
+    static JsonObject parseObject(String json) {
         try {
             JsonElement element = JsonParser.parseString(json);
             if (!element.isJsonObject()) {
@@ -286,12 +286,12 @@ final class OpenAiResponseParser {
         return array.get(0).getAsJsonObject();
     }
 
-    private static JsonObject object(JsonObject parent, String name) {
+    static JsonObject object(JsonObject parent, String name) {
         JsonElement element = parent.get(name);
         return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
     }
 
-    private static String string(JsonObject parent, String name) {
+    static String string(JsonObject parent, String name) {
         JsonElement element = parent.get(name);
         if (element == null || element.isJsonNull() || !element.isJsonPrimitive()) {
             return null;
@@ -299,7 +299,7 @@ final class OpenAiResponseParser {
         return element.getAsString();
     }
 
-    private static int integer(JsonObject parent, String name) {
+    static int integer(JsonObject parent, String name) {
         JsonElement element = parent.get(name);
         if (element == null || element.isJsonNull() || !element.isJsonPrimitive()) {
             return -1;

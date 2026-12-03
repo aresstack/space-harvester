@@ -72,7 +72,7 @@ class AnnotatedExportsTest {
     private static final List<String> DECREE = List.of(
             "Hafenamt Nordkai, Vermerk zur Kasse",
             "1. Verwahrungsbuch",
-            "Bewirtschafternummer: 0314 0421",
+            "Bewirtschafternummer: 0991 2341",
             "Es handelt sich um durchlaufende Gelder der Werft.",
             "Fuer das Nachbarkonto fallen keine durchlaufenden Gelder an.");
     private static final List<String> LETTER = List.of("Einladung zum Hafenfest", "Beginn ist um zehn Uhr am Kai.");
@@ -180,7 +180,7 @@ class AnnotatedExportsTest {
             List<PDAnnotation> marks = document.getPage(0).getAnnotations();
             assertThat(marks).filteredOn(PDAnnotationUnderline.class::isInstance)
                     .extracting(PDAnnotation::getContents)
-                    .anySatisfy(comment -> assertThat(comment).contains("Bewirtschafternummer").contains("03140421"));
+                    .anySatisfy(comment -> assertThat(comment).contains("Bewirtschafternummer").contains("09912341"));
             assertThat(marks).filteredOn(PDAnnotationHighlight.class::isInstance)
                     .extracting(PDAnnotation::getContents)
                     .contains("Schlagwort: durchlaufende Gelder", "Schlagwort: durchlaufende Gelder (hier verneint)");
@@ -222,7 +222,7 @@ class AnnotatedExportsTest {
         assertThat(annotated.keywords()).isGreaterThanOrEqualTo(3);
         try (XWPFDocument document = new XWPFDocument(Files.newInputStream(annotated.file()))) {
             assertThat(document.getComments()).extracting(XWPFComment::getText)
-                    .anySatisfy(comment -> assertThat(comment).contains("Bewirtschafternummer").contains("03140421"));
+                    .anySatisfy(comment -> assertThat(comment).contains("Bewirtschafternummer").contains("09912341"));
             assertThat(document.getParagraphs()).extracting(XWPFParagraph::getText)
                     .contains(PdfAnnotator.ANALYSIS_TITLE);
         }

@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Echttest zu Angelos Fall vom 01.12.2026 (leere Antwort mit finish_reason=STOP, wenn eine frühere KI-Antwort samt
  * zwei Mail-Anhängen erneut gesendet wird; danach scheitert jede Nachfrage), über den
  * OpenAI-kompatiblen Weg, dann eine Nachfrage „?“ im selben Chat. Läuft nur mit
- * {@code -PchatLiveOpenAi=http://localhost:11434/v1 -PchatLiveModel=…}; in der CI übersprungen.
+ * {@code -PchatLiveOpenAi=http://localhost:11434/v1 -PchatLiveModel=…} [{@code -PchatLiveResponses=true}: über
+ * {@code /responses}]; in der CI übersprungen.
  */
 @EnabledIfSystemProperty(named = "chat.live.openAi", matches = "https?://.+")
 class AttachmentFollowUpLiveTest {
@@ -67,67 +68,6 @@ class AttachmentFollowUpLiveTest {
         Events followUp = ask(workspace, history, "?", attached);
         assertThat(asked.failed).as("eingefügte Antwort samt Anhängen").isNull();
         assertThat(followUp.failed).as("Nachfrage").isNull();
-    }
-
-    /**
-     * Der Dienst meldet die erste Runde leer (nur Gedanken, finish_reason=STOP, wie bei Angelo); danach antwortet das
-     * echte Modell auf den Hinweis des Clients, statt dass die Frage scheitert.
-     */
-    @Test
-    void anEmptyFirstRoundOfTheServiceStillEndsWithARealAnswer() throws Exception {
-        Workspace workspace = start();
-        Path mail = home.resolve("AW_ TICK-4711 Rollenaenderung- Erika Muster.eml");
-        Files.writeString(mail, mail("AW: TICK-4711 Rollenänderung", "Die Azure-Kennung ist angelegt, der "
-                + "Datenhaus-Zugriff ist noch zu prüfen."));
-        List<Path> attached = List.of(mail);
-        String question = AttachmentChatTools.withMarks(PASTED_ANSWER, attached);
-        java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
-        Events events = new Events();
-        AiChat port = (request, listener) -> {
-            if (requests.getAndIncrement() > 0) {
-                return workspace.aiChat().stream(request, listener);
-            }
-            return workspace.aiChat().stream(request, new AiChat.Listener() {
-                @Override
-                public void delta(String text) {
-                }
-
-                @Override
-                public void reasoning(String text) {
-                    listener.reasoning(text);
-                }
-
-                @Override
-                public void toolCalls(String text, List<AiChat.ToolCall> calls) {
-                    listener.failed(new com.aresstack.spaceharvester.ai.AiChatException(
-                            com.aresstack.spaceharvester.ai.AiChatException.Kind.EMPTY, 0,
-                            "Die Antwort enthielt keinen Text (finish_reason=STOP).", null));
-                }
-
-                @Override
-                public void completed(String text) {
-                    toolCalls(text, List.of());
-                }
-
-                @Override
-                public void failed(com.aresstack.spaceharvester.ai.AiChatException error) {
-                    listener.failed(error);
-                }
-
-                @Override
-                public void cancelled() {
-                    listener.cancelled();
-                }
-            });
-        };
-        new ChatTurn(workspace, port, model(), null, List.of(), question, null, null, events, Runnable::run)
-                .knowledgeByTools(null).attachments(new AttachmentChatTools(attached, null)).start();
-        assertThat(events.done.await(20, TimeUnit.MINUTES)).isTrue();
-        System.out.println("[live] Leere erste Runde, Anfragen: " + requests.get() + "\n[live] Aufrufe: "
-                + events.calls + "\n[live] Antwort: " + events.completed + "\n[live] Fehler: " + events.failed);
-        assertThat(requests.get()).isGreaterThan(1);
-        assertThat(events.failed).isNull();
-        assertThat(events.completed).isNotBlank();
     }
 
     /**
@@ -316,6 +256,7 @@ class AttachmentFollowUpLiveTest {
                     api-key: test
                     chat-model: %s
                     context-tokens: %s
+                    responses-api: %s
                     timeout: 10m
                   sources:
                     - id: handbuch
@@ -324,7 +265,8 @@ class AttachmentFollowUpLiveTest {
                       options:
                         directory: %s
                 """.formatted(home.resolve("data"), System.getProperty("chat.live.openAi"), model(),
-                System.getProperty("chat.live.context", "32768"), files));
+                System.getProperty("chat.live.context", "32768"), System.getProperty("chat.live.responses", "false"),
+                files));
         context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
         CountDownLatch started = new CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));

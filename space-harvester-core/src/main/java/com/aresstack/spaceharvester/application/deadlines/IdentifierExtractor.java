@@ -71,7 +71,7 @@ import static com.aresstack.spaceharvester.application.deadlines.FlowText.flat;
 public final class IdentifierExtractor implements ExtractionStage {
 
     /** Steigt, wenn sich die Muster ändern; Ergebnisse der alten Version gelten dann als veraltet. */
-    public static final Processor PROCESSOR = new Processor("deadline-regex", "2");
+    public static final Processor PROCESSOR = new Processor("deadline-regex", "4");
 
     private static final String LINE_VALUE = "(\\S[^\\n]*?)\\s*$";
 
@@ -132,7 +132,7 @@ public final class IdentifierExtractor implements ExtractionStage {
                     + "(" + IdentifierNormalizer.DATE_TEXT + ")");
     static final Pattern EXTENSION = Pattern.compile("(?i)\\b(?:verlänger\\p{L}*|fristverlänger\\p{L}*)");
     /** Ausnahme von einer Frist: „ausgenommen“, „Ausnahme“, „abweichend von“. */
-    private static final Pattern EXCEPTION = Pattern.compile("(?i)\\b(?:ausgenommen|ausnahme\\p{L}*|ausnahmsweise"
+    static final Pattern EXCEPTION = Pattern.compile("(?i)\\b(?:ausgenommen|ausnahme\\p{L}*|ausnahmsweise"
             + "|abweichend\\s+(?:von|hiervon|davon)|in\\s+abweichung\\s+(?:von|zu))\\b");
     /** Das Dokument weicht selbst ab; mit einer Frist im selben Satz ist das seine eigene Fristsetzung. */
     private static final Pattern DEVIATION = Pattern.compile(
@@ -159,7 +159,8 @@ public final class IdentifierExtractor implements ExtractionStage {
     private static final String NOTE_WRAPPED = "Nummer läuft über das Zeilenende";
     private static final String NOTE_OTHER_CLAUSE = "Verneinung in einem anderen Teilsatz, bitte prüfen";
     private static final String NOTE_CONTRAST = "Gegenüberstellung nicht … sondern";
-    private static final String NOTE_OWN_DEADLINE = "das Dokument setzt die abweichende Frist selbst";
+    static final String NOTE_OWN_DEADLINE = "das Dokument setzt die abweichende Frist selbst";
+    private static final String NOTE_DEVIATION_NEGATED = "Abweichung verneint, bitte prüfen";
     private static final String SUBJECT_SECTION = "Betreff";
 
     private final SentenceSegmenter sentences;
@@ -503,15 +504,16 @@ public final class IdentifierExtractor implements ExtractionStage {
         private void addAccountWords(List<Range> ranges, List<ExtractedField> fields) {
             for (Range range : ranges) {
                 for (NumberHit hit : numbers(ACCOUNT_WORD, text, range.start(), range.end())) {
-                    boolean object = hit.digits().length() == ACCOUNT_DIGITS;
-                    if (!object && hit.digits().length() != BOOKING_DIGITS) {
+                    Optional<String> key = AccountNumbers.wordKey(hit);
+                    if (key.isEmpty()) {
                         continue;
                     }
+                    boolean object = key.get().equals(OBJECT_ACCOUNT);
                     String word = text.substring(hit.labelStart(), hit.labelEnd());
                     String note = object ? "achtstellige Nummer hinter „" + word + "“, als Objektkonto gelesen"
                             : "zehnstellige Nummer hinter „" + word + "“, als Buchungsstelle gelesen";
-                    ExtractedField field = field(object ? OBJECT_ACCOUNT : BOOKING_POINT,
-                            object ? "Objektkonto" : "Buchungsstelle", hit.digits(), hit.raw(),
+                    ExtractedField field = field(key.get(), object ? "Objektkonto" : "Buchungsstelle", hit.digits(),
+                            hit.raw(),
                             source(range.section(), hit.start(), hit.end(), hit.raw()))
                             .withStatus(FieldStatus.DERIVED);
                     FieldMerge.add(fields, field.withNote(hit.wrapped() ? note + ", " + NOTE_WRAPPED : note));
@@ -775,14 +777,9 @@ public final class IdentifierExtractor implements ExtractionStage {
         return String.join(", ", notes);
     }
 
+    /** Ob der Satz eine Verneinung enthält; was eine ist, entscheidet {@link Negations}. */
     static boolean negated(String sentence) {
-        Matcher word = WORD.matcher(sentence);
-        while (word.find()) {
-            if (GermanLexicon.isNegation(word.group()) || GermanLexicon.isNegatingDeterminer(word.group())) {
-                return true;
-            }
-        }
-        return false;
+        return Negations.any(sentence);
     }
 
     private static Optional<String> reference(String sentence) {
@@ -824,7 +821,8 @@ public final class IdentifierExtractor implements ExtractionStage {
      * („abweichend von der Regel wurden die Beträge bis zum … ausgeglichen“) setzt nichts, ebenso wenig ein
      * Möglichkeitswort („kann“, „darf“, „soll“). Bei „nicht innerhalb …, sondern spätestens bis zum …“ gilt die Frist
      * hinter „sondern“; verneint ist die Fristsetzung nur, wenn jede Fristangabe des Satzes in einem verneinten
-     * Teilsatz steht.
+     * Teilsatz steht. Ein Satz, der die Abweichung selbst verneint („nicht abweichend von Nr. 6, sondern nach der
+     * allgemeinen Regel …“), setzt keine eigene Frist, siehe {@link #deviates}.
      */
     private static ExtractedField exception(String sentence, String flat, SourceReference source, String note) {
         boolean requested = ApprovalWording.namesRequest(sentence);
@@ -840,18 +838,62 @@ public final class IdentifierExtractor implements ExtractionStage {
             }
         } else if (requested) {
             qualifier = Qualifier.REQUESTED;
-        } else if (DEVIATION.matcher(sentence).find() && isDeadlineSentence(sentence)) {
-            if (ApprovalWording.namesPossibility(sentence)) {
-                extra = "Möglichkeitswort (kann, darf, soll) im Satz, bitte prüfen";
-            } else if (!setsDeadline(sentence)) {
-                extra = "abweichende Frist verneint, bitte prüfen";
-            } else {
-                qualifier = Qualifier.GRANTED;
-                extra = NOTE_OWN_DEADLINE;
-            }
+        } else if (setsOwnDeadline(sentence)) {
+            qualifier = Qualifier.GRANTED;
+            extra = NOTE_OWN_DEADLINE;
+        } else if (deviatesWithDeadline(sentence)) {
+            extra = ApprovalWording.namesPossibility(sentence)
+                    ? "Möglichkeitswort (kann, darf, soll) im Satz, bitte prüfen"
+                    : setsDeadline(sentence) ? NOTE_DEVIATION_NEGATED : "abweichende Frist verneint, bitte prüfen";
         }
         return field(DEADLINE_EXCEPTION, "Ausnahme", flat, sentence, source).qualified(qualifier)
                 .withNote(joined(note, extra));
+    }
+
+    /**
+     * Ob das Dokument in diesem Satz die abweichende Frist selbst verbindlich setzt: Der Satz weicht ab und regelt
+     * eine Frist, ohne Antrag und ohne Möglichkeitswort, und weder die Abweichung noch die Frist ist verneint. Die
+     * Validierung liest KI-Angaben mit derselben Regel.
+     */
+    static boolean setsOwnDeadline(String sentence) {
+        return deviatesWithDeadline(sentence) && deviates(sentence) && !ApprovalWording.namesRequest(sentence)
+                && !ApprovalWording.namesPossibility(sentence) && setsDeadline(sentence);
+    }
+
+    /** Abweichungswort in einem Satz, der eine Frist regelt; ein Bericht („wurden … ausgeglichen“) zählt nicht. */
+    private static boolean deviatesWithDeadline(String sentence) {
+        return DEVIATION.matcher(sentence).find() && isDeadlineSentence(sentence);
+    }
+
+    /**
+     * Ob der Satz wirklich abweicht: Ein Abweichungswort steht da, und keine Verneinung trifft es. „Nicht abweichend
+     * von Nr. 6, sondern nach der allgemeinen Regel …“ und „Abweichend von Nr. 6 wird nicht verfahren; …“ weichen
+     * nicht ab. Eine Verneinung hinter dem Abweichungswort trifft es nicht, wenn sie nur die bisherige Frist einer
+     * Gegenüberstellung verneint („abweichend von Nr. 6 nicht innerhalb …, sondern spätestens bis zum …“).
+     */
+    private static boolean deviates(String sentence) {
+        Matcher word = DEVIATION.matcher(sentence);
+        while (word.find()) {
+            if (Negations.at(sentence, word.start()) != Negations.Reach.SAME_CLAUSE
+                    || (!Negations.before(sentence, word.start()) && contrastsDeadlines(sentence))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Gegenüberstellung zweier Fristen: Die eine ist verneint, hinter „sondern“ steht die andere. */
+    private static boolean contrastsDeadlines(String sentence) {
+        if (!Negations.contrast(sentence)) {
+            return false;
+        }
+        Matcher signal = DEADLINE_SIGNAL.matcher(sentence);
+        while (signal.find()) {
+            if (Negations.at(sentence, signal.start()) == Negations.Reach.SAME_CLAUSE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Ob der Satz eine Frist nennt, die ihr Teilsatz nicht verneint. */

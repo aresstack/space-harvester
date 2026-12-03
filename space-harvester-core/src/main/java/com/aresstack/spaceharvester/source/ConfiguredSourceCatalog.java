@@ -297,6 +297,11 @@ public final class ConfiguredSourceCatalog implements SourceCatalog, AutoCloseab
         return active(sourceId).map(source -> source.config().includeInGlobalSearch()).orElse(false);
     }
 
+    @Override
+    public boolean legalSource(String sourceId) {
+        return active(sourceId).map(source -> source.config().legalSource()).orElse(false);
+    }
+
     /** Leer für unbekannte und abgeschaltete Quellen. */
     @Override
     public Optional<HarvestSource> find(String sourceId) {

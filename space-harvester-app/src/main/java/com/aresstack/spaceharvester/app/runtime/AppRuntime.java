@@ -467,7 +467,8 @@ public final class AppRuntime implements AutoCloseable {
                     .withProvider(ai.provider()).withContextTokens(ai.contextTokens())
                     .withLoadTimeout(ai.loadTimeout()).withRetries(ai.retries())
                     .withLoadPollInterval(ai.loadPollInterval()).withStepThinking(ai.stepThinking())
-                    .withParallel(ai.parallel()).withEmbeddingBatch(ai.embeddingBatch());
+                    .withParallel(ai.parallel()).withEmbeddingBatch(ai.embeddingBatch())
+                    .withResponsesApi(ai.responsesApi());
         } catch (IllegalArgumentException e) {
             LOG.log(System.Logger.Level.WARNING, "KI-Dienst nicht nutzbar: {0}", e.getMessage());
             return AiServiceSettings.NONE;
@@ -651,7 +652,7 @@ public final class AppRuntime implements AutoCloseable {
             };
             return new SourceSettingsConfig(config.id(), config.type(), config.title(), config.baseUrl(), filled,
                     config.options(), config.clientCertificate(), config.trustBundle(),
-                    config.showInExplorer(), config.includeInGlobalSearch());
+                    config.showInExplorer(), config.includeInGlobalSearch(), config.legalSource());
         }
 
         /** API-Key des KI-Dienstes für diese Sitzung oder {@code null}; das übergebene Feld wird geleert. */

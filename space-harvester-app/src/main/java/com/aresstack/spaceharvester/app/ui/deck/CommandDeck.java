@@ -804,6 +804,20 @@ public final class CommandDeck {
             service.content(eakte.content());
         }
         eakte.analyses(service);
+        // Paket 4d: der Prüfpfad liest die Fristprüfung hinter derselben Analyse; abgeschlossen wird unter dem
+        // Anmeldenamen.
+        eakte.reviews(service == null ? null : com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess.of(
+                service.reviews(), () -> System.getProperty("user.name", "")));
+    }
+
+    /** Die E-Akte als Ablage, aus der Dokumente gelesen werden (Ablegen als Rechtsquelle, Paket 4b2). */
+    public com.aresstack.spaceharvester.application.extraction.DocumentContent documentContent() {
+        return eakte.content();
+    }
+
+    /** Was der Prüfpfad der E-Akte außerhalb des Deck öffnet (Einstellungen). Auf dem EDT. */
+    public void reviewActions(com.aresstack.spaceharvester.app.ui.extraction.ReviewActions actions) {
+        eakte.reviewActions(actions);
     }
 
     /**
