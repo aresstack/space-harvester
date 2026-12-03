@@ -708,6 +708,16 @@ public final class Workspace {
         return harvester.documentAnalyses();
     }
 
+    /** Die Texterkennung für PDFs ohne Textebene (Zeile „Texterkennung“); sitzt im Text-Reiter. */
+    public com.aresstack.spaceharvester.application.recognition.TextRecognition textRecognition() {
+        return harvester.textRecognition();
+    }
+
+    /** Die KI-Freigabe je Quelle und Seite (ADR 0028). */
+    public com.aresstack.spaceharvester.application.release.AiRelease aiRelease() {
+        return harvester.aiRelease();
+    }
+
     /**
      * Lese-Ansicht einer Seite ({@code …/pages/{pageId}/reading-view}, #176): gerendertes HTML der Quelle mit den
      * Bildern, die sie zeigt; Rechte und Version prüft der Core.

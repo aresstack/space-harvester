@@ -99,6 +99,23 @@ class DeadlineAnalysisServiceTest {
     }
 
     @Test
+    void textFromTheRecognitionIsNoted() {
+        DeadlineAnalysisService service = service(false);
+        service.content(content("Bild ohne Text"));
+        // Die Texterkennung liefert statt des Originals die erkannte Kopie (Angelo 03.12.2026).
+        service.recognition(read -> new DocumentContent.Content(read.title(), read.mediaType(),
+                DECREE.getBytes(StandardCharsets.UTF_8), true));
+
+        service.startAnalysis(DOC);
+
+        DocumentAnalysis result = service.result(DOC);
+        assertThat(field(result, MANAGER_NUMBER, ExtractionOrigin.REGEX)).as("liest den erkannten Text").isPresent();
+        assertThat(result.notes()).extracting(AnalysisNote::code)
+                .containsExactly(AnalysisNote.Code.TEXT_RECOGNIZED, AnalysisNote.Code.AI_NOT_RELEASED);
+        assertThat(result.notes().get(0).text()).contains("Texterkennung").contains("am Original prüfen");
+    }
+
+    @Test
     void anUnreadableDocumentFailsWithItsReason() {
         DeadlineAnalysisService service = service(true);
         service.content(new DocumentContent() {
