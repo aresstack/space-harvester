@@ -291,7 +291,8 @@ class SearchViewTest {
         List<List<String>> shown = new ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             SearchView.HitsModel model = view[0].model;
-            assertThat(table.getRowSorter().getSortKeys()).containsExactly(SearchView.HitsModel.RELEVANCE_ORDER);
+            assertThat(List.copyOf(table.getRowSorter().getSortKeys()))
+                    .isEqualTo(List.of(SearchView.HitsModel.RELEVANCE_ORDER));
             model.set(List.of(dated("a", "beta", "OPS", day.plusSeconds(20)),
                     dated("b", "alpha", "DEV", day.plusSeconds(10)), dated("c", "gamma", null, day.plusSeconds(30))));
             model.titles(List.of(dated("t", "beta", "DEV", day)));
