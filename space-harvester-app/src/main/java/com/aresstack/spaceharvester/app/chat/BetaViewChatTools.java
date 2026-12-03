@@ -79,7 +79,8 @@ public final class BetaViewChatTools implements ChatToolset {
                 "Listentypen finden (Stufe 1), in dieser Reihenfolge: (1) " + OVERVIEW + " aufrufen. Gibt es schon "
                         + "das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), es lesen und dort "
                         + "fortsetzen; abgesuchte Ausschnitte nicht wiederholen. (2) Mit einem kleinen Ausschnitt "
-                        + "beginnen: ein Tag (zeitraum datum) oder wenige Stunden (zeitraum letzte, einheit stunden). "
+                        + "beginnen, nicht mit der ganzen Woche: ein Tag (zeitraum datum, von = bis) oder wenige Stunden "
+                        + "(zeitraum letzte, einheit stunden). "
                         + "(3) Nennt der Text der Ergebnisseite mehr Treffer, als gelesen wurden, ist der Ausschnitt "
                         + "nicht ganz gelesen: kleiner schneiden, zuerst über den Zeitraum, dann über Anfangsstücke der "
                         + "Extension mit * (die Spaltenwerte zeigen, welche es gibt), bis jeder Teil ganz gelesen ist. "
@@ -88,7 +89,8 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "neueste Generation) mit " + READ + " lesen. Einen bekannten Typ nicht erneut lesen. (6) Den Ausschnitt unter „" + SEARCHED + "“ vermerken "
                         + "(Filter, gelesen von insgesamt) und den nächsten nehmen, bis der gefragte Zeitraum abgedeckt "
                         + "ist. (7) Am Ende sagen, welche Ausschnitte abgesucht sind und welche nicht; „alle Typen“ nur "
-                        + "für das behaupten, was abgesucht ist.",
+                        + "für das behaupten, was abgesucht ist. Dass die Typenliste geführt ist, sagst du nur, wenn "
+                        + "du sie mit den Dokumentwerkzeugen wirklich angelegt oder geändert hast.",
                 "Die Typenliste ist das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.CREATE + ", danach "
                         + "abschnittsweise ändern). Je Typ ein Abschnitt, Überschrift form.extension.report und ein "
                         + "Name: die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); nach dem "
@@ -133,7 +135,7 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "mit Bedeutung und erlaubten Werten, Zeiträume, Vorgaben und bekannte Grenzen. Vor der ersten "
                         + "Suche aufrufen.", "{\"type\":\"object\",\"properties\":{}}"),
                 new AiChat.Tool(SEARCH, "Sieht einen Ausschnitt des BetaView-Archivs an (Filter oder gespeicherte "
-                        + "Suche), verdichtet statt Zeile für Zeile: angewandter Filter und gelesene Zeilen, je Spalte "
+                        + "Suche; klein beginnen, etwa ein Tag), verdichtet statt Zeile für Zeile: angewandter Filter und gelesene Zeilen, je Spalte "
                         + "die Werte mit Häufigkeit, die Gruppen gleichartiger Treffer (Anzahl, frühester und spätester "
                         + "Zeitstempel, ein Beispieltreffer wie S1-3) und der Text der Ergebnisseite außerhalb der "
                         + "Tabelle (Trefferzahl, Blättern). verdichten_nach wählt die Spalten der Gruppen; ohne Angabe "
@@ -376,6 +378,12 @@ public final class BetaViewChatTools implements ChatToolset {
         head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
                 .append(" der Ergebnisseite.\n");
         head.append(pageText(condensed.pageText())).append('\n');
+        if (!condensed.pageText().isEmpty()) {
+            head.append("Prüfe: Nennt dieser Text mehr Treffer als die ").append(condensed.rows())
+                    .append(" gelesenen, ist dieser Ausschnitt nicht ganz gelesen. Dann schneide ihn kleiner (zuerst "
+                            + "den Zeitraum, etwa je ein Tag mit zeitraum datum, dann Anfangsstücke der Extension mit *) "
+                            + "und suche die Teile einzeln, bevor du ihn als abgesucht vermerkst.\n");
+        }
         head.append("\nSpalten (verschiedene Werte; Werte mit Häufigkeit):\n");
         for (BetaViewResearch.Column column : condensed.columns()) {
             head.append("- ").append(column.name()).append(": ").append(column.distinct()).append(" verschiedene");
@@ -401,7 +409,9 @@ public final class BetaViewChatTools implements ChatToolset {
                     case CHOSEN -> "";
                 }).append(": ").append(condensed.groups().size()).append(condensed.groups().size() == 1 ? " Gruppe"
                         : " Gruppen").append(". Beispiel ist je Gruppe die neueste Generation, zum Lesen mit ")
-                .append(READ).append(".\n");
+                .append(READ).append(". Jeden Typ, der noch nicht in der Typenliste „").append(TYPE_LIST)
+                .append("“ steht, trägst du dort mit ").append(DocumentChatTools.CREATE).append(" bzw. ")
+                .append(DocumentChatTools.INSERT).append(" ein.\n");
         List<String> lines = new ArrayList<>();
         for (BetaViewResearch.Group group : condensed.groups()) {
             StringBuilder line = new StringBuilder(String.join(" | ", group.key())).append(" · ").append(group.count())
