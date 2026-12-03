@@ -1946,6 +1946,20 @@ public final class Harvester implements AutoCloseable {
                 ai::mayProcessExternally).withPageReleases(pageReleased);
     }
 
+    /** Ablagen, die mit diesem Wechsel ihre KI-Freigabe verlieren. */
+    static Set<String> lostReleases(ConfigurationChange change) {
+        AiServiceSettings before = change.previous().ai();
+        AiServiceSettings after = change.next().ai();
+        if (before == null) {
+            return Set.of();
+        }
+        Set<String> lost = new java.util.HashSet<>(before.externalProcessingSources());
+        if (after != null) {
+            lost.removeAll(after.externalProcessingSources());
+        }
+        return Set.copyOf(lost);
+    }
+
     /**
      * Bereitet einen Wechsel der Konfiguration vor (ADR 0015): baut Embedding-Modell, Reranker und Zeitplan neu, wo
      * sich etwas geändert hat, und tauscht erst beim Aktivieren. Regeln je Quelle (Aktualität, Frist, Betriebsart)
@@ -2016,6 +2030,11 @@ public final class Harvester implements AutoCloseable {
             }
             // Erst nach dem Tausch: Ab hier fragt jede Berechnung, auch eine schon eingereihte, die neue Freigabe.
             releases.commit();
+            // Dokumentanalysen (etwa der E-Akte) hängen an keiner Seite: Verliert ihre Ablage die Freigabe, fallen ihre
+            // Ergebnisse hier weg (ADR 0028; Angelo 13.11.2026: Entfernen löscht die Ergebnisse).
+            for (String origin : lostReleases(change)) {
+                documentAnalyses.withdraw(origin);
+            }
         };
     }
 

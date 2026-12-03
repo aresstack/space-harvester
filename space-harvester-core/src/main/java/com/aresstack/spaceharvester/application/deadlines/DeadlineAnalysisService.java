@@ -144,6 +144,16 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         this.content = content == null ? DocumentContent.NONE : content;
     }
 
+    /**
+     * Die KI-Freigabe der Ablage ist entzogen: Ihre Analyseergebnisse samt KI-Anteil fallen weg, ebenso die daraus
+     * geprüften Ergebnisse (Angelo 13.11.2026: Entfernen löscht die Ergebnisse). Neu analysiert wird nur per Klick.
+     */
+    public void withdraw(String origin) {
+        for (DocumentRef document : results.forgetOrigin(origin)) {
+            reviews.refresh(DocumentAnalysis.notAnalyzed(document));
+        }
+    }
+
     @Override
     public DocumentAnalysis result(DocumentRef document) {
         return results.result(document);
