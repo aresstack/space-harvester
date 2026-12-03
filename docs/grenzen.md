@@ -288,6 +288,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `LargeFileGate.DEFAULT_MAX_CONCURRENT` | `2` | Vorgabe | Parallelität | einstellbar |
 | `LargeFileGate.DEFAULT_THRESHOLD_BYTES` | `20L * 1024 * 1024` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `LargeFileGate.DEFAULT_WAIT` | `Duration.ofSeconds(30)` | Vorgabe | Timeout | einstellbar |
+| `LegalSourceFiling.MAX_NUMBERS` | `1000` | fest; Rechtsquellen-Ablage: so viele nummerierte Namen („name (2).pdf“ …) probiert sie für eine Kopie, danach meldet „Ablegen“ einen Fehler statt zu überschreiben | Technische Invariante | im Code belassen |
 | `LiveDictationSettings.MAX_FIRST_MILLIS` | `5_000` | fest | Obergrenze einer Einstellung | im Code belassen: Anlauf der Live-Spracheingabe, einstellbar bis hierher |
 | `LiveDictationSettings.MAX_STEP_MILLIS` | `10_000` | fest | Obergrenze einer Einstellung | im Code belassen: Takt der Live-Spracheingabe, einstellbar bis hierher |
 | `LiveDictationSettings.MAX_WINDOW_SECONDS` | `29` | fest | Externe Protokollgrenze | dokumentieren: Whisper sieht genau 30 s, das Live-Fenster bleibt darunter |

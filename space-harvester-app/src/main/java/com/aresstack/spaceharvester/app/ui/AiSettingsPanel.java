@@ -1416,6 +1416,20 @@ final class AiSettingsPanel {
     /** Anzeigename der E-Akte bei den Freigaben. */
     static final String EAKTE_TITLE = "E-Akte";
 
+    /**
+     * Zeigt das Häkchen einer Quelle bei den Freigaben und setzt den Fokus darauf, etwa aus dem Prüfpfad heraus
+     * (Remedy.RELEASE). Setzt nichts; den Haken setzt der Benutzer.
+     */
+    void showRelease(String sourceId) {
+        for (javax.swing.JCheckBox box : releaseBoxes) {
+            if (sourceId.equals(box.getClientProperty("sourceId"))) {
+                box.scrollRectToVisible(new java.awt.Rectangle(box.getSize()));
+                box.requestFocusInWindow();
+                return;
+            }
+        }
+    }
+
     /** Markiert ein Häkchen der Freigabe, das jemand angeklickt hat. */
     private static final String TOUCHED = "space-harvester.touched";
 
