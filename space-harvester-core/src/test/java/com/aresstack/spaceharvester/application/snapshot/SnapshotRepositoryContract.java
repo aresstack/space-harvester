@@ -65,6 +65,28 @@ public abstract class SnapshotRepositoryContract {
     @Test
     void unknownPageIsEmpty() {
         assertThat(emptyRepository().find(new PageKey("wiki", "999"))).isEmpty();
+        assertThat(emptyRepository().findStored(new PageKey("wiki", "999"))).isEmpty();
+    }
+
+    /** Der Stand ohne Payload: derselbe wie am gespeicherten Snapshot, auch wenn die Kopfdaten inzwischen neuer sind. */
+    @Test
+    void theStoredStateNamesVersionAndFormatOfTheSavedSnapshot() {
+        SnapshotRepository repository = emptyRepository();
+        PageSnapshot snapshot = snapshot("wiki", "101", "3", NOT_UTF8);
+        PageSnapshot unversioned = snapshot("wiki", "102", null, json("{}"));
+        PageSnapshot onlyHeader = snapshot("wiki", "103", "1", json("{}"));
+
+        repository.save(snapshot);
+        repository.save(unversioned);
+        repository.saveHeader(onlyHeader.header());
+        repository.saveHeader(header(snapshot("wiki", "101", "9", json("{}")), "Neuer Titel", "DEV", "100", "api"));
+        repository = reopen(repository);
+
+        assertThat(repository.findStored(snapshot.key())).contains(new SnapshotRepository.StoredState("3",
+                snapshot.payload().nativeFormat()));
+        assertThat(repository.findStored(unversioned.key())).contains(new SnapshotRepository.StoredState(null,
+                unversioned.payload().nativeFormat()));
+        assertThat(repository.findStored(onlyHeader.key())).as("ohne gespeicherte Payload").isEmpty();
     }
 
     @Test

@@ -352,6 +352,27 @@ public class Enrichments {
     }
 
     /**
+     * Der Stand des gespeicherten Ergebnisses eines Prozessors für die Seite, wenn es zur aktuellen Version des
+     * Prozessors gehört und nicht aus anderem Grund veraltet ist ({@link EnrichmentProcessor#outdated}); sonst leer.
+     * Aktuell wie in {@link #view} ist es, wenn dazu sein {@code inputSha256} der Eingabe-Hash des aktuellen Lesetexts
+     * ist. Liest weder die Payload der Seite noch die der Ergebnisse.
+     */
+    public Optional<EnrichmentStore.State> storedOfCurrentVersion(PageKey key, String processorId) {
+        EnrichmentProcessor processor = processors.get(processorId);
+        if (processor == null) {
+            return Optional.empty();
+        }
+        return store.findState(key, processorId)
+                .filter(state -> state.processorVersion().equals(processor.version()))
+                .filter(state -> !processor.outdated(state, () -> store.find(key, processorId).orElseThrow()));
+    }
+
+    /** Ob ein Stand aus dem aktuellen Lesetext dieses Snapshots stammt; rechnet dazu den Lesetext aus der Payload. */
+    public boolean fromTextOf(PageSnapshot snapshot, EnrichmentStore.State stored) {
+        return projection(snapshot).map(PageText::inputSha256).filter(stored.inputSha256()::equals).isPresent();
+    }
+
+    /**
      * Pages other than its own that a stored result was derived from ({@link EnrichmentProcessor#evidence}); results
      * of unknown processors yield none, since nobody can show them as current.
      */

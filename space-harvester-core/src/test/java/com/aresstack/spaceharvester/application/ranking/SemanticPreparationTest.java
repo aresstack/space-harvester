@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.aresstack.spaceharvester.application.access.AccessContext;
 import com.aresstack.spaceharvester.application.enrichment.Enrichment;
+import com.aresstack.spaceharvester.application.enrichment.EnrichmentStore;
 import com.aresstack.spaceharvester.application.enrichment.Enrichments;
 import com.aresstack.spaceharvester.application.jobs.InMemoryJobStore;
 import com.aresstack.spaceharvester.application.jobs.JobLimits;
@@ -35,6 +36,7 @@ class SemanticPreparationTest {
     private static final AccessContext APP = AccessContext.technicalClient("app");
     private static final KeywordSearch.Hit HIT = new KeywordSearch.Hit("wiki", "1", "DEV", "T", "", null, "1", null,
             null);
+    private static final PageKey PAGE = new PageKey("wiki", "1");
 
     private final KeywordSearch keywords = mock(KeywordSearch.class);
     private final Enrichments enrichments = mock(Enrichments.class);
@@ -58,7 +60,6 @@ class SemanticPreparationTest {
     @Test
     void aFailedEmbeddingRunLeavesThePreparationIncomplete() {
         found(new KeywordSearch.Results(null, List.of(HIT), List.of(searched()), null, true, 0));
-        when(enrichments.view(snapshot)).thenReturn(List.of());
         when(enrichments.recompute(snapshot, "embedding")).thenReturn(new Enrichments.Run(true, 1, 0, 1));
 
         assertThat(preparation().prepare(APP, query, "Nachtlauf")).isEqualTo(1);
@@ -68,13 +69,73 @@ class SemanticPreparationTest {
     void aFailedEmbeddingOfTheCurrentVersionIsNotRecomputedByEverySearch() {
         // Angelo 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde.
         found(new KeywordSearch.Results(null, List.of(HIT), List.of(searched()), null, true, 0));
-        Enrichment failed = new Enrichment(new PageKey("wiki", "1"), "embedding", "1", "in", "1",
-                Enrichment.Status.FAILED, "{}", List.of(), Enrichments.PROCESSOR_ERROR, java.time.Instant.EPOCH);
-        when(enrichments.view(snapshot)).thenReturn(List.of(new Enrichments.View(failed,
-                Enrichment.Freshness.CURRENT)));
+        EnrichmentStore.State failed = stored(Enrichment.Status.FAILED);
+        when(enrichments.storedOfCurrentVersion(PAGE, "embedding")).thenReturn(Optional.of(failed));
+        when(enrichments.fromTextOf(snapshot, failed)).thenReturn(true);
 
         assertThat(preparation().prepare(APP, query, "Nachtlauf")).as("ohne Vektoren unvollständig").isEqualTo(1);
         verify(enrichments, never()).recompute(any(), any());
+    }
+
+    @Test
+    void aCurrentEmbeddingOfTheIndexedTextIsDecidedWithoutReadingThePageOrItsResults() {
+        // Angelo 03.12.2026: Die Suche hält nicht alles im Speicher. Vorher las jede Suche je Treffer die Payload der
+        // Seite und alle ihre Ergebnisse samt den Vektoren, nur um den Stand des Embeddings zu erfahren.
+        found(new KeywordSearch.Results(null, List.of(HIT), List.of(searched()), null, true, 0));
+        when(enrichments.storedOfCurrentVersion(PAGE, "embedding"))
+                .thenReturn(Optional.of(stored(Enrichment.Status.OK)));
+        List<PageKey> read = new java.util.ArrayList<>();
+        SemanticPreparation preparation = new SemanticPreparation(keywords, key -> {
+            read.add(key);
+            return Optional.of(snapshot);
+        }, enrichments, "embedding", Duration.ofSeconds(5)).indexedText((key, input) -> "in".equals(input));
+
+        assertThat(preparation.prepare(APP, query, "Nachtlauf")).isZero();
+        assertThat(read).as("gelesene Snapshots").isEmpty();
+        verify(enrichments, never()).view(any());
+        verify(enrichments, never()).fromTextOf(any(), any());
+        verify(enrichments, never()).recompute(any(), any());
+    }
+
+    @Test
+    void aFailedEmbeddingOfTheIndexedTextStaysPendingWithoutReadingThePage() {
+        found(new KeywordSearch.Results(null, List.of(HIT), List.of(searched()), null, true, 0));
+        when(enrichments.storedOfCurrentVersion(PAGE, "embedding"))
+                .thenReturn(Optional.of(stored(Enrichment.Status.FAILED)));
+        SemanticPreparation preparation = new SemanticPreparation(keywords, key -> {
+            throw new AssertionError("Snapshot gelesen");
+        }, enrichments, "embedding", Duration.ofSeconds(5)).indexedText((key, input) -> true);
+
+        assertThat(preparation.prepare(APP, query, "Nachtlauf")).isEqualTo(1);
+        verify(enrichments, never()).recompute(any(), any());
+    }
+
+    @Test
+    void anEmbeddingOfAnotherTextThanTheIndexedOneIsDecidedByTheSnapshotAndRecomputed() {
+        found(new KeywordSearch.Results(null, List.of(HIT), List.of(searched()), null, true, 0));
+        EnrichmentStore.State old = stored(Enrichment.Status.OK);
+        when(enrichments.storedOfCurrentVersion(PAGE, "embedding")).thenReturn(Optional.of(old));
+        when(enrichments.fromTextOf(snapshot, old)).thenReturn(false);
+        when(enrichments.recompute(snapshot, "embedding")).thenReturn(new Enrichments.Run(true, 1, 0, 0));
+
+        assertThat(preparation().indexedText((key, input) -> false).prepare(APP, query, "Nachtlauf")).isZero();
+        verify(enrichments).recompute(snapshot, "embedding");
+    }
+
+    @Test
+    void aCurrentEmbeddingIsNotRecomputedEvenWithoutTheIndexedText() {
+        found(new KeywordSearch.Results(null, List.of(HIT), List.of(searched()), null, true, 0));
+        EnrichmentStore.State current = stored(Enrichment.Status.OK);
+        when(enrichments.storedOfCurrentVersion(PAGE, "embedding")).thenReturn(Optional.of(current));
+        when(enrichments.fromTextOf(snapshot, current)).thenReturn(true);
+
+        assertThat(preparation().prepare(APP, query, "Nachtlauf")).isZero();
+        verify(enrichments, never()).recompute(any(), any());
+    }
+
+    private static EnrichmentStore.State stored(Enrichment.Status status) {
+        return new EnrichmentStore.State(PAGE, "embedding", "1", "in", "1", status,
+                com.aresstack.spaceharvester.application.assets.DocumentKey.page(PAGE), 0, null);
     }
 
     @Test
@@ -82,7 +143,6 @@ class SemanticPreparationTest {
         // Angelo 24.11.2026: keine Aufträge „Suchtreffer vorbereiten“; Angelo 01.12.2026: die Suche startet auch keine
         // KI-Anreicherung im Hintergrund.
         found(new KeywordSearch.Results(null, List.of(HIT, HIT), List.of(searched()), null, true, 0));
-        when(enrichments.view(snapshot)).thenReturn(List.of());
         java.util.Queue<Runnable> held = new java.util.concurrent.ConcurrentLinkedQueue<>();
         Jobs jobs = new Jobs(new InMemoryJobStore(), held::add, new JobLimits(2, 10, Duration.ofHours(1)),
                 Clock.systemUTC());
@@ -129,7 +189,6 @@ class SemanticPreparationTest {
         List<KeywordSearch.Hit> hits = IntStream.range(0, SemanticPreparation.MAX_PAGES)
                 .mapToObj(i -> HIT).toList();
         found(new KeywordSearch.Results(null, hits, List.of(searched()), "k2.weiter", false, 0));
-        when(enrichments.view(snapshot)).thenReturn(List.of());
         when(enrichments.recompute(snapshot, "embedding")).thenReturn(new Enrichments.Run(true, 1, 0, 0));
 
         assertThat(preparation().prepare(APP, query, "Nachtlauf")).isZero();

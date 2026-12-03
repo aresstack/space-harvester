@@ -199,7 +199,7 @@ class QueryConfiguration {
         PageTextIndex index = texts.getIfAvailable();
         EnrichmentStore enrichments = store.getIfAvailable();
         PageTextIndex snippets = index == null || enrichments == null ? index
-                : new PassageSnippets(index, enrichments::find);
+                : PassageSnippets.over(index, enrichments);
         return new KeywordSearch(catalog, access, snippets, prefetch, maxQueries,
                 excerpts(reranker.getIfUnique(), excerptRanking), selection(selectionValue, loadsValue), runs,
                 findings, sourceId -> live.current().sync().override(sourceId)
@@ -340,7 +340,8 @@ class QueryConfiguration {
         if (available == null || indexing == null) {
             return SearchHitPrefetch.disabled();
         }
-        return new SearchHitPrefetch(key -> indexing.cachedVersion(key, available::findHeader, available::find),
+        return new SearchHitPrefetch(key -> indexing.cachedVersion(key, available::findHeader, available::findStored,
+                available::find),
                 key -> available.findHeader(key).map(PageHeader::metadata), scheduler, SearchHitPrefetch.DEFAULT_WAIT,
                 Duration.ZERO);
     }
