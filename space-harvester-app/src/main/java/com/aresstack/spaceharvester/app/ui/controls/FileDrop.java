@@ -13,7 +13,9 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
@@ -32,15 +34,13 @@ public final class FileDrop extends TransferHandler {
 
     private final TransferHandler text;
     private final Consumer<List<Path>> onFiles;
-    /** Ein weiteres Format aus der App selbst (etwa Knoten des Quellenbaums), oder {@code null}. */
-    private final DataFlavor other;
-    private final Consumer<Object> onOther;
+    /** Weitere Formate aus der App selbst (Knoten des Quellenbaums, Elemente des Command Deck), in dieser Reihenfolge. */
+    private final Map<DataFlavor, Consumer<Object>> others;
 
-    private FileDrop(TransferHandler text, Consumer<List<Path>> onFiles, DataFlavor other, Consumer<Object> onOther) {
+    private FileDrop(TransferHandler text, Consumer<List<Path>> onFiles, Map<DataFlavor, Consumer<Object>> others) {
         this.text = text;
         this.onFiles = Objects.requireNonNull(onFiles, "onFiles");
-        this.other = other;
-        this.onOther = onOther;
+        this.others = others;
     }
 
     /**
@@ -48,7 +48,7 @@ public final class FileDrop extends TransferHandler {
      * Komponenten bekommen nur den Datei-Empfang.
      */
     public static void install(Consumer<List<Path>> onFiles, JComponent... components) {
-        install(onFiles, null, null, components);
+        install(onFiles, Map.of(), components);
     }
 
     /**
@@ -58,18 +58,32 @@ public final class FileDrop extends TransferHandler {
      */
     public static void install(Consumer<List<Path>> onFiles, DataFlavor other, Consumer<Object> onOther,
                                JComponent... components) {
-        if (other != null) {
-            Objects.requireNonNull(onOther, "onOther");
-        }
+        install(onFiles, other == null ? Map.of() : Map.of(other, Objects.requireNonNull(onOther, "onOther")),
+                components);
+    }
+
+    /**
+     * Wie oben mit mehreren Formaten aus der App (Angelo 03.12.2026: auch Elemente aus den Bäumen des Command Deck);
+     * das erste, das eine Übergabe trägt, bekommt ihren Inhalt.
+     */
+    public static void install(Consumer<List<Path>> onFiles, Map<DataFlavor, Consumer<Object>> others,
+                               JComponent... components) {
+        Map<DataFlavor, Consumer<Object>> copy = new LinkedHashMap<>(others);
         for (JComponent component : components) {
             if (component != null) {
-                component.setTransferHandler(new FileDrop(component.getTransferHandler(), onFiles, other, onOther));
+                component.setTransferHandler(new FileDrop(component.getTransferHandler(), onFiles, copy));
             }
         }
     }
 
-    private boolean carriesOther(TransferSupport support) {
-        return other != null && support.isDataFlavorSupported(other);
+    /** Das erste Format aus der App, das die Übergabe trägt, sonst {@code null}. */
+    private DataFlavor carriedOther(TransferSupport support) {
+        for (DataFlavor flavor : others.keySet()) {
+            if (support.isDataFlavorSupported(flavor)) {
+                return flavor;
+            }
+        }
+        return null;
     }
 
     /**
@@ -91,7 +105,7 @@ public final class FileDrop extends TransferHandler {
 
     @Override
     public boolean canImport(TransferSupport support) {
-        if (carriesOther(support) || carriesFiles(support.getDataFlavors())) {
+        if (carriedOther(support) != null || carriesFiles(support.getDataFlavors())) {
             if (support.isDrop() && (support.getSourceDropActions() & COPY) != 0) {
                 support.setDropAction(COPY);
             }
@@ -102,9 +116,10 @@ public final class FileDrop extends TransferHandler {
 
     @Override
     public boolean importData(TransferSupport support) {
-        if (carriesOther(support)) {
+        DataFlavor other = carriedOther(support);
+        if (other != null) {
             try {
-                onOther.accept(support.getTransferable().getTransferData(other));
+                others.get(other).accept(support.getTransferable().getTransferData(other));
                 return true;
             } catch (UnsupportedFlavorException | IOException | RuntimeException unreadable) {
                 return false;

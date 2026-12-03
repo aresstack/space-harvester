@@ -19,6 +19,7 @@ import com.aresstack.spaceharvester.deck.editor.EditorSessions;
 import com.aresstack.spaceharvester.deck.eakte.EakteEntry;
 import com.aresstack.spaceharvester.deck.eakte.EakteSession;
 import com.aresstack.spaceharvester.deck.eakte.EakteSessions;
+import com.aresstack.spaceharvester.app.chat.VirtualAttachments;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
@@ -194,6 +195,8 @@ final class EakteBrowser extends JPanel {
         });
         bind(tree, "BACK_SPACE", "up", this::up);
         bind(tree, "ENTER", "open", this::openSelected);
+        // Dokumente und Anlagen in den Chat ziehen (Angelo 03.12.2026), Text wie in der Textansicht.
+        DeckChatDrag.install(tree, this::chatItem);
         previewDelay.setRepeats(false);
 
         previewStage.setOpaque(false);
@@ -1061,6 +1064,41 @@ final class EakteBrowser extends JPanel {
     /** Das gezeigte Dokument (auch eine Anlage), sonst {@code null} (für Tests). */
     EakteEntry shownEntry() {
         return shownPreview == null ? null : selected();
+    }
+
+    // ---- Chat ------------------------------------------------------------------------------------------------------
+
+    /** Herkunft der aus diesem Baum gezogenen Anhänge. */
+    static final String CHAT_ORIGIN = "E-Akte";
+
+    /**
+     * Ein Dokument oder eine Anlage als virtueller Dateianhang des Chats (Angelo 03.12.2026); Mappen liefern nichts.
+     * Gelesen wird erst, wenn das Modell den Anhang anfordert: dasselbe Dokument wie in der Vorschau, derselbe Text wie
+     * in der Textansicht ({@link #preview}).
+     */
+    VirtualAttachments.Item chatItem(TreePath path) {
+        Object node = path == null ? null : path.getLastPathComponent();
+        EakteEntry entry = node instanceof Part part ? part.entry : node instanceof Doc doc ? doc.entry : null;
+        if (entry == null) {
+            return null;
+        }
+        byte[] attachment = parts.get(entry.href()); // Anlage einer E-Mail: schon im Speicher, nicht vom Server
+        return new VirtualAttachments.Item(entry.name(), CHAT_ORIGIN, entry.href(),
+                () -> chatText(entry, attachment), session);
+    }
+
+    /** Liest das Dokument (oder nimmt die Anlage) und gibt den Text der Textansicht; blockiert, nie auf dem EDT. */
+    private String chatText(EakteEntry entry, byte[] part) throws Exception {
+        byte[] bytes = part != null ? part : EakteDocumentContent.await(session.read(entry.href()));
+        Path folder = Files.createTempDirectory("space-harvester-eakte-chat-");
+        Path file = folder.resolve(safeName(entry.name()));
+        try {
+            Files.write(file, bytes);
+            return preview.load(file.toString()).text();
+        } finally {
+            deleteQuietly(file);
+            deleteQuietly(folder);
+        }
     }
 
     // ---- Hilfen ---------------------------------------------------------------------------------------------------
