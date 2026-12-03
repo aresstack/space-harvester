@@ -170,7 +170,9 @@ class EakteWorkspaceTest {
         // Keine zweite Liste neben dem Baum, keine Gliederung, keine eigene Suchzeile: rechts nur das Dokument.
         assertThat(onEdt(() -> components(browser, javax.swing.JTable.class).stream()
                 .filter(table -> SwingUtilities.getAncestorOfClass(
-                        com.aresstack.spaceharvester.app.ui.extraction.ExtractionView.class, table) == null)
+                        com.aresstack.spaceharvester.app.ui.extraction.ExtractionView.class, table) == null
+                        // die Sicht „Exporte“ steht an Stelle des Dokuments, nicht neben dem Baum (Angelo 03.12.2026)
+                        && SwingUtilities.getAncestorOfClass(EakteExportsView.class, table) == null)
                 .toList())).as("keine Tabelle neben dem Baum").isEmpty();
         assertThat(onEdt(() -> components(browser, com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor.class)
                 .get(0).getComponentCount())).as("keine Suchzeile im Editor").isEqualTo(2);
@@ -253,6 +255,237 @@ class EakteWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> workspace.close(session));
         assertThat(Files.exists(temp)).as("Temp-Ordner beim Schließen gelöscht").isFalse();
         assertThat(onEdt(() -> workspace.sessionCount())).isZero();
+    }
+
+    /**
+     * Angelo 03.12.2026: annotierter Export aus der E-Akte. Der Knopf steht rechtsbündig in der Leiste und geht immer,
+     * der Rechtsklick auf eine Mappe startet denselben Auftrag über alle ihre PDFs samt den PDF-Anlagen der E-Mails,
+     * und das Ergebnis steht unter „Exporte“, dort, wo es bestellt wurde, zum Öffnen und Speichern.
+     */
+    @Test
+    void annotatedExportRunsAsAJobForAFolderAndAnAttachmentAndShowsUnderExports() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        var exports = annotatedExports();
+        Path root = downloads.resolve("exporte");
+        SwingUtilities.invokeAndWait(() -> {
+            browser.exportRoot = () -> root;
+            workspace.exports(exports);
+        });
+        var toggle = (com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle) browser.viewToggle();
+
+        // Ohne gezeigtes Dokument: der Reiter „Exporte“ ist da, der Knopf steht am rechten Rand, der Rest mittig.
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(toggle.isVisible()).isTrue();
+            assertThat(toggle.names()).containsExactly(EakteBrowser.PREVIEW, EakteBrowser.TEXT,
+                    EakteBrowser.EXTRACTION, EakteBrowser.EXPORTS);
+            javax.swing.JComponent tools = browser.footTools();
+            assertThat(tools.getClientProperty(com.aresstack.spaceharvester.app.ui.View.TOOLS_FILL))
+                    .isEqualTo(Boolean.TRUE);
+            tools.setSize(900, 30);
+            tools.doLayout();
+            javax.swing.JComponent button = browser.annotateButton();
+            assertThat(button.getParent()).isSameAs(tools);
+            assertThat(button.getX() + button.getWidth()).as("rechtsbündig").isEqualTo(900);
+            assertThat(toggle.getX() + toggle.getWidth()).as("die Umschalter bleiben mittig, links vom Knopf")
+                    .isLessThan(button.getX());
+            assertThat(toggle.getX()).isGreaterThan(200);
+            assertThat(button.getToolTipText()).isEqualTo(EakteBrowser.ANNOTATE);
+        });
+
+        // Rechtsklick auf die Mappe „Arbeitsvorrat“: ein Auftrag über alle PDFs; hier steckt eines in einer E-Mail.
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().stream()
+                .filter(entry -> entry.name().equals("Arbeitsvorrat")).findFirst().orElseThrow().href()));
+        await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JPopupMenu menu = browser.contextMenu();
+            assertThat(menu.getComponentCount()).isEqualTo(1);
+            javax.swing.JMenuItem item = (javax.swing.JMenuItem) menu.getComponent(0);
+            assertThat(item.getText()).isEqualTo(EakteBrowser.ANNOTATE_FOLDER);
+            item.doClick();
+        });
+        await(() -> exports.runs().size() == 1 && exports.runs().get(0).state()
+                == com.aresstack.spaceharvester.application.deadlines.AnnotatedExports.State.DONE, "Mappe exportiert");
+        var folderRun = exports.runs().get(0);
+        assertThat(folderRun.title()).isEqualTo("Arbeitsvorrat");
+        assertThat(folderRun.single()).isFalse();
+        assertThat(folderRun.entries()).as("nur das PDF in der E-Mail, keine Textdateien, keine E-Mail selbst")
+                .extracting(com.aresstack.spaceharvester.application.deadlines.AnnotatedExports.Entry::path)
+                .containsExactly("Vorgang 4711/Anfrage Frachtraum #7 (Kopie).msg/"
+                        + com.aresstack.spaceharvester.deck.eakte.http.FakeOutlookMessage.ATTACHMENT);
+        assertThat(folderRun.folder().getParent()).isEqualTo(root);
+        assertThat(folderRun.overview()).as("Zusammenfassung der Mappe").isPresent();
+        await(() -> onEdt(() -> EakteBrowser.EXPORTS.equals(toggle.selected())
+                && browser.exportsView().runs().size() == 1), "Sicht Exporte zeigt den Lauf");
+        await(() -> onEdt(() -> browser.status().text().startsWith("Annotierter Export „Arbeitsvorrat“: fertig")),
+                "Ende in der Statuszeile");
+
+        // Der Knopf auf der PDF-Anlage einer E-Mail: genau dieses PDF, analysiert im selben Auftrag, immer mit Kopie.
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().stream()
+                .filter(EakteEntry::folder).findFirst().orElseThrow().href()));
+        await(() -> onEdt(() -> browser.entries().size() == 1), "Vorgang 4711");
+        String mailHref = onEdt(() -> browser.entries().get(0).href());
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(mailHref));
+        await(() -> onEdt(() -> EakteBrowser.PREVIEW.equals(toggle.selected())),
+                "ein gewähltes Dokument holt die Vorschau nach vorn");
+        SwingUtilities.invokeAndWait(() -> assertThat(((javax.swing.JMenuItem) browser.contextMenu().getComponent(0))
+                .getText()).isEqualTo(EakteBrowser.ANNOTATE_MAIL));
+        SwingUtilities.invokeAndWait(browser::previewSelected);
+        await(() -> onEdt(() -> browser.partsOf(mailHref).contains(
+                com.aresstack.spaceharvester.deck.eakte.http.FakeOutlookMessage.ATTACHMENT)), "Anlagen im Baum");
+        SwingUtilities.invokeAndWait(() -> browser.viewer().openMailAttachment(0));
+        await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(
+                com.aresstack.spaceharvester.deck.eakte.http.FakeOutlookMessage.ATTACHMENT)), "PDF-Anlage gewählt");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(((javax.swing.JMenuItem) browser.contextMenu().getComponent(0)).getText())
+                    .isEqualTo(EakteBrowser.ANNOTATE_DOCUMENT);
+            ((javax.swing.AbstractButton) browser.annotateButton()).doClick();
+        });
+        await(() -> exports.runs().size() == 2 && exports.runs().stream().allMatch(run -> run.state()
+                == com.aresstack.spaceharvester.application.deadlines.AnnotatedExports.State.DONE), "Anlage exportiert");
+        var single = exports.runs().stream().filter(
+                com.aresstack.spaceharvester.application.deadlines.AnnotatedExports.Run::single).findFirst()
+                .orElseThrow();
+        assertThat(single.overview()).isEmpty();
+        assertThat(single.entries()).singleElement().satisfies(entry -> {
+            assertThat(entry.outcome()).isEqualTo(
+                    com.aresstack.spaceharvester.application.deadlines.AnnotatedExports.Outcome.NOTHING_FOUND);
+            assertThat(entry.file().getFileName().toString()).isEqualTo("Erlass Frachtraum 7 (annotiert).pdf");
+        });
+        Path copy = single.files().get(0);
+        try (var document = org.apache.pdfbox.Loader.loadPDF(copy.toFile())) {
+            assertThat(document.getNumberOfPages()).as("das Original und die Analyseseite").isEqualTo(2);
+        }
+
+        // „Exporte“: der neue Lauf ist gewählt; Öffnen nimmt die Kopie, Speichern unter legt sie an den gewählten Ort.
+        AtomicReference<Path> opened = new AtomicReference<>();
+        Path saved = downloads.resolve("fuer-den-chef.pdf");
+        await(() -> onEdt(() -> browser.exportsView().runs().size() == 2
+                && EakteBrowser.EXPORTS.equals(toggle.selected())), "beide Läufe unter Exporte");
+        SwingUtilities.invokeAndWait(() -> {
+            EakteExportsView view = browser.exportsView();
+            view.select(single.id());
+            view.opener = opened::set;
+            view.saveTarget = name -> java.util.Optional.of(saved);
+            view.openChosen();
+            view.saveChosen();
+        });
+        assertThat(opened.get()).isEqualTo(copy);
+        await(() -> Files.exists(saved) && Files.size(saved) == Files.size(copy), "Kopie gespeichert");
+        assertThat(onEdt(() -> EakteExportsView.state(browser.exportsView().runs().get(0))))
+                .startsWith("fertig · nichts gefunden");
+
+        // Bild für die Abnahme (nur mit SCREENSHOTS_DIR): die Sicht „Exporte“ und die Leiste mit dem Knopf rechts.
+        String shots = System.getenv("SCREENSHOTS_DIR");
+        if (shots != null && !shots.isBlank()) {
+            SwingUtilities.invokeAndWait(() -> {
+                snapshot(workspace, SHOT_WIDTH, SHOT_HEIGHT, Path.of(shots, "eakte-exporte.png"));
+                snapshot(browser.footTools(), SHOT_WIDTH, DeckBars.FOOT_HEIGHT, Path.of(shots, "eakte-leiste.png"));
+            });
+        }
+    }
+
+    private static final int SHOT_WIDTH = 1300;
+    private static final int SHOT_HEIGHT = 720;
+    private static final int SHOT_SCALE = 2;
+
+    /** Malt den Baustein in eine PNG-Datei, ohne Fenster. */
+    private static void snapshot(javax.swing.JComponent component, int width, int height, Path file) {
+        try {
+            Files.createDirectories(file.getParent());
+            component.setSize(width, height);
+            layoutTree(component); // ohne Fenster ordnet validate() nichts an
+            var image = new java.awt.image.BufferedImage(width * SHOT_SCALE, height * SHOT_SCALE,
+                    java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D g = image.createGraphics();
+            g.scale(SHOT_SCALE, SHOT_SCALE);
+            g.setColor(com.aresstack.spaceharvester.app.ui.Comic.SURFACE);
+            g.fillRect(0, 0, width, height);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                    java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            component.paint(g);
+            g.dispose();
+            javax.imageio.ImageIO.write(image, "png", file.toFile());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static void layoutTree(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                layoutTree(child);
+            }
+        }
+    }
+
+    /** Der annotierte Export mit der echten Mustersuche, ohne KI; den Text liest PDFBox. */
+    private com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports() {
+        var jobs = new com.aresstack.spaceharvester.application.jobs.Jobs(
+                new com.aresstack.spaceharvester.application.jobs.InMemoryJobStore(), background,
+                new com.aresstack.spaceharvester.application.jobs.JobLimits(2, 5, Duration.ofHours(1)),
+                java.time.Clock.systemUTC());
+        var sentences = com.aresstack.spaceharvester.application.passages.OpenNlpSentenceSegmenter.german(
+                com.aresstack.spaceharvester.application.passages.SentenceSegmenter.splitter(
+                        com.aresstack.spaceharvester.source.KnowledgeTextSegmentation.defaults()));
+        var model = new com.aresstack.spaceharvester.application.stepmodel.StepModel() {
+            @Override
+            public String version() {
+                return "none";
+            }
+
+            @Override
+            public boolean available() {
+                return false;
+            }
+
+            @Override
+            public String complete(String instructions, String input) {
+                throw new IllegalStateException("Die KI darf hier nicht gerufen werden");
+            }
+        };
+        var texts = new com.aresstack.spaceharvester.application.assets.DocumentText() {
+            @Override
+            public String id() {
+                return "pdf";
+            }
+
+            @Override
+            public String version() {
+                return "1";
+            }
+
+            @Override
+            public java.util.Optional<String> detect(byte[] content) {
+                return java.util.Optional.of("application/pdf");
+            }
+
+            @Override
+            public Extracted extract(String title, String mediaType, byte[] content) {
+                try (var document = org.apache.pdfbox.Loader.loadPDF(content)) {
+                    return new Extracted(new org.apache.pdfbox.text.PDFTextStripper().getText(document), false);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        };
+        var analyses = new com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService(jobs, "tester",
+                texts, new com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor(sentences),
+                new com.aresstack.spaceharvester.application.deadlines.AiFactExtractor(model,
+                        com.aresstack.spaceharvester.ai.ModelRetry.Listener.LOG_ONLY, 1000,
+                        com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor::parts, () -> 1),
+                new com.aresstack.spaceharvester.application.deadlines.ExtractionValidator(
+                        com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor::parts),
+                (origin, id) -> false);
+        return new com.aresstack.spaceharvester.application.deadlines.AnnotatedExports(jobs, "tester", analyses,
+                java.time.Clock.systemUTC());
     }
 
     @Test

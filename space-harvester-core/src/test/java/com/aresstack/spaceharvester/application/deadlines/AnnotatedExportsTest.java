@@ -163,7 +163,9 @@ class AnnotatedExportsTest {
 
         AnnotatedExports.Run run = exports.runs().get(0);
         assertThat(run.entries()).singleElement().satisfies(entry -> {
-            assertThat(entry.outcome()).isEqualTo(AnnotatedExports.Outcome.ANNOTATED);
+            assertThat(entry.outcome()).as("Kopie ja, aber ehrlich benannt")
+                    .isEqualTo(AnnotatedExports.Outcome.NOTHING_FOUND);
+            assertThat(entry.reason()).isEqualTo(AnnotatedExports.NOTHING_FOUND);
             assertThat(entry.file()).exists();
         });
         assertThat(run.overview()).isEmpty();

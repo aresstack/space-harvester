@@ -89,7 +89,7 @@ final class EakteDocumentContent implements DocumentContent {
         return slash < 0 ? "/" : trimmed.substring(0, slash + 1);
     }
 
-    private static <T> T await(java.util.concurrent.CompletableFuture<T> future) throws Exception {
+    static <T> T await(java.util.concurrent.CompletableFuture<T> future) throws Exception {
         // So lange darf ein Schritt (Mappe lesen, Dokument lesen) dauern; einstellbar (DeckTimeouts).
         java.time.Duration timeout = DeckTimeouts.shared().get(DeckTimeouts.Value.EAKTE_DOCUMENT);
         try {

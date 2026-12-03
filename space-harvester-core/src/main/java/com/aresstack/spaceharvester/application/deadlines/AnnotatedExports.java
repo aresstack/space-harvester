@@ -77,7 +77,7 @@ public final class AnnotatedExports {
     public enum Outcome {
         /** Die annotierte Kopie liegt vor. */
         ANNOTATED,
-        /** Analysiert, aber nichts gefunden; keine Kopie (nur bei einer ganzen Mappe). */
+        /** Analysiert, aber nichts gefunden: bei einer Mappe ohne Kopie, bei einem einzelnen Dokument mit Kopie. */
         NOTHING_FOUND,
         /** Das PDF hat keinen Text; erst die Texterkennung. */
         NO_TEXT,
@@ -95,7 +95,7 @@ public final class AnnotatedExports {
      * @param file     die annotierte Kopie; {@code null} ohne
      * @param facts    Angaben im PDF, {@code -1} unbekannt (Lauf einer früheren Sitzung)
      * @param keywords hervorgehobene Schlagwort-Stellen, {@code -1} unbekannt
-     * @param reason   Satz für den Benutzer, wenn es keine Kopie gibt; sonst leer
+     * @param reason   Satz für den Benutzer, wenn es keine Kopie gibt oder nichts gefunden wurde; sonst leer
      */
     public record Entry(String path, Outcome outcome, Path file, int facts, int keywords, String reason) {
     }
@@ -407,7 +407,9 @@ public final class AnnotatedExports {
             } finally {
                 Files.deleteIfExists(part);
             }
-            return new Entry(path, Outcome.ANNOTATED, target, facts, keywords, "");
+            // Ein einzeln bestelltes PDF ohne Fund bekommt seine Kopie mit der Analyseseite, heißt aber nicht annotiert.
+            return facts + keywords == 0 ? new Entry(path, Outcome.NOTHING_FOUND, target, 0, 0, NOTHING_FOUND)
+                    : new Entry(path, Outcome.ANNOTATED, target, facts, keywords, "");
         } catch (CancellationException | JobCancelledException e) {
             throw e;
         } catch (JobFailedException e) {
