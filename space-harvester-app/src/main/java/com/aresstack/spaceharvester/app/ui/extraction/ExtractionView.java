@@ -79,8 +79,20 @@ public final class ExtractionView extends JPanel {
     private final Model model = new Model();
     private final JTable table = Comic.table(new JTable(model));
     private final JLabel experimental = notice(EXPERIMENTAL);
-    /** Die Hinweise der Analyse unter der gelben Zeile, je Hinweis eine Zeile; unsichtbar ohne. */
+    /** Höchstens so viele Hinweiszeilen stehen ohne Scrollen da; der Rest scrollt, die Tabelle bleibt sichtbar. */
+    static final int VISIBLE_HINTS = 3;
+
+    /** Die Hinweise der Analyse unter der gelben Zeile, je Hinweis eine Zeile. */
     private final JPanel hints = new JPanel();
+    /** Rahmen der Hinweise: scrollt ab {@link #VISIBLE_HINTS} Zeilen; unsichtbar ohne Hinweise. */
+    private final JPanel hintArea = new JPanel(new BorderLayout()) {
+        @Override
+        public java.awt.Dimension getPreferredSize() {
+            java.awt.Dimension size = super.getPreferredSize();
+            size.height = Math.min(size.height, hintHeight());
+            return size;
+        }
+    };
     private final JLabel message = Comic.muted(" ");
     private final CardLayout cards = new CardLayout();
     private final JPanel stage = new JPanel(cards);
@@ -115,11 +127,15 @@ public final class ExtractionView extends JPanel {
 
         hints.setLayout(new BoxLayout(hints, BoxLayout.Y_AXIS));
         hints.setOpaque(false);
-        hints.setVisible(false);
+        var hintScroll = Comic.scroll(hints);
+        hintScroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        hintArea.setOpaque(false);
+        hintArea.add(hintScroll, BorderLayout.CENTER);
+        hintArea.setVisible(false);
         JPanel head = new JPanel(new BorderLayout());
         head.setOpaque(false);
         head.add(experimental, BorderLayout.NORTH);
-        head.add(hints, BorderLayout.CENTER);
+        head.add(hintArea, BorderLayout.CENTER);
         add(head, BorderLayout.NORTH);
 
         table.getColumnModel().getColumn(0).setPreferredWidth(180);
@@ -288,7 +304,7 @@ public final class ExtractionView extends JPanel {
 
     /** Die gezeigten Hinweise; leer, wenn keine sichtbar sind. */
     List<String> hintTexts() {
-        if (!hints.isVisible()) {
+        if (!hintArea.isVisible()) {
             return List.of();
         }
         return java.util.Arrays.stream(hints.getComponents())
@@ -308,9 +324,24 @@ public final class ExtractionView extends JPanel {
             line.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, line.getPreferredSize().height));
             hints.add(line);
         }
-        hints.setVisible(!notes.isEmpty());
-        hints.revalidate();
-        hints.repaint();
+        hintArea.setVisible(!notes.isEmpty());
+        hintArea.revalidate();
+        hintArea.repaint();
+    }
+
+    /** Die Höhe der ersten {@link #VISIBLE_HINTS} Hinweiszeilen. */
+    private int hintHeight() {
+        int height = 0;
+        Component[] lines = hints.getComponents();
+        for (int i = 0; i < Math.min(VISIBLE_HINTS, lines.length); i++) {
+            height += lines[i].getPreferredSize().height;
+        }
+        return height;
+    }
+
+    /** Die Höhe, die die Hinweise oben einnehmen; 0 ohne Hinweise. */
+    int hintAreaHeight() {
+        return hintArea.isVisible() ? hintArea.getPreferredSize().height : 0;
     }
 
     /** Eine gelbe Hinweiszeile wie „Experimentell – nicht fachlich geprüft“. */

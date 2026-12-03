@@ -166,6 +166,31 @@ class ExtractionViewTest {
     }
 
     @Test
+    void manyNotesScrollInsteadOfCoveringTheTable() throws Exception {
+        DocumentAnalysis demo = new DemoDocumentAnalysisProvider().result(FIRST);
+        List<AnalysisNote> many = new ArrayList<>();
+        for (int i = 0; i < ExtractionView.VISIBLE_HINTS * 10; i++) {
+            many.add(new AnalysisNote(AnalysisNote.Code.AI_PARTIAL, "Sachverhalt " + i + ": Abschnitt nicht gelesen"));
+        }
+        DocumentAnalysis partial = new DocumentAnalysis(FIRST, AnalysisState.COMPLETED, demo.sections(), "", false,
+                many, List.of());
+        SwingUtilities.invokeAndWait(() -> {
+            ExtractionView view = new ExtractionView(document -> partial, NOW);
+            view.show(FIRST);
+            List<String> one = List.of("Hinweis: x");
+            assertThat(view.hintTexts()).hasSize(many.size());
+
+            ExtractionView single = new ExtractionView(document -> new DocumentAnalysis(FIRST,
+                    AnalysisState.COMPLETED, demo.sections(), "", false,
+                    List.of(new AnalysisNote(AnalysisNote.Code.AI_PARTIAL, "x")), List.of()), NOW);
+            single.show(FIRST);
+            assertThat(single.hintTexts()).isEqualTo(one);
+            assertThat(view.hintAreaHeight())
+                    .isLessThanOrEqualTo(single.hintAreaHeight() * ExtractionView.VISIBLE_HINTS);
+        });
+    }
+
+    @Test
     void withoutNotesNoHintLineIsShown() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             ExtractionView view = new ExtractionView(new DemoDocumentAnalysisProvider(), NOW);
