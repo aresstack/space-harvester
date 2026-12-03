@@ -1,6 +1,5 @@
 package com.aresstack.spaceharvester.deck.eakte;
 
-import java.net.InetAddress;
 import java.net.URI;
 import java.util.Locale;
 
@@ -31,24 +30,7 @@ public record EakteProfile(URI webdav, URI start, String user) {
 
     /** HTTPS, oder HTTP nur auf dem eigenen Rechner (Nachbau der Tests): nur dorthin gehen Zugangsdaten. */
     public static boolean secure(URI uri) {
-        if (uri == null || uri.getHost() == null) {
-            return false;
-        }
-        if ("https".equalsIgnoreCase(uri.getScheme())) {
-            return true;
-        }
-        if (!"http".equalsIgnoreCase(uri.getScheme())) {
-            return false;
-        }
-        String host = uri.getHost();
-        if ("localhost".equalsIgnoreCase(host)) {
-            return true;
-        }
-        try {
-            return host.matches("[0-9.]+|\\[?[0-9a-fA-F:]+]?") && InetAddress.getByName(host).isLoopbackAddress();
-        } catch (java.net.UnknownHostException e) {
-            return false;
-        }
+        return com.aresstack.spaceharvester.deck.http.HttpTargets.secure(uri);
     }
 
     /** Ob {@code target} zur E-Akte selbst gehört (Host der WebDAV-Wurzel oder der Startseite). */

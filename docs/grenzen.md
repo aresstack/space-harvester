@@ -694,6 +694,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `HttpEakteConnection.MAX_LOCAL_REDIRECTS` | `5` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `JobOutput.MAX_MISSES` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `JobOutput.MAX_PROBE` | `200` | fest | Speicher-/Ressourcenbudget | einstellbar |
+| `KeycloakFormLogin.MAX_STEPS` | `20` | fest; so viele Anfragen darf eine Anmeldung über Keycloak brauchen (der übliche Weg hat fünf), danach endet sie mit einer Meldung statt einer endlosen Kette von Weiterleitungen | Technische Invariante | im Code belassen |
 | `LineDiff.MAX_CELLS` | `25_000_000L` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `LoginScript.UNLOCK_TIMEOUT` | `Duration.ofSeconds(10)` | fest | Timeout | einstellbar |
 | `LoopbackRelay.ACCEPT_TIMEOUT_MILLIS` | `30_000` | fest | Timeout | einstellbar |
