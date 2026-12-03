@@ -740,6 +740,8 @@ class ChatToolsTurnTest {
         assertThat(tools.claimsWithoutWriting("Der Abschnitt wurde angepasst.")).isTrue();
         assertThat(tools.claimsWithoutWriting("In D1 wurde a2 ersetzt.")).isTrue();
         assertThat(tools.claimsWithoutWriting("Die Grafik ist jetzt um den Pfeil ergänzt.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Der Bericht wurde aktualisiert.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Die Skizze wurde ergänzt.")).isTrue();
         assertThat(tools.claimsWithoutWriting("Bestandssätze wurden nachts aktualisiert.")).isFalse();
         assertThat(tools.claimsWithoutWriting("Die Sperrsätze wurden gelöscht. Danach folgt der Abschnitt Lager."))
                 .as("das Artefakt steht in einem anderen Satz").isFalse();

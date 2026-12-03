@@ -329,7 +329,7 @@ public final class DocumentChatTools {
     /** Wovon eine Änderungsmeldung handeln muss, damit sie das Schreiben betrifft: ein Artefakt des Chats. */
     private static final java.util.regex.Pattern ARTIFACT = java.util.regex.Pattern.compile(
             "\\b(Dokument\\w*|Abschnitt\\w*|Grafik\\w*|Kapitel\\w*|Gliederung\\w*|Überschrift\\w*|Artefakt\\w*|"
-                    + "Flyer\\w*|Brief\\w*|Schaubild\\w*|Diagramm\\w*|[DG]\\d+|a\\d+|e\\d+)\\b",
+                    + "Flyer\\w*|Brief\\w*|Konzept\\w*|Bericht\\w*|Schaubild\\w*|Diagramm\\w*|Skizze\\w*|[DG]\\d+|a\\d+|e\\d+)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
 
     /**
