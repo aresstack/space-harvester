@@ -1602,7 +1602,11 @@ public final class ChatTurn {
                     retract(roundStart, held, shownBefore);
                     ChatTools.diagnosis.accept("Chat: Änderung behauptet ohne Schreibwerkzeug (Runde " + (round + 1)
                             + ")");
+                    // Die zurückgezogene Antwort geht mit: Der Hinweis spricht von ihr („in diesem Zug“). Ohne sie sah
+                    // das Modell zwei Benutzernachrichten hintereinander und suchte im Verlauf nach der Änderung, die
+                    // es ausführen sollte (Angelo 03.12.2026, Denkschleife bei „Denken: hoch“).
                     List<AiChat.Message> next = new ArrayList<>(messages);
+                    next.add(AiChat.Message.assistant(roundText));
                     next.add(AiChat.Message.user(WRITING_REMINDER));
                     spawn("chat-turn-round", () -> round(next, round + 1));
                     return;
@@ -1781,7 +1785,8 @@ public final class ChatTurn {
     static final String WRITING_REMINDER = "[Hinweis des Clients] Du hast in diesem Zug kein Schreibwerkzeug "
             + "aufgerufen; am Dokument oder an der Grafik hat sich nichts geändert. Führe die gewünschte Änderung jetzt "
             + "mit den Werkzeugen aus (etwa dokument_gliederung, abschnitt_lesen, abschnitt_ersetzen, text_ersetzen, "
-            + "grafik_elemente, grafik_element_ersetzen) und antworte erst danach kurz.";
+            + "grafik_elemente, grafik_element_ersetzen) und antworte erst danach kurz. Hat der Benutzer keine Änderung "
+            + "verlangt, beantworte seine letzte Frage noch einmal vollständig, ohne eine Änderung zu melden.";
 
     /**
      * Erinnerung, wenn das Modell einen Aufruf nur ankündigt („We will perform a silent tool call.“): Als Text wird
