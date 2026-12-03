@@ -333,10 +333,14 @@ final class ReaderTabs {
         return false;
     }
 
-    /** Schließt den vorderen Reiter (etwa weil sein Artefakt gelöscht wurde). */
+    /**
+     * Schließt den Reiter, dessen Stand die Seitenansicht zeigt (etwa weil sein Artefakt gelöscht wurde): den vorderen,
+     * oder bei einem Suchreiter vorn den Seitenreiter darunter; die Suche bleibt.
+     */
     void closeFront() {
-        if (front != null) {
-            close(front);
+        Tab shown = front != null && front.search ? beneath : front;
+        if (shown != null) {
+            close(shown);
         }
     }
 
@@ -590,13 +594,14 @@ final class ReaderTabs {
         if (leaving != null && leaving.search) {
             beneath = null;
         }
+        // Erst die Mitte zurück auf die Seitenansicht, dann die Seite: sonst zählt der Verlauf ihren Besuch nicht.
+        if (leaving != null && leaving.search) {
+            searchFront.accept(false);
+        }
         PageDetailPanel.TabState state = tab.parked;
         tab.parked = null;
         detail.restoreTab(state);
         markBack();
-        if (leaving != null && leaving.search) {
-            searchFront.accept(false);
-        }
         if (state == null || state.where() == null) {
             label(tab, null);
             emptied.run();

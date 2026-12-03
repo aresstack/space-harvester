@@ -554,6 +554,8 @@ public final class MainWindow implements AppContext.Navigator {
                         showSection(AppContext.Section.CONTENT);
                     }
                 }));
+        // Eine abgeschickte Suche will man sehen: Die große Chat-Ansicht wird wieder zur Leiste.
+        searchView.onSubmit(this::revealWorkspace);
         // Angelo 02.12.2026: Mit der Seiten-Pille geht die Trefferliste der Suche an den Chat, solange sie vorne ist.
         content.chatSidebar().chat().searchHits(searchView::chatHits);
         searchView.onShownChanged(() -> content.chatSidebar().chat().searchShown());
@@ -2258,17 +2260,23 @@ public final class MainWindow implements AppContext.Navigator {
 
     @Override
     public void show(AppContext.Section section) {
-        // Wer einen Bereich aufruft, will ihn sehen: aus der großen Chat-Ansicht wird wieder die Leiste. Nur die
-        // Auswahl im Explorer lässt sie groß, denn dort wählt man den Bereich der nächsten Frage.
-        if (chatSplit != null && sideShown() && chatLarge) {
-            chatLarge = false;
-            WindowSizes.rememberInt(CHAT_LARGE_KEY, 0);
-            placeChat();
-        }
+        revealWorkspace();
         showSection(section);
         if (section == AppContext.Section.CONTENT && !history.restoring()) {
             content.currentHistoryPlace().ifPresent(place -> history.visit(new WorkspaceLocation.Document(place)));
             content.refreshHistoryNavigation();
+        }
+    }
+
+    /**
+     * Wer einen Bereich aufruft oder eine Suche abschickt, will ihn sehen: aus der großen Chat-Ansicht wird wieder die
+     * Leiste. Nur die Auswahl im Explorer lässt sie groß, denn dort wählt man den Bereich der nächsten Frage.
+     */
+    private void revealWorkspace() {
+        if (chatSplit != null && sideShown() && chatLarge) {
+            chatLarge = false;
+            WindowSizes.rememberInt(CHAT_LARGE_KEY, 0);
+            placeChat();
         }
     }
 
@@ -2285,8 +2293,12 @@ public final class MainWindow implements AppContext.Navigator {
             return;
         }
         if (section == AppContext.Section.CONTENT && content.searchTabInFront()) {
+            // Stand die Suche vorn, schaltet das Verlassen schon um; aus einem anderen Bereich (etwa den Einstellungen
+            // mit einem Seitenlink im Chat) geht es hier weiter zur Seitenansicht.
             content.leaveSearch();
-            return;
+            if (current == AppContext.Section.CONTENT) {
+                return;
+            }
         }
         // Ein Bereich des Space Harvesters (auch über einen Link im Chat) führt in dessen Perspektive zurück; die Aufträge
         // stehen in der globalen Seitenleiste und lassen die Perspektive, wie sie ist. Die Einstellungen gehören allen
@@ -2737,6 +2749,7 @@ public final class MainWindow implements AppContext.Navigator {
     @Override
     public void search(String text) {
         // Die Suche öffnet ihren Reiter vorn; der schaltet die Mitte auf die Suche (ADR 0053 §4).
+        revealWorkspace();
         searchView.search(text == null ? "" : text.trim());
     }
 

@@ -2165,6 +2165,13 @@ class MainWindowTest {
             window.show(AppContext.Section.CONTENT);
             assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
             assertThat(content.searchTabInFront()).isFalse();
+
+            // Ein Seitenlink aus den Einstellungen heraus, während ein Suchreiter vorn steht: die Seitenansicht kommt.
+            window.show(AppContext.Section.SEARCH);
+            window.show(AppContext.Section.SETTINGS);
+            window.openPage("handbuch", pages.get(0));
+            assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
+            assertThat(content.searchTabInFront()).isFalse();
             built[0] = window;
             built[1] = surface;
         });
