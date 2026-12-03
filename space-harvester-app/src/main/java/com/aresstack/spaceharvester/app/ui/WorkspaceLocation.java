@@ -9,6 +9,7 @@ sealed interface WorkspaceLocation {
     record Document(PageDetailPanel.Place place) implements WorkspaceLocation {
         @Override public String label() {
             return place.title() != null && !place.title().isBlank() ? place.title()
+                    : place.artifact() ? "Artefakt " + place.pageId()
                     : place.page() ? "Seite " + place.pageId()
                     : place.spaceKey() == null ? place.sourceId() : place.spaceKey();
         }

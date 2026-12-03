@@ -105,6 +105,74 @@ class ContentViewTest {
         });
     }
 
+    /** Bild für den UX-Strang (ADR 0053 §6 Punkt 7): ein erfundener Flyer als Reiter neben einer Seite. */
+    @Test
+    void renderArtifactTab() throws Exception {
+        String directory = System.getenv("SCREENSHOTS_DIR");
+        org.junit.jupiter.api.Assumptions.assumeTrue(directory != null && !directory.isBlank());
+        Files.createDirectories(Path.of(directory));
+        var store = context.chatArtifacts();
+        // Erfundener Chat, aus dem das Dokument stammt: die Info-Karte nennt seinen Namen.
+        var chats = new com.aresstack.spaceharvester.app.chat.ChatStore(context::chatsDirectory);
+        var record = com.aresstack.spaceharvester.app.chat.ChatRecord.fresh(1)
+                .plus(com.aresstack.spaceharvester.app.chat.ChatRecord.Message.user("Mach einen Flyer", 1), 1)
+                .withTitle("Sommerfest planen", 1);
+        Path folder = Path.of("_alle");
+        chats.save(folder, record);
+        store.chatProject(record.id(), null);
+        var graphic = store.createGraphic(null, record.id(), "Lageplan Festwiese",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"80\"><rect width=\"200\" "
+                        + "height=\"80\" fill=\"#cde\"/><text x=\"20\" y=\"45\">Festwiese</text></svg>",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+        String flyer = store.createDocument(null, record.id(), "Flyer Sommerfest", "# Flyer Sommerfest\n\nAm "
+                        + "Samstag feiern wir auf der Festwiese.\n\n## Programm\n\n- 15 Uhr Kinderspiele\n- 18 Uhr "
+                        + "Grillen\n- 20 Uhr Musik\n\n" + com.aresstack.spaceharvester.app.chat.artifact.GraphicReferences
+                        .reference(graphic),
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI).id();
+        String bare = store.createDocument(null, record.id(), "Einkaufsliste", "# Einkaufsliste\n\n- Brot\n- Kohle",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI).id();
+        String page = firstPage("handbuch", space("handbuch"));
+        onEdt(() -> {
+            view.openPage("handbuch", page);
+            return null;
+        });
+        Thread.sleep(1500);
+        PageDetailPanel detail = view.detail();
+        onEdt(() -> {
+            view.openArtifactInNewTab(flyer);
+            return null;
+        });
+        Thread.sleep(800);
+        for (String[] shot : new String[][] {{"Leseansicht", "artefakt-reiter-lesen"},
+                {"Anhänge", "artefakt-reiter-anhaenge"}, {"Info", "artefakt-reiter-info"}}) {
+            shoot(view, detail, shot[0], Path.of(directory, shot[1] + ".png"));
+        }
+        onEdt(() -> {
+            view.openArtifact(bare);
+            return null;
+        });
+        Thread.sleep(800);
+        shoot(view, detail, "Anhänge", Path.of(directory, "artefakt-reiter-ohne-anhaenge.png"));
+    }
+
+    /** Wählt eine Ansicht des vorderen Reiters und schreibt Reiterzeile, Mitte und untere Leiste als Bild. */
+    private static void shoot(ContentView view, PageDetailPanel detail, String tab, Path file) throws Exception {
+        onEdt(() -> {
+            detail.tabs().select(tab);
+            return null;
+        });
+        Thread.sleep(500);
+        onEdt(() -> {
+            javax.swing.JPanel window = new javax.swing.JPanel(new java.awt.BorderLayout());
+            window.setBackground(com.aresstack.spaceharvester.app.ui.Comic.SURFACE);
+            window.add(view.tabBar(), java.awt.BorderLayout.NORTH);
+            window.add(view.component(), java.awt.BorderLayout.CENTER);
+            window.add(detail.footTools(), java.awt.BorderLayout.SOUTH);
+            AnalysisTabsScreenshotTest.write(window, file, 640);
+            return null;
+        });
+    }
+
     /** Zählt die sichtbaren ?-Knöpfe unter einer Komponente. */
     private static int shownHelp(java.awt.Component component) {
         int found = component instanceof com.aresstack.spaceharvester.app.ui.controls.HelpButton
@@ -189,52 +257,31 @@ class ContentViewTest {
     }
 
     @Test
-    void theArtifactsOpenInTheArtifactMiddleAndNoLongerStandInTheMoreMenu() throws Exception {
-        // ADR 0047 §5: Die Artefakte stehen links unter „Artefakte“, die Mitte folgt der Wippe; unter „Export“ und im
-        // Menü „Weitere Aktionen“ stehen nur Exporte.
-        var chats = new com.aresstack.spaceharvester.app.chat.ChatStore(() -> home.resolve("artefakt-chats"));
-        var node = new com.aresstack.spaceharvester.app.chat.ChatNode("wiki", null, null);
-        var chat = com.aresstack.spaceharvester.app.chat.ChatRecord.fresh(1)
-                .plus(com.aresstack.spaceharvester.app.chat.ChatRecord.Message.user("Schreib", 1), 1);
-        chats.save(node, chat);
-        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(chats);
-        store.createDocument(chats.folder(node), chat.id(), "Gartenfibel", "## Boden\n\nHumus.",
+    void theSwitchOnTheLeftNoLongerChangesTheMiddleAndArtifactsAreNotInTheMoreMenu() throws Exception {
+        // ADR 0053 §2: Artefakte sind Reiter der Leseansicht; die Wippe links schaltet nur noch die Seitenleiste um,
+        // und im Menü „Weitere Aktionen“ stehen nur Exporte.
+        var store = context.chatArtifacts();
+        store.createDocument(null, store.projectChat(null), "Gartenfibel", "## Boden\n\nHumus.",
                 com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
         PageDetailPanel detail = view.detail();
-        ArtifactTabs tabs = onEdt(() -> {
-            ArtifactTabs artifactTabs = new ArtifactTabs(store, new javax.swing.JLabel());
-            artifactTabs.chat(chats.folder(node), chat.id());
+        onEdt(() -> {
             detail.tabs().select("Leseansicht");
-            return artifactTabs;
+            return null;
         });
         assertThat(onEdt(() -> allMenuEntries(detail))).noneMatch(entry -> entry.contains("Gartenfibel"));
 
         onEdt(() -> {
-            tabs.open("D1");
-            return null;
-        });
-        assertThat(onEdt(tabs::focus)).isEqualTo("D1");
-        // Unten nur die Formate des Artefakts; ohne gewählten Reiter keine.
-        assertThat(onEdt(() -> tabs.footBar().getComponentCount())).isEqualTo(3);
-        onEdt(() -> {
-            tabs.showPage();
-            return null;
-        });
-        assertThat(onEdt(tabs::footBar)).isNull();
-
-        // Die Mitte folgt der Wippe: unter „Artefakte“ die Artefakt-Mitte, sonst die Seitenansicht samt ihrer Leiste.
-        onEdt(() -> {
             view.showArtifacts(true);
             return null;
         });
-        assertThat(onEdt(() -> view.artifactTabs().component().isVisible())).isTrue();
+        assertThat(onEdt(view::artifactsShown)).isTrue();
+        assertThat(onEdt(() -> detail.isVisible())).as("die Mitte bleibt die Leseansicht").isTrue();
         assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(detail.footTools(), view.tools())))
-                .isFalse();
+                .isTrue();
         onEdt(() -> {
             view.showArtifacts(false);
             return null;
         });
-        assertThat(onEdt(() -> detail.isVisible())).isTrue();
         assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(detail.footTools(), view.tools())))
                 .isTrue();
         // Die Suchleiste fragt die Hülle, ob die Werkzeuge die Zeile füllen: sie folgt dem gezeigten Inhalt.
@@ -249,20 +296,6 @@ class ContentViewTest {
             return null;
         });
         assertThat(onEdt(() -> view.tools().getClientProperty(fill))).isEqualTo(Boolean.FALSE);
-
-        // Wer ausdrücklich eine Seitenansicht anfordert (etwa „Inhalte öffnen“ eines Auftrags), holt die Seite zurück.
-        int[] wanted = {0};
-        onEdt(() -> {
-            view.onPageWanted(() -> {
-                wanted[0]++;
-                view.showArtifacts(false);
-            });
-            view.showArtifacts(true);
-            view.showExport();
-            return null;
-        });
-        assertThat(wanted[0]).isEqualTo(1);
-        assertThat(onEdt(view::artifactsShown)).isFalse();
     }
 
     @Test

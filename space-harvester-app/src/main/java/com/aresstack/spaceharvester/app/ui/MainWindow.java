@@ -479,6 +479,10 @@ public final class MainWindow implements AppContext.Navigator {
         content = new ContentView(context);
         activities = new ActivitiesView(context);
         searchView = new SearchView(context);
+        // Ein gelöschtes Artefakt überspringen Zurück und Vor (ADR 0053 §2).
+        history.skip(location -> location instanceof WorkspaceLocation.Document document
+                && document.place().artifact() && content.artifactStore().readInProject(
+                document.place().projectId(), document.place().pageId()) == null);
         content.useWorkspaceHistory(history, place -> {
             if (current == AppContext.Section.CONTENT) {
                 history.visit(new WorkspaceLocation.Document(place));
@@ -528,14 +532,17 @@ public final class MainWindow implements AppContext.Navigator {
             show(AppContext.Section.CONTENT);
             content.openArtifact(id);
         }, content::exportArtifact);
+        // Mittelklick und „In neuem Reiter öffnen“ in der Liste: ein angepinnter Reiter (ADR 0053 §2).
+        explorer.artifactsInNewTab(id -> {
+            show(AppContext.Section.CONTENT);
+            content.openArtifactInNewTab(id);
+        });
         // Die Mitte folgt der Wippe links; ein Verweis im Chat schaltet auf „Artefakte“, ein Reiter der Seitenansicht
         // oder eine geöffnete Seite zurück auf „Wissensquellen“. Was die KI ändert, zählt der Chip an der Wippe.
         explorer.onArtifactsShown(content::showArtifacts);
-        content.onArtifactsWanted(() -> {
-            show(AppContext.Section.CONTENT);
-            explorer.showArtifacts(true);
-        });
-        content.onPageWanted(() -> explorer.showArtifacts(false));
+        // ADR 0053 §2: Artefakte sind Reiter der Leseansicht; die Wippe links schaltet nur noch die Seitenleiste.
+        content.onArtifactsWanted(() -> show(AppContext.Section.CONTENT));
+        content.onArtifactsListWanted(() -> explorer.showArtifacts(true));
         content.onUnseenArtifacts(explorer::unseenArtifacts);
         searchView.onSubmit(() -> show(AppContext.Section.SEARCH));
         // Angelo 02.12.2026: Mit der Seiten-Pille geht die Trefferliste der Suche an den Chat, solange sie vorne ist.
