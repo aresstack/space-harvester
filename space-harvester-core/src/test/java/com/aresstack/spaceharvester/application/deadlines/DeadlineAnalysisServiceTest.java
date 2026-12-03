@@ -44,11 +44,11 @@ class DeadlineAnalysisServiceTest {
             Betreff: Abwicklung erfundener Konten
 
             1. Verwahrungsbuch
-            Bewirtschafternummer: 0314 0421
+            Bewirtschafternummer: 0991 2341
             Die Beträge sind spätestens bis zum 31. März 2028 auszugleichen.
 
             2. Vorschussbuch
-            Bewirtschafternummer: 0314 0422
+            Bewirtschafternummer: 0991 2342
             Die Verlängerung bis zum 30.06.2028 wird genehmigt.
             """;
 

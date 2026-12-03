@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /**
  * Gemeinsame Normalisierung der Kennzeichen (ADR 0035, Abschnitt 3): Regex- und KI-Stufe legen denselben Wert ab, damit
- * „031 40 420“ und „03140420“ kein falscher CONFLICT werden. Die Rohschreibweise bleibt im Feld erhalten. Nichts wird
+ * „099 12 340“ und „09912340“ kein falscher CONFLICT werden. Die Rohschreibweise bleibt im Feld erhalten. Nichts wird
  * ergänzt: Was nicht eindeutig lesbar ist, bleibt leer.
  */
 public final class IdentifierNormalizer {
@@ -51,7 +51,7 @@ public final class IdentifierNormalizer {
     }
 
     /**
-     * Deutsches Datum „27.07.2026“, „27. 7. 2026“ oder „27. Juli 2026“ als ISO-Datum.
+     * Deutsches Datum „14.08.2026“, „14. 8. 2026“ oder „14. August 2026“ als ISO-Datum.
      *
      * @return leer, wenn es kein gültiges Datum ist
      */
