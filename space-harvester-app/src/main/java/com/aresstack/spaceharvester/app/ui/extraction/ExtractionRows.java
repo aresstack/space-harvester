@@ -137,10 +137,16 @@ public final class ExtractionRows {
      * verworfen oder gekürzt wurde. Ohne sie hielte man das Ergebnis für vollständig. Leer ohne Hinweise.
      */
     static List<String> notes(DocumentAnalysis analysis) {
+        return notes(analysis, java.util.Set.of());
+    }
+
+    /** Wie {@link #notes(DocumentAnalysis)}, ohne die Hinweise dieser Codes (der Prüfpfad zeigt sie als Eintrag). */
+    static List<String> notes(DocumentAnalysis analysis, java.util.Set<AnalysisNote.Code> without) {
         if (analysis == null) {
             return List.of();
         }
-        return analysis.notes().stream().map(ExtractionRows::note).distinct().toList();
+        return analysis.notes().stream().filter(note -> !without.contains(note.code())).map(ExtractionRows::note)
+                .distinct().toList();
     }
 
     /** Der Text des Hinweises; fehlt er, ein Satz zum Code. */

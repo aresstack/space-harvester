@@ -391,6 +391,25 @@ public final class MainWindow implements AppContext.Navigator {
         };
         documentAnalyses.run();
         context.onChange(ignored -> documentAnalyses.run());
+        // Paket 4d: „Modell einrichten“ führt zu den Modellen (Zeile „Fristen“), „Rechtsquellen-Ablage einrichten“ zu
+        // den Wissensquellen. Eine Freigabe für die KI gibt es für E-Akte-Dokumente in der App noch nicht; ohne sie
+        // bietet der Prüfpfad keinen Link an, statt ins Leere zu führen.
+        commandDeck.reviewActions(new com.aresstack.spaceharvester.app.ui.extraction.ReviewActions() {
+            @Override
+            public boolean canSetUp(String subject) {
+                return true;
+            }
+
+            @Override
+            public void setUp(String subject) {
+                if (com.aresstack.spaceharvester.app.ui.extraction.ReviewActions.legalSources(subject)) {
+                    show(AppContext.Section.SOURCES);
+                } else {
+                    show(AppContext.Section.SETTINGS);
+                    settings.select(SettingsView.MODELS);
+                }
+            }
+        });
         // Freigegebene Ordner (Einstellungen › Dateizugriff) als Orte im Bereich Dateien, jeweils aktuell gelesen.
         commandDeck.sharedFolders(() -> context.settings() == null ? java.util.List.of()
                 : context.settings().localFiles().roots());

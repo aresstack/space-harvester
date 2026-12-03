@@ -71,6 +71,10 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
             com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE;
     /** Der annotierte Export für jeden Browser; {@code null} ohne Analysedienst. */
     private com.aresstack.spaceharvester.application.deadlines.AnnotatedExports exports;
+    private com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess reviews =
+            com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess.NONE;
+    private com.aresstack.spaceharvester.app.ui.extraction.ReviewActions reviewActions =
+            com.aresstack.spaceharvester.app.ui.extraction.ReviewActions.NONE;
 
     /**
      * @param accounts Zugänge aus KeePass (dieselbe Kopplung wie die anderen Bereiche, aber ein eigener Eintrag)
@@ -178,6 +182,22 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
     }
 
     /**
+     * Die Fristprüfung (Prüfpfad, ADR 0035 Paket 4d) für die Extraktion aller vorhandenen und künftigen Browser;
+     * {@code null} heißt keine. Auf dem EDT.
+     */
+    public void reviews(com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess access) {
+        reviews = access == null ? com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess.NONE : access;
+        browserOf.values().forEach(browser -> browser.extraction().reviews(reviews, reviewActions));
+    }
+
+    /** Was der Prüfpfad außerhalb der E-Akte öffnet (Einstellungen); {@code null} heißt nichts. Auf dem EDT. */
+    public void reviewActions(com.aresstack.spaceharvester.app.ui.extraction.ReviewActions actions) {
+        reviewActions = actions == null ? com.aresstack.spaceharvester.app.ui.extraction.ReviewActions.NONE
+                : actions;
+        browserOf.values().forEach(browser -> browser.extraction().reviews(reviews, reviewActions));
+    }
+
+    /**
      * Der annotierte Export für alle vorhandenen und künftigen Browser (Angelo 03.12.2026): Knopf rechts in der Leiste,
      * Rechtsklick im Baum und die Sicht „Exporte“; {@code null} trennt ihn. Auf dem EDT.
      */
@@ -214,6 +234,9 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
         EakteBrowser browser = new EakteBrowser(session, previews, previewStore);
         if (analyses != com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE) {
             browser.extraction().provider(analyses);
+        }
+        if (reviews.connected()) {
+            browser.extraction().reviews(reviews, reviewActions);
         }
         if (exports != null) {
             browser.exports(exports, content());
