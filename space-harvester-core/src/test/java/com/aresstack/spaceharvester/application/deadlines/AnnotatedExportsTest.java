@@ -123,7 +123,7 @@ class AnnotatedExportsTest {
         AnnotatedExports.Run run = exports.runs().get(0);
         assertThat(run.id()).isEqualTo(started.id());
         assertThat(run.state()).isEqualTo(AnnotatedExports.State.DONE);
-        assertThat(run.folder().getFileName().toString()).isEqualTo("2026-12-03 11.00.00 Mappe_ Kasse");
+        assertThat(run.folder().getFileName().toString()).isEqualTo("2026-12-03 11-00-00 Mappe_ Kasse");
         assertThat(run.entries()).extracting(AnnotatedExports.Entry::outcome).containsExactly(
                 AnnotatedExports.Outcome.ANNOTATED, AnnotatedExports.Outcome.NOTHING_FOUND,
                 AnnotatedExports.Outcome.NO_TEXT, AnnotatedExports.Outcome.FAILED);
@@ -139,12 +139,12 @@ class AnnotatedExportsTest {
                     .anySatisfy(comment -> assertThat(comment).contains("Bewirtschafternummer").contains("03140421"));
             assertThat(marks).filteredOn(PDAnnotationHighlight.class::isInstance)
                     .extracting(PDAnnotation::getContents)
-                    .contains("Schlagwort: durchlaufende Gelder", "Schlagwort: durchlaufende Gelder – hier verneint");
+                    .contains("Schlagwort: durchlaufende Gelder", "Schlagwort: durchlaufende Gelder (hier verneint)");
             assertThat(document.getNumberOfPages()).as("Original und Analyseseite").isEqualTo(2);
         }
         assertThat(run.overview()).isPresent();
         assertThat(text(run.overview().get())).contains("Annotierter Export: Mappe: Kasse")
-                .contains("Vermerk Nordkai.pdf").contains("nichts gefunden").contains("ohne Text")
+                .contains("Vermerk Nordkai.pdf").contains("ohne Fund").contains("ohne Text")
                 .contains("E-Mail nicht lesbar");
         assertThat(seen).as("jede Änderung geht an die Beobachter").hasSizeGreaterThanOrEqualTo(5);
         assertThat(seen.get(0).state()).isEqualTo(AnnotatedExports.State.RUNNING);

@@ -134,7 +134,7 @@ class PdfAnnotatorTest {
                     .filter(PDAnnotationUnderline.class::isInstance).map(PDAnnotationUnderline.class::cast).toList();
             assertThat(second).hasSize(1);
             PDAnnotationUnderline deadline = second.get(0);
-            assertThat(deadline.getContents()).isEqualTo("Fristende: 31.12.2026 (abgeleitet) – aus dem Haushaltsjahr "
+            assertThat(deadline.getContents()).isEqualTo("Fristende: 31.12.2026 (abgeleitet), aus dem Haushaltsjahr "
                     + "berechnet\nVerlängerung: einmal (ausdrücklich)");
             assertThat(deadline.getQuadPoints()).as("je Zeile ein Viereck").hasSize(16);
             assertThat(deadline.getColor().getComponents())
@@ -158,7 +158,7 @@ class PdfAnnotatorTest {
             PDAnnotationTextMarkup negated = annotations(document, 1).stream()
                     .filter(PDAnnotationHighlight.class::isInstance).map(PDAnnotationTextMarkup.class::cast)
                     .findFirst().orElseThrow();
-            assertThat(negated.getContents()).isEqualTo("Schlagwort: durchlaufende Gelder – hier verneint");
+            assertThat(negated.getContents()).isEqualTo("Schlagwort: durchlaufende Gelder (hier verneint)");
             assertThat(negated.getColor().getComponents())
                     .containsExactly(PdfAnnotator.Tone.NEGATED.color().getRGBColorComponents(null));
             // Der Textmarker deckt nur das Schlagwort, nicht die ganze Zeile.
@@ -169,6 +169,12 @@ class PdfAnnotatorTest {
     @Test
     void appendsTheAnalysisPageAtTheEndWithJumpsAndOpenPoints() throws IOException {
         PdfAnnotator.Result result = new PdfAnnotator().annotate(sample(), request());
+        // Muster für die Abnahme (nur mit SCREENSHOTS_DIR): das annotierte PDF mit der Analyseseite.
+        String shots = System.getenv("SCREENSHOTS_DIR");
+        if (shots != null && !shots.isBlank()) {
+            java.nio.file.Files.createDirectories(java.nio.file.Path.of(shots));
+            java.nio.file.Files.write(java.nio.file.Path.of(shots, "annotiert.pdf"), result.pdf());
+        }
 
         try (PDDocument document = Loader.loadPDF(result.pdf())) {
             assertThat(document.getNumberOfPages()).as("zwei Seiten des Originals, dann die Analyse").isEqualTo(3);
@@ -177,7 +183,8 @@ class PdfAnnotatorTest {
             stripper.setEndPage(3);
             String page = stripper.getText(document).replaceAll("\\s+", " ");
             assertThat(page).contains(PdfAnnotator.ANALYSIS_TITLE).contains("Vermerk Nordkai.pdf")
-                    .contains("Experimentell – nicht fachlich geprüft")
+                    .contains("Experimentell, nicht fachlich geprüft")
+                    .contains(PdfAnnotator.LEGEND_EXPLICIT, PdfAnnotator.LEGEND_DERIVED, PdfAnnotator.LEGEND_CONFLICT)
                     .contains(PdfAnnotator.FACTS_TITLE)
                     .contains("Bewirtschafternummer: 47110815 (ausdrücklich)").contains("Seite 1")
                     .contains("Fristende: 31.12.2026 (abgeleitet)").contains("Seite 2")
@@ -229,8 +236,8 @@ class PdfAnnotatorTest {
 
         assertThat(result.outcome()).isEqualTo(PdfAnnotator.Outcome.NO_TEXT);
         assertThat(result.pdf()).isEmpty();
-        assertThat(result.reason()).isEqualTo(
-                "Dieses PDF enthält keinen Text. Bitte zuerst die Texterkennung laufen lassen.");
+        assertThat(result.reason()).as("Angelo, 03.12.2026: nur die Meldung, zuerst die Texterkennung")
+                .isEqualTo(PdfAnnotator.NO_TEXT).contains("keinen Text").contains("Texterkennung (OCR)");
         assertThat(PdfAnnotator.refusal(scan)).map(PdfAnnotator.Result::outcome)
                 .contains(PdfAnnotator.Outcome.NO_TEXT);
         assertThat(PdfAnnotator.refusal(sample())).isEmpty();

@@ -63,7 +63,7 @@ public final class AnnotatedExports {
     static final String NOTHING_FOUND = "Die Analyse hat in diesem PDF nichts gefunden.";
     static final String NOT_A_PDF = "Kein PDF.";
 
-    private static final DateTimeFormatter FOLDER_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT);
+    private static final DateTimeFormatter FOLDER_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", Locale.ROOT);
     private static final DateTimeFormatter SHOWN_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", Locale.ROOT);
     private static final byte[] PDF_MAGIC = {'%', 'P', 'D', 'F'};
     private static final System.Logger LOG = System.getLogger(AnnotatedExports.class.getName());
@@ -83,7 +83,7 @@ public final class AnnotatedExports {
         NO_TEXT,
         /** Das PDF ist geschützt und wird nicht verändert. */
         PROTECTED,
-        /** Nicht lesbar oder die Analyse ist gescheitert. */
+        /** Nicht lesbar oder die Analyse ist fehlgeschlagen. */
         FAILED
     }
 
@@ -365,7 +365,7 @@ public final class AnnotatedExports {
             if (e instanceof JobFailedException) {
                 throw e;
             }
-            throw new JobFailedException("EXPORT_FAILED", "Annotierter Export gescheitert (" + reason + ")", e);
+            throw new JobFailedException("EXPORT_FAILED", "Annotierter Export fehlgeschlagen (" + reason + ")", e);
         } finally {
             publish(live);
         }
@@ -487,10 +487,10 @@ public final class AnnotatedExports {
                 ZoneId.systemDefault()))).append(" · ").append(run.entries().size())
                 .append(run.entries().size() == 1 ? " PDF geprüft" : " PDFs geprüft").append("\n\n");
         text.append("- Annotiert: ").append(run.count(Outcome.ANNOTATED)).append('\n');
-        text.append("- Nichts gefunden: ").append(run.count(Outcome.NOTHING_FOUND)).append('\n');
+        text.append("- Ohne Fund: ").append(run.count(Outcome.NOTHING_FOUND)).append('\n');
         text.append("- Ohne Text (erst Texterkennung): ").append(run.count(Outcome.NO_TEXT)).append('\n');
         text.append("- Geschützt: ").append(run.count(Outcome.PROTECTED)).append('\n');
-        text.append("- Nicht gelungen: ").append(run.count(Outcome.FAILED)).append("\n\n");
+        text.append("- Fehlgeschlagen: ").append(run.count(Outcome.FAILED)).append("\n\n");
         if (run.entries().isEmpty()) {
             text.append("In der Mappe liegt kein PDF.\n");
             return text.toString();
@@ -509,10 +509,10 @@ public final class AnnotatedExports {
     public static String word(Outcome outcome) {
         return switch (outcome) {
             case ANNOTATED -> "annotiert";
-            case NOTHING_FOUND -> "nichts gefunden";
+            case NOTHING_FOUND -> "ohne Fund";
             case NO_TEXT -> "ohne Text";
             case PROTECTED -> "geschützt";
-            case FAILED -> "nicht gelungen";
+            case FAILED -> "fehlgeschlagen";
         };
     }
 

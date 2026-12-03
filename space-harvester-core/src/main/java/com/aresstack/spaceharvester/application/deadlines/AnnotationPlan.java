@@ -28,7 +28,7 @@ public final class AnnotationPlan {
     static final String GRANTED = "genehmigt";
     static final String CONFLICT_OPEN = "widersprüchliche Angaben, bitte prüfen";
     static final String UNVERIFIED_OPEN = "von der KI genannt, Fundstelle nicht bestätigt";
-    static final String FAILED_HINT = "Die Analyse ist gescheitert: ";
+    static final String FAILED_HINT = "Die Analyse ist fehlgeschlagen: ";
 
     private AnnotationPlan() {
     }
@@ -48,9 +48,9 @@ public final class AnnotationPlan {
                 facts.add(new PdfAnnotator.Fact(label, field.value(), word(field.status()), field.source().excerpt(),
                         tone(field.status()), field.note()));
                 if (field.status() == FieldStatus.CONFLICT) {
-                    open.add(valued(label, field) + " – " + CONFLICT_OPEN);
+                    open.add(valued(label, field) + " (" + CONFLICT_OPEN + ")");
                 } else if (field.origin() == ExtractionOrigin.AI && !field.verified()) {
-                    open.add(valued(label, field) + " – " + UNVERIFIED_OPEN);
+                    open.add(valued(label, field) + " (" + UNVERIFIED_OPEN + ")");
                 }
             }
         }
@@ -79,9 +79,9 @@ public final class AnnotationPlan {
         return hits;
     }
 
-    /** Feldname mit Sachverhalt davor und Art der Aussage dahinter, etwa „Konto 1 – Fristverlängerung (beantragt)“. */
+    /** Feldname mit Sachverhalt davor und Art der Aussage dahinter, etwa „Konto 1, Fristverlängerung (beantragt)“. */
     private static String label(AnalysisSection section, ExtractedField field) {
-        String label = section.matter().isEmpty() ? field.label() : section.matter() + " – " + field.label();
+        String label = section.matter().isEmpty() ? field.label() : section.matter() + ", " + field.label();
         return switch (field.qualifier()) {
             case REQUESTED -> label + " (" + REQUESTED + ")";
             case GRANTED -> label + " (" + GRANTED + ")";

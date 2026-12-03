@@ -50,21 +50,28 @@ public final class PdfAnnotator {
     /** Überschrift der Analyseseite. */
     public static final String ANALYSIS_TITLE = "Analyse";
     /** Fester Hinweis auf der Analyseseite: Die Angaben sind Vorarbeit, keine Prüfung. */
-    public static final String NOTICE = "Experimentell – nicht fachlich geprüft. Die Angaben sind maschinell erzeugte "
+    public static final String NOTICE = "Experimentell, nicht fachlich geprüft. Die Angaben sind maschinell erzeugte "
             + "Vorarbeit und ersetzen keine Prüfung.";
     static final String FACTS_TITLE = "Festgestellte Angaben";
     static final String UNPLACED_TITLE = "Angaben ohne Textstelle im PDF";
-    static final String OPEN_TITLE = "Offene Punkte – zu prüfen";
+    static final String OPEN_TITLE = "Offene Punkte zur Prüfung";
     static final String KEYWORDS_TITLE = "Schlagworte";
     static final String HINTS_TITLE = "Hinweise";
-    static final String NO_TEXT = "Dieses PDF enthält keinen Text. Bitte zuerst die Texterkennung laufen lassen.";
+    /** Angelo, 03.12.2026: für gescannte PDFs nur die Meldung, zuerst die Texterkennung laufen zu lassen. */
+    static final String NO_TEXT = "Dieses PDF enthält keinen Text, vermutlich ein Scan. Es wurde nicht annotiert. "
+            + "Bitte zuerst eine Texterkennung (OCR) laufen lassen.";
     static final String PASSWORD = "Das PDF ist mit einem Passwort geschützt und wird nicht verändert.";
     static final String ENCRYPTED = "Das PDF ist geschützt und wird nicht verändert.";
     static final String SIGNED = "Das Original ist signiert. Diese Arbeitskopie trägt Kommentare; die Signatur gilt "
             + "nur für das Original.";
     static final String SUBJECT_FACT = "Extraktion";
     static final String SUBJECT_KEYWORD = "Schlagwort";
-    static final String NEGATED_SUFFIX = " – hier verneint";
+    static final String NEGATED_SUFFIX = " (hier verneint)";
+    /** Legende unter „Festgestellte Angaben“: die drei Farben der Unterstreichung. */
+    static final String LEGEND_EXPLICIT = "ausdrücklich im Text";
+    static final String LEGEND_DERIVED = "abgeleitet";
+    static final String LEGEND_CONFLICT = "Widerspruch";
+    private static final String NOTE_JOIN = ", ";
 
     private static final PDRectangle SHEET = PDRectangle.A4;
     private static final float MARGIN = 56f;
@@ -78,6 +85,9 @@ public final class PdfAnnotator {
     private static final float MARKER_OPACITY = 0.45f;
     /** Strichstärke der Unterstreichung in Punkt. */
     private static final float UNDERLINE_WIDTH = 1.6f;
+    /** Legende der Analyseseite: Länge des Farbstrichs und Abstand zum Wort. */
+    private static final float LEGEND_STROKE = 18f;
+    private static final float LEGEND_GAP = 4f;
     /** Abstand über der Stelle, zu der ein Sprung von der Analyseseite führt. */
     private static final float JUMP_ABOVE = 36f;
     private static final Color TEXT = new Color(0x1F, 0x2A, 0x37);
@@ -148,6 +158,11 @@ public final class PdfAnnotator {
                 line.append(" (").append(state).append(')');
             }
             return line.toString();
+        }
+
+        /** {@link #line()} mit der Erläuterung dahinter, etwa „Fristende: 31.12.2026 (abgeleitet), aus …“. */
+        public String noted() {
+            return note.isEmpty() ? line() : line() + NOTE_JOIN + note;
         }
     }
 
@@ -423,10 +438,7 @@ public final class PdfAnnotator {
                 if (comment.length() > 0) {
                     comment.append('\n');
                 }
-                comment.append(fact.line());
-                if (!fact.note().isEmpty()) {
-                    comment.append(" – ").append(fact.note());
-                }
+                comment.append(fact.noted());
             }
             return comment.toString();
         }
@@ -469,6 +481,7 @@ public final class PdfAnnotator {
                     for (Fact fact : placement.facts) {
                         if (!any) {
                             heading(FACTS_TITLE);
+                            legend();
                             any = true;
                         }
                         fact(fact, placement);
@@ -477,7 +490,7 @@ public final class PdfAnnotator {
                 if (!unplaced.isEmpty()) {
                     heading(UNPLACED_TITLE);
                     for (Fact fact : unplaced) {
-                        bullet(fact.line() + (fact.note().isEmpty() ? "" : " – " + fact.note()), TEXT);
+                        bullet(fact.noted(), TEXT);
                         if (!fact.excerpt().isEmpty()) {
                             paragraph("„" + fact.excerpt() + "“", fonts.italic, SMALL_SIZE, MUTED, BULLET_INDENT,
                                     width() - BULLET_INDENT);
@@ -585,7 +598,7 @@ public final class PdfAnnotator {
         /** Eine Angabe mit „Seite n“ rechts; die erste Zeile springt zur Stelle. */
         private void fact(Fact fact, Placement placement) throws IOException {
             String label = "Seite " + (placement.index + 1);
-            String body = clean(fact.line() + (fact.note().isEmpty() ? "" : " – " + fact.note()), fonts.regular);
+            String body = clean(fact.noted(), fonts.regular);
             List<String> lines = wrap(body, fonts.regular, TEXT_SIZE, width() - BULLET_INDENT - PAGE_COLUMN);
             room(lines.size() * TEXT_SIZE * LEADING);
             boolean first = true;
@@ -616,6 +629,27 @@ public final class PdfAnnotator {
                 }
                 text(each, fonts.regular, TEXT_SIZE, TEXT, MARGIN + BULLET_INDENT, baseline);
             }
+        }
+
+        /** Was die drei Farben der Unterstreichung bedeuten: je ein Strich in der Farbe und sein Wort. */
+        private void legend() throws IOException {
+            room(SMALL_SIZE * LEADING);
+            y -= SMALL_SIZE * LEADING;
+            float baseline = y + SMALL_SIZE * 0.3f;
+            float x = MARGIN + BULLET_INDENT;
+            String[] words = {LEGEND_EXPLICIT, LEGEND_DERIVED, LEGEND_CONFLICT};
+            Tone[] tones = {Tone.EXPLICIT, Tone.DERIVED, Tone.CONFLICT};
+            for (int i = 0; i < words.length; i++) {
+                stream.setStrokingColor(tones[i].color());
+                stream.setLineWidth(UNDERLINE_WIDTH);
+                stream.moveTo(x, baseline + SMALL_SIZE * 0.3f);
+                stream.lineTo(x + LEGEND_STROKE, baseline + SMALL_SIZE * 0.3f);
+                stream.stroke();
+                x += LEGEND_STROKE + LEGEND_GAP;
+                text(words[i], fonts.regular, SMALL_SIZE, MUTED, x, baseline);
+                x += fonts.width(words[i], fonts.regular, SMALL_SIZE) + 3 * LEGEND_GAP;
+            }
+            y -= 2f;
         }
 
         private void bullet(String text, Color color) throws IOException {

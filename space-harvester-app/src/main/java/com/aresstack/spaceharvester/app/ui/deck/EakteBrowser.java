@@ -85,9 +85,9 @@ final class EakteBrowser extends JPanel {
     static final String ANNOTATE = "Annotiert exportieren: analysiert das gewählte PDF, bei einer Mappe alle ihre PDFs "
             + "samt den PDF-Anlagen der E-Mails, und schreibt je PDF eine Kopie mit Kommentaren, Textmarker und "
             + "Analyseseite. Das Ergebnis steht unter „Exporte“.";
-    static final String ANNOTATE_FOLDER = "PDFs analysieren und annotiert exportieren";
-    static final String ANNOTATE_DOCUMENT = "Analysieren und annotiert exportieren";
-    static final String ANNOTATE_MAIL = "PDF-Anlagen analysieren und annotiert exportieren";
+    static final String ANNOTATE_FOLDER = "Alle PDFs annotiert exportieren";
+    static final String ANNOTATE_DOCUMENT = "Annotiert exportieren";
+    static final String ANNOTATE_MAIL = "PDF-Anlagen annotiert exportieren";
     static final String EXPORT_FOLDER = "E-Akte annotiert";
     /** Herkunft der Dokumentreferenzen der Extraktion. */
     static final String ORIGIN = "eakte";

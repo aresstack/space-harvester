@@ -378,7 +378,7 @@ class EakteWorkspaceTest {
         assertThat(opened.get()).isEqualTo(copy);
         await(() -> Files.exists(saved) && Files.size(saved) == Files.size(copy), "Kopie gespeichert");
         assertThat(onEdt(() -> EakteExportsView.state(browser.exportsView().runs().get(0))))
-                .startsWith("fertig · nichts gefunden");
+                .isEqualTo("fertig · ohne Fund");
 
         // Bild für die Abnahme (nur mit SCREENSHOTS_DIR): die Sicht „Exporte“ und die Leiste mit dem Knopf rechts.
         String shots = System.getenv("SCREENSHOTS_DIR");
@@ -398,6 +398,7 @@ class EakteWorkspaceTest {
     private static void snapshot(javax.swing.JComponent component, int width, int height, Path file) {
         try {
             Files.createDirectories(file.getParent());
+            component.addNotify(); // Tabellen setzen ihre Kopfzeile erst dann in den Rollbereich
             component.setSize(width, height);
             layoutTree(component); // ohne Fenster ordnet validate() nichts an
             var image = new java.awt.image.BufferedImage(width * SHOT_SCALE, height * SHOT_SCALE,

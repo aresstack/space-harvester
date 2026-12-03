@@ -1,10 +1,12 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
 import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
+import com.aresstack.enterpriseai.ui.comic.paint.SidebarIcons;
 import com.aresstack.spaceharvester.app.ui.Background;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.controls.ComicDivider;
+import com.aresstack.spaceharvester.app.ui.controls.RememberedShare;
 import com.aresstack.spaceharvester.app.ui.controls.SaveChooser;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
 import com.aresstack.spaceharvester.application.deadlines.AnnotatedExports;
@@ -50,12 +52,14 @@ final class EakteExportsView extends JPanel {
     static final String EMPTY = "Noch kein Export. Der Knopf rechts in der Leiste oder ein Rechtsklick auf eine Mappe "
             + "startet einen.";
     static final String NO_SERVICE = "Der annotierte Export steht bereit, sobald der Analysedienst läuft.";
-    static final String OPEN = "Öffnen: die annotierte Kopie mit dem zugehörigen Programm, ohne gewähltes PDF den "
-            + "Ordner des Exports";
-    static final String SAVE = "Speichern unter …: die annotierte Kopie an einen Ort nach Wahl";
-    static final String FOLDER = "Ordner des Exports öffnen";
-    static final String SUMMARY = "Zusammenfassung des Exports öffnen";
-    static final String CANCEL = "Export abbrechen. Was schon fertig ist, bleibt.";
+    static final String OPEN = "Öffnen";
+    static final String SAVE = "Speichern unter …";
+    static final String FOLDER = "Ordner öffnen";
+    static final String SUMMARY = "Zusammenfassung öffnen";
+    static final String CANCEL = "Lauf abbrechen";
+    /** Unter diesem Schlüssel merkt sich die App die Teilung zwischen Exporten und ihren Dokumenten. */
+    static final String SPLIT_KEY = "deck.eakte.exports.split";
+    private static final double SPLIT_SHARE = 0.4;
     static final String[] RUN_COLUMNS = {"Export", "Beginn", "Stand"};
     static final String[] ENTRY_COLUMNS = {"Dokument", "Ergebnis", "Angaben", "Schlagworte", "Hinweis"};
 
@@ -66,14 +70,14 @@ final class EakteExportsView extends JPanel {
 
     private final RunModel runModel = new RunModel();
     private final EntryModel entryModel = new EntryModel();
-    private final JTable runTable = Comic.table(new JTable(runModel));
-    private final JTable entryTable = Comic.table(new JTable(entryModel));
+    private final JTable runTable = Comic.table(new TippedTable(runModel));
+    private final JTable entryTable = Comic.table(new TippedTable(entryModel));
     private final JLabel message = Comic.muted(NO_SERVICE);
     private final CardLayout cards = new CardLayout();
     private final JPanel stage = new JPanel(cards);
     private final IconButton open = new IconButton(ComposerIcons.openExternal(), OPEN);
     private final IconButton save = new IconButton(ComposerIcons.download(), SAVE);
-    private final IconButton folder = new IconButton(FilesIcons.folder(), FOLDER);
+    private final IconButton folder = new IconButton(SidebarIcons.folder(), FOLDER);
     private final IconButton summary = new IconButton(ComposerIcons.document(), SUMMARY);
     private final IconButton cancel = new IconButton(ComposerIcons.stop(), CANCEL);
     private AnnotatedExports service;
@@ -152,8 +156,15 @@ final class EakteExportsView extends JPanel {
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, Comic.scroll(runTable), Comic.scroll(entryTable));
         split.setBorder(null);
         split.setOpaque(false);
-        split.setResizeWeight(0.4);
+        split.setResizeWeight(SPLIT_SHARE);
         ComicDivider.install(split, Comic.PALETTE);
+        // Die Teilung bleibt, wie der Benutzer sie gezogen hat (UX-Manager, 03.12.2026).
+        RememberedShare share = new RememberedShare(split, SPLIT_KEY, SPLIT_SHARE);
+        split.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && split.isShowing()) {
+                share.restore();
+            }
+        });
         JPanel list = new JPanel(new BorderLayout());
         list.setOpaque(false);
         list.add(head, BorderLayout.NORTH);
@@ -226,20 +237,17 @@ final class EakteExportsView extends JPanel {
                     + run.count(AnnotatedExports.Outcome.ANNOTATED) + " annotiert";
             case DONE -> "fertig · " + counts(run);
             case CANCELLED -> "abgebrochen · " + counts(run);
-            case FAILED -> "gescheitert: " + run.message() + (run.entries().isEmpty() ? "" : " · " + counts(run));
+            case FAILED -> "fehlgeschlagen: " + run.message() + (run.entries().isEmpty() ? "" : " · " + counts(run));
         };
     }
 
-    /** Die Ergebnisse in Worten; nur, was vorkommt. Ein einzelnes Dokument nennt sein Ergebnis und den Grund. */
+    /** Die Ergebnisse in Worten; nur, was vorkommt. Der Grund steht unten beim Dokument, nicht in dieser Zeile. */
     private static String counts(AnnotatedExports.Run run) {
         if (run.entries().isEmpty()) {
             return "kein PDF gefunden";
         }
         if (run.single() && run.entries().size() == 1) {
-            AnnotatedExports.Entry only = run.entries().get(0);
-            // „nichts gefunden“ sagt schon alles; die übrigen Ergebnisse nennen ihren Grund.
-            boolean plain = only.reason().isEmpty() || only.outcome() == AnnotatedExports.Outcome.NOTHING_FOUND;
-            return AnnotatedExports.word(only.outcome()) + (plain ? "" : " – " + only.reason());
+            return AnnotatedExports.word(run.entries().get(0).outcome());
         }
         List<String> parts = new ArrayList<>();
         for (AnnotatedExports.Outcome outcome : AnnotatedExports.Outcome.values()) {
@@ -251,11 +259,21 @@ final class EakteExportsView extends JPanel {
         return String.join(", ", parts);
     }
 
+    /** Für die Statuszeile: Ein einzeln bestelltes PDF ohne Kopie nennt dort gleich seinen Grund. */
+    private static String reason(AnnotatedExports.Run run) {
+        if (!run.single() || run.entries().size() != 1) {
+            return "";
+        }
+        AnnotatedExports.Entry only = run.entries().get(0);
+        return only.file() != null || only.reason().isEmpty() ? "" : ". " + only.reason();
+    }
+
     private void changed(AnnotatedExports.Run run) {
         if (run.state() != AnnotatedExports.State.RUNNING) {
             StatusNote.Tone tone = run.state() == AnnotatedExports.State.FAILED ? StatusNote.Tone.ERROR
                     : run.count(AnnotatedExports.Outcome.FAILED) > 0 ? StatusNote.Tone.WARNING : StatusNote.Tone.PLAIN;
-            status.accept(new StatusNote("Annotierter Export „" + run.title() + "“: " + state(run), tone, null, null));
+            status.accept(new StatusNote("Annotierter Export „" + run.title() + "“: " + state(run) + reason(run), tone,
+                    null, null));
         }
         // Ein Lauf über eine große Mappe meldet jedes PDF: mehrere Meldungen in einem Zug zu einem Neuzeichnen bündeln.
         if (!refreshQueued) {
@@ -375,6 +393,27 @@ final class EakteExportsView extends JPanel {
             return Optional.empty();
         }
         return Optional.of(target);
+    }
+
+    /** Tabelle, deren abgeschnittene Zellen ihren ganzen Text als Tooltip zeigen. */
+    private static final class TippedTable extends JTable {
+
+        TippedTable(AbstractTableModel model) {
+            super(model);
+        }
+
+        @Override
+        public String getToolTipText(MouseEvent event) {
+            int row = rowAtPoint(event.getPoint());
+            int column = columnAtPoint(event.getPoint());
+            if (row < 0 || column < 0) {
+                return null;
+            }
+            Object value = getValueAt(row, column);
+            java.awt.Component cell = prepareRenderer(getCellRenderer(row, column), row, column);
+            boolean cut = cell.getPreferredSize().width > getCellRect(row, column, false).width;
+            return cut && value != null ? value.toString() : null;
+        }
     }
 
     private static final class RunModel extends AbstractTableModel {
