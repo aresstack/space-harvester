@@ -51,7 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
+import java.util.TreeMap;
 
 /**
  * Schreibt die Ergebnisse einer Analyse in eine Kopie des untersuchten Word-Dokuments ({@code .docx}), so wie
@@ -725,13 +725,9 @@ public final class DocxAnnotator {
                     bullet(open, null);
                 }
             }
-            List<Map.Entry<String, Term>> shown = terms.entrySet().stream()
-                    .filter(term -> term.getValue().count() > 0).toList();
-            if (!shown.isEmpty()) {
+            if (!terms.isEmpty()) {
                 heading(PdfAnnotator.KEYWORDS_TITLE);
-                for (Map.Entry<String, Term> term : new TreeSet<>(terms.keySet()).stream()
-                        .map(name -> Map.entry(name, terms.get(name))).filter(each -> each.getValue().count() > 0)
-                        .toList()) {
+                for (Map.Entry<String, Term> term : new TreeMap<>(terms).entrySet()) {
                     XWPFParagraph line = bullet(term.getKey() + " (" + places(term.getValue()) + ")", MUTED_COLOR);
                     jump(line, term.getValue().jump());
                 }
