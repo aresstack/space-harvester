@@ -117,6 +117,28 @@ Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus
   dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).
 - **Prüfsatz.** `IdentifierExtractorTest` enthält erfundene Erlasse in Briefform, je Befund des Reviews einen Fall.
 
+**Nachtrag 03.12.2026, Regex-Stufe in Version 3: Kontowort als Kontogrenze** (Urteil des Architekten vom 03.12.2026
+zu einem Befund der Durchsicht von PR 1993). Zwei Konten, die nur hinter einem Kontowort im Fließtext stehen
+(„Für das Vorschusskonto 0755 1234 …“, nächster Absatz „Für das Vorschusskonto 0755 1235 …“), sind zwei
+Sachverhalte. Blieben sie einer, hingen Buch, Entstehungsjahr und Abschluss der Ausnahmeprüfung an einer gemeinsamen
+Kennung. Die abgeleitete Lesung ist dabei nur ein Beleg für ein weiteres Konto, nie ein Anfang:
+- **Nur die Fließtext-Regel.** Die achtstellige Nummer hinter einem Kontowort zählt als Objektkonto und trennt wie
+  ein beschriftetes Kennzeichen im Fließtext: andere Nummer desselben Kennzeichens, neuer Absatz, Grenze am
+  Absatzanfang. Beschriftete und abgeleitete Nummern zählen dabei gegeneinander, in beide Richtungen. Die Zeilenregel
+  der wiederholten Beschriftung gilt für ein Kontowort nie, und es zählt dort auch nicht als frühere Beschriftung.
+- **Nie ein Anfang.** Ein Kontowort beginnt nie den ersten Sachverhalt und beendet nie den Kopf. Erst die zweite,
+  andere Nummer trennt; der erste Sachverhalt beginnt, wo er sonst beginnt, ohne Anrede und ohne offenen Sachverhalt
+  rückwirkend am Absatz der ersten Nummer.
+- **Kein Trennen** bei gleicher Nummer, bei einer Aufzählung in einem Satz, bei zwei Nummern im selben Absatz (sie
+  bleiben ein Widerspruch), bei einer verneinten Nennung und bei einer Nummer, die vorher irgendwo im Dokument hinter
+  einer Beschriftung stand. Die ist ein Rückverweis; steht sie in einem Sachverhalt mit anderem Konto, bleibt der
+  Widerspruch sichtbar und hält in der Liste „Was fehlt“ den Abschluss offen.
+- **Nie stärker als die Beschriftung.** Eine abgeleitete Lesung trennt nie stärker als die beschriftete desselben
+  Kennzeichens. Buchungsstellen sind keine Grenze, also trennt auch die zehnstellige Nummer hinter einem Kontowort
+  nicht. Ob Buchungsstellen Grenzen sein sollen, wäre eine eigene Frage für beide Formen.
+- Die Felder bleiben abgeleitet mit ihrer Bemerkung. Extraktion und `IdentifierExtractor.parts` nutzen dieselben
+  Grenzen, weil beide `DecreeLayout` lesen.
+
 **Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
 bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
 `IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:
