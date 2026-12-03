@@ -85,6 +85,7 @@ public final class DeadlineReviewer {
 
     static final String REASON_MATTERS = "Der Text nennt Konten oder Sachverhalte.";
     static final String REASON_LEGAL_SOURCE = "Der Text ist als „%s“ bezeichnet und nennt kein Konto.";
+    static final String REASON_DEFAULT_LEGAL_SOURCE = "Die Mustersuche ordnet den Text als Rechtsquelle ein.";
     static final String REASON_DEFAULT = "Der Text nennt kein Konto. Die App nimmt einen Einzelfall an.";
     /** Dokumentarten, die als Rechtsquelle gelten, wenn kein Konto genannt ist. */
     private static final Pattern LEGAL_SOURCE_KINDS = Pattern.compile(
@@ -445,6 +446,16 @@ public final class DeadlineReviewer {
 
     private static DeadlineReview.Classification guess(DocumentAnalysis analysis,
                                                        Map<String, List<AnalysisSection>> matters) {
+        // Die Zerlegung ordnet selbst ein (Mustersuche Version 2): Eine Rechtsquelle hat dann keine Sachverhalte.
+        for (AnalysisSection section : analysis.sections()) {
+            for (ExtractedField field : section.fields()) {
+                if (field.key().equals(DeadlineFieldKeys.DOCUMENT_CLASS) && usable(field)
+                        && field.value().equals(UserInput.LEGAL_SOURCE)) {
+                    return new DeadlineReview.Classification(UserInput.LEGAL_SOURCE, false,
+                            field.note().isBlank() ? REASON_DEFAULT_LEGAL_SOURCE : field.note());
+                }
+            }
+        }
         boolean namedMatters = matters.keySet().stream().anyMatch(id -> !id.isEmpty());
         if (namedMatters) {
             return new DeadlineReview.Classification(UserInput.SINGLE_CASE, false, REASON_MATTERS);

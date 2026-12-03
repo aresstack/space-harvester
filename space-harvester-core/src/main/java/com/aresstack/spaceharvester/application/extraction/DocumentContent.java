@@ -38,9 +38,11 @@ public interface DocumentContent {
      *
      * @param title     Dateiname oder Titel, Hinweis auf das Format und zur Anzeige
      * @param mediaType Medientyp laut Ablage, leer wenn unbekannt
-     * @param bytes     der Inhalt
+     * @param bytes      der Inhalt
+     * @param recognized ob {@code bytes} die Kopie mit Textebene aus der Texterkennung ist
+     *                   ({@code application.recognition.TextRecognition}), nicht das Original
      */
-    record Content(String title, String mediaType, byte[] bytes) {
+    record Content(String title, String mediaType, byte[] bytes, boolean recognized) {
 
         public Content {
             title = title == null ? "" : title;
@@ -48,9 +50,15 @@ public interface DocumentContent {
             Objects.requireNonNull(bytes, "bytes");
         }
 
+        /** Das Original, wie die Ablage es liefert. */
+        public Content(String title, String mediaType, byte[] bytes) {
+            this(title, mediaType, bytes, false);
+        }
+
         @Override
         public String toString() {
-            return "Content[" + title + ", " + mediaType + ", " + bytes.length + " Bytes]";
+            return "Content[" + title + ", " + mediaType + ", " + bytes.length + " Bytes"
+                    + (recognized ? ", erkannt" : "") + "]";
         }
     }
 }

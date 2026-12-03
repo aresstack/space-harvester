@@ -26,7 +26,20 @@ class ApprovalWordingTest {
         assertThat(ApprovalWording.namesGrant("Die Frist kann auf Antrag verlängert werden.")).isFalse();
         assertThat(ApprovalWording.namesGrant("Die Frist soll nicht weiter verlängert werden.")).isFalse();
         assertThat(ApprovalWording.namesGrant("Auf Antrag wird die Frist verlängert.")).isFalse();
+        assertThat(ApprovalWording.namesGrant("Eine Ausnahme kann vom Bundesministerium genehmigt werden."))
+                .as("nur die Möglichkeit einer Genehmigung").isFalse();
+        assertThat(ApprovalWording.namesGrant("Ausnahmen dürfen nur bis zum 31.12.2028 bewilligt werden.")).isFalse();
+        assertThat(ApprovalWording.namesGrant("Die Ausnahme wird genehmigt, soweit das Konto ausgeglichen wird."))
+                .as("Entscheidung ohne Möglichkeitswort davor").isTrue();
         assertThat(ApprovalWording.namesGrant(null)).isFalse();
+    }
+
+    @Test
+    void aPossibilityWordIsNamedOnItsOwn() {
+        assertThat(ApprovalWording.namesPossibility("Die Beträge können bis zum 31.03.2028 ausgeglichen werden."))
+                .isTrue();
+        assertThat(ApprovalWording.namesPossibility("Die Beträge sind bis zum 31.03.2028 auszugleichen.")).isFalse();
+        assertThat(ApprovalWording.namesPossibility(null)).isFalse();
     }
 
     @Test

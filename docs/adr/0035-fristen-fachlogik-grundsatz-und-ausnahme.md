@@ -83,6 +83,40 @@ unbemerkt. Kein Umbenennen, kein neuer Chat-Port; wird später vereinheitlicht, 
 3. **Validierung** (`ExtractionValidator`): Zitat über `TextGrounding` im Abschnitt des Sachverhalts (größeres
    Fenster), sonst verworfen oder `verified=false`; Zusammenführung über `FieldMerge`.
 
+**Nachtrag 03.12.2026, Regex-Stufe in Version 2** (Review der Extraktion an einem Erlass in Briefform, Freigabe
+Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus `IdentifierExtractor` (Felder und Sätze),
+`DecreeLayout` (Kopf, Betreff, Bezüge, Sachverhalte), `AccountNumbers` (Kennzeichen), `FlowText` und `Negations`:
+- **Lesetext.** Gelesen wird der Text ohne Silbentrennung am Zeilenende („Unter-“, neue Zeile, „abschnitt 5“).
+  Fundstellen und die Grenzen der Sachverhalte gelten weiter im Originaltext.
+- **Brief.** Mit einer Anrede am Anfang des Dokuments reicht der Kopf bis zur Anrede. Betreff und Bezug laufen über
+  mehrere Zeilen und beginnen nie einen Sachverhalt, auch wenn ein Kennzeichen oder ein Buch darin steht. Ein Betreff
+  ohne Beschriftung ist der Absatz direkt vor dem Bezug (abgeleitet), ein Datum darf allein in seiner Zeile stehen. Der
+  Text nach der Anrede ist ein Sachverhalt, solange keine Überschrift und kein anderes Konto einen neuen beginnt. Ohne
+  Anrede gilt die bisherige Trennung. Eine Überschrift ist nie die Fortsetzungszeile eines Satzes.
+- **Kennzeichen.** Eine Nummer darf über das Zeilenende laufen, wenn sie erst damit ihre bekannte Stellenzahl
+  erreicht (Bemerkung am Feld). Aufzählungen („Buchungsstelle A und B“) ergeben je Nummer ein Feld in eigener Gruppe
+  `weitere-n` statt eines Widerspruchs. Abgeleitet mit Bemerkung: die Kontonummer hinter „Vorschusskonto“ oder
+  „Verwahrungskonto“ (achtstellig Objektkonto, zehnstellig Buchungsstelle) und die Nummer in Klammern hinter
+  „Abschnitt n“ und „Unterabschnitt n“. Abschnitt und Unterabschnitt auch aus dem Satz, der das Buch nennt.
+- **Verneinung** am Teilsatz statt an der Zeile: „nicht um durchlaufende Gelder“ ist keine Angabe; eine Verneinung in
+  einem anderen Teilsatz unterdrückt die Angabe nicht, steht aber als Bemerkung am Feld. „nicht …, sondern …“ ist
+  keine verneinte Frist. Ein Komma trennt Teilsätze nur, wo ein Nebensatz beginnt oder endet oder eine Verneinung
+  folgt; in einer Aufzählung („nicht um Vorschüsse, durchlaufende Gelder oder Sicherheiten“) reicht die Verneinung
+  über das Komma. Im Zweifel gilt ein Begriff als verneint.
+- **Frist-, Ausnahme- und Geltungssätze.** Ein Fristsatz braucht neben dem Signal ein Modalverb, einen
+  „zu“-Infinitiv oder ein Regelverb in der Gegenwart („erfolgt“). Signale sind auch „so schnell wie möglich“ und „im
+  Haushaltsjahr seiner Entstehung“; „innerhalb“ nur mit Zeiteinheit. Neu ohne KI: `frist.ausnahme` („ausgenommen“,
+  „Ausnahme“, „abweichend von“) und `dokument.geltung-ende` („gilt bis“, „befristet bis“). Setzt das Dokument selbst
+  verbindlich eine abweichende Frist („abweichend von Nr. 6 … spätestens bis zum …“), trägt die Ausnahme den Qualifier
+  `GRANTED`; ob der Aussteller zuständig ist, prüft weiter der Evaluator. Verbindlich setzt nur ein Satz, der eine
+  Frist regelt (Modalverb, „zu“-Infinitiv oder Regelverb in der Gegenwart); ein Bericht („wurden … ausgeglichen“) setzt
+  nichts. Ein Möglichkeitswort (kann, darf, soll) setzt nichts, auch nicht vor einem Genehmigungswort („kann genehmigt
+  werden“). „gilt nicht bis zum …“ nennt kein Ende der Geltung.
+- **Dokumentart.** Ein Text ohne Anrede, Geschäftszeichen, DOK-Kennung, Betreff und Bezug, aber mit Inhaltsverzeichnis
+  oder Glossar am Anfang oder mit vielen Überschriften ohne ein einziges Konto, ist kein Einzelfall. Die Stufe bildet
+  dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).
+- **Prüfsatz.** `IdentifierExtractorTest` enthält erfundene Erlasse in Briefform, je Befund des Reviews einen Fall.
+
 **`TextGrounding`** (neutrales Paket `application.text`, dorthin ziehen auch `TextSpan` und `GroundedText`; kein
 drittes `TextSpan`). Aus `StatementValidator` herausgelöst ohne Verhaltensänderung (ground, squash, Wortfenster,
 Ablehnungsgründe); `StatementValidator` behält seine Prüfungen und Fehlertexte.

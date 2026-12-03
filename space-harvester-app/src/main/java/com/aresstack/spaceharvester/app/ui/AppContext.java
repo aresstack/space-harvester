@@ -1372,6 +1372,9 @@ public final class AppContext {
                 com.aresstack.spaceharvester.app.chat.AiDiagnosis.settings(settings.ai().diagnosis());
             }
             runtime = started.runtime();
+            // Texterkennung im Text-Reiter (Deck, Chat): erkannte Kopien und Erkennen mit der Zeile „Texterkennung“.
+            com.aresstack.spaceharvester.app.deck.DocumentTexts.recognition(runtime == null ? null
+                    : runtime.workspace().textRecognition(), runtime == null ? null : runtime.workspace().aiRelease());
             if (runtime != null) {
                 // Der Vergleich der Standbilder im Core folgt den Werten für Videos, auch nach dem Speichern.
                 runtime.workspace().slideThresholds(() -> video().slideThresholds());

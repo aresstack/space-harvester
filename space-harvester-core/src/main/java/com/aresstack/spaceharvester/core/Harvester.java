@@ -406,6 +406,8 @@ public final class Harvester implements AutoCloseable {
     private final com.aresstack.spaceharvester.application.quality.SearchQualityRuns searchQuality;
     private final Simplifications simplifications;
     private final com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService documentAnalyses;
+    /** Texterkennung für PDFs ohne Textebene (Zeile „Texterkennung“, Angelo 03.12.2026). */
+    private final com.aresstack.spaceharvester.application.recognition.TextRecognition textRecognition;
     private final com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports;
     private final StatementChecks statementChecks;
     private final StatementAnalysis statementAnalysis;
@@ -1449,6 +1451,11 @@ public final class Harvester implements AutoCloseable {
                             () -> AccessContext.technicalClient(OWNER), this::legalSourceIds,
                             sourceId -> cache.pageCount(sourceId) > 0),
                     () -> legalKnowledgeGeneration(cache), clock);
+            // Texterkennung (Angelo 03.12.2026): sitzt im Textbereich; die Analyse liest die erkannte Kopie, wenn es
+            // eine gibt, und vermerkt das.
+            this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(
+                    builder.dataDirectory.resolve("recognized-pdfs"), this::recognitionReader, Clock.systemUTC());
+            this.documentAnalyses.recognition(this.textRecognition::apply);
             // Annotierter Export (Angelo 03.12.2026): analysieren und die Angaben ins PDF schreiben, als ein Auftrag.
             this.annotatedExports = new com.aresstack.spaceharvester.application.deadlines.AnnotatedExports(jobs,
                     OWNER, documentAnalyses, clock);
@@ -2310,11 +2317,7 @@ public final class Harvester implements AutoCloseable {
     }
 
     /**
-     * Stand des Rechtswissens (ADR 0035 §6): die markierten Quellen mit ihrer Seitenzahl. Kommt eine Quelle hinzu oder
-     * ändert sich ihr Bestand, ist ein Abschluss der Ausnahmenprüfung veraltet.
-     */
-    /**
-     * Stand des Rechtswissens: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite.
+     * Stand des Rechtswissens (ADR 0035 §6): je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite.
      * Ändert sich eine Seite bei gleicher Seitenzahl, ändert sich der Stand, und ein Abschluss heißt veraltet.
      */
     private String legalKnowledgeGeneration(LucenePageCache cache) {
@@ -2343,6 +2346,46 @@ public final class Harvester implements AutoCloseable {
                     .append(':').append(java.util.HexFormat.of().formatHex(digest.digest()));
         }
         return generation.toString();
+    }
+
+    /**
+     * Die Texterkennung für PDFs ohne Textebene: erkannte Kopien je SHA-256 des Originals, Erkennen mit dem Modell der
+     * Zeile „Texterkennung“. Nur auf Klick und nur für Dokumente mit KI-Freigabe ({@link #aiRelease()}).
+     */
+    public com.aresstack.spaceharvester.application.recognition.TextRecognition textRecognition() {
+        return textRecognition;
+    }
+
+    /** Das Modell der Zeile „Texterkennung“, gestreamt, mit Wiederholung ohne Ende bei vorübergehenden Fehlern. */
+    private com.aresstack.spaceharvester.application.recognition.TextRecognition.PageReader recognitionReader() {
+        AiServiceSettings configured = currentAi.get();
+        if (configured == null || !configured.recognitionConfigured()) {
+            return null;
+        }
+        AiServiceSettings ai = configured.recognition();
+        RemoteAi remote;
+        try {
+            remote = RemoteAi.of(ai, catalog, trustBundles, userAgent);
+        } catch (IllegalArgumentException notConfigured) {
+            return null; // etwa ein nicht eingerichtetes trust-bundle
+        }
+        String model = ai.visionModel();
+        String prompt = com.aresstack.spaceharvester.application.recognition.TextRecognition.prompt(model);
+        return new com.aresstack.spaceharvester.application.recognition.TextRecognition.PageReader() {
+            @Override
+            public String model() {
+                return model;
+            }
+
+            @Override
+            public String read(byte[] png, java.util.function.BooleanSupplier cancelled) {
+                // KI-Fehler nie abbrechen (Angelo 30.11.2026): vorübergehende Fehler unbegrenzt mit wachsendem Abstand.
+                return com.aresstack.spaceharvester.ai.ModelRetry.call(Integer.MAX_VALUE,
+                        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis,
+                        com.aresstack.spaceharvester.ai.ModelRetry.logging(cancelled),
+                        () -> remote.describeImage(png, "image/png", prompt));
+            }
+        };
     }
 
     /**
