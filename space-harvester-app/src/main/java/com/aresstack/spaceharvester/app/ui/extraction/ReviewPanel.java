@@ -88,7 +88,6 @@ final class ReviewPanel extends JPanel {
     static final String CLOSED_BY_TIP = "Regelkatalog %s · Stand der Rechtsquellen %s";
     static final String NO_SOURCES = "keine";
     static final String SOURCES_STAND = "Stand %s";
-    static final String MORE = "⋯";
     static final String MORE_TIP = "Weitere Aktionen";
     static final String REOPEN = "Abschluss zurücknehmen …";
     static final String REOPEN_TITLE = "Abschluss zurücknehmen";
@@ -425,7 +424,10 @@ final class ReviewPanel extends JPanel {
             JLabel text = Comic.text(closedBy(closure));
             text.setToolTipText(CLOSED_BY_TIP.formatted(closure.catalogVersion(),
                     closure.knowledgeGeneration().isEmpty() ? NO_SOURCES : closure.knowledgeGeneration()));
-            ComposerButton more = Comic.button(MORE, MORE_TIP);
+            // Dasselbe Dreieck wie „Weitere Aktionen“ in den Seitenleisten; „⋯“ fehlt in Windows-Schriften.
+            com.aresstack.spaceharvester.app.ui.IconButton more =
+                    new com.aresstack.spaceharvester.app.ui.IconButton(
+                            new com.aresstack.spaceharvester.app.ui.controls.DownTriangle(), MORE_TIP).compact();
             more.addActionListener(e -> {
                 JPopupMenu menu = new JPopupMenu();
                 JMenuItem reopen = new JMenuItem(REOPEN);
