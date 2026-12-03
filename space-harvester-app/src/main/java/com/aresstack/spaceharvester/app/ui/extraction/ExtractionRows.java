@@ -83,9 +83,24 @@ public final class ExtractionRows {
         return extra.isEmpty() ? field.label() : field.label() + " (" + String.join(", ", extra) + ")";
     }
 
-    /** Der Wert oder die ausdrückliche Leermeldung. */
+    /** Die eine Anzeige eines Datums in der Extraktion: Fristen, Abschluss, Steckbrief und Faktentabelle. */
+    static final java.time.format.DateTimeFormatter DAY = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    /** Datumsfelder stehen normalisiert als ISO-Datum im Ergebnis ({@code 2026-03-15}). */
+    private static final java.util.regex.Pattern ISO_DATE = java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
+    /** Der Wert oder die ausdrückliche Leermeldung; ein ISO-Datum als TT.MM.JJJJ. */
     static String value(ExtractedField field) {
-        return field.value().isEmpty() ? NOT_FOUND_VALUE : field.value();
+        if (field.value().isEmpty()) {
+            return NOT_FOUND_VALUE;
+        }
+        if (ISO_DATE.matcher(field.value()).matches()) {
+            try {
+                return DAY.format(java.time.LocalDate.parse(field.value()));
+            } catch (java.time.format.DateTimeParseException e) {
+                return field.value();
+            }
+        }
+        return field.value();
     }
 
     /** Die Fundstelle kurz: Abschnitt, Seite, Absatz, sonst der Anfang des Auszugs; leer ohne. */

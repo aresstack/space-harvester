@@ -49,7 +49,7 @@ public final class ProfileForm extends javax.swing.JPanel {
     private static final int DATE_COLUMNS = 10;
     /** Spaltenbreite der Textfelder. */
     private static final int TEXT_COLUMNS = 28;
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final DateTimeFormatter DAY = ExtractionRows.DAY;
 
     /** Die Arten mit ihrem Namen, in der Reihenfolge der Auswahl. */
     static final Map<LegalKnowledgeRepository.Kind, String> KIND_NAMES = Map.of(

@@ -139,7 +139,7 @@ final class ReviewPanel extends JPanel {
 
     /** Spalten für die Eingabe einer Jahreszahl. */
     private static final int YEAR_COLUMNS = String.valueOf(UserInput.LAST_YEAR).length() + 1;
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final DateTimeFormatter DATE = ExtractionRows.DAY;
     private static final int GAP = 6;
     private static final int INDENT = 18;
 
