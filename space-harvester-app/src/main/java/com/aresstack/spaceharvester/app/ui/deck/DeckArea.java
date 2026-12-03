@@ -20,7 +20,12 @@ public enum DeckArea {
     /** E-Akte (Fabasoft) über WebDAV, Anmeldung über die Einmalanmeldung (Angelo, 23.11.2026). */
     EAKTE("E-Akte", "Akten der E-Akte (Fabasoft) über WebDAV", true),
     /** SQL Lab (Apache Superset) über dessen REST-API: Datenquellen erkunden, SQL entwickeln und selbst ausführen. */
-    SQLLAB("SQL Lab", "SQL-Datenquellen über Apache Superset erkunden und abfragen", true);
+    SQLLAB("SQL Lab", "SQL-Datenquellen über Apache Superset erkunden und abfragen", true),
+    /**
+     * OpenMetadata (ADR 0052): fachliche Metadaten lesen – Dienste, Datenbanken, Schemata, Tabellen und Spalten mit
+     * ihren Beschreibungen. Nur lesen.
+     */
+    OPENMETADATA("OpenMetadata", "Fachliche Metadaten: Datenbanken, Tabellen, Spalten und ihre Beschreibungen", true);
 
     private final String title;
     private final String hint;
@@ -55,6 +60,7 @@ public enum DeckArea {
             case FILES -> DeckIcons.files();
             case EAKTE -> DeckIcons.eakte();
             case SQLLAB -> DeckIcons.sqlLab();
+            case OPENMETADATA -> DeckIcons.openMetadata();
         };
     }
 }
