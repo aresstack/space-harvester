@@ -399,6 +399,14 @@ public final class MainWindow implements AppContext.Navigator {
                                 com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN_LABEL,
                                 new com.aresstack.spaceharvester.deck.sqllab.superset.auth.BearerTokenAuthentication(
                                         com.aresstack.spaceharvester.app.ui.deck.KeePassApiKeys.of(deckAccounts))))));
+        // OpenMetadata (ADR 0052): Proxy und TLS-Vertrauen der App, nur lesend. Gebaut ist nur „Ohne Anmeldung“; ein
+        // Verfahren kommt als weiterer OpenMetadataLogin in diese Liste, sobald feststeht, was der Server verlangt.
+        commandDeck.openMetadata(new com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.OpenMetadataWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.OPENMETADATA),
+                java.util.List.of(com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataLogin.none())));
         commandDeck.sqlLabLoginFields(java.util.List.of(
                 new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts)));
         // ADR 0035: Dokumentanalyse der E-Akte aus dem laufenden Core, nach jedem (Neu-)Start neu angeschlossen.

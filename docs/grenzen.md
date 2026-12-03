@@ -581,6 +581,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ChatPanel.QUOTE_TOOLTIP_CHARS` | `240` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.PAGE_CHIP_CHARS` | `32` | fest | Invariante/Darstellung | im Code belassen: nur die Beschriftung der gestrichelten Pille „aktuelle Seite“, der ganze Titel steht im Tooltip |
 | `LeftSidebarPane.NO_MAX_WIDTH` | `Integer.MAX_VALUE` | fest | keine Grenze (Seitenleisten ohne Höchstbreite, Angelo 30.11.2026) | **beseitigt**: früher 520 px (Space Harvester) bzw. 1200 px (Deck); nur die Arbeitsfläche behält `Comic.WORKSPACE_MIN_WIDTH` |
+| `OpenMetadataObjectBrowser.SEARCH_LIMIT` | `50` | fest; höchstens so viele Treffer zeigt die Suche nach Tabellen im Bereich OpenMetadata (ADR 0052) | Stapel-/Seitengröße | einstellbar |
 | `ReaderTabs.MAX_LABEL` | `TabStrip.MAX_LABEL` | fest | Invariante/Darstellung | im Code belassen: übernimmt `TabStrip.MAX_LABEL` |
 | `TabStrip.MAX_LABEL` | `28` | fest | Invariante/Darstellung | im Code belassen: Reiterzeile von Leseansicht und Suche, wie `DocumentPane.MAX_PILL` |
 | `SvgElements.LABEL_CHARS` | `60` | fest | Invariante/Darstellung | im Code belassen |
@@ -711,6 +712,13 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `SupersetExecutor.LONGEST_WAIT` | `Duration.ofSeconds(5)` | fest; längste Pause zwischen zwei solchen Nachfragen | Technische Invariante | im Code belassen |
 | `SupersetSqlLabServer.DEFAULT_TIMEOUT` | `Duration.ofSeconds(120)` | Vorgabe | Timeout | einstellbar (erledigt): `deck.timeouts.sqllab-seconds` |
 | `TextDecoding.MAX_BYTES` | `20L * 1024 * 1024` | fest | Speicher-/Ressourcenbudget | einstellbar |
+
+### `openmetadata-adapter`
+
+| Konstante | Wert | Art | Kategorie | Behandlung |
+|---|---|---|---|---|
+| `OpenMetadataCatalog.PAGE_SIZE` | `100` | fest; Einträge je Listenanfrage an OpenMetadata, weitere Seiten über den Zeiger `after` („Weitere laden“ im Objektbrowser, ADR 0052) | Stapel-/Seitengröße | einstellbar |
+| `OpenMetadataServer.DEFAULT_TIMEOUT` | `Duration.ofSeconds(30)` | Vorgabe | Timeout | einstellbar (erledigt): `deck.timeouts.openmetadata-seconds` |
 
 ### `document-export`
 

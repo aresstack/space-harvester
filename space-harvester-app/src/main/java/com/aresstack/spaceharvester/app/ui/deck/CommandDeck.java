@@ -121,6 +121,18 @@ public final class CommandDeck {
     /** Zusätzliche Zeilen des Formulars „Neue Verbindung“ je Anmeldeverfahren ({@link #sqlLabLoginFields}). */
     private volatile java.util.List<SqlLabLoginField> sqlLabLoginFields = java.util.List.of();
     private final SqlLabWorkspace sqlLab;
+    /**
+     * OpenMetadata (ADR 0052): der Adapter um das offizielle SDK über den Netzweg, den die App setzt
+     * ({@link #openMetadata}); ohne App direkt und ohne Anmeldung. Nur lesen.
+     */
+    private volatile com.aresstack.spaceharvester.deck.metadata.MetadataServer metadataServer =
+            new com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataServer(
+                    com.aresstack.spaceharvester.deck.http.HttpClientFactory.direct(),
+                    () -> DeckTimeouts.shared().get(DeckTimeouts.Value.OPENMETADATA),
+                    java.util.List.of(com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataLogin.none()));
+    private final com.aresstack.spaceharvester.deck.metadata.MetadataSessions metadataSessions =
+            new com.aresstack.spaceharvester.deck.metadata.MetadataSessions(new MetadataServerDelegate(), connecting);
+    private final OpenMetadataWorkspace openMetadata;
     private final Perspective perspective;
     /** Startseite: beim Wechsel ins Deck gewählt, verbindet nichts. */
     private final DeckHome home;
@@ -190,6 +202,7 @@ public final class CommandDeck {
         ndv = new NdvWorkspace(ndvSessions, accounts, editors);
         eakte = new EakteWorkspace(eakteSessions, accounts);
         sqlLab = new SqlLabWorkspace(sqlLabSessions, () -> sqlLabLoginFields);
+        openMetadata = new OpenMetadataWorkspace(metadataSessions);
         wireNatural();
         workspace.setBackground(Comic.SURFACE);
         navigation.setOpaque(false);
@@ -209,7 +222,8 @@ public final class CommandDeck {
                         com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewWorkspace.ENTRY_KEY)),
                 new DeckHome.Tile(DeckArea.FILES, () -> java.util.List.of("Lokale Ordner: ohne Anmeldung bereit")),
                 new DeckHome.Tile(DeckArea.EAKTE, () -> status(eakte.connectedCount(), EakteWorkspace.ENTRY_KEY)),
-                new DeckHome.Tile(DeckArea.SQLLAB, sqlLab::homeLines)),
+                new DeckHome.Tile(DeckArea.SQLLAB, sqlLab::homeLines),
+                new DeckHome.Tile(DeckArea.OPENMETADATA, openMetadata::homeLines)),
                 this::show);
         ButtonGroup group = new ButtonGroup();
         for (DeckArea candidate : DeckArea.values()) {
@@ -230,6 +244,7 @@ public final class CommandDeck {
                 case NDV -> ndv;
                 case EAKTE -> eakte;
                 case SQLLAB -> sqlLab;
+                case OPENMETADATA -> openMetadata;
             }, candidate.name());
             javax.swing.JComponent info = switch (candidate) {
                 case TERMINAL -> terminal.statusInfo();
@@ -239,6 +254,7 @@ public final class CommandDeck {
                 case NDV -> ndv.statusInfo();
                 case EAKTE -> eakte.statusInfo();
                 case SQLLAB -> sqlLab.statusInfo();
+                case OPENMETADATA -> openMetadata.statusInfo();
                 default -> new JPanel();
             };
             info.setOpaque(false);
@@ -316,7 +332,7 @@ public final class CommandDeck {
             case TERMINAL -> !sessions.all().isEmpty();
             case FTP -> !ftpSessions.all().isEmpty();
             case NDV -> !ndvSessions.all().isEmpty();
-            case HOME, BETAVIEW, FILES, EAKTE, SQLLAB -> true;
+            case HOME, BETAVIEW, FILES, EAKTE, SQLLAB, OPENMETADATA -> true;
         };
     }
 
@@ -556,6 +572,8 @@ public final class CommandDeck {
             case EAKTE -> "Command Deck › E-Akte: Der Chat sieht die offene Mappe – ändern kannst nur du.";
             case SQLLAB -> "Command Deck › SQL Lab: Der Chat erkundet Datenbanken, Tabellen und Datasets und schreibt "
                     + "den SQL-Entwurf – ausführen kannst nur du.";
+            case OPENMETADATA -> "Command Deck › OpenMetadata: Metadaten liest du im Objektbrowser – der Chat greift "
+                    + "darauf noch nicht zu.";
         }, switch (shown) {
             case HOME -> java.util.List.of(action("Bereiche erklären",
                     "Erkläre mir kurz, wofür die Bereiche des Command Deck da sind."));
@@ -575,6 +593,7 @@ public final class CommandDeck {
                     action("Datenquellen zeigen", "Welche Datenbanken und Schemata gibt es hier?"),
                     action("Entwurf erklären", "Erkläre mir den SQL-Entwurf im Editor."),
                     action("Ergebnis erklären", "Erkläre mir das Ergebnis meiner letzten Abfrage."));
+            case OPENMETADATA -> java.util.List.of();
         });
     }
 
@@ -599,8 +618,11 @@ public final class CommandDeck {
             case SQLLAB -> "Dort erkundet er SQL-Datenquellen über Apache Superset (Datenbanken, Schemata, Tabellen, "
                     + "Sichten, Datasets), schreibt SQL im Editor und führt es selbst aus; das Ergebnis steht als "
                     + "Tabelle unter dem Editor.";
-            case HOME -> "Dort sieht er die Übersicht der Bereiche Terminal, FTP, NDV, BetaView, Dateien, E-Akte und "
-                    + "SQL Lab mit ihrem Verbindungsstand; verbunden wird erst beim Öffnen eines Bereichs.";
+            case OPENMETADATA -> "Dort liest er fachliche Metadaten aus OpenMetadata (Datenbankdienste, Datenbanken, "
+                    + "Schemata, Tabellen und Spalten mit Beschreibungen); der Chat hat darauf noch keinen Zugriff.";
+            case HOME -> "Dort sieht er die Übersicht der Bereiche Terminal, FTP, NDV, BetaView, Dateien, E-Akte, "
+                    + "SQL Lab und OpenMetadata mit ihrem Verbindungsstand; verbunden wird erst beim Öffnen eines "
+                    + "Bereichs.";
         };
     }
 
@@ -615,6 +637,7 @@ public final class CommandDeck {
             case FILES -> files;
             case EAKTE -> eakte;
             case SQLLAB -> sqlLab;
+            case OPENMETADATA -> openMetadata;
         };
     }
 
@@ -768,6 +791,7 @@ public final class CommandDeck {
         ndvSessions.closeAll();
         eakte.shutdown();
         sqlLab.shutdown();
+        openMetadata.shutdown();
         connecting.shutdownNow();
     }
 
@@ -867,6 +891,31 @@ public final class CommandDeck {
     }
 
     /** Reicht an den gerade gesetzten Server-Adapter weiter (er kommt erst nach dem Bau aus der App). */
+    OpenMetadataWorkspace openMetadata() {
+        return openMetadata;
+    }
+
+    /** Setzt den OpenMetadata-Adapter der App (Netzweg, Zeitlimit, Anmeldeverfahren); gilt für neue Verbindungen. */
+    public void openMetadata(com.aresstack.spaceharvester.deck.metadata.MetadataServer server) {
+        if (server != null) {
+            metadataServer = server;
+        }
+    }
+
+    private final class MetadataServerDelegate implements com.aresstack.spaceharvester.deck.metadata.MetadataServer {
+        @Override
+        public java.util.List<com.aresstack.spaceharvester.deck.metadata.MetadataLogin> logins() {
+            return metadataServer.logins();
+        }
+
+        @Override
+        public com.aresstack.spaceharvester.deck.metadata.MetadataConnection connect(
+                com.aresstack.spaceharvester.deck.metadata.MetadataProfile profile,
+                java.util.function.Consumer<String> step) throws java.io.IOException {
+            return metadataServer.connect(profile, step);
+        }
+    }
+
     private final class SqlLabServerDelegate implements com.aresstack.spaceharvester.deck.sqllab.SqlLabServer {
         @Override
         public java.util.List<com.aresstack.spaceharvester.deck.sqllab.SqlLabLogin> logins() {
