@@ -73,6 +73,8 @@ final class ReviewPanel extends JPanel {
     static final String CLASSIFICATION_TIP = "Einschätzung der App: %s";
     static final String CLASSIFICATION_USER_TIP = "Deine Wahl. Einschätzung der App: %s";
     static final String DOCUMENT_HEADING = "Dokument";
+    /** Kennung des Blocks „Dokument“ für Aufklappen und „Erledigt“; ein Sachverhalt hat nie eine leere. */
+    private static final String DOCUMENT_KEY = "";
     static final String MISSING_HEADING = "Was fehlt";
     static final String DONE = "Erledigt (%d)";
     /** Schriftgröße der erledigten Einträge, wie gedämpfter Text. */
@@ -278,13 +280,7 @@ final class ReviewPanel extends JPanel {
                 : analysis.sections().stream().filter(section -> section.matterId().isEmpty()
                 && !section.fields().isEmpty()).toList();
         if (!documentOpen.isEmpty() || !review.missing().done().isEmpty() || !documentSections.isEmpty()) {
-            rows.add(heading(DOCUMENT_HEADING, ""));
-            if (!documentSections.isEmpty()) {
-                rows.add(left(table(documentSections, false).embedded()));
-            }
-            if (!documentOpen.isEmpty() || !review.missing().done().isEmpty()) {
-                rows.add(missing("", documentOpen, review.missing().done()));
-            }
+            rows.add(documentSection(documentSections, documentOpen, review.missing().done()));
         }
         if (legalPage) {
             rows.add(legalSourcePage());
@@ -402,22 +398,53 @@ final class ReviewPanel extends JPanel {
     // --- Sachverhalte -------------------------------------------------------------------------------------------
 
     private JComponent matter(DeadlineReview.Matter matter, List<AnalysisSection> sections) {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setOpaque(false);
-        panel.setAlignmentX(Component.LEFT_ALIGNMENT);
         // Die Zahl entspricht den Zeilen unter „Was fehlt“; abschließen geht erst, wenn auch beim Dokument nichts fehlt.
         int rowsOpen = matter.missing().open().size();
         int open = review.missing().open().size() + rowsOpen;
         String state = matter.closed() ? CLOSED : matter.closureStale() ? STALE
                 : rowsOpen > 0 ? STILL_OPEN.formatted(rowsOpen) : NOT_CHECKED;
         String title = matter.heading().isEmpty() ? result(matter) : matter.heading() + " · " + result(matter);
-        boolean isOpen = expanded.getOrDefault(matter.matterKey(), Boolean.TRUE);
-        JButton toggle = Comic.disclosure(title, null);
-        Comic.disclose(toggle, isOpen);
         JLabel stateLabel = Comic.muted(state);
-        stateLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, GAP));
         stateLabel.setForeground(matter.closureStale() ? Comic.ORANGE : matter.closed() ? Comic.STANDING_CURRENT
                 : Comic.MUTED);
+        List<JComponent> parts = new ArrayList<>();
+        parts.add(left(table(sections, false).embedded()));
+        if (!matter.missing().open().isEmpty() || !matter.missing().done().isEmpty()) {
+            parts.add(heading(MISSING_HEADING, matter.matterKey()));
+        }
+        parts.add(missing(matter.matterKey(), matter.missing().open(), matter.missing().done()));
+        parts.add(closure(matter, open));
+        return section(matter.matterKey(), title, stateLabel, parts);
+    }
+
+    /**
+     * Der Block „Dokument“ als erster Abschnitt, mit demselben aufklappbaren Kopf wie ein Sachverhalt (UX-Manager
+     * 03.12.2026): die Kopfdaten des ganzen Dokuments mit Fundstellen und was beim Dokument fehlt.
+     */
+    private JComponent documentSection(List<AnalysisSection> sections, List<Entry> open, List<Entry> done) {
+        List<JComponent> parts = new ArrayList<>();
+        if (!sections.isEmpty()) {
+            parts.add(left(table(sections, false).embedded()));
+        }
+        if (!open.isEmpty() || !done.isEmpty()) {
+            if (!sections.isEmpty()) {
+                parts.add(heading(MISSING_HEADING, DOCUMENT_KEY));
+            }
+            parts.add(missing(DOCUMENT_KEY, open, done));
+        }
+        return section(DOCUMENT_KEY, DOCUMENT_HEADING, Comic.muted(open.isEmpty() ? ""
+                : STILL_OPEN.formatted(open.size())), parts);
+    }
+
+    /** Ein aufklappbarer Abschnitt: Kopf mit Dreieck, Titel und Stand rechts, darunter eingerückt {@code parts}. */
+    private JComponent section(String key, String title, JLabel stateLabel, List<JComponent> parts) {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setOpaque(false);
+        panel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        boolean isOpen = expanded.getOrDefault(key, Boolean.TRUE);
+        JButton toggle = Comic.disclosure(title, null);
+        Comic.disclose(toggle, isOpen);
+        stateLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, GAP));
         JPanel header = new JPanel(new BorderLayout(GAP, 0));
         header.setOpaque(false);
         header.add(toggle, BorderLayout.CENTER);
@@ -428,19 +455,13 @@ final class ReviewPanel extends JPanel {
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
         body.setOpaque(false);
         body.setBorder(BorderFactory.createEmptyBorder(0, INDENT, GAP, 0));
-        FactTable table = table(sections, false);
-        body.add(left(table.embedded()));
-        if (!matter.missing().open().isEmpty() || !matter.missing().done().isEmpty()) {
-            body.add(heading(MISSING_HEADING, matter.matterKey()));
-        }
-        body.add(missing(matter.matterKey(), matter.missing().open(), matter.missing().done()));
-        body.add(closure(matter, open));
+        parts.forEach(body::add);
         body.setVisible(isOpen);
         panel.add(body, BorderLayout.CENTER);
         toggle.addActionListener(e -> {
             boolean now = !Comic.disclosed(toggle);
             Comic.disclose(toggle, now);
-            expanded.put(matter.matterKey(), now);
+            expanded.put(key, now);
             body.setVisible(now);
             rows.revalidate();
         });
