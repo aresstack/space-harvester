@@ -209,3 +209,86 @@ Zwei Präzisierungen zu Entscheidung 3 aus der Abnahme von PR 2051 (Entscheidung
 Angenommene Abweichungen: Ein Lesezeichen wird über `open(Bookmark)` geöffnet, die rohe Aktion gibt es nicht mehr.
 Das stille Neuladen der gespeicherten Suchen nach dem Wiederherstellen entfällt, weil `HttpBetaViewConnection.run`
 das Token direkt vor dem Ausführen frisch aus der Liste holt.
+
+## Nachschärfung vom 04.12.2026: Die Erkundung der Listentypen ist der Kern
+
+Angelo, 04.12.2026, 00:10 bis 00:12 MEZ:
+
+- „Es war ja gerade der Plan, die Suche so zu machen, dass ich nur die relevanten Daten kriege, weil wenn ich viele
+  Treffer kriege, dann sind das ja in der Regel identische Datensätze. Es gibt ja nicht so viele verschiedene Typen.“
+- „In erster Stufe muss man ja erstmal wissen, welche Typen es überhaupt gibt. Da liegt ja das Hauptproblem. Und dann
+  kann man gezielt nach einzelnen Typen suchen.“ Der Vergleich mehrerer Ergebnisse desselben Typs „kommt eigentlich
+  erst in zweiter Stufe“.
+- Zu einem Werkzeug, das alle Typen ermittelt: „Ich glaube nicht, dass es dieses Werkzeug gibt oder dass man es bauen
+  kann. Vielmehr müsste die KI Werkzeuge kriegen, mit dem sie diesen Job erledigen kann.“
+
+Der Plan oben hatte das als Nebensache behandelt (`betaview_gruppieren`, Katalog-Auftrag) und stattdessen nach der
+Vollständigkeit großer Trefferlisten gefragt. Das war falsch herum. Dieser Abschnitt ersetzt die Entscheidungen 5
+und 9, die Werkzeugtabelle und die Schritte 2 und 3. Die Entscheidungen 1 bis 4 und 6 bis 8 gelten weiter.
+
+### Warum es kein Werkzeug „alle Typen“ geben kann
+
+BetaView kennt keine Abfrage nach Listentypen. Es kennt nur die Suche mit Filtern. Was einen Typ ausmacht (Form,
+Report, Jobname, ein Titelmuster oder eine Kombination), steht vorher nicht fest und ist ein Urteil über die Daten.
+Die Typen ergeben sich also nur aus vielen kleinen Suchen, deren gleichartige Treffer zusammenfallen. Diese Arbeit
+macht die KI. Die Werkzeuge liefern ihr dafür die Bausteine.
+
+### Die Bausteine
+
+| Werkzeug | Zweck in der Erkundung |
+| --- | --- |
+| `betaview_ueberblick` | Filterfelder mit Bedeutung und erlaubten Werten (`FilterPatterns`), gespeicherte Suchen, Zeiträume bis hinunter zu Stunden und Minuten (`SearchFilter.Period`), Platzhalter `*`. Damit weiß die KI, womit sie den Bestand zerschneiden kann. |
+| `betaview_suchen` | Ein Ausschnitt des Bestands. Die Ausgabe ist **verdichtet**: gleichartige Treffer fallen zusammen. Einzelne Zeilen gibt es nur auf Verlangen. |
+| `betaview_liste_lesen` | Ein Beispiel eines Typs lesen, um zu verstehen, was die Liste ist. Die Seite geht ganz oder gar nicht. |
+| `betaview_in_liste_suchen` | Textsuche des Servers in einem Dokument. |
+| Dokumentwerkzeuge des Chats (`DocumentChatTools`, vorhanden) | Die **Typenliste** als Dokument-Artefakt, das die KI anlegt und fortschreibt. |
+
+`betaview_suchen` im Einzelnen:
+
+- Eingabe: die Filter wie bisher, dazu `verdichten_nach` (Spalten) und `zeilen` (einzelne Treffer zeigen, mit `ab`).
+- Ausgabe ohne `zeilen`: der angewandte Filter; die Zahl der gelesenen Zeilen; je Spalte die Zahl der verschiedenen
+  Werte und die Werte mit ihrer Häufigkeit; die Kombinationen über die Spalten aus `verdichten_nach` mit Anzahl,
+  frühestem und spätestem Zeitstempel und einem Beispieltreffer mit Kennung. Fehlt `verdichten_nach`, verdichtet das
+  Werkzeug über alle Spalten, deren Wert sich nicht in jeder Zeile unterscheidet, und nennt diese Spalten.
+- Immer dabei: der Text, den die Ergebnisseite außerhalb der Tabelle zeigt (Trefferzahl, Blättern). Daran erkennt die
+  KI, ob der Ausschnitt ganz gelesen ist. Ist er es nicht, schneidet sie kleiner. Blättern wird nicht gebaut.
+
+### Das Vorgehen, das die Regeln des Werkzeugsatzes der KI vorgeben
+
+1. Überblick holen.
+2. Mit einem kleinen Ausschnitt beginnen (enger Zeitraum). Zeigt die Seite mehr Treffer an, als gelesen wurden, den
+   Ausschnitt verkleinern: kürzerer Zeitraum oder ein Anfangsstück mit `*` in Form, Jobname, Report oder Titel.
+3. Aus der verdichteten Ausgabe ablesen, welche Spalten die Treffer in wenige Gruppen teilen, und danach verdichten.
+4. Jeden neuen Typ in die Typenliste schreiben: die Filterwerte, mit denen man genau ihn wiederfindet, ein Beispiel,
+   und nach dem Lesen des Beispiels, was die Liste ist und an wen sie geht.
+5. Den abgesuchten Ausschnitt in der Typenliste vermerken und den nächsten nehmen. Ein bekannter Typ wird nicht
+   erneut gelesen.
+6. Am Ende sagen, welche Ausschnitte abgesucht sind und welche nicht. „Alle Typen“ behauptet die KI nur für das, was
+   sie abgesucht hat.
+
+Die Typenliste ist ein normales Dokument-Artefakt: Sie überlebt die Frage, der Benutzer sieht und ändert sie, und
+eine spätere Frage setzt dort fort, statt von vorn zu beginnen. Ein eigener Speicher entsteht nicht. Zu prüfen im Bau:
+ob `DocumentChatTools` im Chat des Command Deck schon angeboten wird; wenn nicht, wird es dort zugeschaltet.
+
+Stufe 2 (Angelo) braucht keine weiteren Werkzeuge: Mit den Filterwerten eines Typs aus der Typenliste gezielt suchen,
+mit `zeilen` einzelne Exemplare nehmen, lesen und vergleichen.
+
+### Gestrichen
+
+- **Häkchen** (bisher Entscheidung 5). Angelo hat es nicht verlangt. BetaView bekommt seine Werkzeuge wie FTP, JES
+  und NDV, sobald der Bereich aktiv und die Sitzung verbunden ist (Angelo, 23.11.2026: jeder Reiter bringt seine
+  Werkzeuge mit). Die Freigabe je Verbindung aus ADR 0036, Punkt 9, bleibt dort für alle Live-Dienste gemeinsam offen.
+- **Katalog-Auftrag** und `betaview_katalog` (bisher Entscheidung 9 und Schritt 3). An seine Stelle tritt die
+  Typenliste, die die KI im Chat selbst fortschreibt.
+- **`betaview_gruppieren`** als eigenes Werkzeug. Das Verdichten gehört in die Suche.
+
+### Schritte neu
+
+1. Sitzung: erledigt (PR 2051).
+2. Werkzeuge und Erkundung. Abnahme über den Modelltest: Der erfundene Bestand der Attrappe hat mehr Listentypen, als
+   eine breite Suche auf einer Ergebnisseite zeigt, und die Attrappe nennt außerhalb der Tabelle, wie viele Treffer es
+   gibt. Ein echtes Modell muss durch Zerschneiden alle Typen finden, in die Typenliste schreiben und die abgesuchten
+   Ausschnitte nennen. Sichtbar im latest: Im BetaView-Bereich erkundet der Chat auf Verlangen die Listentypen und
+   legt die Typenliste als Artefakt an.
+3. Stufe 2 als Modelltest: gezielt nach einem Typ der Typenliste suchen und zwei Exemplare vergleichen.
+4. Fundstellen und Chat überall, wie oben.
