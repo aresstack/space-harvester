@@ -59,6 +59,8 @@ class RemoteAiTest {
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private volatile int status = 200;
     private volatile boolean rejectNone;
+    /** Wie vLLM mit einem Modell von 8192 Token Kontext: ein Ausgabelimit über dem Rest wird abgelehnt. */
+    private volatile boolean contextOf8192;
     private volatile String chatAnswer = """
             {"choices":[{"index":0,"message":{"role":"assistant",
               "content":"{\\"queries\\":[{\\"text\\":\\"Nachtlauf Abbruch\\",\\"priority\\":1}]}"}}]}""";
@@ -97,6 +99,18 @@ class RemoteAiTest {
                         .getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+                return;
+            }
+            if (contextOf8192 && !request.contains("\"max_tokens\":7360")) {
+                // Wortlaut von vLLM (serving_engine, ab 0.6), wie granite-docling-258M mit Seitenbild.
+                byte[] bytes = ("{\"object\":\"error\",\"message\":\"'max_tokens' or 'max_completion_tokens' is "
+                        + "too large: 8192. This model's maximum context length is 8192 tokens and your request has "
+                        + "832 input tokens (8192 > 8192 - 832). None\",\"type\":\"BadRequestError\",\"param\":null,"
+                        + "\"code\":400}").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(400, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
                 return;
@@ -345,6 +359,40 @@ class RemoteAiTest {
         AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of());
 
         assertThat(remote(settings).termCompletions().apply("Anweisung", "{}")).isEqualTo("fertig");
+    }
+
+    /**
+     * Angelo 03.12.2026: granite-docling lieferte in der Texterkennung nur „INVALID_REQUEST (HTTP 400)“. Das Modell hat
+     * 8192 Token Kontext ({@code max_position_embeddings}), eingestellt waren 8192 Token Antwort, dazu das Seitenbild.
+     * Die Anfrage geht dann einmal mit dem Rest des Kontexts.
+     */
+    @Test
+    void anOutputLimitBeyondTheContextIsShortenedToWhatRemains() {
+        contextOf8192 = true;
+        AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of(),
+                null, "ibm-granite/granite-docling-258M").withVisionMaxTokens(8192);
+
+        String answer = remote(settings).describeImage(new byte[] {1, 2, 3}, "image/png",
+                "Convert this page to docling.");
+
+        assertThat(answer).isNotBlank();
+        assertThat(bodies).hasSize(2);
+        assertThat(bodies.get(0)).contains("\"max_tokens\":8192");
+        assertThat(bodies.get(1)).contains("\"max_tokens\":7360").contains("Convert this page to docling.");
+    }
+
+    @Test
+    void aRejectionSaysWhatTheServiceObjectsTo() {
+        status = 404;
+        AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of(),
+                null, "kein-modell");
+
+        assertThatThrownBy(() -> remote(settings).describeImage(new byte[] {1, 2, 3}, "image/png", "Lies das."))
+                .isInstanceOfSatisfying(AiServiceException.class, e -> assertThat(e.getMessage())
+                        .endsWith("(HTTP 404): nein").doesNotContain(KEY));
+        assertThat(RemoteAi.contextRoom("This model's maximum context length is 8192 tokens. However, you requested "
+                + "9024 tokens (832 in the messages, 8192 in the completion).")).hasValue(7360);
+        assertThat(RemoteAi.contextRoom("unsupported reasoning_effort")).isEmpty();
     }
 
     @Test
@@ -858,6 +906,36 @@ class RemoteAiTest {
     }
 
     @Test
+    void withTheResponsesInterfaceTheCallStandsInTheFinishedResponse() throws Exception {
+        // 03.12.2026: Über /chat/completions kam ein von gpt-oss erzeugter Aufruf nicht an; mit dem Häkchen
+        // „Responses-Schnittstelle verwenden“ geht der Chat an /responses, der Aufruf steht in response.completed.
+        server.createContext("/v1/responses", exchange -> {
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] bytes = ("data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"Let's open the file.\"}\n\n"
+                    + "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":["
+                    + "{\"type\":\"function_call\",\"call_id\":\"call_9\",\"name\":\"seite_lesen\","
+                    + "\"arguments\":\"{\\\"id\\\":\\\"42\\\"}\"}]}}\n\n").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of())
+                .withResponsesApi(true);
+        AiChat.Tool tool = new AiChat.Tool("seite_lesen", "Liest eine Seite des Bereichs.",
+                "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}}");
+
+        java.util.concurrent.CompletableFuture<List<AiChat.ToolCall>> calls = new java.util.concurrent.CompletableFuture<>();
+        remote(settings).chat().stream(new AiChat.Request(List.of(AiChat.Message.user("Was steht auf Seite 42?")),
+                "gpt-x", null, List.of(tool)), new ToolListener(calls));
+
+        assertThat(calls.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                .containsExactly(new AiChat.ToolCall("call_9", "seite_lesen", "{\"id\":\"42\"}"));
+        assertThat(bodies).singleElement().asString().contains("\"input\":[", "\"name\":\"seite_lesen\"")
+                .doesNotContain("\"messages\"");
+    }
+
+    @Test
     void theOllamaChatOffersToolsAndNumbersTheCallsOfTheModel() throws Exception {
         server.createContext("/api/ps", exchange -> respond(exchange, """
                 {"models":[{"name":"gemma4:12b","model":"gemma4:12b"}]}"""));
@@ -973,6 +1051,20 @@ class RemoteAiTest {
         assertThat(done.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo("OK");
         assertThat(loading.get()).as("„wird geladen“ einmal gemeldet").isEqualTo(1);
         assertThat(loads.get()).as("einmal angestoßen").isEqualTo(1);
+    }
+
+    @Test
+    void theResponsesInterfaceIsOffUnlessTheFileSwitchesItOn() {
+        java.util.Properties properties = new java.util.Properties();
+        properties.setProperty("space-harvester.ai.base-url", "https://ki.example/v1");
+
+        assertThat(AiServiceSettings.fromProperties(properties).responsesApi()).isFalse();
+        properties.setProperty("space-harvester.ai.responses-api", "true");
+        assertThat(AiServiceSettings.fromProperties(properties).responsesApi()).isTrue();
+        assertThat(AiServiceSettings.fromProperties(properties).toString()).contains("responsesApi=true");
+        properties.setProperty("space-harvester.ai.responses-api", "ja");
+        assertThatThrownBy(() -> AiServiceSettings.fromProperties(properties))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("responses-api");
     }
 
     @Test

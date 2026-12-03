@@ -77,6 +77,82 @@ class DeadlineRuleEvaluatorTest {
         return matter(fact(BOOK, book), extension);
     }
 
+    // --- Paket 4b2: Steckbriefe der Rechtsquellen (erfundene Daten) ---
+
+    private static final LegalKnowledgeRepository.LegalHit HIT = new LegalKnowledgeRepository.LegalHit(
+            "rechtsquellen", "genehmigung-erfunden-7", "v1", "genehmigung-erfunden-7.pdf", "", "",
+            "Die Frist für 9099000042 wird verlängert.", LegalKnowledgeRepository.Kind.UNKNOWN, null, null, 1.0, "");
+
+    private static LegalSourceProfile profile(LegalKnowledgeRepository.Kind kind, String issuer, LocalDate until,
+                                              String identifier) {
+        return new LegalSourceProfile.Facts(kind, issuer, Optional.of(LocalDate.of(2026, 2, 1)), "Az. 7",
+                Optional.of(LocalDate.of(2026, 1, 1)), Optional.ofNullable(until), List.of(identifier))
+                .confirm("rechtsquellen", "genehmigung-erfunden-7", "v1", "tester",
+                        Instant.parse("2026-11-20T10:00:00Z"));
+    }
+
+    private static Result withProfile(LegalSourceProfile profile) {
+        AnalysisSection matter = matter(fact(BOOK, BOOK_ADVANCE), fact(BOOKING_POINT, "9099 0000 42"));
+        return EVALUATOR.evaluate(new Request(DOC, matter, Optional.of(2030), State.READY, "g1", Optional.empty(),
+                Optional.empty(), List.of(HIT), profile == null ? List.of() : List.of(profile)));
+    }
+
+    @Test
+    void aConfirmedApprovalOfTheBmfWithMatchingIdentifierCarriesTheDeviation() {
+        Result result = withProfile(profile(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL,
+                "Bundesministerium der Finanzen", LocalDate.of(2027, 12, 31), "9099 0000 42"));
+        assertThat(result.assessment()).get().isInstanceOfSatisfying(DeviationConfirmed.class, d -> {
+            assertThat(d.rule().legalBasis()).isEqualTo("Einzelgenehmigung vom 01.02.2026 (Az. 7)");
+            assertThat(d.displaced().id()).isEqualTo("rib-6-vorschuss");
+            assertThat(d.evidence().evidence()).anyMatch(e -> e.startsWith("Steckbrief bestätigt von tester"));
+        });
+    }
+
+    @Test
+    void withoutProfileOrWithAnotherIssuerTheHitStaysAnOpenCandidate() {
+        assertThat(withProfile(null).candidates()).singleElement().satisfies(c -> {
+            assertThat(c.exception().id()).startsWith(DeadlineRuleEvaluator.LEGAL_HIT);
+            assertThat(c.legalEffect()).isEqualTo(Proof.OPEN);
+        });
+        Result other = withProfile(profile(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL, "Mustermittelbehörde",
+                LocalDate.of(2027, 12, 31), "9099 0000 42"));
+        assertThat(other.assessment()).get().isInstanceOf(StandardProvisional.class);
+        assertThat(other.candidates()).singleElement().satisfies(c -> {
+            assertThat(c.exception().id()).startsWith(DeadlineRuleEvaluator.PROFILE);
+            assertThat(c.matterRelation()).isEqualTo(Proof.PROVEN);
+            assertThat(c.legalEffect()).isEqualTo(Proof.OPEN);
+            assertThat(c.evidence()).anyMatch(e -> e.startsWith(DeadlineRuleEvaluator.ISSUER_NOT_COMPETENT));
+        });
+    }
+
+    @Test
+    void theSameApprovalFiledTwiceIsOneExceptionNotAConflict() {
+        LegalSourceProfile first = profile(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL,
+                "Bundesministerium der Finanzen", LocalDate.of(2027, 12, 31), "9099 0000 42");
+        LegalKnowledgeRepository.LegalHit copy = new LegalKnowledgeRepository.LegalHit("rechtsquellen",
+                "genehmigung-erfunden-7-kopie", "v1", "genehmigung-erfunden-7 (2).pdf", "", "", "", null, null, null,
+                1.0, "");
+        LegalSourceProfile second = first.facts().confirm("rechtsquellen", copy.documentId(), "v1", "tester",
+                Instant.parse("2026-11-20T10:00:00Z"));
+        AnalysisSection matter = matter(fact(BOOK, BOOK_ADVANCE), fact(BOOKING_POINT, "9099 0000 42"));
+        Result result = EVALUATOR.evaluate(new Request(DOC, matter, Optional.of(2030), State.READY, "g1",
+                Optional.empty(), Optional.empty(), List.of(HIT, copy), List.of(first, second)));
+        assertThat(result.conflicts()).isEmpty();
+        assertThat(result.assessment()).get().isInstanceOf(DeviationConfirmed.class);
+    }
+
+    @Test
+    void anExpiredOrForeignApprovalProvesNothing() {
+        Result expired = withProfile(profile(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL, "BMF",
+                LocalDate.of(2026, 6, 30), "9099 0000 42"));
+        assertThat(expired.candidates()).singleElement()
+                .satisfies(c -> assertThat(c.effectiveness()).isEqualTo(Proof.NOT_PROVEN));
+        Result foreign = withProfile(profile(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL, "BMF",
+                LocalDate.of(2027, 12, 31), "9099 0000 77"));
+        assertThat(foreign.candidates()).singleElement()
+                .satisfies(c -> assertThat(c.matterRelation()).isEqualTo(Proof.OPEN));
+    }
+
     @Test
     void anOrdinaryAdvanceGetsOnlyAProvisionalStandardWithoutClosureOrKnowledge() {
         Result result = evaluate(matter(fact(BOOK, BOOK_ADVANCE)), 2030, State.EMPTY, null);
@@ -228,19 +304,19 @@ class DeadlineRuleEvaluatorTest {
     @Test
     void anotherIssuerLeavesTheCompetenceOpen() {
         Result result = evaluateIssued(granted(BOOK_ADVANCE, "Die Frist wird bis zum 30.06.2032 verlängert."),
-                "Bewirtschafter 0314");
+                "Bewirtschafter 0991");
         assertThat(result.assessment()).get().isInstanceOfSatisfying(StandardProvisional.class,
                 p -> assertThat(p.candidates()).singleElement().satisfies(c -> {
                     assertThat(c.legalEffect()).isEqualTo(Proof.OPEN);
                     assertThat(c.evidence()).anyMatch(e -> e.startsWith("Genehmigungsbefugnis ungeklärt")
-                            && e.contains("Bewirtschafter 0314"));
+                            && e.contains("Bewirtschafter 0991"));
                 }));
     }
 
     @Test
     void aReportedBmfApprovalMustBeProven() {
         Result result = evaluateIssued(granted(BOOK_CUSTODY,
-                "Mit Genehmigung des BMF wird die Frist bis zum 30.06.2032 verlängert."), "Bewirtschafter 0314");
+                "Mit Genehmigung des BMF wird die Frist bis zum 30.06.2032 verlängert."), "Bewirtschafter 0991");
         assertThat(result.assessment()).get().isInstanceOfSatisfying(StandardProvisional.class,
                 p -> assertThat(p.candidates()).singleElement().satisfies(c -> {
                     assertThat(c.legalEffect()).isEqualTo(Proof.OPEN);

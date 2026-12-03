@@ -36,6 +36,26 @@ class InMemoryDocumentAnalysesTest {
     }
 
     @Test
+    void aStoredResultNeverOverwritesARunThatHasStarted() {
+        store.replace(DocumentAnalysis.inProgress(DOC));
+
+        DocumentAnalysis current = store.recordIfAbsent(completed(DOC, field("Kontotyp", "Einzelvorschuss")));
+
+        assertThat(current.state()).isEqualTo(AnalysisState.IN_PROGRESS);
+        assertThat(store.result(DOC).fieldCount()).isZero();
+    }
+
+    @Test
+    void aNewRunReplacesTheResultWithoutMerging() {
+        store.recordIfAbsent(completed(DOC, field("Kontotyp", "Einzelvorschuss")));
+
+        store.replace(DocumentAnalysis.inProgress(DOC));
+
+        assertThat(store.result(DOC).state()).isEqualTo(AnalysisState.IN_PROGRESS);
+        assertThat(store.result(DOC).fieldCount()).isZero();
+    }
+
+    @Test
     void differentValueKeepsBothAsConflict() {
         store.record(completed(DOC, field(WORDING, "„bis zum 31.12.2026 abzurechnen“")));
         DocumentAnalysis merged = store.record(completed(DOC,

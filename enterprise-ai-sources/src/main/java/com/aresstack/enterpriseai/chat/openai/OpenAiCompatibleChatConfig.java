@@ -51,6 +51,8 @@ public final class OpenAiCompatibleChatConfig {
 
     /** Pfad, den der Adapter für Chat-Anfragen an die Basis-URL hängt. */
     public static final String CHAT_COMPLETIONS_PATH = "chat/completions";
+    /** Pfad der Responses-Schnittstelle, wenn {@link Builder#responsesApi(boolean)} gesetzt ist. */
+    public static final String RESPONSES_PATH = "responses";
     /** Pfad der Modellliste; die Basis-URL endet selbst nie auf einen dieser Endpunkte. */
     public static final String MODELS_PATH = "models";
 
@@ -67,10 +69,11 @@ public final class OpenAiCompatibleChatConfig {
     private final HttpRoutePort routes;
     private final SSLSocketFactory sslSocketFactory;
     private final String userAgent;
+    private final boolean responsesApi;
 
     private OpenAiCompatibleChatConfig(Builder builder) {
         this.baseUrl = builder.baseUrl;
-        this.endpoint = resolve(builder.baseUrl, CHAT_COMPLETIONS_PATH);
+        this.endpoint = resolve(builder.baseUrl, builder.responsesApi ? RESPONSES_PATH : CHAT_COMPLETIONS_PATH);
         this.modelsEndpoint = resolve(builder.baseUrl, MODELS_PATH);
         this.defaultModel = builder.defaultModel;
         this.tokenSource = builder.tokenSource;
@@ -80,6 +83,7 @@ public final class OpenAiCompatibleChatConfig {
         this.routes = builder.routes;
         this.sslSocketFactory = builder.sslSocketFactory;
         this.userAgent = builder.userAgent;
+        this.responsesApi = builder.responsesApi;
     }
 
     /**
@@ -94,10 +98,14 @@ public final class OpenAiCompatibleChatConfig {
         return baseUrl;
     }
 
-    /** @return {@code <baseUrl>/chat/completions} */
-    /** {@code <baseUrl>/chat/completions}. */
+    /** {@code <baseUrl>/chat/completions}, mit {@link #responsesApi()} {@code <baseUrl>/responses}. */
     public URI endpoint() {
         return endpoint;
+    }
+
+    /** Ob der Chat über die Responses-Schnittstelle ({@code /responses}) statt {@code /chat/completions} geht. */
+    public boolean responsesApi() {
+        return responsesApi;
     }
 
     /** {@code <baseUrl>/models}, der Endpunkt des Verbindungstests. */
@@ -148,7 +156,7 @@ public final class OpenAiCompatibleChatConfig {
                 + connectTimeoutMillis + ", readTimeoutMillis=" + readTimeoutMillis
                 + ", developerRolePolicy=" + developerRolePolicy
                 + ", routes=" + (routes == null ? "jvm" : routes) + ", tls=" + (sslSocketFactory == null ? "jvm" : "eigen")
-                + ", userAgent=" + (userAgent == null ? "jvm" : userAgent) + "]";
+                + ", userAgent=" + (userAgent == null ? "jvm" : userAgent) + ", responsesApi=" + responsesApi + "]";
     }
 
     public static final class Builder {
@@ -162,6 +170,7 @@ public final class OpenAiCompatibleChatConfig {
         private HttpRoutePort routes;
         private SSLSocketFactory sslSocketFactory;
         private String userAgent;
+        private boolean responsesApi;
 
         private Builder(URI baseUrl, String defaultModel) {
             if (baseUrl == null || baseUrl.getScheme() == null
@@ -237,6 +246,15 @@ public final class OpenAiCompatibleChatConfig {
         /** {@code User-Agent} jeder Anfrage; leer oder {@code null}: JVM-Standard. */
         public Builder userAgent(String value) {
             this.userAgent = value == null || value.trim().isEmpty() ? null : value.trim();
+            return this;
+        }
+
+        /**
+         * Chat über {@code POST <baseUrl>/responses} statt {@code /chat/completions} (Standard: aus). Für gpt-oss auf
+         * vLLM: Dort entstehen Werkzeugaufrufe aus den vollständigen Nachrichten, nicht aus gebündelten Stream-Token.
+         */
+        public Builder responsesApi(boolean value) {
+            this.responsesApi = value;
             return this;
         }
 

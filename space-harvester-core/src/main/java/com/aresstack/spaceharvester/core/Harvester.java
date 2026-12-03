@@ -1427,6 +1427,10 @@ public final class Harvester implements AutoCloseable {
             };
             ChatStepModel deadlineModel = new ChatStepModel(DEADLINE_STEP, deadlineAi, () -> null, catalog,
                     trustBundles, builder.userAgent);
+            // Paket 4c: Analyseergebnis, Angaben und Abschluss dauerhaft in der vorhandenen Anreicherungsablage.
+            com.aresstack.spaceharvester.application.deadlines.StoredDeadlineReviews deadlineStore =
+                    new com.aresstack.spaceharvester.application.deadlines.StoredDeadlineReviews(enrichmentStore,
+                            clock);
             this.documentAnalyses = new com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService(
                     jobs, OWNER, documentText,
                     new com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor(sentences),
@@ -1442,15 +1446,14 @@ public final class Harvester implements AutoCloseable {
                             com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor::parts),
                     withdrawn::mayProcess,
                     // Paket 4a: Regelauswertung hinter den drei Stufen; 4b1: Suche in den als Rechtsquelle
-                    // markierten Wissensquellen über die vorhandene Stichwortsuche, ohne eigenen Index. Die dauerhafte
-                    // Ablage kommt mit 4c, bis dahin Arbeitsspeicher.
+                    // markierten Wissensquellen über die vorhandene Stichwortsuche, ohne eigenen Index.
                     new com.aresstack.spaceharvester.application.deadlines.DeadlineRuleEvaluator(
                             new com.aresstack.spaceharvester.application.deadlines.PublicDeadlineRules()),
-                    new com.aresstack.spaceharvester.application.deadlines.InMemoryDeadlineReviewStore(),
+                    deadlineStore,
                     new com.aresstack.spaceharvester.application.deadlines.SearchLegalKnowledge(keywordSearch,
                             () -> AccessContext.technicalClient(OWNER), this::legalSourceIds,
                             sourceId -> cache.pageCount(sourceId) > 0),
-                    () -> legalKnowledgeGeneration(cache), clock);
+                    () -> legalKnowledgeGeneration(cache), clock, deadlineStore, deadlineStore);
             // Texterkennung (Angelo 03.12.2026): sitzt im Textbereich; die Analyse liest die erkannte Kopie, wenn es
             // eine gibt, und vermerkt das.
             this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(
@@ -2391,6 +2394,8 @@ public final class Harvester implements AutoCloseable {
         String model = ai.visionModel();
         String prompt = com.aresstack.spaceharvester.application.recognition.TextRecognition.prompt(model);
         return new com.aresstack.spaceharvester.application.recognition.TextRecognition.PageReader() {
+            private int context = -1;
+
             @Override
             public String model() {
                 return model;
@@ -2402,7 +2407,22 @@ public final class Harvester implements AutoCloseable {
                 return com.aresstack.spaceharvester.ai.ModelRetry.call(Integer.MAX_VALUE,
                         com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis,
                         com.aresstack.spaceharvester.ai.ModelRetry.logging(cancelled),
-                        () -> remote.describeImage(png, "image/png", prompt));
+                        () -> remote.describeImage(png, "image/png", prompt,
+                                com.aresstack.spaceharvester.application.recognition.TextRecognition.outputLimit(
+                                        ai.visionMaxTokens(), context(), png)));
+            }
+
+            /** Kontextlänge des Modells laut Katalog des Dienstes ({@code context_length}), einmal je Erkennung. */
+            private int context() {
+                if (context < 0) {
+                    try {
+                        context = remote.models().stream().filter(entry -> entry.id().equals(model))
+                                .mapToInt(com.aresstack.spaceharvester.ai.AiModel::contextTokens).findFirst().orElse(0);
+                    } catch (RuntimeException unknown) {
+                        context = 0; // Katalog nicht lesbar: eingestelltes Limit, der Dienst nennt den Rest notfalls
+                    }
+                }
+                return context;
             }
         };
     }

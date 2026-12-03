@@ -49,6 +49,8 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
     private final Executor executor;
     private final OpenAiRequestWriter writer;
     private final OpenAiResponseParser parser = new OpenAiResponseParser();
+    private final OpenAiResponsesRequestWriter responsesWriter;
+    private final OpenAiResponsesParser responsesParser = new OpenAiResponsesParser();
 
     public OpenAiCompatibleChatAdapter(OpenAiCompatibleChatConfig config) {
         this(config, new Executor() {
@@ -71,11 +73,23 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         this.config = config;
         this.executor = executor;
         this.writer = new OpenAiRequestWriter(config.defaultModel(), config.developerRolePolicy());
+        this.responsesWriter = new OpenAiResponsesRequestWriter(config.defaultModel(), config.developerRolePolicy());
+    }
+
+    /** Der Body für {@code /chat/completions} oder, mit Responses-Schnittstelle, für {@code /responses}. */
+    private String body(ChatRequest request, boolean stream) {
+        return config.responsesApi() ? responsesWriter.write(request, stream) : writer.write(request, stream);
+    }
+
+    /** Eine vollständige Antwort (ohne Streaming) im Format des Endpunkts. */
+    private ChatResponse parseComplete(String json) {
+        return config.responsesApi() ? responsesParser.parseResponse(OpenAiResponseParser.parseObject(json))
+                : parser.parseCompletion(json);
     }
 
     @Override
     public ChatResponse complete(ChatRequest request) {
-        byte[] body = writer.write(request, false).getBytes(UTF_8);
+        byte[] body = body(request, false).getBytes(UTF_8);
         String token = token();
         HttpURLConnection connection = null;
         try {
@@ -85,7 +99,7 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
             if (status < 200 || status >= 300) {
                 throw OpenAiErrors.forStatus(status, readError(connection), token);
             }
-            ChatResponse response = parser.parseCompletion(readAll(connection.getInputStream()));
+            ChatResponse response = parseComplete(readAll(connection.getInputStream()));
             logEnd(request.options().maxTokens(), response);
             return response;
         } catch (ChatCompletionException e) {
@@ -107,7 +121,7 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         final StreamTask task = new StreamTask(listener, request.options().maxTokens());
         final byte[] body;
         try {
-            body = writer.write(request, true).getBytes(UTF_8);
+            body = body(request, true).getBytes(UTF_8);
         } catch (ChatCompletionException e) {
             task.fail(e);
             return task;
@@ -153,12 +167,16 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
             String contentType = connection.getContentType();
             if (contentType != null && contentType.toLowerCase().contains("application/json")) {
                 // Server, die stream=true ignorieren, liefern eine vollständige Antwort am Stück.
-                ChatResponse response = parser.parseCompletion(readAll(connection.getInputStream()));
+                ChatResponse response = parseComplete(readAll(connection.getInputStream()));
                 task.delta(response.content());
                 task.complete(response);
                 return;
             }
-            readEvents(connection.getInputStream(), task);
+            if (config.responsesApi()) {
+                readResponsesEvents(connection.getInputStream(), task);
+            } else {
+                readEvents(connection.getInputStream(), task);
+            }
         } catch (ChatCompletionException e) {
             if (task.isCancelRequested()) {
                 task.cancelled();
@@ -230,6 +248,43 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
             task.complete(new ChatResponse(message, OpenAiResponseParser.finishReason(finishReason), usage, model));
         } else {
             task.fail(new ChatCompletionException(ChatErrorKind.TRANSPORT, "stream ended before [DONE]"));
+        }
+    }
+
+    /**
+     * Stream der Responses-Schnittstelle: Text und Gedanken als Deltas, alles Weitere (Werkzeugaufrufe, Tokenzahlen,
+     * Abschlussgrund) aus der fertigen Antwort des Abschlussereignisses. Kam kein Text als Delta, liefert die fertige
+     * Antwort ihn nach. Ohne Abschlussereignis gilt der Stream als abgerissen.
+     */
+    private void readResponsesEvents(InputStream input, StreamTask task) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(input, UTF_8));
+        StringBuilder text = new StringBuilder();
+        ChatResponse completed = null;
+        String line;
+        while (!task.isCancelRequested() && completed == null && (line = reader.readLine()) != null) {
+            String payload = payloadOf(line);
+            if (payload == null || "[DONE]".equals(payload)) {
+                continue;
+            }
+            OpenAiResponsesParser.Event event = responsesParser.parseEvent(payload);
+            if (event.reasoning != null && !event.reasoning.isEmpty()) {
+                task.reasoning(event.reasoning);
+            }
+            if (event.text != null && !event.text.isEmpty()) {
+                text.append(event.text);
+                task.delta(event.text);
+            }
+            completed = event.completed;
+        }
+        if (task.isCancelRequested()) {
+            task.cancelled();
+        } else if (completed != null) {
+            if (text.length() == 0 && !completed.content().isEmpty()) {
+                task.delta(completed.content());
+            }
+            task.complete(completed);
+        } else {
+            task.fail(new ChatCompletionException(ChatErrorKind.TRANSPORT, "stream ended before response.completed"));
         }
     }
 

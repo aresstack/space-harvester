@@ -409,6 +409,9 @@ public final class MainWindow implements AppContext.Navigator {
         };
         documentAnalyses.run();
         context.onChange(ignored -> documentAnalyses.run());
+        // Pakete 4d und 4b2: Freigabe, Einrichten und Ablegen als Rechtsquelle aus dem Prüfpfad.
+        commandDeck.reviewActions(new AppReviewActions(context, this::show, this::settingsView,
+                commandDeck::documentContent, () -> System.getProperty("user.name", "")));
         // Freigegebene Ordner (Einstellungen › Dateizugriff) als Orte im Bereich Dateien, jeweils aktuell gelesen.
         commandDeck.sharedFolders(() -> context.settings() == null ? java.util.List.of()
                 : context.settings().localFiles().roots());
@@ -2183,6 +2186,11 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     /** Die Perspektiven (für Tests und künftige Aufrufer). */
+    /** Die Einstellungen; für Aktionen, die im Konstruktor angeschlossen und erst später gerufen werden. */
+    private SettingsView settingsView() {
+        return settings;
+    }
+
     Perspectives perspectives() {
         return perspectives;
     }

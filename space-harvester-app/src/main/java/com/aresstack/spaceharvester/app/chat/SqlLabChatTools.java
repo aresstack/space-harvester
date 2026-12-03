@@ -48,15 +48,17 @@ public final class SqlLabChatTools implements ChatToolset {
     public static final String DRAFT_CREATE = "sql_entwurf_anlegen";
     public static final String RESULT = "ergebnis_lesen";
 
-    static final String NO_SESSION = "Im Bereich SQL Lab ist keine verbundene Verbindung gewählt. Bitte den Benutzer, "
-            + "eine Verbindung zu öffnen.";
-    static final String NO_EDITOR = "Es ist kein SQL-Editor zu sehen (keine Verbindung gewählt). Bitte den Benutzer, "
-            + "eine Verbindung zu öffnen.";
-    static final String SWITCHED = "Der Benutzer hat inzwischen eine andere SQL-Lab-Verbindung gewählt; er soll die "
-            + "Frage dort neu stellen.";
-    static final String NOT_EXECUTED = "Ausgeführt wurde nichts: Ausführen kann nur der Benutzer (Knopf „Ausführen“ "
-            + "oder Strg+Eingabe im Editor).";
-    static final String NO_RESULT = "Der Benutzer hat in dieser Verbindung noch keine Abfrage ausgeführt. " + NOT_EXECUTED;
+    /** Antworten ohne Werkzeuglauf; öffentlich, damit Tests anderer Pakete den Wortlaut nicht abschreiben. */
+    public static final String NO_SESSION = "Im Bereich SQL Lab ist keine verbundene Verbindung gewählt. Bitte den "
+            + "Benutzer, eine Verbindung zu öffnen.";
+    public static final String NO_EDITOR = "Es ist kein SQL-Editor zu sehen (keine Verbindung gewählt). Bitte den "
+            + "Benutzer, eine Verbindung zu öffnen.";
+    public static final String SWITCHED = "Der Benutzer hat inzwischen eine andere SQL-Lab-Verbindung gewählt; er "
+            + "soll die Frage dort neu stellen.";
+    public static final String NOT_EXECUTED = "Ausgeführt wurde nichts: Ausführen kann nur der Benutzer (Knopf "
+            + "„Ausführen“ oder Strg+Eingabe im Editor).";
+    public static final String NO_RESULT = "Der Benutzer hat in dieser Verbindung noch keine Abfrage ausgeführt. "
+            + NOT_EXECUTED;
     private static final String NULL = "NULL";
     private static final char COLUMN_SEPARATOR = '\t';
     private static final String FIELD_SEPARATOR = " · ";
@@ -432,7 +434,8 @@ public final class SqlLabChatTools implements ChatToolset {
         if (draft.sql().isBlank()) {
             return head + "\nDer Entwurf ist leer.";
         }
-        return head + "\n" + DeckChatTools.page("SQL-Entwurf „" + draft.title() + "“", draft.sql(), from(arguments));
+        return head + "\n" + DeckChatTools.page("SQL-Entwurf „" + draft.title() + "“", draft.sql(),
+                from(arguments));
     }
 
     private String writeDraft(JsonNode arguments) {

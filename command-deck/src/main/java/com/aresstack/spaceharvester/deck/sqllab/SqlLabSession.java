@@ -192,7 +192,8 @@ public final class SqlLabSession {
 
     /**
      * Trennt; danach liefert die Sitzung keinen Katalog mehr und führt nichts aus. Ein laufendes Verbinden (auch
-     * eine Anmeldung, die auf den Nutzer wartet) bricht ab.
+     * eine Anmeldung, die auf den Nutzer wartet) bricht ab; eine Verbindung, die danach noch zustande kommt, wird
+     * geschlossen und nie gezeigt.
      */
     public void disconnect() {
         synchronized (connectLock) {
@@ -242,23 +243,29 @@ public final class SqlLabSession {
             current = attempt == mine;
             if (current) {
                 attempt = null;
+                // Das Ergebnis gilt unter derselben Sperre, unter der das Trennen den Versuch verwirft: Entweder ist
+                // der Versuch schon verworfen (dann wird die Verbindung unten geschlossen), oder das Trennen findet
+                // die Verbindung vor und schließt sie. Dazwischen gibt es nichts.
+                if (problem == null) {
+                    connection = open;
+                    databases = List.copyOf(found);
+                    state = SqlLabState.CONNECTED;
+                    failure = null;
+                } else {
+                    state = SqlLabState.FAILED;
+                    failure = SqlLabSessions.describe(problem);
+                }
             }
             connecting = null;
             // Ein Abbruch, der diesen Thread unterbrochen hat, soll die nächste Aufgabe des Threads nicht treffen.
             Thread.interrupted();
         }
-        if (!current || problem != null) {
-            if (open != null) {
-                open.close();
-            }
-            if (current) {
-                change(SqlLabState.FAILED, SqlLabSessions.describe(problem));
-            }
-            return;
+        if (open != null && (!current || problem != null)) {
+            open.close();
         }
-        connection = open;
-        databases = List.copyOf(found);
-        change(SqlLabState.CONNECTED, null);
+        if (current) {
+            changed();
+        }
     }
 
     private void release() {

@@ -87,8 +87,9 @@ Anmeldung über einen Identitätsanbieter abbilden.
   `SqlLabLoginField` an (`commandDeck.sqlLabLoginFields`). Das Formular kennt die Zeile nicht, es stellt sie nur dar
   und fragt sie vor dem Verbinden (`accept()`).
 - Dieser Auftrag liefert das Verfahren „ohne Anmeldung“ (`SupersetLogin.none()`), für Server ohne Anmeldung und für
-  die Tests. Das erste echte Verfahren (persönlicher API-Schlüssel als Bearer-Token) entsteht in einem eigenen Strang
-  auf diesem Erweiterungspunkt.
+  die Tests. Das erste echte Verfahren ist der persönliche API-Schlüssel als Bearer-Token
+  (`BearerTokenAuthentication` im Paket `deck.sqllab.superset.auth`, Schlüssel aus KeePass); Voraussetzung am Server,
+  Einrichtung und Schutz des Schlüssels stehen in [SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md).
 
 ## 5. Die technische Sperre gegen eine Ausführung durch die KI
 
@@ -155,7 +156,8 @@ Abfrage läuft sichtbar weiter.
 
 Wiederverwendet sind: `NavigationTree` für beide Bäume des Objektbrowsers, `SideCards` für die zwei Sichten
 „Datenbanken“ und „Datasets“, der gemeinsame Editor des Command Deck (`DocumentEditor`, SQL-Hervorhebung über die
-Dateiendung `.sql`), `ClosableTab` für Verbindungen und Entwürfe, die Leiste mit der Lupe samt Aktionen
+Dateiendung `.sql`), `ClosableTab` für Verbindungen und Entwürfe, die Reiterzeile der Leseansicht (`TabStrip`) für
+die Entwürfe (mehr Reiter als Platz rollen, das Plus bleibt zu sehen), die Leiste mit der Lupe samt Aktionen
 (`DeckBars`), die Statuszeile der App (`StatusNote`), der eine Play-Knopf, `SaveChooser` und der Export-Knopf.
 
 - **Objektbrowser:** Jede Ebene wird erst beim Aufklappen gelesen. Ein Fehler steht rot am Knoten und in der
@@ -164,6 +166,8 @@ Dateiendung `.sql`), `ClosableTab` für Verbindungen und Entwürfe, die Leiste m
   und sein Schema. Gespeicherte Abfragen von Superset nutzt dieser Auftrag nicht.
 - **Ergebnis:** Spalten aus der Antwort, Zahlen rechtsbündig, SQL-NULL als blasses „NULL“. Zeilenzahl, Dauer und ein
   erreichtes Limit stehen in der Statuszeile; die Meldung der Datenbank im Wortlaut.
+  Je Verbindung gibt es ein Ergebnis, das der zuletzt ausgeführten Abfrage; die Statuszeile nennt den Entwurf, aus
+  dem sie stammt.
 - **Export:** CSV, so dass Excel auf einem deutschen Windows sie ohne Umweg öffnet (UTF-8 mit Kennung, Semikolon,
   Dezimalkomma). Geschrieben wird, was die Tabelle zeigt, ohne neuen Abruf. Werte bleiben unverändert; einen
   Schutz-Vorsatz gegen Formeln gibt es nicht, weil er Daten verfälschte.
@@ -195,5 +199,6 @@ echte Instanz:
 
 ## 11. Nicht Teil dieses Auftrags
 
-Die Anmeldung an der eingesetzten Superset-Instanz und die Tests gegen sie. Bis ein Verfahren eingehängt ist, lässt
-sich SQL Lab nur mit einem Server ohne Anmeldung verbinden.
+Die Tests gegen die eingesetzte Superset-Instanz. Die Anmeldung mit API-Schlüssel ist eingehängt
+([SUPERSET_LOGIN.md](../SUPERSET_LOGIN.md)); sie setzt voraus, dass die Betreiber API-Schlüssel am Server einschalten.
+Ohne das lässt sich SQL Lab nur mit einem Server ohne Anmeldung verbinden.

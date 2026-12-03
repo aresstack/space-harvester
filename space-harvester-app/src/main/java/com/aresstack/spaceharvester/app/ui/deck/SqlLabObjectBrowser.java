@@ -33,7 +33,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import javax.swing.Icon;
 import javax.swing.JComponent;
@@ -81,7 +80,7 @@ final class SqlLabObjectBrowser {
     final PlaceholderField datasetSearch = new PlaceholderField(12, "Datasets suchen (Eingabe) …");
     private final Consumer<StatusNote> report;
     private Consumer<String> insert = text -> { };
-    private BiConsumer<String, String> openDraft = (title, sql) -> { };
+    private Consumer<SqlDatasetDetails> openDraft = details -> { };
     private boolean datasetsAsked;
     private boolean disposed;
 
@@ -138,8 +137,8 @@ final class SqlLabObjectBrowser {
         insert = target;
     }
 
-    /** Wer aus der Abfrage eines virtuellen Datasets einen neuen Entwurf macht (Titel, SQL). */
-    void onOpenDraft(BiConsumer<String, String> target) {
+    /** Wer aus der Abfrage eines virtuellen Datasets einen neuen Entwurf macht; er erfährt auch, wo das Dataset liegt. */
+    void onOpenDraft(Consumer<SqlDatasetDetails> target) {
         openDraft = target;
     }
 
@@ -377,7 +376,7 @@ final class SqlLabObjectBrowser {
     /** Die Abfrage eines virtuellen Datasets als neuer Entwurf; sie wird dafür gelesen, falls noch nicht geschehen. */
     private void openQuery(DatasetNode node) {
         if (node.details != null) {
-            openDraft.accept(node.dataset.name(), node.details.sql());
+            openDraft.accept(node.details);
             return;
         }
         SqlCatalog catalog = session.catalog().orElse(null);
@@ -388,7 +387,7 @@ final class SqlLabObjectBrowser {
         int id = node.dataset.id();
         Background.run(() -> catalog.dataset(id), details -> {
             if (!disposed) {
-                openDraft.accept(details.dataset().name(), details.sql());
+                openDraft.accept(details);
             }
         }, error -> report.accept(new StatusNote(node.dataset.name() + ": " + SqlLabSessions.describe(error),
                 StatusNote.Tone.ERROR, null, null)));
