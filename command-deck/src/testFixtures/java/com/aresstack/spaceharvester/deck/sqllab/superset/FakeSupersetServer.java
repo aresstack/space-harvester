@@ -58,6 +58,13 @@ public final class FakeSupersetServer implements AutoCloseable {
     private static final int NOT_FOUND = 404;
     private static final int FULL = 100;
     private static final int HALF = 50;
+    private static final int GONE = 410;
+    private static final int DEFAULT_LIMIT = 1000;
+    private static final int FIRST_EXTRA_ID = 1000;
+    private static final int FIRST_QUERY_ID = 40;
+    /** Beginn und Ende einer Abfrage, wie Superset sie nennt: Millisekunden seit 1970 als Kommazahl. */
+    private static final double STARTED_MILLIS = 1_777_629_599_000.0;
+    private static final double ENDED_MILLIS = 1_777_629_600_123.456;
     private static final String NAIVE_TIME = "2026-05-01T10:00:00.123456";
     private static final String EXECUTE = "/api/v1/sqllab/execute/";
     private static final String RESULTS = "/api/v1/sqllab/results/";
@@ -76,6 +83,9 @@ public final class FakeSupersetServer implements AutoCloseable {
     }
 
     private record Canned(List<String> columns, List<String> types, List<List<Object>> rows) {
+    }
+
+    private record Ending(String status, String errorMessage) {
     }
 
     private static final class Running {
@@ -112,10 +122,13 @@ public final class FakeSupersetServer implements AutoCloseable {
     private final Map<String, HttpHandler> routes = new ConcurrentHashMap<>();
     private final List<Guard> guards = new CopyOnWriteArrayList<>();
     private final Map<String, Canned> answers = new ConcurrentHashMap<>();
+    private final Map<String, Ending> endings = new ConcurrentHashMap<>();
     private final Map<Integer, Running> queries = new ConcurrentHashMap<>();
-    private final AtomicInteger queryIds = new AtomicInteger(40);
+    private final AtomicInteger queryIds = new AtomicInteger(FIRST_QUERY_ID);
     private volatile String bearer;
     private volatile int statesBeforeSuccess = 2;
+    private volatile int extraDatabases;
+    private volatile int extraDatasets;
     private volatile String basePath = "";
 
     public FakeSupersetServer() {
@@ -165,9 +178,27 @@ public final class FakeSupersetServer implements AutoCloseable {
         statesBeforeSuccess = count;
     }
 
+    /** Ergänzt so viele weitere, für SQL Lab freigegebene Datenbankverbindungen (für Listen über mehrere Seiten). */
+    public void addDatabases(int count) {
+        extraDatabases = count;
+    }
+
+    /** Ergänzt so viele weitere Datasets (für Listen über mehrere Seiten). */
+    public void addDatasets(int count) {
+        extraDatasets = count;
+    }
+
     /** Hinterlegt das Ergebnis für jedes SQL, das {@code sqlPart} enthält (ohne Groß/klein). */
     public void answer(String sqlPart, List<String> columns, List<String> types, List<List<Object>> rows) {
         answers.put(sqlPart.toLowerCase(Locale.ROOT), new Canned(columns, types, rows));
+    }
+
+    /**
+     * Eine Hintergrundabfrage, deren SQL {@code sqlPart} enthält (ohne Groß/klein), endet nicht mit Erfolg, sondern
+     * so: {@code status} wie Superset ihn nennt ({@code failed}, {@code timed_out}), dazu die Meldung.
+     */
+    public void endWith(String sqlPart, String status, String errorMessage) {
+        endings.put(sqlPart.toLowerCase(Locale.ROOT), new Ending(status, errorMessage));
     }
 
     /** Alle Anfragen in der Reihenfolge ihres Eintreffens. */
@@ -260,11 +291,16 @@ public final class FakeSupersetServer implements AutoCloseable {
 
     // ---- Metadaten ------------------------------------------------------------------------------------------------
 
-    private static List<Map<String, Object>> databases() {
-        return List.of(
+    private List<Map<String, Object>> databases() {
+        List<Map<String, Object>> rows = new ArrayList<>(List.of(
                 database(FLEET, FLEET_NAME, "trino", true, true, true),
                 database(HIDDEN, HIDDEN_NAME, "postgresql", false, false, false),
-                database(WAREHOUSE, WAREHOUSE_NAME, "postgresql", false, false, true));
+                database(WAREHOUSE, WAREHOUSE_NAME, "postgresql", false, false, true)));
+        for (int i = 1; i <= extraDatabases; i++) {
+            rows.add(database(FIRST_EXTRA_ID + i, String.format(Locale.ROOT, "Zusatz %03d", i), "postgresql", false,
+                    false, true));
+        }
+        return rows;
     }
 
     private static Map<String, Object> database(int id, String name, String backend, boolean async, boolean catalogs,
@@ -362,7 +398,7 @@ public final class FakeSupersetServer implements AutoCloseable {
         return column;
     }
 
-    private static List<Map<String, Object>> datasets(Map<String, Object> q) {
+    private List<Map<String, Object>> datasets(Map<String, Object> q) {
         String needle = "";
         if (q.get("filters") instanceof List<?> filters) {
             for (Object entry : filters) {
@@ -371,12 +407,17 @@ public final class FakeSupersetServer implements AutoCloseable {
                 }
             }
         }
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (Map<String, Object> row : List.of(
+        List<Map<String, Object>> all = new ArrayList<>(List.of(
                 dataset(STOCK_DATASET, "bestand", "physical", WAREHOUSE, WAREHOUSE_NAME, "lager",
                         "Bestand je Artikel und Lager"),
                 dataset(REVENUE_DATASET, "umsatz_je_monat", "virtual", WAREHOUSE, WAREHOUSE_NAME, "lager",
-                        "Umsatz je Monat aus den Lieferungen"))) {
+                        "Umsatz je Monat aus den Lieferungen")));
+        for (int i = 1; i <= extraDatasets; i++) {
+            all.add(dataset(FIRST_EXTRA_ID + i, String.format(Locale.ROOT, "zusatz_%03d", i), "physical", WAREHOUSE,
+                    WAREHOUSE_NAME, "archiv", null));
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map<String, Object> row : all) {
             if (String.valueOf(row.get("table_name")).contains(needle)) {
                 rows.add(row);
             }
@@ -468,7 +509,7 @@ public final class FakeSupersetServer implements AutoCloseable {
     private void execute(HttpExchange exchange, Map<String, Object> payload) throws IOException {
         String sql = String.valueOf(payload.get("sql"));
         int databaseId = ((Number) payload.get("database_id")).intValue();
-        int limit = payload.get("queryLimit") instanceof Number number ? number.intValue() : 1000;
+        int limit = payload.get("queryLimit") instanceof Number number ? number.intValue() : DEFAULT_LIMIT;
         if (sql.toUpperCase(Locale.ROOT).contains(BROKEN_SQL)) {
             Map<String, Object> error = new LinkedHashMap<>();
             error.put("message", BROKEN_SQL_MESSAGE);
@@ -498,13 +539,17 @@ public final class FakeSupersetServer implements AutoCloseable {
         }
         int asked = running.asked.incrementAndGet();
         boolean done = asked > statesBeforeSuccess;
+        String sql = running.sql.toLowerCase(Locale.ROOT);
+        Ending ending = endings.entrySet().stream().filter(entry -> sql.contains(entry.getKey()))
+                .map(Map.Entry::getValue).findFirst().orElse(new Ending("success", null));
+        boolean success = done && !running.stopped && "success".equals(ending.status());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", id);
         result.put("client_id", running.clientId);
-        result.put("status", running.stopped ? "stopped" : done ? "success" : "running");
-        result.put("progress", done ? FULL : HALF);
-        result.put("results_key", done && !running.stopped ? key(running) : null);
-        result.put("error_message", null);
+        result.put("status", running.stopped ? "stopped" : done ? ending.status() : "running");
+        result.put("progress", success ? FULL : HALF);
+        result.put("results_key", success ? key(running) : null);
+        result.put("error_message", done && !running.stopped ? ending.errorMessage() : null);
         result.put("changed_on", NAIVE_TIME);
         result.put("database", Map.of("id", FLEET));
         result.put("rows", done ? rows(running).size() : null);
@@ -518,7 +563,7 @@ public final class FakeSupersetServer implements AutoCloseable {
         Running running = queries.values().stream().filter(candidate -> key(candidate).equals(key)).findFirst()
                 .orElse(null);
         if (running == null) {
-            send(exchange, 410, Map.of("errors", List.of(Map.of("message",
+            send(exchange, GONE, Map.of("errors", List.of(Map.of("message",
                     "Data could not be retrieved from the results backend", "error_type", "RESULTS_BACKEND_ERROR"))));
             return;
         }
@@ -579,7 +624,7 @@ public final class FakeSupersetServer implements AutoCloseable {
         query.put("changed_on", NAIVE_TIME);
         query.put("dbId", 1);
         query.put("db", "examples");
-        query.put("endDttm", 1_777_629_600_123.456);
+        query.put("endDttm", ENDED_MILLIS);
         query.put("errorMessage", null);
         query.put("executedSql", running.sql + "\nLIMIT " + running.limit);
         query.put("id", running.clientId);
@@ -594,7 +639,7 @@ public final class FakeSupersetServer implements AutoCloseable {
         query.put("serverId", running.id);
         query.put("sql", running.sql);
         query.put("sqlEditorId", null);
-        query.put("startDttm", 1_777_629_599_000.0);
+        query.put("startDttm", STARTED_MILLIS);
         query.put("state", state);
         query.put("tab", null);
         query.put("tempSchema", null);

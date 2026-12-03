@@ -55,4 +55,11 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // SupersetAccessTest prüft die Erlaubnislisten gegen jede Operation der Superset-Spezifikation (ADR 0051).
+    def supersetSpec = rootProject.file('superset-api-client/spec/openapi.json')
+    inputs.file(supersetSpec).withPropertyName('supersetSpec').withPathSensitivity(PathSensitivity.NONE)
+    doFirst {
+        // erst zur Laufzeit gesetzt: der absolute Pfad soll kein Eingabewert des Tasks sein (Build-Cache)
+        systemProperty 'superset.spec', supersetSpec.absolutePath
+    }
 }
