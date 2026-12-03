@@ -557,6 +557,14 @@ public final class ChatArtifactStore {
     }
 
     /** Beim ersten Zugriff eines Programmlaufs: Was im letzten Lauf gelöscht wurde, geht endgültig. */
+    /** Wer erfährt, dass ein Artefakt endgültig gelöscht ist: Besitzer-Ordner und Kennung (etwa für seinen Podcast). */
+    private static volatile java.util.function.BiConsumer<Path, String> purged = (owner, id) -> { };
+
+    /** Meldet jedes endgültig gelöschte Artefakt (Papierkorb beim ersten Auflisten nach dem Start geleert). */
+    public static void onPurged(java.util.function.BiConsumer<Path, String> listener) {
+        purged = listener == null ? (owner, id) -> { } : listener;
+    }
+
     private static void purgeOnce(Path owner) {
         if (owner == null || !Files.isDirectory(owner) || !PURGED.add(owner.toAbsolutePath().normalize())) {
             return;
@@ -569,6 +577,12 @@ public final class ChatArtifactStore {
                     Files.createFile(mark);
                 }
                 Files.deleteIfExists(file);
+                try {
+                    purged.accept(owner, name.substring(0, name.length() - DELETED.length()));
+                } catch (RuntimeException e) {
+                    LOG.log(System.Logger.Level.WARNING, "Nach dem Löschen nicht aufgeräumt: "
+                            + e.getClass().getSimpleName());
+                }
             }
         } catch (IOException e) {
             LOG.log(System.Logger.Level.WARNING, "Papierkorb nicht geleert: " + e.getClass().getSimpleName());

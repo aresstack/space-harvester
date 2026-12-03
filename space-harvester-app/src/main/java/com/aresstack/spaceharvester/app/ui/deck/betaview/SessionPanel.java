@@ -10,6 +10,7 @@ import com.aresstack.spaceharvester.deck.betaview.ConnectionState;
 import com.aresstack.spaceharvester.deck.betaview.DocumentTab;
 import com.aresstack.spaceharvester.deck.betaview.DownloadOptions;
 import com.aresstack.spaceharvester.deck.betaview.DownloadedFile;
+import com.aresstack.spaceharvester.deck.betaview.Hits;
 import com.aresstack.spaceharvester.deck.betaview.ResultTable;
 import com.aresstack.spaceharvester.deck.betaview.SavedSearch;
 import com.aresstack.spaceharvester.deck.betaview.SearchFilter;
@@ -116,11 +117,10 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
     public void search(SearchFilter filter) {
         search.busy(true, "Suche läuft …");
         info("Suche läuft …");
-        after(session.search(filter), result -> {
+        after(session.search(filter), hits -> {
             search.busy(false, null);
-            search.show(result, hitLabel(filter), filter);
-            serverOrigin = filter;
-            info(result.rows().size() + " Treffer");
+            search.show(hits, hitLabel(filter));
+            info(hits.table().rows().size() + " Treffer");
         }, "Suche gescheitert", () -> search.busy(false, null));
     }
 
@@ -149,13 +149,12 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
     @Override
     public void runSaved(SavedSearch saved) {
         search.busy(true, "Suche „" + saved.name() + "“ läuft …");
-        after(session.run(saved), result -> {
+        after(session.run(saved), hits -> {
             search.busy(false, null);
-            search.show(result, saved.name(), saved);
+            search.show(hits, saved.name());
             // Die Treffer stehen im Reiter „Suche“: Aus der Liste „Gespeichert“ gestartet, zeigt die Leiste ihn.
             side.show(SEARCH);
-            serverOrigin = saved;
-            info("Gespeicherte Suche „" + saved.name() + "“: " + result.rows().size() + " Treffer");
+            info("Gespeicherte Suche „" + saved.name() + "“: " + hits.table().rows().size() + " Treffer");
             // Wie MainframeMate: die Liste neu lesen, denn jede Ausführung verbraucht ihr Formular-Token.
             loadSaved();
         }, "Gespeicherte Suche gescheitert", () -> {
@@ -179,32 +178,17 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
         if (bookmark.action().isEmpty()) {
             return;
         }
-        openAction(bookmark.action(), bookmark.name());
+        opening(session.open(bookmark), bookmark.name());
     }
 
+    /**
+     * Öffnet einen Treffer über Liste und Zeile. Die Sitzung sucht eine ältere Liste vorher neu (Treffer gehen beim
+     * Server über ihre Nummer in der zuletzt gesuchten Liste), denselben Weg nimmt der Chat.
+     */
     @Override
-    public void open(ResultTable.Row row, Object origin) {
-        if (origin == null || origin == serverOrigin) {
-            openAction(row.action(), "Dokument");
-            return;
-        }
-        // Treffer gehen beim Server über ihre Nummer in der zuletzt gesuchten Liste: eine ältere Liste erst neu suchen.
-        documents.busy(true, "Stelle die Trefferliste wieder her …");
-        java.util.concurrent.CompletableFuture<ResultTable> again = origin instanceof SavedSearch saved
-                ? session.run(saved) : session.search((SearchFilter) origin);
-        after(again, result -> {
-            serverOrigin = origin;
-            documents.busy(false, null);
-            openAction(row.action(), "Dokument");
-            if (origin instanceof SavedSearch) {
-                // Jede Ausführung verbraucht das Formular-Token der gespeicherten Suche: Liste still neu lesen.
-                session.savedSearches().thenAccept(items -> SwingUtilities.invokeLater(() -> search.showSaved(items)));
-            }
-        }, "Trefferliste nicht wiederherstellbar", () -> documents.busy(false, null));
+    public void open(ResultTable.Row row, Hits hits) {
+        opening(session.open(hits, row), "Dokument");
     }
-
-    /** Aus welcher Suche die Trefferliste des Servers gerade stammt (Auswahl oder gespeicherte Suche). */
-    private Object serverOrigin;
 
     /** Name der Trefferliste einer Suche: Favorit und Uhrzeit, etwa „A158 · 03:20“. */
     static String hitLabel(SearchFilter filter) {
@@ -217,10 +201,11 @@ final class SessionPanel extends JPanel implements SearchPane.Actions, DocumentP
         error(message);
     }
 
-    private void openAction(String action, String name) {
+    private void opening(CompletableFuture<com.aresstack.spaceharvester.deck.betaview.OpenedDocument> open,
+                         String name) {
         documents.busy(true, "Öffne " + name + " …");
         info("Öffne " + name + " …");
-        after(session.open(action), opened -> {
+        after(open, opened -> {
             documents.busy(false, null);
             documents.opened(opened);
             info("Geöffnet: " + opened.document().label() + " · " + opened.pageCount()

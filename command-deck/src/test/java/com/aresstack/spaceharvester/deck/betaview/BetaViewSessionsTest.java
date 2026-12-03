@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 class BetaViewSessionsTest {
 
     private static final Executor DIRECT = Runnable::run;
+    private static final SearchFilter FILTER = new SearchFilter("F1", "de", null, null, null, null, null, null, null,
+            null, false, null, null);
     private static final BetaViewProfile PROFILE = new BetaViewProfile(URI.create("https://beta.example.org/bv/"),
             "pilot");
 
@@ -25,7 +27,9 @@ class BetaViewSessionsTest {
         @Override
         public ResultTable search(SearchFilter filter) {
             calls.add("search");
-            return ResultTable.empty();
+            return new ResultTable(List.of("Titel"), List.of(
+                    new ResultTable.Row(List.of("Erste"), "open.action?index=0"),
+                    new ResultTable.Row(List.of("Zweite"), "open.action?index=1")));
         }
 
         @Override
@@ -166,8 +170,9 @@ class BetaViewSessionsTest {
         Recording connection = new Recording();
         BetaViewSession session = new BetaViewSessions((profile, password) -> connection, DIRECT)
                 .open(PROFILE, "p".toCharArray());
-        OpenedDocument first = session.open("open.action?index=0").get();
-        OpenedDocument second = session.open("open.action?index=1").get();
+        Hits hits = session.search(FILTER).get();
+        OpenedDocument first = session.open(hits, hits.table().rows().get(0)).get();
+        OpenedDocument second = session.open(hits, hits.table().rows().get(1)).get();
         connection.calls.clear();
 
         assertThat(session.page(second.document(), 2).get()).isEqualTo("Seite 2");
@@ -178,6 +183,126 @@ class BetaViewSessionsTest {
 
         session.download(first.document(), DownloadOptions.quick()).get();
         assertThat(connection.calls).endsWith("page 1", "download");
+    }
+
+    @Test
+    void anOlderListIsSearchedAgainInTheSameStepAndTheRowIsFoundByItsCells() throws Exception {
+        List<List<ResultTable.Row>> answers = new ArrayList<>(List.of(
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=1")),
+                List.of(new ResultTable.Row(List.of("X"), "open.action?index=0")),
+                // Beim erneuten Suchen ist ein Treffer dazugekommen: „B“ steht nun an Nummer 2.
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("Neu"), "open.action?index=1"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=2"))));
+        Recording connection = new Recording() {
+            @Override
+            public ResultTable search(SearchFilter filter) {
+                calls.add("search");
+                return new ResultTable(List.of("Titel"), answers.remove(0));
+            }
+        };
+        BetaViewSession session = new BetaViewSessions((profile, password) -> connection, DIRECT)
+                .open(PROFILE, "p".toCharArray());
+        Hits older = session.search(FILTER).get();
+        Hits newer = session.search(FILTER).get();
+        connection.calls.clear();
+
+        session.open(older, older.table().rows().get(1)).get();
+        assertThat(connection.calls).containsExactly("search", "open open.action?index=2");
+
+        // Die erneut gesuchte Liste gilt jetzt beim Server; ein Treffer der neueren Liste wird darum neu gesucht.
+        connection.calls.clear();
+        answers.add(List.of(new ResultTable.Row(List.of("X"), "open.action?index=0")));
+        session.open(newer, newer.table().rows().get(0)).get();
+        assertThat(connection.calls).containsExactly("search", "open open.action?index=0");
+    }
+
+    @Test
+    void aVanishedHitIsReportedAndNothingIsOpened() throws Exception {
+        List<List<ResultTable.Row>> answers = new ArrayList<>(List.of(
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0")),
+                List.of(new ResultTable.Row(List.of("X"), "open.action?index=0")),
+                List.of(new ResultTable.Row(List.of("Y"), "open.action?index=0"))));
+        Recording connection = new Recording() {
+            @Override
+            public ResultTable search(SearchFilter filter) {
+                calls.add("search");
+                return new ResultTable(List.of("Titel"), answers.remove(0));
+            }
+        };
+        BetaViewSession session = new BetaViewSessions((profile, password) -> connection, DIRECT)
+                .open(PROFILE, "p".toCharArray());
+        Hits older = session.search(FILTER).get();
+        session.search(FILTER).get();
+        connection.calls.clear();
+
+        assertThatThrownBy(() -> session.open(older, older.table().rows().get(0)).get())
+                .hasCauseInstanceOf(HitGoneException.class).hasMessageContaining("Treffer nicht mehr vorhanden");
+        assertThat(connection.calls).containsExactly("search");
+    }
+
+    @Test
+    void anAmbiguousHitIsNotResolvedByTheFirstMatch() throws Exception {
+        List<List<ResultTable.Row>> answers = new ArrayList<>(List.of(
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=1")),
+                List.of(new ResultTable.Row(List.of("X"), "open.action?index=0")),
+                List.of(new ResultTable.Row(List.of("Neu"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("Neu"), "open.action?index=1"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=2"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=3"))));
+        Recording connection = new Recording() {
+            @Override
+            public ResultTable search(SearchFilter filter) {
+                calls.add("search");
+                return new ResultTable(List.of("Titel"), answers.remove(0));
+            }
+        };
+        BetaViewSession session = new BetaViewSessions((profile, password) -> connection, DIRECT)
+                .open(PROFILE, "p".toCharArray());
+        Hits older = session.search(FILTER).get();
+        session.search(FILTER).get();
+        connection.calls.clear();
+
+        assertThatThrownBy(() -> session.open(older, older.table().rows().get(1)).get())
+                .hasCauseInstanceOf(HitGoneException.class).hasMessageContaining("nicht mehr eindeutig");
+        assertThat(connection.calls).containsExactly("search");
+    }
+
+    @Test
+    void anUnchangedListCountsAgainAfterItWasSearchedAgain() throws Exception {
+        List<List<ResultTable.Row>> answers = new ArrayList<>(List.of(
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=1")),
+                List.of(new ResultTable.Row(List.of("X"), "open.action?index=0")),
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=1"))));
+        Recording connection = new Recording() {
+            @Override
+            public ResultTable search(SearchFilter filter) {
+                calls.add("search");
+                return new ResultTable(List.of("Titel"), answers.remove(0));
+            }
+        };
+        BetaViewSession session = new BetaViewSessions((profile, password) -> connection, DIRECT)
+                .open(PROFILE, "p".toCharArray());
+        Hits older = session.search(FILTER).get();
+        session.search(FILTER).get();
+        connection.calls.clear();
+
+        session.open(older, older.table().rows().get(0)).get();
+        session.open(older, older.table().rows().get(1)).get();
+        assertThat(connection.calls).containsExactly("search", "open open.action?index=0", "open open.action?index=1");
+    }
+
+    @Test
+    void aRowOfAnotherListIsRefused() throws Exception {
+        BetaViewSession session = new BetaViewSessions((profile, password) -> new Recording(), DIRECT)
+                .open(PROFILE, "p".toCharArray());
+        Hits hits = session.search(FILTER).get();
+        assertThatThrownBy(() -> session.open(hits, new ResultTable.Row(List.of("fremd"), "open.action?index=9")))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
