@@ -20,11 +20,11 @@ import java.util.List;
 /**
  * Die Gedanken des Modells als dezente Zeile im Verlauf (Angelo 30.11.2026): Was das Modell wirklich denkt, steht als
  * gedämpfte Schrift, nur echter Gedankentext des Dienstes, nie ein fester Satz. Solange das Modell denkt, ist die
- * Überschrift selbst die Fortschrittsanzeige (Angelo 03.12.2026): Durch ihre Buchstaben zieht ruhig ein einzelner
- * heller Komet von vorne bis hinten, sanft anfahren, in der Mitte schneller, am Ende abbremsen, kurz am Rand verweilen
- * (Angelo 01.12.2026). Überschrift ist die oberste Zeile, zugeklappt wie aufgeklappt; der aufgeklappte Text darunter
- * bleibt ruhig. Ohne Gedanken gibt es keine Schrift, dann ist eine schmale Leiste mit demselben Kometen allein die
- * Arbeitsanzeige gleich nach dem Senden. Zugeklappt zeigt die Zeile den Anfang des Gedankens mit „…“; ein Klick
+ * Überschrift selbst die Fortschrittsanzeige (Angelo 03.12.2026): Durch ihre grauen Buchstaben zieht ruhig ein
+ * einzelner weißer Komet von vorne bis hinten, sanft anfahren, in der Mitte schneller, am Ende abbremsen, kurz am
+ * Rand verweilen (Angelo 01.12.2026). Er hellt die Schrift auf, er macht sie nie dunkler. Überschrift ist die oberste
+ * Zeile, zugeklappt wie aufgeklappt; der aufgeklappte Text darunter bleibt ruhig. Ohne Gedanken gibt es keine
+ * Schrift, dann ist eine schmale Leiste mit ihrem Kometen allein die Arbeitsanzeige gleich nach dem Senden. Zugeklappt zeigt die Zeile den Anfang des Gedankens mit „…“; ein Klick
  * klappt den ganzen Text in der Schrift des Verlaufs auf, ein zweiter wieder zu (UX 30.11.2026).
  *
  * <p>Billig zu zeichnen (JFR 01.12.2026: der frühere Schimmer über den Glyphen kostete mit der Werkzeugblase 28 % des
@@ -46,8 +46,13 @@ final class ThoughtLine extends JComponent
     private static final float COMET_LENGTH_SHARE = 0.25f;
     /** Deckkraft der Leiste unter dem Kometen, solange es noch keine Gedanken gibt. */
     private static final float TRACK_ALPHA = 0.18f;
-    /** Deckkraft der gedämpften Schrift; der Kopf des Kometen hebt sie auf die volle Schriftfarbe. */
+    /** Deckkraft der gedämpften Schrift. */
     private static final float TEXT_ALPHA = 0.55f;
+    /**
+     * Farbe des Kometen in der Schrift (Angelo 03.12.2026): Die graue Schrift wird im Lauf weiß, nicht schwarz, der
+     * Lauf ist also heller als die Schrift und nie dunkler.
+     */
+    private static final Color TEXT_COMET = Color.WHITE;
     /** Höhe der Leiste, in Pixeln. */
     static final int BAR_HEIGHT = 4;
     private static final int MARGIN = 14;
@@ -350,7 +355,7 @@ final class ThoughtLine extends JComponent
                 headline = lines.get(0);
                 headlineWidth = metrics.stringWidth(headline);
             }
-            int[] comet = thinking ? startComet(g, base) : null;
+            int[] comet = thinking ? startComet(g, TEXT_COMET) : null;
             if (comet != null) {
                 // Dieselbe Überschrift noch einmal, nur im Streifen des Kometen und in seiner Farbe.
                 g.clipRect(comet[0], VERTICAL_MARGIN, comet[1], metrics.getHeight());
@@ -377,7 +382,7 @@ final class ThoughtLine extends JComponent
      * Stellt den Kometen als Farbe ein, ein heller Kopf mit nach hinten auslaufendem Schweif, und liefert seinen
      * Streifen (x, Breite): Was der Aufrufer darin zeichnet, leuchtet wie der Komet. {@code null} in der Pause am Rand.
      */
-    private int[] startComet(Graphics2D g, Color base) {
+    private int[] startComet(Graphics2D g, Color color) {
         float position = cometPosition(elapsed.getAsLong());
         int[] span = cometSpan(position);
         if (span == null) {
@@ -385,9 +390,9 @@ final class ThoughtLine extends JComponent
         }
         markComet(span);
         float head = cometHead(position);
-        Color clear = new Color(base.getRed(), base.getGreen(), base.getBlue(), 0);
+        Color clear = new Color(color.getRed(), color.getGreen(), color.getBlue(), 0);
         g.setComposite(AlphaComposite.SrcOver);
-        g.setPaint(new GradientPaint(head - cometLength(trackWidth()), 0, clear, head, 0, base));
+        g.setPaint(new GradientPaint(head - cometLength(trackWidth()), 0, clear, head, 0, color));
         return span;
     }
 

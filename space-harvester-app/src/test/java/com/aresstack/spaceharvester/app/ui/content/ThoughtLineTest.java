@@ -30,6 +30,8 @@ class ThoughtLineTest {
             + "ich, ob der Spool-Grenzwert in der Konfiguration steht.";
     /** Mitten im Lauf: Der Komet steht in der Mitte seines Weges. */
     private static final long MID_SWEEP = ThoughtLine.SWEEP_MILLIS / 2;
+    /** Ein Farbkanal bei Weiß; die Bilder der Tests sind grau auf weiß, ein Kanal genügt. */
+    private static final int WHITE_LEVEL = 0xFF;
     /** In der Pause am Rand ist kein Komet zu sehen. */
     private static final long IN_PAUSE = ThoughtLine.SWEEP_MILLIS + ThoughtLine.PAUSE_MILLIS / 2;
 
@@ -151,8 +153,8 @@ class ThoughtLineTest {
 
     /**
      * Angelo 03.12.2026: Die Schrift selbst ist die Fortschrittsanzeige, keine eigene Leiste mehr darunter. Der Komet
-     * hebt die Buchstaben der Überschrift dort hervor, wo er gerade steht, und wandert mit der Zeit nach hinten; in der
-     * Pause und nach dem Ende steht die Schrift ruhig.
+     * hellt die grauen Buchstaben der Überschrift dort auf, wo er gerade steht („weiß“, nicht schwarz), und wandert mit
+     * der Zeit nach hinten; in der Pause und nach dem Ende steht die Schrift ruhig.
      */
     @Test
     void theCometRunsThroughTheLettersOfTheHeadline() throws Exception {
@@ -169,11 +171,12 @@ class ThoughtLineTest {
             BufferedImage late = paint(line);
             int[] earlySpan = changedColumns(calm, early);
             int[] lateSpan = changedColumns(calm, late);
-            assertThat(earlySpan).as("im Lauf leuchten Buchstaben auf").isNotNull();
+            assertThat(earlySpan).as("im Lauf hellen sich Buchstaben auf").isNotNull();
             assertThat(lateSpan).isNotNull();
             assertThat(lateSpan[0]).as("der Komet ist weitergezogen").isGreaterThan(earlySpan[1]);
-            assertThat(darkest(early, earlySpan)).as("im Kometen kräftiger als die gedämpfte Schrift")
-                    .isLessThan(darkest(calm, earlySpan));
+            assertThat(ink(early, earlySpan)).as("im Kometen heller als die graue Schrift, nie dunkler")
+                    .isLessThan(ink(calm, earlySpan));
+            assertThat(darkest(early)).as("nirgends dunkler als die ruhige Schrift").isGreaterThanOrEqualTo(darkest(calm));
             assertThat(inkedRows(calm)).as("keine Leiste unter der Schrift").isEqualTo(inkedRows(early));
             line.stop();
             now[0] = MID_SWEEP;
@@ -239,12 +242,23 @@ class ThoughtLineTest {
         return first < 0 ? null : new int[]{first, last};
     }
 
-    /** Der dunkelste Punkt in den Spalten: je kleiner, desto kräftiger die Schrift. */
-    private static int darkest(BufferedImage image, int[] columns) {
-        int darkest = 255;
+    /** Wie viel Farbe in den Spalten auf dem weißen Grund liegt: je weniger, desto heller die Schrift. */
+    private static long ink(BufferedImage image, int[] columns) {
+        long ink = 0;
         for (int x = columns[0]; x <= columns[1]; x++) {
             for (int y = 0; y < image.getHeight(); y++) {
-                darkest = Math.min(darkest, image.getRGB(x, y) & 0xFF);
+                ink += WHITE_LEVEL - (image.getRGB(x, y) & WHITE_LEVEL);
+            }
+        }
+        return ink;
+    }
+
+    /** Der dunkelste Punkt des Bildes. */
+    private static int darkest(BufferedImage image) {
+        int darkest = WHITE_LEVEL;
+        for (int x = 0; x < image.getWidth(); x++) {
+            for (int y = 0; y < image.getHeight(); y++) {
+                darkest = Math.min(darkest, image.getRGB(x, y) & WHITE_LEVEL);
             }
         }
         return darkest;
