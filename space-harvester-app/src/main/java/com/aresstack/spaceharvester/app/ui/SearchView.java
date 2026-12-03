@@ -615,16 +615,23 @@ public final class SearchView implements View {
                 }
             }
         });
-        // Nur filtern, nie sortieren: die Rangfolge kommt aus dem Core.
-        for (int column = 0; column < model.getColumnCount(); column++) {
-            sorter.setSortable(column, false);
-        }
+        // Klick auf einen Spaltenkopf sortiert, ein weiterer kehrt die Richtung um (Angelo, 03.12.2026). Standard ist
+        // die Spalte „Relevanz“ (die Rangfolge des Core, Titeltreffer vorn); ein Klick darauf stellt sie wieder her.
+        // Nachgeladene und neu geordnete Treffer reihen sich in die gewählte Sortierung ein.
+        sorter.setSortsOnUpdates(true);
+        sorter.setSortKeys(List.of(HitsModel.RELEVANCE_ORDER));
         table.setRowSorter(sorter);
+        table.getColumnModel().getColumn(HitsModel.MODIFIED).setCellRenderer(new TimeRenderer());
+        javax.swing.table.TableColumn relevance = table.getColumnModel().getColumn(HitsModel.RELEVANCE);
+        int relevanceWidth = table.getTableHeader().getFontMetrics(table.getTableHeader().getFont())
+                .stringWidth(model.getColumnName(HitsModel.RELEVANCE) + RELEVANCE_ROOM) + OpenerRenderer.OPENER_WIDTH;
+        relevance.setPreferredWidth(relevanceWidth);
+        relevance.setMaxWidth(relevanceWidth);
         table.getColumnModel().getColumn(HitsModel.EXCERPT).setCellRenderer(excerpts);
         // Ganz vorn der Stern (Angelo 27.11.2026): gefüllt als Favorit, in einer Gruppe in deren Farbe mit Streifen.
         table.getColumnModel().getColumn(HitsModel.TITLE).setCellRenderer(new TitleRenderer());
         // Ganz rechts der Öffnen-Knopf der Titeltreffer (Angelo 03.12.2026), für alle, die nicht doppelklicken wollen.
-        table.getColumnModel().getColumn(HitsModel.MODIFIED).setCellRenderer(new OpenerRenderer());
+        table.getColumnModel().getColumn(HitsModel.RELEVANCE).setCellRenderer(new OpenerRenderer());
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -785,7 +792,7 @@ public final class SearchView implements View {
     private boolean onOpener(MouseEvent e) {
         int row = table.rowAtPoint(e.getPoint());
         int column = table.columnAtPoint(e.getPoint());
-        if (row < 0 || column < 0 || table.convertColumnIndexToModel(column) != HitsModel.MODIFIED) {
+        if (row < 0 || column < 0 || table.convertColumnIndexToModel(column) != HitsModel.RELEVANCE) {
             return false;
         }
         java.awt.Rectangle cell = table.getCellRect(row, column, false);
@@ -896,8 +903,24 @@ public final class SearchView implements View {
         }
     }
 
+    /** Platz neben dem Kopf „Relevanz“ für den Sortierpfeil, als Zeichen gemessen. */
+    private static final String RELEVANCE_ROOM = "\u00a0\u00a0\u00a0\u00a0";
+
+    /** Das Änderungsdatum eines Treffers; die Spalte hält den Zeitpunkt, damit sie nach der Zeit sortiert. */
+    static final class TimeRenderer extends javax.swing.table.DefaultTableCellRenderer {
+
+        TimeRenderer() {
+            putClientProperty("html.disable", Boolean.TRUE);
+        }
+
+        @Override
+        protected void setValue(Object value) {
+            setText(Texts.time(value instanceof Instant instant ? instant : null));
+        }
+    }
+
     /**
-     * Das Änderungsdatum, ganz rechts der Öffnen-Knopf der Titeltreffer ({@link Glyph#EXPORT}, Tooltip
+     * Der Rang des Treffers (Spalte „Relevanz“), ganz rechts der Öffnen-Knopf der Titeltreffer ({@link Glyph#EXPORT}, Tooltip
      * {@link PinnedHits#OPEN_TIP}); ein Klick darauf öffnet, was der Doppelklick öffnet.
      */
     static final class OpenerRenderer extends javax.swing.table.DefaultTableCellRenderer {
@@ -908,6 +931,7 @@ public final class SearchView implements View {
 
         OpenerRenderer() {
             putClientProperty("html.disable", Boolean.TRUE);
+            setHorizontalAlignment(RIGHT);
         }
 
         @Override
@@ -4368,13 +4392,25 @@ public final class SearchView implements View {
 
     static final class HitsModel extends AbstractTableModel {
 
-        private static final String[] COLUMNS = {"Titel", "Quelle", "Space", "Auszug", "Geändert"};
+        private static final String[] COLUMNS = {"Titel", "Quelle", "Space", "Auszug", "Geändert", "Relevanz"};
         /** Spalte des Titels, vorn mit dem Stern. */
         static final int TITLE = 0;
+        /** Spalte der Quelle. */
+        static final int SOURCE = 1;
+        /** Spalte des Space. */
+        static final int SPACE = 2;
         /** Spalte des Auszugs, vorn mit der Marke des Treffergrunds. */
         static final int EXCERPT = 3;
-        /** Spalte des Änderungsdatums, ganz rechts mit dem Öffnen-Knopf. */
+        /** Spalte des Änderungsdatums; hält den Zeitpunkt, damit sie nach der Zeit sortiert. */
         static final int MODIFIED = 4;
+        /**
+         * Spalte des Rangs (Angelo, 03.12.2026): 1 ist der beste Treffer, so wie der Core sie ordnet, die Titeltreffer
+         * vorn. Ganz rechts mit dem Öffnen-Knopf; nach ihr sortiert die Liste, bis jemand einen anderen Kopf klickt.
+         */
+        static final int RELEVANCE = 5;
+        /** Die Standardsortierung der Liste: nach Relevanz, der beste Treffer oben. */
+        static final javax.swing.RowSorter.SortKey RELEVANCE_ORDER =
+                new javax.swing.RowSorter.SortKey(RELEVANCE, javax.swing.SortOrder.ASCENDING);
         List<Hit> rows = new ArrayList<>();
         /**
          * Die Titeltreffer (Angelo, 03.12.2026): kein eigener Kasten, sondern Zeilen der Liste, immer ganz am Anfang
@@ -4561,14 +4597,24 @@ public final class SearchView implements View {
         }
 
         @Override
+        public Class<?> getColumnClass(int column) {
+            return switch (column) {
+                case MODIFIED -> Instant.class;
+                case RELEVANCE -> Integer.class;
+                default -> String.class;
+            };
+        }
+
+        @Override
         public Object getValueAt(int row, int column) {
             Hit hit = rows.get(row);
             return switch (column) {
-                case 0 -> hit.title();
-                case 1 -> hit.sourceId();
-                case 2 -> hit.spaceKey();
-                case 3 -> hit.excerpt();
-                default -> Texts.time(hit.modifiedAt());
+                case TITLE -> hit.title();
+                case SOURCE -> hit.sourceId();
+                case SPACE -> hit.spaceKey();
+                case EXCERPT -> hit.excerpt();
+                case MODIFIED -> hit.modifiedAt();
+                default -> row + 1;
             };
         }
     }

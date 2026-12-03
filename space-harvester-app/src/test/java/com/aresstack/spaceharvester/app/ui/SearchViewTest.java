@@ -275,6 +275,66 @@ class SearchViewTest {
         assertThat(model.getRowCount()).isZero();
     }
 
+    /**
+     * Angelo 03.12.2026: Ein Klick auf einen Spaltenkopf sortiert, ein weiterer kehrt die Richtung um; die letzte Spalte
+     * „Relevanz“ ist die Standardsortierung und stellt sie wieder her, Titeltreffer vorn. Was beim Scrollen nachlädt,
+     * reiht sich in die gewählte Sortierung ein.
+     */
+    @Test
+    void columnHeadersSortAndRelevanceRestoresTheOrderAlsoForReloadedHits() throws Exception {
+        start(false);
+
+        SearchView[] view = new SearchView[1];
+        SwingUtilities.invokeAndWait(() -> view[0] = new SearchView(context));
+        JTable table = find(whole(view[0]), JTable.class).get(0);
+        java.time.Instant day = java.time.Instant.parse("2026-12-01T10:00:00Z");
+        List<List<String>> shown = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            SearchView.HitsModel model = view[0].model;
+            assertThat(table.getRowSorter().getSortKeys()).containsExactly(SearchView.HitsModel.RELEVANCE_ORDER);
+            model.set(List.of(dated("a", "beta", "OPS", day.plusSeconds(20)),
+                    dated("b", "alpha", "DEV", day.plusSeconds(10)), dated("c", "gamma", null, day.plusSeconds(30))));
+            model.titles(List.of(dated("t", "beta", "DEV", day)));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.MODIFIED);
+            shown.add(viewIds(table));
+            // Nachladen am Listenende: der neue Stapel reiht sich nach der Zeit ein.
+            model.append(List.of(dated("d", "alpha", "DEV", day.plusSeconds(15)),
+                    dated("e", "alpha", "DEV", day.plusSeconds(5))));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.MODIFIED);
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.SOURCE);
+            model.add(List.of(dated("f", "alpha", "DEV", day)));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.RELEVANCE);
+            shown.add(viewIds(table));
+            assertThat(table.getValueAt(0, SearchView.HitsModel.RELEVANCE)).isEqualTo(1);
+        });
+
+        assertThat(shown.get(0)).as("Standard: Relevanz, Titeltreffer vorn").containsExactly("t", "a", "b", "c");
+        assertThat(shown.get(1)).as("Geändert aufsteigend").containsExactly("t", "b", "a", "c");
+        assertThat(shown.get(2)).as("nachgeladen, eingereiht").containsExactly("t", "e", "b", "d", "a", "c");
+        assertThat(shown.get(3)).as("zweiter Klick: umgekehrt").containsExactly("c", "a", "d", "b", "e", "t");
+        assertThat(shown.get(4).subList(0, 4)).as("nach Quelle").containsExactlyInAnyOrder("b", "d", "e", "f");
+        assertThat(shown.get(4).subList(4, 6)).containsExactlyInAnyOrder("t", "a");
+        assertThat(shown.get(5)).as("Relevanz stellt die Reihenfolge wieder her")
+                .containsExactly("t", "a", "b", "c", "d", "e", "f");
+    }
+
+    private static SearchView.Hit dated(String pageId, String source, String space, java.time.Instant modified) {
+        return new SearchView.Hit(source, pageId, "Seite " + pageId, space, "", modified);
+    }
+
+    private static List<String> viewIds(JTable table) {
+        List<String> ids = new ArrayList<>();
+        SearchView.HitsModel model = (SearchView.HitsModel) table.getModel();
+        for (int row = 0; row < table.getRowCount(); row++) {
+            ids.add(model.rows.get(table.convertRowIndexToModel(row)).pageId());
+        }
+        return ids;
+    }
+
     private static SearchView.Hit hit(String pageId) {
         return new SearchView.Hit("s", pageId, "Seite " + pageId, "DEV", "", null);
     }
@@ -395,7 +455,7 @@ class SearchViewTest {
         // Der Grund steht auch lesbar im Popup der Suchoptionen (#515).
         assertThat(view[0].semanticNote.getText()).contains("Gesperrt", "Embedding-Modell");
         assertThat(view[0].modeLabel.getText()).isEqualTo("Modus: Schlagwortsuche");
-        assertThat(columns).containsExactly("Titel", "Quelle", "Space", "Auszug", "Geändert");
+        assertThat(columns).containsExactly("Titel", "Quelle", "Space", "Auszug", "Geändert", "Relevanz");
         assertThat(find(whole(view[0]), AbstractButton.class)).extracting(AbstractButton::getText)
                 .doesNotContain("Relevanz", "Titel", "Neueste");
     }
