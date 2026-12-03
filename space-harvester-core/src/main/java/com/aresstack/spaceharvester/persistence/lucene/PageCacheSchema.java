@@ -458,7 +458,7 @@ public final class PageCacheSchema {
     /** Version und Format des gespeicherten Snapshots aus {@link #STORED_STATE_FIELDS}, ohne die Payload. */
     static com.aresstack.spaceharvester.application.snapshot.SnapshotRepository.StoredState storedState(Document doc) {
         return new com.aresstack.spaceharvester.application.snapshot.SnapshotRepository.StoredState(
-                doc.get(SNAPSHOT + VERSION_FIELD), doc.get(NATIVE_FORMAT), doc.get(RAW_SHA256));
+                doc.get(SNAPSHOT + VERSION_FIELD), doc.get(NATIVE_FORMAT));
     }
 
     /** Der gespeicherte Snapshot; prüft, dass die gespeicherten Bytes noch zu ihrem Hash passen. */

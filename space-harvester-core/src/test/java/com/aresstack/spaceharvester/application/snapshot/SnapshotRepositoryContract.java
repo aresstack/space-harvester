@@ -70,7 +70,7 @@ public abstract class SnapshotRepositoryContract {
 
     /** Der Stand ohne Payload: derselbe wie am gespeicherten Snapshot, auch wenn die Kopfdaten inzwischen neuer sind. */
     @Test
-    void theStoredStateNamesVersionFormatAndHashOfTheSavedSnapshot() {
+    void theStoredStateNamesVersionAndFormatOfTheSavedSnapshot() {
         SnapshotRepository repository = emptyRepository();
         PageSnapshot snapshot = snapshot("wiki", "101", "3", NOT_UTF8);
         PageSnapshot unversioned = snapshot("wiki", "102", null, json("{}"));
@@ -83,9 +83,9 @@ public abstract class SnapshotRepositoryContract {
         repository = reopen(repository);
 
         assertThat(repository.findStored(snapshot.key())).contains(new SnapshotRepository.StoredState("3",
-                snapshot.payload().nativeFormat(), snapshot.payload().rawSha256()));
+                snapshot.payload().nativeFormat()));
         assertThat(repository.findStored(unversioned.key())).contains(new SnapshotRepository.StoredState(null,
-                unversioned.payload().nativeFormat(), unversioned.payload().rawSha256()));
+                unversioned.payload().nativeFormat()));
         assertThat(repository.findStored(onlyHeader.key())).as("ohne gespeicherte Payload").isEmpty();
     }
 

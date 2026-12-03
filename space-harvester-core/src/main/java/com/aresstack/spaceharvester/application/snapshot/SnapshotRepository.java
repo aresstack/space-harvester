@@ -42,8 +42,7 @@ public interface SnapshotRepository {
      * {@link #find} liest die ganze Payload in den Speicher, bei einer abgelegten Datei das ganze Original.
      */
     default Optional<StoredState> findStored(PageKey key) {
-        return find(key).map(snapshot -> new StoredState(snapshot.revision(), snapshot.payload().nativeFormat(),
-                snapshot.payload().rawSha256()));
+        return find(key).map(snapshot -> new StoredState(snapshot.revision(), snapshot.payload().nativeFormat()));
     }
 
     /**
@@ -52,13 +51,11 @@ public interface SnapshotRepository {
      * @param revision     Version der gespeicherten Payload ({@link PageSnapshot#revision()}) oder {@code null}, wenn
      *                     die Quelle keine nennt
      * @param nativeFormat Format der gespeicherten Payload ({@link NativePayload#nativeFormat()})
-     * @param rawSha256    Hash der gespeicherten Payload ({@link NativePayload#rawSha256()})
      */
-    record StoredState(String revision, String nativeFormat, String rawSha256) {
+    record StoredState(String revision, String nativeFormat) {
 
         public StoredState {
             java.util.Objects.requireNonNull(nativeFormat, "nativeFormat");
-            java.util.Objects.requireNonNull(rawSha256, "rawSha256");
         }
     }
 

@@ -2,6 +2,8 @@ package com.aresstack.spaceharvester.persistence.lucene;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.aresstack.spaceharvester.application.enrichment.PageText;
+import com.aresstack.spaceharvester.application.enrichment.PageTextProjector;
 import com.aresstack.spaceharvester.application.query.PageTextIndex;
 import com.aresstack.spaceharvester.application.query.PageTextIndexing;
 import com.aresstack.spaceharvester.application.snapshot.PageHeader;
@@ -141,38 +143,33 @@ class PageTextIndexingTest {
         }
     }
 
-    /** Eine Payload ohne Lesetext führt der Index nie; sie wird trotzdem nur einmal gelesen, bis sie sich ändert. */
+    /**
+     * Eine Seite, die der Index nicht führt, wird bei jeder Frage wieder gelesen: Ihr Lesetext kann ohne neue Payload
+     * entstehen (etwa das Transkript einer Videoseite), und die nächste Frage nimmt sie dann auf.
+     */
     @Test
-    void aPayloadWithoutTextIsReadOnceUntilItChanges() {
+    void aPageWithoutTextIsIndexedOnceItsTextAppearsWithoutANewPayload() {
         try (LucenePageTextIndex index = LucenePageTextIndex.open(dir)) {
-            PageTextIndexing texts = new PageTextIndexing(List.of(new ConfluenceStorageTextProjector()), index);
-            PageSnapshot picture = TestSnapshots.page("wiki", "9", "DEV", null, "2",
-                    new byte[] {1, 2, 3});
-            PageHeader header = PageHeader.of("wiki", picture.metadata(), Instant.EPOCH);
-            AtomicInteger payloadReads = new AtomicInteger();
-            AtomicReference<PageSnapshot> cached = new AtomicReference<>(picture);
-            Function<PageKey, Optional<PageSnapshot>> payload = key -> {
-                payloadReads.incrementAndGet();
-                return Optional.of(cached.get());
-            };
-            Function<PageKey, Optional<SnapshotRepository.StoredState>> state = key -> Optional.of(stored(cached.get()));
+            AtomicReference<Optional<PageText>> transcript = new AtomicReference<>(Optional.empty());
+            PageTextProjector projector = snapshot -> transcript.get();
+            PageTextIndexing texts = new PageTextIndexing(List.of(projector), index);
+            PageSnapshot video = TestSnapshots.page("wiki", "9", "DEV", null, "2", new byte[] {1, 2, 3});
+            PageHeader header = PageHeader.of("wiki", video.metadata(), Instant.EPOCH);
+            Function<PageKey, Optional<SnapshotRepository.StoredState>> state = key -> Optional.of(stored(video));
 
-            for (int asked = 0; asked < 50; asked++) {
-                assertThat(texts.cachedVersion(picture.key(), key -> Optional.of(header), state, payload))
-                        .contains("2");
-            }
-            assertThat(payloadReads).as("ohne Lesetext: einmal gelesen, dann gemerkt").hasValue(1);
+            assertThat(texts.cachedVersion(video.key(), key -> Optional.of(header), state,
+                    key -> Optional.of(video))).contains("2");
+            assertThat(index.search("nachtlauf", Set.of("wiki"), SearchSpaces.all(), 10)).isEmpty();
 
-            // Eine neue Payload derselben Seite wird wieder gelesen: Sie könnte jetzt Text haben.
-            cached.set(TestSnapshots.page("wiki", "9", "DEV", null, "3",
-                    new byte[] {4, 5, 6}));
-            assertThat(texts.cachedVersion(picture.key(), key -> Optional.of(header), state, payload)).contains("3");
-            assertThat(payloadReads).hasValue(2);
+            transcript.set(Optional.of(new PageText("transkript/v1", "Nachtlauf im Video", List.of())));
+            assertThat(texts.cachedVersion(video.key(), key -> Optional.of(header), state,
+                    key -> Optional.of(video))).contains("2");
+            assertThat(index.search("nachtlauf", Set.of("wiki"), SearchSpaces.all(), 10))
+                    .extracting(PageTextIndex.Match::pageId).containsExactly("9");
         }
     }
 
     private static SnapshotRepository.StoredState stored(PageSnapshot snapshot) {
-        return new SnapshotRepository.StoredState(snapshot.revision(), snapshot.payload().nativeFormat(),
-                snapshot.payload().rawSha256());
+        return new SnapshotRepository.StoredState(snapshot.revision(), snapshot.payload().nativeFormat());
     }
 }
