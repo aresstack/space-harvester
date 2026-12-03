@@ -24,12 +24,15 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -68,8 +71,8 @@ public final class PdfAnnotator {
     static final String SUBJECT_FACT = "Extraktion";
     static final String SUBJECT_KEYWORD = "Schlagwort";
     static final String NEGATED_SUFFIX = " (hier verneint)";
-    /** An einer Angabe, deren Auszug mehrfach im PDF steht, ohne dass feststeht, welche Stelle gemeint ist. */
-    static final String AMBIGUOUS = "der Auszug steht mehrfach im PDF, die gemeinte Stelle ist nicht eindeutig";
+    /** Unter einer Angabe, deren Auszug mehrfach im PDF steht, ohne dass feststeht, welche Stelle gemeint ist. */
+    static final String AMBIGUOUS = "Der Auszug steht mehrfach im PDF. Welche Stelle gemeint ist, ist nicht eindeutig.";
     /** Legende unter „Festgestellte Angaben“: die drei Farben der Unterstreichung. */
     static final String LEGEND_EXPLICIT = "ausdrücklich im Text";
     static final String LEGEND_DERIVED = "abgeleitet";
@@ -202,12 +205,6 @@ public final class PdfAnnotator {
         public String noted() {
             return note.isEmpty() ? line() : line() + NOTE_JOIN + note;
         }
-
-        /** Dieselbe Angabe mit einer weiteren Erläuterung hinter der vorhandenen. */
-        Fact withNote(String more) {
-            return new Fact(label, value, state, excerpt, tone, note.isEmpty() ? more : note + NOTE_JOIN + more,
-                    occurrence);
-        }
     }
 
     /**
@@ -338,6 +335,8 @@ public final class PdfAnnotator {
         int pages = document.getNumberOfPages();
         List<Fact> waiting = new ArrayList<>();
         List<Fact> unplaced = new ArrayList<>();
+        // Nach Identität: Zwei gleichlautende Angaben können verschiedene Stellen meinen.
+        Set<Fact> ambiguous = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Fact fact : request.facts()) {
             (fact.excerpt().isEmpty() ? unplaced : waiting).add(fact);
         }
@@ -360,7 +359,10 @@ public final class PdfAnnotator {
             List<Spot> found = spots.computeIfAbsent(fact.excerpt(), excerpt -> spots(texts, excerpt));
             Spot spot = chosen(fact, found);
             if (spot == null) {
-                unplaced.add(found.isEmpty() ? fact : fact.withNote(AMBIGUOUS));
+                unplaced.add(fact);
+                if (!found.isEmpty()) {
+                    ambiguous.add(fact);
+                }
                 continue;
             }
             placements.computeIfAbsent(spot.index() + ":" + spot.start() + ":" + spot.end(),
@@ -406,7 +408,7 @@ public final class PdfAnnotator {
         if (!document.getSignatureDictionaries().isEmpty()) {
             hints.add(SIGNED);
         }
-        new Sheet(document).write(request, placements.values(), unplaced, terms, hints);
+        new Sheet(document).write(request, placements.values(), unplaced, ambiguous, terms, hints);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         document.save(out);
         int placed = placements.values().stream().mapToInt(placement -> placement.facts.size()).sum();
@@ -556,8 +558,8 @@ public final class PdfAnnotator {
             this.fonts = PdfFonts.dejaVu(document);
         }
 
-        void write(Request request, Iterable<Placement> placements, List<Fact> unplaced, Map<String, Term> terms,
-                   List<String> hints) throws IOException {
+        void write(Request request, Iterable<Placement> placements, List<Fact> unplaced, Set<Fact> ambiguous,
+                   Map<String, Term> terms, List<String> hints) throws IOException {
             newPage();
             try {
                 line(ANALYSIS_TITLE, fonts.bold, TITLE_SIZE, TEXT, 0, width());
@@ -583,6 +585,10 @@ public final class PdfAnnotator {
                         bullet(fact.noted(), TEXT);
                         if (!fact.excerpt().isEmpty()) {
                             paragraph("„" + fact.excerpt() + "“", fonts.italic, SMALL_SIZE, MUTED, BULLET_INDENT,
+                                    width() - BULLET_INDENT);
+                        }
+                        if (ambiguous.contains(fact)) {
+                            paragraph(AMBIGUOUS, fonts.regular, SMALL_SIZE, MUTED, BULLET_INDENT,
                                     width() - BULLET_INDENT);
                         }
                     }

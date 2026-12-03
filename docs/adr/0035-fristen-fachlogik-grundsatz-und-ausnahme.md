@@ -210,7 +210,7 @@ wurden, nicht unter den Aufträgen.
 - **Mehrfach vorkommende Auszüge**: Steht der Auszug einer Fundstelle mehrfach im Dokument, zählt `AnnotationPlan`
   aus dem Text der Analyse und dem Zeichenbereich der Fundstelle, die wievielte Stelle gemeint ist; der Annotierer
   unterstreicht genau diese, wenn das PDF den Auszug genauso oft führt. Sonst steht die Angabe ohne Unterstreichung
-  auf der Analyseseite mit dem Hinweis, dass die Stelle nicht eindeutig ist. Geraten wird nie: Eine Unterstreichung an
+  auf der Analyseseite mit dem Satz, dass die Stelle nicht eindeutig ist. Geraten wird nie: Eine Unterstreichung an
   einer verneinten Wiederholung wäre ein falscher Beleg.
 - **Stand je Dokument**: Auch der Lauf über eine Mappe liest jedes Dokument wie die Analyse eines einzelnen (Mappe,
   dann Inhalt); die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung der Mappe.

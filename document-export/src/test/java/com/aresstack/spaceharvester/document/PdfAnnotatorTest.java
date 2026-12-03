@@ -171,8 +171,10 @@ class PdfAnnotatorTest {
             });
             String sheet = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
             assertThat(sheet).contains(PdfAnnotator.UNPLACED_TITLE)
-                    .contains("Verlängerung: bis 31.12.2026 (ausdrücklich), " + PdfAnnotator.AMBIGUOUS)
-                    .contains("Stichtag: 31.12.2026 (ausdrücklich), " + PdfAnnotator.AMBIGUOUS);
+                    .contains("Verlängerung: bis 31.12.2026 (ausdrücklich) „Frist bis 31.12.2026“ "
+                            + PdfAnnotator.AMBIGUOUS)
+                    .contains("Stichtag: 31.12.2026 (ausdrücklich) „Frist bis 31.12.2026“ "
+                            + PdfAnnotator.AMBIGUOUS);
         }
     }
 
