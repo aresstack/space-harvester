@@ -572,8 +572,8 @@ public final class CommandDeck {
             case EAKTE -> "Command Deck › E-Akte: Der Chat sieht die offene Mappe – ändern kannst nur du.";
             case SQLLAB -> "Command Deck › SQL Lab: Der Chat erkundet Datenbanken, Tabellen und Datasets und schreibt "
                     + "den SQL-Entwurf – ausführen kannst nur du.";
-            case OPENMETADATA -> "Command Deck › OpenMetadata: Metadaten liest du im Objektbrowser – der Chat greift "
-                    + "darauf noch nicht zu.";
+            case OPENMETADATA -> "Command Deck › OpenMetadata: Der Chat sieht den Objektbrowser und die gezeigte "
+                    + "Beschreibung – selbst nachschlagen kann er noch nicht.";
         }, switch (shown) {
             case HOME -> java.util.List.of(action("Bereiche erklären",
                     "Erkläre mir kurz, wofür die Bereiche des Command Deck da sind."));
@@ -593,7 +593,9 @@ public final class CommandDeck {
                     action("Datenquellen zeigen", "Welche Datenbanken und Schemata gibt es hier?"),
                     action("Entwurf erklären", "Erkläre mir den SQL-Entwurf im Editor."),
                     action("Ergebnis erklären", "Erkläre mir das Ergebnis meiner letzten Abfrage."));
-            case OPENMETADATA -> java.util.List.of();
+            case OPENMETADATA -> java.util.List.of(action("Ansicht erklären", "Erkläre mir, was ich gerade sehe."),
+                    action("Tabelle erklären",
+                            "Erkläre mir die gezeigte Tabelle: wofür sie da ist und was ihre Spalten bedeuten."));
         });
     }
 

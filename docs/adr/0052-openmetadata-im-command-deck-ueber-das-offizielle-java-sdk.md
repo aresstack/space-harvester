@@ -118,8 +118,9 @@ meldet er als „nicht gefunden“. Die Oberfläche nutzt davon bisher den Daten
 
 ## 9. Abgrenzung
 
-- **Kein Chat-Zugriff.** Chat-Werkzeuge für OpenMetadata (etwa das Nachschlagen von Tabellen und Begriffen für den
-  SQL-Assistenten) sind ein eigener Auftrag. Der Chat-Hinweis des Bereichs sagt das.
+- **Keine eigenen Chat-Werkzeuge.** Der Chat sieht wie in jedem Bereich nur die Ansicht (Objektbrowser und gezeigte
+  Beschreibung). Werkzeuge zum Nachschlagen in OpenMetadata (etwa Tabellen und Begriffe für den SQL-Assistenten) sind
+  ein eigener Auftrag. Der Chat-Hinweis des Bereichs sagt das.
 - **Keine Anmeldung auf Verdacht** (Abschnitt 6), keine schreibenden Aufrufe (Abschnitt 5).
 - **Nicht gegen einen echten Server geprüft.** Alle Tests laufen gegen `FakeOpenMetadataServer`; die Antworten haben
   die Form der REST-API (`data` + `paging.after`, `hits.hits[]._source`), die Daten sind erfunden.
