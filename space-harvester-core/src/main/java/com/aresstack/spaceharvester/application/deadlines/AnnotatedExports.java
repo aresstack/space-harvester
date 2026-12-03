@@ -1,12 +1,12 @@
 package com.aresstack.spaceharvester.application.deadlines;
 
-import com.aresstack.spaceharvester.application.extraction.AnalysisState;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.DocumentContent;
 import com.aresstack.spaceharvester.application.extraction.DocumentRef;
 import com.aresstack.spaceharvester.application.jobs.JobCancelledException;
 import com.aresstack.spaceharvester.application.jobs.JobContext;
 import com.aresstack.spaceharvester.application.jobs.JobFailedException;
+import com.aresstack.spaceharvester.application.jobs.JobState;
 import com.aresstack.spaceharvester.application.jobs.JobStatus;
 import com.aresstack.spaceharvester.application.jobs.JobTask;
 import com.aresstack.spaceharvester.application.jobs.JobType;
@@ -173,6 +173,8 @@ public final class AnnotatedExports {
         this.owner = Objects.requireNonNull(owner, "owner");
         this.analyses = Objects.requireNonNull(analyses, "analyses");
         this.clock = Objects.requireNonNull(clock, "clock");
+        // Auch ein Abbruch aus der Auftragsliste beendet den Lauf (ADR 0027: gemeldet, nicht abgefragt).
+        jobs.subscribe(owner, this::jobChanged);
     }
 
     /** Die Läufe, der jüngste zuerst. */
@@ -188,10 +190,20 @@ public final class AnnotatedExports {
         return listeners.add(changed);
     }
 
-    /** Der Ordner eines neuen Laufs unter {@code root}: Zeit und Titel, damit jeder Lauf für sich steht. */
-    public Path folderFor(Path root, String title) {
-        String time = FOLDER_TIME.format(LocalDateTime.ofInstant(clock.instant(), ZoneId.systemDefault()));
-        return root.resolve(time + " " + safe(title));
+    /**
+     * Ein Ordner unter {@code root}, den noch kein Lauf hat und den es noch nicht gibt: Zeit und Titel, bei gleichem
+     * Namen mit Nummer. So schreiben zwei Läufe, die in derselben Sekunde mit demselben Titel bestellt werden, nie in
+     * denselben Ordner. Nur unter der Sperre von {@link #runs} rufen; vergeben ist der Ordner, sobald sein Lauf dort
+     * steht.
+     */
+    private Path freeFolder(Path root, String title) {
+        String name = FOLDER_TIME.format(LocalDateTime.ofInstant(clock.instant(), ZoneId.systemDefault())) + " "
+                + safe(title);
+        Path folder = root.resolve(name);
+        for (int number = 2; known(folder) || Files.exists(folder); number++) {
+            folder = root.resolve(name + " (" + number + ")");
+        }
+        return folder;
     }
 
     /**
@@ -199,15 +211,17 @@ public final class AnnotatedExports {
      *
      * @param origin    Ablage der Dokumente, etwa {@code eakte}
      * @param title     Name des Dokuments oder der Mappe
-     * @param folder    Ordner für die Ergebnisse ({@link #folderFor}); wird angelegt
+     * @param root      Ordner aller Exporte; der Lauf bekommt darin seinen eigenen ({@link Run#folder()})
      * @param single    ob genau ein Dokument bestellt ist: Dann entsteht auch ohne Fund eine Kopie mit Analyseseite
      *                  und keine Übersicht
      * @param documents liefert die PDFs
      */
-    public Run start(String origin, String title, Path folder, boolean single, Documents documents) {
+    public Run start(String origin, String title, Path root, boolean single, Documents documents) {
+        Objects.requireNonNull(root, "root");
         Objects.requireNonNull(documents, "documents");
-        Live live = new Live(UUID.randomUUID().toString(), title, folder, single, clock.instant());
+        Live live;
         synchronized (runs) {
+            live = new Live(UUID.randomUUID().toString(), title, freeFolder(root, title), single, clock.instant());
             runs.add(live);
         }
         publish(live);
@@ -229,7 +243,25 @@ public final class AnnotatedExports {
         Live live = find(runId);
         String jobId = live == null ? null : live.jobId;
         if (jobId != null && live.state() == State.RUNNING) {
-            jobs.cancel(jobId, owner);
+            jobChanged(jobs.cancel(jobId, owner));
+        }
+    }
+
+    /**
+     * Ein Auftrag, der abgebrochen wird, solange er noch wartet, läuft nie an: {@link #execute} beendet seinen Lauf
+     * dann nicht. Der Lauf endet deshalb hier, gleich ob der Abbruch von {@link #cancel} oder aus der Auftragsliste
+     * kam. Ein Lauf, den {@link #execute} schon beendet hat, bleibt, wie er ist.
+     */
+    private void jobChanged(JobStatus status) {
+        if (status.state() != JobState.CANCELLED) {
+            return;
+        }
+        Live live;
+        synchronized (runs) {
+            live = runs.stream().filter(run -> status.id().equals(run.jobId)).findFirst().orElse(null);
+        }
+        if (live != null && live.endIfRunning(State.CANCELLED, CANCELLED)) {
+            publish(live);
         }
     }
 
@@ -256,10 +288,18 @@ public final class AnnotatedExports {
             LOG.log(System.Logger.Level.DEBUG, "Frühere Exporte nicht lesbar ({0})", e.getClass().getName());
             return;
         }
+        List<Live> added = new ArrayList<>();
         synchronized (runs) {
-            runs.addAll(found);
+            // Noch einmal unter der Sperre prüfen: Ein zweites Einlesen oder ein neuer Lauf kann den Ordner
+            // inzwischen eingetragen haben.
+            for (Live live : found) {
+                if (!known(live.folder)) {
+                    runs.add(live);
+                    added.add(live);
+                }
+            }
         }
-        found.forEach(this::publish);
+        added.forEach(this::publish);
     }
 
     private boolean known(Path folder) {
@@ -384,12 +424,12 @@ public final class AnnotatedExports {
             if (refusal.isPresent()) {
                 return refused(path, refusal.get());
             }
-            DocumentAnalysis known = analyses.result(document);
-            DocumentAnalysis analysis = known.state() == AnalysisState.COMPLETED ? known
-                    : analyses.analyzeWithin(context, document, content);
+            DeadlineAnalysisService.Analyzed analyzed = analyses.analyzeWithin(context, document, content);
+            DocumentAnalysis analysis = analyzed.analysis();
             context.checkpoint();
             context.phase("annotate", "PDF annotieren");
-            PdfAnnotator.Result result = annotator.annotate(bytes, AnnotationPlan.of(content.title(), analysis));
+            PdfAnnotator.Result result = annotator.annotate(bytes,
+                    AnnotationPlan.of(content.title(), analysis, analyzed.text()));
             if (!result.annotated()) {
                 return refused(path, result);
             }
@@ -554,6 +594,15 @@ public final class AnnotatedExports {
         synchronized void finish(State end, String reason) {
             state = end;
             message = reason == null ? "" : reason;
+        }
+
+        /** Beendet den Lauf nur, wenn er noch läuft; ob das so war. */
+        synchronized boolean endIfRunning(State end, String reason) {
+            if (state != State.RUNNING) {
+                return false;
+            }
+            finish(end, reason);
+            return true;
         }
 
         synchronized State state() {

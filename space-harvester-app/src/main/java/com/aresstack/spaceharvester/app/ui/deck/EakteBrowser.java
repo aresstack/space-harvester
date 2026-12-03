@@ -313,7 +313,7 @@ final class EakteBrowser extends JPanel {
         Path root = exportRoot.get();
         // Der Auftrag wird außerhalb des EDT angelegt (das Auftragssystem schreibt ihn fort); gezeigt wird danach.
         com.aresstack.spaceharvester.app.ui.Background.run(
-                () -> service.start(ORIGIN, title, service.folderFor(root, title), single, documents.get()),
+                () -> service.start(ORIGIN, title, root, single, documents.get()),
                 run -> {
                     viewToggle.select(EXPORTS);
                     showView();

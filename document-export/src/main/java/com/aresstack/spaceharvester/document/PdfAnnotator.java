@@ -24,6 +24,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +68,8 @@ public final class PdfAnnotator {
     static final String SUBJECT_FACT = "Extraktion";
     static final String SUBJECT_KEYWORD = "Schlagwort";
     static final String NEGATED_SUFFIX = " (hier verneint)";
+    /** An einer Angabe, deren Auszug mehrfach im PDF steht, ohne dass feststeht, welche Stelle gemeint ist. */
+    static final String AMBIGUOUS = "der Auszug steht mehrfach im PDF, die gemeinte Stelle ist nicht eindeutig";
     /** Legende unter „Festgestellte Angaben“: die drei Farben der Unterstreichung. */
     static final String LEGEND_EXPLICIT = "ausdrücklich im Text";
     static final String LEGEND_DERIVED = "abgeleitet";
@@ -132,16 +135,42 @@ public final class PdfAnnotator {
     }
 
     /**
+     * Die wievielte Stelle eines Auszugs gemeint ist, wenn er im Dokument mehrfach steht: gezählt in Lesereihenfolge
+     * im Text, den die Analyse gelesen hat ({@link PassageLocator#locateAll}).
+     *
+     * @param index Nummer der Stelle ab 1, {@code 0} unbekannt
+     * @param total wie oft der Auszug in jenem Text steht, {@code 0} unbekannt
+     */
+    public record Occurrence(int index, int total) {
+
+        /** Nicht bekannt: Die Angabe wird nur platziert, wenn ihr Auszug im PDF genau einmal steht. */
+        public static final Occurrence UNKNOWN = new Occurrence(0, 0);
+
+        public Occurrence {
+            if (index < 1 || total < index) {
+                index = 0;
+                total = 0;
+            }
+        }
+
+        boolean known() {
+            return index > 0;
+        }
+    }
+
+    /**
      * Eine Angabe der Analyse.
      *
-     * @param label   Name der Information, etwa „Bewirtschafternummer“
-     * @param value   Wert; leer, wenn es keinen gibt
-     * @param state   Stand für Menschen, etwa „ausdrücklich“
-     * @param excerpt wörtlicher Auszug der Fundstelle; leer ohne (die Angabe steht dann nur auf der Analyseseite)
-     * @param tone    Aussage, bestimmt die Farbe
-     * @param note    Erläuterung, leer ohne
+     * @param label      Name der Information, etwa „Bewirtschafternummer“
+     * @param value      Wert; leer, wenn es keinen gibt
+     * @param state      Stand für Menschen, etwa „ausdrücklich“
+     * @param excerpt    wörtlicher Auszug der Fundstelle; leer ohne (die Angabe steht dann nur auf der Analyseseite)
+     * @param tone       Aussage, bestimmt die Farbe
+     * @param note       Erläuterung, leer ohne
+     * @param occurrence welche Stelle gemeint ist, wenn der Auszug mehrfach im Dokument steht
      */
-    public record Fact(String label, String value, String state, String excerpt, Tone tone, String note) {
+    public record Fact(String label, String value, String state, String excerpt, Tone tone, String note,
+                       Occurrence occurrence) {
         public Fact {
             label = label == null ? "" : label.strip();
             value = value == null ? "" : value.strip();
@@ -149,6 +178,12 @@ public final class PdfAnnotator {
             excerpt = excerpt == null ? "" : excerpt.strip();
             Objects.requireNonNull(tone, "tone");
             note = note == null ? "" : note.strip();
+            occurrence = occurrence == null ? Occurrence.UNKNOWN : occurrence;
+        }
+
+        /** Eine Angabe, von der nicht bekannt ist, welche von mehreren gleichen Stellen gemeint ist. */
+        public Fact(String label, String value, String state, String excerpt, Tone tone, String note) {
+            this(label, value, state, excerpt, tone, note, Occurrence.UNKNOWN);
         }
 
         /** „Information: Wert (Stand)“, wie der Kommentar und die Analyseseite es schreiben. */
@@ -166,6 +201,12 @@ public final class PdfAnnotator {
         /** {@link #line()} mit der Erläuterung dahinter, etwa „Fristende: 31.12.2026 (abgeleitet), aus …“. */
         public String noted() {
             return note.isEmpty() ? line() : line() + NOTE_JOIN + note;
+        }
+
+        /** Dieselbe Angabe mit einer weiteren Erläuterung hinter der vorhandenen. */
+        Fact withNote(String more) {
+            return new Fact(label, value, state, excerpt, tone, note.isEmpty() ? more : note + NOTE_JOIN + more,
+                    occurrence);
         }
     }
 
@@ -305,33 +346,33 @@ public final class PdfAnnotator {
         int keywordCount = 0;
         int negatedCount = 0;
         boolean anyText = false;
+        List<PdfPageText> texts = new ArrayList<>();
         for (int index = 0; index < pages; index++) {
             PdfPageText text = PdfPageText.read(document, index);
+            texts.add(text);
+            anyText |= !text.isBlank();
+        }
+        if (!anyText) {
+            return Result.refused(Outcome.NO_TEXT, NO_TEXT);
+        }
+        Map<String, List<Spot>> spots = new HashMap<>();
+        for (Fact fact : waiting) {
+            List<Spot> found = spots.computeIfAbsent(fact.excerpt(), excerpt -> spots(texts, excerpt));
+            Spot spot = chosen(fact, found);
+            if (spot == null) {
+                unplaced.add(found.isEmpty() ? fact : fact.withNote(AMBIGUOUS));
+                continue;
+            }
+            placements.computeIfAbsent(spot.index() + ":" + spot.start() + ":" + spot.end(),
+                    key -> new Placement(spot.index(), document.getPage(spot.index()), spot.quads())).facts.add(fact);
+        }
+        for (int index = 0; index < pages; index++) {
+            PdfPageText text = texts.get(index);
             if (text.isBlank()) {
                 continue;
             }
-            anyText = true;
             PDPage page = document.getPage(index);
             List<PDAnnotation> annotations = page.getAnnotations();
-            for (var each = waiting.iterator(); each.hasNext(); ) {
-                Fact fact = each.next();
-                int[] found = PassageLocator.locate(text.text(), fact.excerpt(), -1, -1);
-                if (found == null) {
-                    continue;
-                }
-                List<float[]> quads = text.quads(found[0], found[1]);
-                if (quads.isEmpty()) {
-                    continue;
-                }
-                each.remove();
-                String key = index + ":" + found[0] + ":" + found[1];
-                Placement placement = placements.get(key);
-                if (placement == null) {
-                    placement = new Placement(index, page, quads);
-                    placements.put(key, placement);
-                }
-                placement.facts.add(fact);
-            }
             Map<String, Hit> hits = new LinkedHashMap<>();
             for (Hit hit : request.keywords().find(text.text())) {
                 hits.putIfAbsent(hit.start() + ":" + hit.end(), hit);
@@ -355,10 +396,6 @@ public final class PdfAnnotator {
             }
             page.setAnnotations(annotations);
         }
-        if (!anyText) {
-            return Result.refused(Outcome.NO_TEXT, NO_TEXT);
-        }
-        unplaced.addAll(waiting);
         for (Placement placement : placements.values()) {
             List<PDAnnotation> annotations = placement.page.getAnnotations();
             annotations.add(markup(placement.tone(), placement.quads, SUBJECT_FACT, placement.comment(),
@@ -375,6 +412,45 @@ public final class PdfAnnotator {
         int placed = placements.values().stream().mapToInt(placement -> placement.facts.size()).sum();
         return new Result(Outcome.ANNOTATED, out.toByteArray(), placed, unplaced.size(), keywordCount, negatedCount,
                 "");
+    }
+
+    /** Eine Stelle eines Auszugs im PDF: Seite ab 0, Bereich im Seitentext und seine Flächen. */
+    private record Spot(int index, int start, int end, List<float[]> quads) {
+    }
+
+    /** Alle Stellen des Auszugs über alle Seiten, in Lesereihenfolge; nur solche, die sich markieren lassen. */
+    private static List<Spot> spots(List<PdfPageText> texts, String excerpt) {
+        List<Spot> all = new ArrayList<>();
+        for (int index = 0; index < texts.size(); index++) {
+            PdfPageText text = texts.get(index);
+            if (text.isBlank()) {
+                continue;
+            }
+            for (int[] found : PassageLocator.locateAll(text.text(), excerpt)) {
+                List<float[]> quads = text.quads(found[0], found[1]);
+                if (!quads.isEmpty()) {
+                    all.add(new Spot(index, found[0], found[1], quads));
+                }
+            }
+        }
+        return all;
+    }
+
+    /**
+     * Die Stelle, an der die Angabe steht; {@code null}, wenn der Auszug fehlt oder mehrfach steht und sich nicht
+     * sicher sagen lässt, welche Stelle die Analyse meint. Steht er mehrfach, gilt die Nummer der Analyse nur, wenn das
+     * PDF ihn genauso oft führt wie der Text, den die Analyse gelesen hat. Geraten wird nie: Eine Unterstreichung an
+     * der falschen Stelle (etwa an einer verneinten Wiederholung) wäre ein falscher Beleg.
+     */
+    private static Spot chosen(Fact fact, List<Spot> spots) {
+        if (spots.size() == 1) {
+            return spots.get(0);
+        }
+        Occurrence wanted = fact.occurrence();
+        if (wanted.known() && wanted.total() == spots.size()) {
+            return spots.get(wanted.index() - 1);
+        }
+        return null;
     }
 
     /** Eine Unterstreichung oder Textmarkierung mit Kommentar über {@code quads}. */

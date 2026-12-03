@@ -142,6 +142,41 @@ class PdfAnnotatorTest {
     }
 
     @Test
+    void aRepeatedExcerptIsUnderlinedWhereTheAnalysisFoundItAndNeverGuessed() throws IOException {
+        byte[] repeated = pdf(List.of(
+                List.of("Eine Frist bis 31.12.2026 wurde nicht gewaehrt.",
+                        "Antrag der Werft vom Fruehjahr",
+                        "Es gilt die Frist bis 31.12.2026 fuer das Konto.")));
+        PdfAnnotator.Fact second = new PdfAnnotator.Fact("Fristende", "31.12.2026", "ausdrücklich",
+                "Frist bis 31.12.2026", PdfAnnotator.Tone.EXPLICIT, "", new PdfAnnotator.Occurrence(2, 2));
+        PdfAnnotator.Fact unknown = new PdfAnnotator.Fact("Verlängerung", "bis 31.12.2026", "ausdrücklich",
+                "Frist bis 31.12.2026", PdfAnnotator.Tone.EXPLICIT, "");
+        PdfAnnotator.Fact otherCount = new PdfAnnotator.Fact("Stichtag", "31.12.2026", "ausdrücklich",
+                "Frist bis 31.12.2026", PdfAnnotator.Tone.EXPLICIT, "", new PdfAnnotator.Occurrence(1, 3));
+
+        PdfAnnotator.Result result = new PdfAnnotator().annotate(repeated,
+                new PdfAnnotator.Request("Vermerk", List.of(second, unknown, otherCount), text -> List.of(),
+                        List.of(), List.of()));
+
+        assertThat(result.placed()).isEqualTo(1);
+        assertThat(result.unplaced()).as("ohne sichere Stelle nur auf der Analyseseite").isEqualTo(2);
+        try (PDDocument document = Loader.loadPDF(result.pdf())) {
+            List<PDAnnotationUnderline> lines = annotations(document, 0).stream()
+                    .filter(PDAnnotationUnderline.class::isInstance).map(PDAnnotationUnderline.class::cast).toList();
+            assertThat(lines).singleElement().satisfies(line -> {
+                assertThat(line.getContents()).isEqualTo("Fristende: 31.12.2026 (ausdrücklich)");
+                // Dritte Zeile, nicht die verneinte erste.
+                float baseline = TOP - 2 * LINE;
+                assertThat(line.getRectangle().getLowerLeftY()).isLessThan(baseline).isGreaterThan(baseline - LINE);
+            });
+            String sheet = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+            assertThat(sheet).contains(PdfAnnotator.UNPLACED_TITLE)
+                    .contains("Verlängerung: bis 31.12.2026 (ausdrücklich), " + PdfAnnotator.AMBIGUOUS)
+                    .contains("Stichtag: 31.12.2026 (ausdrücklich), " + PdfAnnotator.AMBIGUOUS);
+        }
+    }
+
+    @Test
     void marksEveryKeywordAndANegatedOneInAnotherColour() throws IOException {
         PdfAnnotator.Result result = new PdfAnnotator().annotate(sample(), request());
 

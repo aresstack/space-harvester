@@ -7,10 +7,14 @@ import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.ExtractedField;
 import com.aresstack.spaceharvester.application.extraction.ExtractionOrigin;
 import com.aresstack.spaceharvester.application.extraction.FieldStatus;
+import com.aresstack.spaceharvester.application.extraction.SourceReference;
+import com.aresstack.spaceharvester.document.PassageLocator;
 import com.aresstack.spaceharvester.document.PdfAnnotator;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Übersetzt ein Analyseergebnis in das, was der annotierte Export ins PDF schreibt ({@link PdfAnnotator}): jede
@@ -33,8 +37,15 @@ public final class AnnotationPlan {
     private AnnotationPlan() {
     }
 
-    /** Der Plan für das Dokument {@code title}; Schlagworte sucht {@link DeadlineKeywords} je Seite. */
-    public static PdfAnnotator.Request of(String title, DocumentAnalysis analysis) {
+    /**
+     * Der Plan für das Dokument {@code title}; Schlagworte sucht {@link DeadlineKeywords} je Seite.
+     *
+     * @param text der Text, den die Analyse gelesen hat. Aus ihm und dem Zeichenbereich einer Fundstelle ergibt sich,
+     *             die wievielte Stelle eines mehrfach vorkommenden Auszugs gemeint ist; leer: unbekannt, die Angabe
+     *             wird dann nur an einer eindeutigen Stelle platziert
+     */
+    public static PdfAnnotator.Request of(String title, DocumentAnalysis analysis, String text) {
+        Map<String, List<int[]>> spots = new HashMap<>();
         List<PdfAnnotator.Fact> facts = new ArrayList<>();
         List<String> open = new ArrayList<>();
         List<String> hints = new ArrayList<>();
@@ -46,7 +57,7 @@ public final class AnnotationPlan {
                     continue;
                 }
                 facts.add(new PdfAnnotator.Fact(label, field.value(), word(field.status()), field.source().excerpt(),
-                        tone(field.status()), field.note()));
+                        tone(field.status()), field.note(), occurrence(text, field.source(), spots)));
                 if (field.status() == FieldStatus.CONFLICT) {
                     open.add(valued(label, field) + " (" + CONFLICT_OPEN + ")");
                 } else if (field.origin() == ExtractionOrigin.AI && !field.verified()) {
@@ -65,10 +76,20 @@ public final class AnnotationPlan {
         return new PdfAnnotator.Request(title, facts, AnnotationPlan::keywords, open, hints);
     }
 
-    /** Wie viele Angaben der Plan aus dem Ergebnis nimmt (alles außer „nicht gefunden“). */
-    public static int facts(DocumentAnalysis analysis) {
-        return (int) analysis.sections().stream().flatMap(section -> section.fields().stream())
-                .filter(field -> field.status() != FieldStatus.NOT_FOUND).count();
+    /** Die wievielte Stelle ihres Auszugs die Fundstelle im Text der Analyse ist. */
+    private static PdfAnnotator.Occurrence occurrence(String text, SourceReference source,
+                                                      Map<String, List<int[]>> spots) {
+        if (text == null || text.isEmpty() || !source.hasRange() || source.excerpt().isEmpty()) {
+            return PdfAnnotator.Occurrence.UNKNOWN;
+        }
+        List<int[]> all = spots.computeIfAbsent(source.excerpt(), excerpt -> PassageLocator.locateAll(text, excerpt));
+        for (int index = 0; index < all.size(); index++) {
+            int[] spot = all.get(index);
+            if (spot[0] < source.end() && source.start() < spot[1]) {
+                return new PdfAnnotator.Occurrence(index + 1, all.size());
+            }
+        }
+        return PdfAnnotator.Occurrence.UNKNOWN;
     }
 
     private static List<PdfAnnotator.Hit> keywords(String pageText) {

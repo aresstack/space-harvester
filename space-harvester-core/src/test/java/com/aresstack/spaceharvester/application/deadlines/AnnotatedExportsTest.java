@@ -2,16 +2,26 @@ package com.aresstack.spaceharvester.application.deadlines;
 
 import com.aresstack.spaceharvester.ai.ModelRetry;
 import com.aresstack.spaceharvester.application.assets.DocumentText;
+import com.aresstack.spaceharvester.application.extraction.AnalysisSection;
+import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.DocumentContent;
 import com.aresstack.spaceharvester.application.extraction.DocumentRef;
+import com.aresstack.spaceharvester.application.extraction.ExtractedField;
+import com.aresstack.spaceharvester.application.extraction.ExtractionOrigin;
+import com.aresstack.spaceharvester.application.extraction.FieldStatus;
+import com.aresstack.spaceharvester.application.extraction.Qualifier;
+import com.aresstack.spaceharvester.application.extraction.SourceReference;
 import com.aresstack.spaceharvester.application.jobs.InMemoryJobStore;
 import com.aresstack.spaceharvester.application.jobs.JobLimits;
+import com.aresstack.spaceharvester.application.jobs.JobStatus;
+import com.aresstack.spaceharvester.application.jobs.JobTask;
 import com.aresstack.spaceharvester.application.jobs.JobState;
 import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.jobs.Jobs;
 import com.aresstack.spaceharvester.application.passages.OpenNlpSentenceSegmenter;
 import com.aresstack.spaceharvester.application.passages.SentenceSegmenter;
 import com.aresstack.spaceharvester.application.stepmodel.StepModel;
+import com.aresstack.spaceharvester.document.PdfAnnotator;
 import com.aresstack.spaceharvester.source.KnowledgeTextSegmentation;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -37,6 +47,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -111,9 +123,8 @@ class AnnotatedExportsTest {
     void aFolderRunAnnotatesWhatHasFindingsAndListsTheRestInTheOverview() throws IOException {
         List<AnnotatedExports.Run> seen = new CopyOnWriteArrayList<>();
         exports.observe(seen::add);
-        Path folder = exports.folderFor(root, "Mappe: Kasse");
 
-        AnnotatedExports.Run started = exports.start("eakte", "Mappe: Kasse", folder, false, visitor -> {
+        AnnotatedExports.Run started = exports.start("eakte", "Mappe: Kasse", root, false, visitor -> {
             deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE));
             deliver(visitor, "Post/Rundschreiben.eml/Einladung.pdf", pdf(LETTER));
             deliver(visitor, "Post/Scan.pdf", pdf(List.of()));
@@ -128,7 +139,7 @@ class AnnotatedExportsTest {
                 AnnotatedExports.Outcome.ANNOTATED, AnnotatedExports.Outcome.NOTHING_FOUND,
                 AnnotatedExports.Outcome.NO_TEXT, AnnotatedExports.Outcome.FAILED);
         AnnotatedExports.Entry annotated = run.entries().get(0);
-        assertThat(annotated.file()).isEqualTo(folder.resolve("Vermerk Nordkai (annotiert).pdf")).exists();
+        assertThat(annotated.file()).isEqualTo(run.folder().resolve("Vermerk Nordkai (annotiert).pdf")).exists();
         assertThat(annotated.facts()).isPositive();
         assertThat(annotated.keywords()).as("eine Stelle, eine verneinte, das Buch").isGreaterThanOrEqualTo(3);
         assertThat(run.entries().get(2).reason()).contains("Texterkennung");
@@ -156,9 +167,7 @@ class AnnotatedExportsTest {
 
     @Test
     void aSingleDocumentAlwaysGetsItsCopyAndNoOverview() throws IOException {
-        Path folder = exports.folderFor(root, "Einladung.pdf");
-
-        exports.start("eakte", "Einladung.pdf", folder, true,
+        exports.start("eakte", "Einladung.pdf", root, true,
                 visitor -> deliver(visitor, "Einladung.pdf", pdf(LETTER)));
 
         AnnotatedExports.Run run = exports.runs().get(0);
@@ -188,19 +197,19 @@ class AnnotatedExportsTest {
             }
         });
         analyses.startAnalysis(document);
-        assertThat(texts.extractions.get()).isEqualTo(1);
+        var before = analyses.result(document);
 
-        exports.start("eakte", "Vermerk Nordkai.pdf", exports.folderFor(root, "Vermerk"), true,
+        exports.start("eakte", "Vermerk Nordkai.pdf", root, true,
                 visitor -> deliver(visitor, "Vermerk Nordkai.pdf", decree));
 
-        assertThat(texts.extractions.get()).as("das vorhandene Ergebnis genügt").isEqualTo(1);
+        assertThat(analyses.result(document)).as("das vorhandene Ergebnis genügt").isSameAs(before);
         assertThat(exports.runs().get(0).entries()).singleElement()
                 .satisfies(entry -> assertThat(entry.facts()).isPositive());
     }
 
     @Test
     void aFailingStoreEndsTheRunWithItsReasonAndKeepsWhatIsDone() {
-        exports.start("eakte", "Mappe", exports.folderFor(root, "Mappe"), false, visitor -> {
+        exports.start("eakte", "Mappe", root, false, visitor -> {
             deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE));
             throw new IOException("Keine angemeldete Verbindung zur E-Akte");
         });
@@ -213,9 +222,71 @@ class AnnotatedExportsTest {
     }
 
     @Test
+    void twoRunsOfTheSameSecondWithTheSameTitleGetTheirOwnFolders() {
+        AnnotatedExports.Run first = exports.start("eakte", "Mappe Kasse", root, false,
+                visitor -> deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE)));
+        AnnotatedExports.Run second = exports.start("eakte", "Mappe Kasse", root, false,
+                visitor -> deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE)));
+
+        assertThat(first.folder().getFileName().toString()).isEqualTo("2026-12-03 11-00-00 Mappe Kasse");
+        assertThat(second.folder().getFileName().toString()).isEqualTo("2026-12-03 11-00-00 Mappe Kasse (2)");
+        assertThat(exports.runs()).allSatisfy(run -> {
+            assertThat(run.overview()).isPresent();
+            assertThat(run.files()).singleElement().satisfies(file -> assertThat(file).exists());
+        });
+    }
+
+    @Test
+    void aRunCancelledWhileItsJobStillWaitsEndsAsCancelled() {
+        // Ein Platz, und der ist belegt: Der Auftrag des Exports wartet und läuft nie an.
+        Jobs busy = new Jobs(new InMemoryJobStore(), command -> { }, new JobLimits(1, 5, Duration.ofHours(1)),
+                Clock.systemUTC());
+        busy.submitInteractive(JobType.DOCUMENT_ANALYSIS, "eakte", null, null, "tester", Map.of(),
+                JobTask.blocking(context -> { }));
+        AnnotatedExports waiting = new AnnotatedExports(busy, "tester", analyses, CLOCK);
+        List<AnnotatedExports.Run> seen = new CopyOnWriteArrayList<>();
+        waiting.observe(seen::add);
+        AnnotatedExports.Run started = waiting.start("eakte", "Mappe", root, false, visitor -> { });
+        assertThat(busy.listAll(JobType.DOCUMENT_ANALYSIS)).extracting(JobStatus::state)
+                .contains(JobState.QUEUED);
+
+        waiting.cancel(started.id());
+
+        assertThat(waiting.runs()).singleElement().satisfies(run -> {
+            assertThat(run.state()).isEqualTo(AnnotatedExports.State.CANCELLED);
+            assertThat(run.message()).isEqualTo(AnnotatedExports.CANCELLED);
+        });
+        assertThat(seen.get(seen.size() - 1).state()).isEqualTo(AnnotatedExports.State.CANCELLED);
+    }
+
+
+    @Test
+    void thePlanSaysWhichOfSeveralEqualPlacesAFieldMeans() {
+        String read = "Eine Frist bis 31.12.2026 wurde nicht gewaehrt.\nEs gilt die Frist bis 31.12.2026 fuer das Konto.";
+        int second = read.lastIndexOf("Frist bis");
+        DocumentRef document = ref("Vermerk.pdf");
+        DocumentAnalysis analysis = DocumentAnalysis.completed(document, List.of(new AnalysisSection("Fristen", List.of(
+                field("Fristende", new SourceReference("", 0, 0, second, second + 20, "Frist bis 31.12.2026")),
+                field("Stichtag", new SourceReference("", 0, 0, "Frist bis 31.12.2026")),
+                field("Aussteller", new SourceReference("", 0, 0, 5, 10, "Frist"))))));
+
+        List<PdfAnnotator.Fact> facts = AnnotationPlan.of("Vermerk.pdf", analysis, read).facts();
+
+        assertThat(facts).extracting(PdfAnnotator.Fact::occurrence).containsExactly(
+                new PdfAnnotator.Occurrence(2, 2), PdfAnnotator.Occurrence.UNKNOWN, new PdfAnnotator.Occurrence(1, 2));
+        assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "").facts())
+                .as("ohne den Text der Analyse ist keine Stelle bekannt")
+                .allSatisfy(fact -> assertThat(fact.occurrence()).isEqualTo(PdfAnnotator.Occurrence.UNKNOWN));
+    }
+
+    private static ExtractedField field(String label, SourceReference source) {
+        return new ExtractedField(label.toLowerCase(Locale.ROOT), label, "31.12.2026", "", FieldStatus.EXPLICIT,
+                ExtractionOrigin.REGEX, null, true, source, Qualifier.NONE, "", "");
+    }
+
+    @Test
     void earlierRunsComeBackFromTheirFolders() {
-        Path folder = exports.folderFor(root, "Mappe Kasse");
-        exports.start("eakte", "Mappe Kasse", folder, false, visitor -> {
+        exports.start("eakte", "Mappe Kasse", root, false, visitor -> {
             deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE));
             deliver(visitor, "Post/Vermerk Suedkai.pdf", pdf(DECREE));
         });

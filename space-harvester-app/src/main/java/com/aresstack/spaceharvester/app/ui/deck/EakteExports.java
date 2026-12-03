@@ -11,6 +11,7 @@ import com.aresstack.spaceharvester.deck.eakte.EakteSessions;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 
 /**
@@ -24,6 +25,8 @@ final class EakteExports {
 
     private static final String PDF = ".pdf";
     private static final String PDF_TYPE = "application/pdf";
+    /** Grund im Ergebnis, wenn ein Dokument zwischen der Auflistung seiner Mappe und dem Lesen verschwunden ist. */
+    static final String GONE = "Das Dokument liegt nicht mehr in der Mappe";
     private static final Comparator<EakteEntry> ORDER =
             Comparator.comparing((EakteEntry entry) -> entry.folder()).thenComparing(EakteEntry::name);
 
@@ -56,7 +59,9 @@ final class EakteExports {
     static AnnotatedExports.Documents mail(EakteSession session, EakteEntry mail) {
         return visitor -> {
             visitor.checkpoint();
-            attachments(mail, "", EakteDocumentContent.await(session.read(mail.href())), visitor);
+            EakteDocumentContent.Current current = EakteDocumentContent.current(session, mail.href(), "")
+                    .orElseThrow(() -> new java.io.IOException(GONE));
+            attachments(current.entry(), "", current.bytes(), visitor);
         };
     }
 
@@ -84,17 +89,20 @@ final class EakteExports {
                 walk(session, entry.href(), path + "/", visitor, false);
             } else if (pdf(entry.name(), entry.contentType())) {
                 visitor.checkpoint();
-                byte[] bytes = read(session, entry, path, visitor);
-                if (bytes != null) {
-                    visitor.document(EakteBrowser.documentRef(entry), path,
-                            new DocumentContent.Content(entry.name(), entry.contentType(), bytes));
+                EakteDocumentContent.Current current = read(session, entry, path, visitor);
+                if (current != null) {
+                    // Die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung von vorhin:
+                    // Das Ergebnis der Analyse gehört genau zu dem Inhalt, der gelesen wurde.
+                    EakteEntry read = current.entry();
+                    visitor.document(EakteBrowser.documentRef(read), path,
+                            new DocumentContent.Content(read.name(), read.contentType(), current.bytes()));
                 }
             } else if (mail(entry)) {
                 visitor.checkpoint();
-                byte[] bytes = read(session, entry, path, visitor);
-                if (bytes != null) {
+                EakteDocumentContent.Current current = read(session, entry, path, visitor);
+                if (current != null) {
                     try {
-                        attachments(entry, path + "/", bytes, visitor);
+                        attachments(current.entry(), path + "/", current.bytes(), visitor);
                     } catch (java.io.IOException e) {
                         visitor.failed(path, EakteSessions.describe(e));
                     }
@@ -103,11 +111,19 @@ final class EakteExports {
         }
     }
 
-    /** Die Bytes des Eintrags; {@code null}, wenn er sich nicht lesen ließ (steht dann im Ergebnis). */
-    private static byte[] read(EakteSession session, EakteEntry entry, String path, AnnotatedExports.Visitor visitor)
-            throws Exception {
+    /**
+     * Der Eintrag mit seinem Inhalt und dem ETag, das die Mappe unmittelbar vor dem Lesen führt; {@code null}, wenn er
+     * sich nicht lesen ließ (steht dann im Ergebnis).
+     */
+    private static EakteDocumentContent.Current read(EakteSession session, EakteEntry entry, String path,
+                                                     AnnotatedExports.Visitor visitor) throws Exception {
         try {
-            return EakteDocumentContent.await(session.read(entry.href()));
+            Optional<EakteDocumentContent.Current> current =
+                    EakteDocumentContent.current(session, entry.href(), "");
+            if (current.isEmpty()) {
+                visitor.failed(path, GONE);
+            }
+            return current.orElse(null);
         } catch (Exception e) {
             if (stops(e)) {
                 throw e;

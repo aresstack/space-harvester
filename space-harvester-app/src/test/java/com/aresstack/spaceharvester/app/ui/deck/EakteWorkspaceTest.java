@@ -380,6 +380,14 @@ class EakteWorkspaceTest {
         assertThat(onEdt(() -> EakteExportsView.state(browser.exportsView().runs().get(0))))
                 .isEqualTo("fertig · ohne Fund");
 
+        // Jede Meldung eines laufenden Exports lädt die Läufe neu: Das gewählte PDF bleibt dabei gewählt.
+        SwingUtilities.invokeAndWait(() -> {
+            EakteExportsView view = browser.exportsView();
+            view.entries().getSelectionModel().setSelectionInterval(0, 0);
+            view.select(single.id());
+            assertThat(view.entries().getSelectedRow()).as("das gewählte PDF bleibt gewählt").isEqualTo(0);
+        });
+
         // Bild für die Abnahme (nur mit SCREENSHOTS_DIR): die Sicht „Exporte“ und die Leiste mit dem Knopf rechts.
         String shots = System.getenv("SCREENSHOTS_DIR");
         if (shots != null && !shots.isBlank()) {

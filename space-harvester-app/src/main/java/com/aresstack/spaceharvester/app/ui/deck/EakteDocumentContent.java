@@ -44,24 +44,44 @@ final class EakteDocumentContent implements DocumentContent {
         // Eine Anlage einer E-Mail (etwa der Erlass als PDF): die E-Mail lesen, daraus die Anlage.
         int part = document.id().indexOf(EakteBrowser.PART);
         String href = part < 0 ? document.id() : document.id().substring(0, part);
-        String parent = parent(href);
         for (EakteSession session : connected) {
-            Optional<EakteEntry> entry = await(session.list(parent)).stream()
-                    .filter(candidate -> !candidate.folder() && candidate.href().equals(href)).findFirst();
-            if (entry.isEmpty()) {
+            Optional<Current> current = current(session, href, document.version());
+            if (current.isEmpty()) {
                 continue;
             }
-            EakteEntry found = entry.get();
-            if (!document.version().isEmpty() && !document.version().equals(found.etag())) {
-                throw new IOException("Das Dokument hat sich seit der Anzeige geändert (anderes ETag)");
-            }
-            byte[] bytes = await(session.read(href));
+            EakteEntry found = current.get().entry();
             if (part >= 0) {
-                return attachment(found.name(), bytes, document.id().substring(part + EakteBrowser.PART.length()));
+                return attachment(found.name(), current.get().bytes(),
+                        document.id().substring(part + EakteBrowser.PART.length()));
             }
-            return new Content(found.name(), found.contentType(), bytes);
+            return new Content(found.name(), found.contentType(), current.get().bytes());
         }
         throw new IOException("Dokument in keiner angemeldeten Verbindung gefunden");
+    }
+
+    /** Ein Eintrag mit seinem Inhalt, so wie die Mappe ihn unmittelbar vor dem Lesen führte (Name, Typ, ETag). */
+    record Current(EakteEntry entry, byte[] bytes) {
+    }
+
+    /**
+     * Liest {@code href} über {@code session}: erst seine Mappe (Name, Typ, ETag), dann den Inhalt. So gehört das ETag
+     * zum gelesenen Inhalt und nicht zu einer Auflistung von früher; auch der Export über eine ganze Mappe liest jedes
+     * Dokument so, weil zwischen ihrer Auflistung und dem Lesen eines späten Dokuments viel Zeit liegen kann.
+     *
+     * @param version das erwartete ETag; leer: der Stand, den die Mappe jetzt führt
+     * @return leer, wenn die Mappe den Eintrag nicht (mehr) führt
+     * @throws IOException wenn das Dokument ein anderes ETag trägt als erwartet
+     */
+    static Optional<Current> current(EakteSession session, String href, String version) throws Exception {
+        Optional<EakteEntry> entry = await(session.list(parent(href))).stream()
+                .filter(candidate -> !candidate.folder() && candidate.href().equals(href)).findFirst();
+        if (entry.isEmpty()) {
+            return Optional.empty();
+        }
+        if (!version.isEmpty() && !version.equals(entry.get().etag())) {
+            throw new IOException("Das Dokument hat sich seit der Anzeige geändert (anderes ETag)");
+        }
+        return Optional.of(new Current(entry.get(), await(session.read(href))));
     }
 
     /** Die Anlage {@code index} der E-Mail {@code bytes}. */

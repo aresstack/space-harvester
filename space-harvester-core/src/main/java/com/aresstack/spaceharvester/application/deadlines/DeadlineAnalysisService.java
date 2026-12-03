@@ -150,7 +150,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     void analyze(JobContext context, DocumentContent source, DocumentRef document) throws Exception {
         context.discovered(1);
         try {
-            run(context, document, fetch(context, source, document));
+            run(context, text(context, document, fetch(context, source, document)));
             context.processed(1);
             context.written(1);
         } catch (CancellationException | JobCancelledException e) {
@@ -168,21 +168,34 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     }
 
     /**
+     * Ein Ergebnis samt dem Text, den die Analyse gelesen hat; auf ihn beziehen sich die Zeichenbereiche der
+     * Fundstellen ({@code SourceReference.start()}).
+     */
+    record Analyzed(DocumentAnalysis analysis, String text) {
+    }
+
+    /**
      * Analysiert einen schon gelesenen Dokumentstand innerhalb eines fremden Auftrags, etwa des annotierten Exports
      * über eine ganze Mappe ({@link AnnotatedExports}): dieselben drei Stufen, dasselbe Ergebnis für die
-     * Extraktionsansicht, aber kein eigener Auftrag und keine Zähler; die führt der Auftrag, der ruft. Blockiert.
+     * Extraktionsansicht, aber kein eigener Auftrag und keine Zähler; die führt der Auftrag, der ruft. Ein fertiges
+     * Ergebnis genau dieses Standes wird genommen und nicht neu gerechnet; dann wird nur der Text gelesen. Blockiert.
      *
-     * @return das Ergebnis mit Stand {@link AnalysisState#COMPLETED}
+     * @return das Ergebnis mit Stand {@link AnalysisState#COMPLETED} und der gelesene Text
      * @throws JobFailedException    wenn kein Text lesbar ist oder die Analyse scheitert; das Ergebnis trägt den Grund
      * @throws JobCancelledException wenn der Auftrag abgebrochen wird
      */
-    DocumentAnalysis analyzeWithin(JobContext context, DocumentRef document, DocumentContent.Content read) {
+    Analyzed analyzeWithin(JobContext context, DocumentRef document, DocumentContent.Content read) {
         Objects.requireNonNull(document, "document");
         Objects.requireNonNull(read, "read");
+        DocumentAnalysis known = result(document);
+        if (known.state() == AnalysisState.COMPLETED) {
+            return new Analyzed(known, text(context, document, read).text());
+        }
         results.forget(document);
         results.record(DocumentAnalysis.inProgress(document));
         try {
-            return run(context, document, read);
+            AnalysisInput input = text(context, document, read);
+            return new Analyzed(run(context, input), input.text());
         } catch (CancellationException | JobCancelledException e) {
             results.record(DocumentAnalysis.failed(document, "Abgebrochen"));
             throw e;
@@ -195,9 +208,9 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         }
     }
 
-    /** Die drei Stufen auf einem gelesenen Stand; legt Teilergebnis und Ergebnis ab und liefert das Ergebnis. */
-    private DocumentAnalysis run(JobContext context, DocumentRef document, DocumentContent.Content read) {
-        AnalysisInput input = text(context, document, read);
+    /** Die drei Stufen auf einem gelesenen Text; legt Teilergebnis und Ergebnis ab und liefert das Ergebnis. */
+    private DocumentAnalysis run(JobContext context, AnalysisInput input) {
+        DocumentRef document = input.document();
         context.checkpoint();
         DocumentAnalysis facts = regex.extract(input, DocumentAnalysis.notAnalyzed(document));
         // Teilergebnis sofort: Die Regex-Stufe ist schnell, die KI kann dauern.

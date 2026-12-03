@@ -203,9 +203,17 @@ wurden, nicht unter den Aufträgen.
   Widersprüche und von der KI genannte Werte ohne bestätigte Fundstelle stehen unter den offenen Punkten.
 - **Auftrag** (`AnnotatedExports`): ein interaktiver Auftrag `DOCUMENT_ANALYSIS` je Bestellung (kein neuer Auftragstyp,
   keine neuen gespeicherten Felder). Er analysiert jedes Dokument, sofern kein fertiges Ergebnis vorliegt, und schreibt
-  die Kopie „<Name> (annotiert).pdf“ in einen eigenen Ordner je Lauf; ein Lauf über eine Mappe schreibt dazu
+  die Kopie „<Name> (annotiert).pdf“ in einen eigenen Ordner je Lauf (Zeit und Titel, bei gleichem Namen mit
+  Nummer); ein Lauf über eine Mappe schreibt dazu
   „Zusammenfassung.pdf“ und lässt Dokumente ohne Befund aus. Die Freigabe je Dokument (ADR 0028) gilt unverändert. Die
   Läufe meldet der Dienst per Beobachter (ADR 0027); frühere Läufe liest er aus ihren Ordnern wieder ein.
+- **Mehrfach vorkommende Auszüge**: Steht der Auszug einer Fundstelle mehrfach im Dokument, zählt `AnnotationPlan`
+  aus dem Text der Analyse und dem Zeichenbereich der Fundstelle, die wievielte Stelle gemeint ist; der Annotierer
+  unterstreicht genau diese, wenn das PDF den Auszug genauso oft führt. Sonst steht die Angabe ohne Unterstreichung
+  auf der Analyseseite mit dem Hinweis, dass die Stelle nicht eindeutig ist. Geraten wird nie: Eine Unterstreichung an
+  einer verneinten Wiederholung wäre ein falscher Beleg.
+- **Stand je Dokument**: Auch der Lauf über eine Mappe liest jedes Dokument wie die Analyse eines einzelnen (Mappe,
+  dann Inhalt); die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung der Mappe.
 - **E-Akte** (`EakteBrowser`, `EakteExports`, `EakteExportsView`): Knopf rechtsbündig in der Leiste mit der Lupe,
   Rechtsklick im Baum (Mappe: alle PDFs samt Untermappen und PDF-Anlagen der E-Mails; E-Mail: ihre PDF-Anlagen;
   E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text mit Stand je Lauf,

@@ -85,6 +85,8 @@ final class EakteExportsView extends JPanel {
     private Runnable onChange = () -> { };
     private Consumer<StatusNote> status = note -> { };
     private boolean refreshQueued;
+    /** Solange {@link #refresh} die Läufe neu lädt: Die Auswahl ändert sich dabei nur technisch. */
+    private boolean refreshing;
     /** Öffnen mit dem zugehörigen Programm bzw. im Dateimanager; Tests merken sich nur den Pfad. */
     Consumer<Path> opener = this::openWithDesktop;
     /** „Speichern unter“: Ziel wählen; Tests setzen ein festes Ziel. */
@@ -99,8 +101,8 @@ final class EakteExportsView extends JPanel {
         runTable.getColumnModel().getColumn(1).setPreferredWidth(120);
         runTable.getColumnModel().getColumn(2).setPreferredWidth(360);
         runTable.getSelectionModel().addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting()) {
-                showEntries();
+            if (!event.getValueIsAdjusting() && !refreshing) {
+                showEntries(Optional.empty());
             }
         });
         entryTable.getAccessibleContext().setAccessibleName("PDFs des gewählten Exports");
@@ -225,6 +227,11 @@ final class EakteExportsView extends JPanel {
         }
     }
 
+    /** Die Tabelle der PDFs des gewählten Exports (für Tests). */
+    JTable entries() {
+        return entryTable;
+    }
+
     /** Die gezeigten Exporte (für Tests). */
     List<AnnotatedExports.Run> runs() {
         return List.copyOf(runModel.runs);
@@ -287,36 +294,45 @@ final class EakteExportsView extends JPanel {
 
     private void refresh() {
         String chosen = chosenRun().map(AnnotatedExports.Run::id).orElse(null);
-        runModel.runs = service == null ? List.of() : service.runs();
-        runModel.fireTableDataChanged();
-        if (runModel.runs.isEmpty()) {
-            message.setText(service == null ? NO_SERVICE : EMPTY);
-            cards.show(stage, MESSAGE_CARD);
-        } else {
-            cards.show(stage, LIST_CARD);
-            int row = 0;
-            for (int i = 0; i < runModel.runs.size(); i++) {
-                if (runModel.runs.get(i).id().equals(chosen)) {
-                    row = i;
+        Optional<AnnotatedExports.Entry> entry = chosenEntry();
+        // Das Neuladen der Läufe leert kurz ihre Auswahl. Die Liste der PDFs folgt deshalb erst am Ende, einmal, und
+        // behält das gewählte PDF: Während ein Export läuft, kommt mit jedem PDF eine Meldung.
+        refreshing = true;
+        try {
+            runModel.runs = service == null ? List.of() : service.runs();
+            runModel.fireTableDataChanged();
+            if (runModel.runs.isEmpty()) {
+                message.setText(service == null ? NO_SERVICE : EMPTY);
+                cards.show(stage, MESSAGE_CARD);
+            } else {
+                cards.show(stage, LIST_CARD);
+                int row = 0;
+                for (int i = 0; i < runModel.runs.size(); i++) {
+                    if (runModel.runs.get(i).id().equals(chosen)) {
+                        row = i;
+                    }
                 }
+                runTable.getSelectionModel().setSelectionInterval(row, row);
             }
-            runTable.getSelectionModel().setSelectionInterval(row, row);
+        } finally {
+            refreshing = false;
         }
-        showEntries();
+        showEntries(entry);
         onChange.run();
     }
 
-    private void showEntries() {
-        Path chosen = chosenEntry().map(AnnotatedExports.Entry::file).orElse(null);
-        String chosenPath = chosenEntry().map(AnnotatedExports.Entry::path).orElse(null);
+    /** Zeigt die PDFs des gewählten Exports; {@code keep} bleibt gewählt, wenn der Export es noch führt. */
+    private void showEntries(Optional<AnnotatedExports.Entry> keep) {
         entryModel.entries = chosenRun().map(AnnotatedExports.Run::entries).orElse(List.of());
         entryModel.fireTableDataChanged();
-        for (int row = 0; row < entryModel.entries.size(); row++) {
-            AnnotatedExports.Entry entry = entryModel.entries.get(row);
-            if (entry.path().equals(chosenPath) && java.util.Objects.equals(entry.file(), chosen)) {
-                entryTable.getSelectionModel().setSelectionInterval(row, row);
+        keep.ifPresent(kept -> {
+            for (int row = 0; row < entryModel.entries.size(); row++) {
+                AnnotatedExports.Entry entry = entryModel.entries.get(row);
+                if (entry.path().equals(kept.path()) && java.util.Objects.equals(entry.file(), kept.file())) {
+                    entryTable.getSelectionModel().setSelectionInterval(row, row);
+                }
             }
-        }
+        });
         updateActions();
     }
 
