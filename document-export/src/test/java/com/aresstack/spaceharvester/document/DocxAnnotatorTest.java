@@ -15,6 +15,7 @@ import javax.xml.namespace.QName;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -243,6 +244,16 @@ class DocxAnnotatorTest {
         }
     }
 
+    /** Ein OLE2-Behälter mit genau einem Eintrag: so sieht ein verschlüsseltes .docx aus, so ein altes .doc. */
+    private static byte[] container(String entry) throws IOException {
+        try (POIFSFileSystem container = new POIFSFileSystem()) {
+            container.createDocument(new ByteArrayInputStream(new byte[64]), entry);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            container.writeFilesystem(out);
+            return out.toByteArray();
+        }
+    }
+
     @Test
     void aDocumentWithoutTextAndAProtectedOneAreNotChangedAndSayWhy() throws IOException {
         byte[] empty;
@@ -250,12 +261,7 @@ class DocxAnnotatorTest {
             document.createParagraph();
             empty = bytes(document);
         }
-        byte[] protectedBytes;
-        try (POIFSFileSystem container = new POIFSFileSystem()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            container.writeFilesystem(out);
-            protectedBytes = out.toByteArray();
-        }
+        byte[] encrypted = container("EncryptedPackage");
 
         assertThat(DocxAnnotator.refusal(sample())).isEmpty();
         assertThat(DocxAnnotator.refusal(empty)).get().satisfies(refused -> {
@@ -263,13 +269,22 @@ class DocxAnnotatorTest {
             assertThat(refused.reason()).isEqualTo(DocxAnnotator.NO_TEXT);
         });
         assertThat(new DocxAnnotator().annotate(empty, request()).annotated()).isFalse();
-        assertThat(DocxAnnotator.refusal(protectedBytes)).get().satisfies(refused -> {
+        assertThat(DocxAnnotator.refusal(encrypted)).get().satisfies(refused -> {
             assertThat(refused.outcome()).isEqualTo(PdfAnnotator.Outcome.PROTECTED);
             assertThat(refused.reason()).isEqualTo(DocxAnnotator.PASSWORD);
         });
-        assertThat(DocxAnnotator.looksLikeDocx(sample())).isTrue();
-        assertThat(DocxAnnotator.looksLikeDocx("%PDF-1.7".getBytes(java.nio.charset.StandardCharsets.US_ASCII)))
-                .isFalse();
+        assertThat(new DocxAnnotator().annotate(encrypted, request()).annotated()).isFalse();
+    }
+
+    @Test
+    void theContentSaysWhatAFileIsNotItsName() throws IOException {
+        assertThat(DocxAnnotator.kind(sample())).isEqualTo(DocxAnnotator.Kind.DOCX);
+        assertThat(DocxAnnotator.kind(container("EncryptedPackage"))).isEqualTo(DocxAnnotator.Kind.PROTECTED);
+        assertThat(DocxAnnotator.kind(container("WordDocument"))).isEqualTo(DocxAnnotator.Kind.OLD_WORD);
+        assertThat(DocxAnnotator.kind(container("Workbook"))).isEqualTo(DocxAnnotator.Kind.OTHER);
+        assertThat(DocxAnnotator.kind("%PDF-1.7".getBytes(StandardCharsets.US_ASCII)))
+                .isEqualTo(DocxAnnotator.Kind.OTHER);
+        assertThat(DocxAnnotator.kind(new byte[0])).isEqualTo(DocxAnnotator.Kind.OTHER);
     }
 
     /** Für die Abnahme (nur mit {@code SCREENSHOTS_DIR}): das annotierte Beispiel als Datei. */

@@ -7,7 +7,9 @@ import com.aresstack.spaceharvester.document.PdfAnnotator.Request;
 import com.aresstack.spaceharvester.document.PdfAnnotator.Result;
 import com.aresstack.spaceharvester.document.PdfAnnotator.Tone;
 import org.apache.poi.ooxml.POIXMLException;
+import org.apache.poi.poifs.crypt.Decryptor;
 import org.apache.poi.poifs.filesystem.FileMagic;
+import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
 import org.apache.poi.xwpf.usermodel.UnderlinePatterns;
@@ -78,6 +80,8 @@ public final class DocxAnnotator {
     private static final QName ID = new QName(W, "id", "w");
     private static final QName NAME = new QName(W, "name", "w");
     private static final QName SPACE = new QName("http://www.w3.org/XML/1998/namespace", "space", "xml");
+    /** Eintrag, an dem ein OLE2-Behälter als altes Word-Dokument zu erkennen ist. */
+    private static final String OLD_WORD_ENTRY = "WordDocument";
     private static final String SIGNATURE_ORIGIN = "application/vnd.openxmlformats-package.digital-signature-origin";
     /** Elemente eines Absatzes, in denen Läufe liegen; gelöschter Text ({@code w:del}) zählt nicht. */
     private static final Set<String> RUN_CONTAINERS = Set.of("hyperlink", "smartTag", "ins", "fldSimple", "customXml",
@@ -95,13 +99,36 @@ public final class DocxAnnotator {
     private static final int HEADING_ABOVE = 240;
     private static final int LINE_BELOW = 60;
 
-    /** Ob die Bytes ein Word-Dokument sein können: OOXML oder, wenn geschützt, ein OLE2-Behälter. */
-    public static boolean looksLikeDocx(byte[] bytes) {
-        return magic(bytes) == FileMagic.OOXML || magic(bytes) == FileMagic.OLE2;
+    /** Was Bytes für den annotierten Export sind. */
+    public enum Kind {
+        /** Ein Dokument im heutigen Word-Format ({@code .docx}); ob es sich lesen lässt, zeigt erst das Öffnen. */
+        DOCX,
+        /** Mit einem Kennwort verschlüsselt; der Inhalt ist ohne Kennwort nicht zu sehen. */
+        PROTECTED,
+        /** Das alte Word-Format ({@code .doc}), das diese Klasse nicht liest. */
+        OLD_WORD,
+        /** Etwas anderes. */
+        OTHER
     }
 
-    private static FileMagic magic(byte[] bytes) {
-        return bytes == null || bytes.length == 0 ? FileMagic.UNKNOWN : FileMagic.valueOf(bytes);
+    /** Erkennt am Inhalt, nicht am Namen, was {@code bytes} sind. */
+    public static Kind kind(byte[] bytes) {
+        FileMagic magic = bytes == null || bytes.length == 0 ? FileMagic.UNKNOWN : FileMagic.valueOf(bytes);
+        if (magic == FileMagic.OOXML) {
+            return Kind.DOCX;
+        }
+        if (magic != FileMagic.OLE2) {
+            return Kind.OTHER;
+        }
+        // Ein verschlüsseltes .docx und ein altes .doc liegen beide in einem OLE2-Behälter; der Eintrag unterscheidet.
+        try (POIFSFileSystem container = new POIFSFileSystem(new ByteArrayInputStream(bytes))) {
+            if (container.getRoot().hasEntry(Decryptor.DEFAULT_POIFS_ENTRY)) {
+                return Kind.PROTECTED;
+            }
+            return container.getRoot().hasEntry(OLD_WORD_ENTRY) ? Kind.OLD_WORD : Kind.OTHER;
+        } catch (IOException | RuntimeException e) {
+            return Kind.OTHER;
+        }
     }
 
     /**
@@ -112,7 +139,7 @@ public final class DocxAnnotator {
      */
     public static Optional<Result> refusal(byte[] docx) throws IOException {
         Objects.requireNonNull(docx, "docx");
-        if (magic(docx) == FileMagic.OLE2) {
+        if (kind(docx) == Kind.PROTECTED) {
             return Optional.of(Result.refused(Outcome.PROTECTED, PASSWORD));
         }
         try (XWPFDocument document = open(docx)) {
@@ -129,7 +156,7 @@ public final class DocxAnnotator {
     public Result annotate(byte[] docx, Request request) throws IOException {
         Objects.requireNonNull(docx, "docx");
         Objects.requireNonNull(request, "request");
-        if (magic(docx) == FileMagic.OLE2) {
+        if (kind(docx) == Kind.PROTECTED) {
             return Result.refused(Outcome.PROTECTED, PASSWORD);
         }
         try (XWPFDocument document = open(docx)) {
