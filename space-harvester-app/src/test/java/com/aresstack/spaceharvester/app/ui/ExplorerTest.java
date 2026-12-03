@@ -740,7 +740,16 @@ class ExplorerTest {
                 }));
         SwingUtilities.invokeAndWait(() -> {
             javax.swing.JTree tree = explorer[0].tree();
-            javax.swing.tree.TreePath page = tree.getSelectionPath();
+            // Das Zuklappen oben hat die Auswahl auf den Ordner gelegt; die Seite selbst suchen.
+            javax.swing.tree.TreePath page = null;
+            for (int r = 0; r < tree.getRowCount() && page == null; r++) {
+                javax.swing.tree.TreePath candidate = tree.getPathForRow(r);
+                if (((Explorer.Node) candidate.getLastPathComponent()).item() instanceof Explorer.PageItem item
+                        && item.pageId().equals(wanted)) {
+                    page = candidate;
+                }
+            }
+            assertThat(page).as("die Seite steht im Baum").isNotNull();
             javax.swing.tree.TreePath parent = page.getParentPath();
             tree.setSelectionPath(parent);
             java.awt.Rectangle row = tree.getPathBounds(page);
