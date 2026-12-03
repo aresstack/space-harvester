@@ -102,7 +102,7 @@ im Chat steht nur der Verweis. Der Chat soll außerdem beim Navigieren stehen bl
     Hand (Strg+Zahl; bis 27.11.2026 ein Klick auf den Suchreiter, seither der zweite Klick auf den gezeigten Knopf
     der Icon-Leiste, der ihn abwählt) hebt die Auswahl der Wissensquellen ganz auf, auch die globale; die Suche in
     der Titelleiste lässt sie stehen. Einen Suchreiter gibt es nicht mehr: Ohne gewählten Knopf zeigt die Mitte die
-    Suche (Angelo, 27.11.2026). Wer die Suche ohne Auswahl verlässt, hat „Wissensquellen“ gewählt. Ohne Auswahl antwortet der Chat trotzdem: Er hat dann keine Bereichswerkzeuge (und
+    Suche (Angelo, 27.11.2026). Wer die Suche ohne Auswahl verlässt, bleibt ohne Auswahl (Angelo 03.12.2026; bis dahin war dann „Wissensquellen“ gewählt, was beim Wechsel in die Leseansicht ungewollt alle Wissensquellen markierte); „Wissensquellen“ wählt nur ein Klick auf Überschrift oder Kästchen. Ohne Auswahl antwortet der Chat trotzdem: Er hat dann keine Bereichswerkzeuge (und
     keine langsame Suche im Bereich), nur die zugeschalteten (interne Suche samt `seite_lesen` ihrer Treffer,
     Websuche) und die Anhänge in der Frage; ohne jedes Werkzeug antwortet das Modell aus eigenem Wissen. Seine Chats
     liegen bei denen zu allen Wissensquellen. In der Suche, und ohne Auswahl, arbeitet der Chat als Suchagent: eigene

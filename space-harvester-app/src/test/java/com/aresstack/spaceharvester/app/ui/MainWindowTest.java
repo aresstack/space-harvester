@@ -2069,30 +2069,36 @@ class MainWindowTest {
     }
 
     @Test
-    void theSearchTabByHandClearsTheSelectionAndLeavingItSelectsAllSources() throws Exception {
-        // Angelo 24.11.2026: Die Suche von Hand (heute Strg+Zahl oder Abwählen) hebt die Auswahl auf, die Suche in der Titelleiste nicht; wer die
-        // Suche ohne Auswahl verlässt, hat „Wissensquellen“ gewählt.
+    void theSearchTabByHandClearsTheSelectionAndLeavingItSelectsNothing() throws Exception {
+        // Angelo 24.11.2026: Die Suche von Hand (heute Strg+Zahl oder Abwählen) hebt die Auswahl auf, die Suche in der
+        // Titelleiste nicht. Angelo 03.12.2026: Wer die Suche ohne Auswahl in die Leseansicht verlässt, bekommt nicht
+        // plötzlich alle Wissensquellen gewählt; „Wissensquellen“ wählt nur ein Klick.
         Path config = home.resolve("app.yml");
         Files.writeString(config, """
                 space-harvester-app:
                   data-directory: %s
                 """.formatted(home.resolve("data")));
         context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
-        boolean[] global = new boolean[4];
+        boolean[] global = new boolean[5];
+        Object[] selection = new Object[1];
         SwingUtilities.invokeAndWait(() -> {
             MainWindow window = new MainWindow(context);
             window.content(() -> { }, () -> { });
             window.explorer().selectAll();
-            window.openSearchTab();
             global[0] = window.explorer().allSelected();
-            window.show(AppContext.Section.CONTENT);
-            global[1] = window.explorer().allSelected();
-            window.search("betrieb");
-            global[2] = window.explorer().allSelected();
             window.openSearchTab();
+            global[1] = window.explorer().allSelected();
+            window.show(AppContext.Section.CONTENT);
+            global[2] = window.explorer().allSelected();
+            selection[0] = window.explorer().selection();
+            window.explorer().selectAll();
+            window.search("betrieb");
             global[3] = window.explorer().allSelected();
+            window.openSearchTab();
+            global[4] = window.explorer().allSelected();
         });
-        assertThat(global).containsExactly(false, true, true, false);
+        assertThat(global).containsExactly(true, false, false, true, false);
+        assertThat(selection[0]).as("ohne Auswahl in die Leseansicht").isNull();
     }
 
     @Test
