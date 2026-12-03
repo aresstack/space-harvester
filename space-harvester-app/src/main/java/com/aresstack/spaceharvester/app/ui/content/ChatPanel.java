@@ -817,12 +817,21 @@ public final class ChatPanel extends JPanel {
         attach.addActionListener(e -> chooseAttachments());
         // Dateien aus dem Explorer hineinziehen oder Bilder per Strg+V einfügen: derselbe Weg wie die Büroklammer.
         // Knoten aus dem Quellenbaum hineinziehen (Angelo 02.12.2026): derselbe Empfang, als Verweis statt als Datei.
-        com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach),
-                REFERENCES, dropped -> {
-                    if (dropped instanceof References list) {
-                        list.references().forEach(this::reference);
-                    }
-                }, editor, this);
+        // Elemente aus den Bäumen des Command Deck (Angelo 03.12.2026): virtuelle Dateianhänge, Text aus der Textansicht.
+        java.util.Map<java.awt.datatransfer.DataFlavor, java.util.function.Consumer<Object>> fromApp =
+                new java.util.LinkedHashMap<>();
+        fromApp.put(REFERENCES, dropped -> {
+            if (dropped instanceof References list) {
+                list.references().forEach(this::reference);
+            }
+        });
+        fromApp.put(com.aresstack.spaceharvester.app.chat.VirtualAttachments.FLAVOR, dropped -> {
+            if (dropped instanceof com.aresstack.spaceharvester.app.chat.VirtualAttachments.Drop drop) {
+                drop.items().forEach(this::attach);
+            }
+        });
+        com.aresstack.spaceharvester.app.ui.controls.FileDrop.install(files -> files.forEach(this::attach), fromApp,
+                editor, this);
         send.addActionListener(e -> send());
         // Enger Abstand: bei 320 px Leistenbreite müssen beide Symbole neben „Senden“ passen.
         JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
@@ -2753,17 +2762,35 @@ public final class ChatPanel extends JPanel {
         }
     }
 
+    /**
+     * Merkt ein Element aus einem Baum des Command Deck als virtuellen Dateianhang vor (Angelo 03.12.2026): dieselbe
+     * Pille wie ein Dateianhang, mit Kettenglied wie die Verweise aus dem Quellenbaum, weil nichts kopiert wird.
+     */
+    void attach(com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item item) {
+        if (item != null) {
+            attach(com.aresstack.spaceharvester.app.chat.VirtualAttachments.register(item));
+        }
+    }
+
+    static final String VIRTUAL = "Aus dem Command Deck";
+
     /** Merkt eine Datei als Anhang vor: eine Pille mit Büroklammer, Namen und ✕ über dem Editor. */
     void attach(Path file) {
         if (attachments.contains(file)) {
             return;
         }
         attachments.add(file);
-        startImageReading(file);
+        java.util.Optional<com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item> virtual =
+                com.aresstack.spaceharvester.app.chat.VirtualAttachments.item(file);
+        if (virtual.isEmpty()) {
+            startImageReading(file); // ein Element aus dem Deck liest seine Textansicht, kein Vision-Schritt
+        }
         // Dieselbe Pille wie die Zitate und der Knopf „Zitieren“, mit Büroklammer (Angelo 30.11.2026)
         com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
                 new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.attachmentChip",
-                        ComposerIcons.paperclip(), file.getFileName().toString(), file.toString(), "Anhang entfernen");
+                        virtual.isPresent() ? ComposerIcons.link() : ComposerIcons.paperclip(),
+                        file.getFileName().toString(), virtual.map(item -> VIRTUAL + " (" + item.origin() + "): "
+                        + item.id()).orElse(file.toString()), "Anhang entfernen");
         mountChip(chip, chip.removeButton(), () -> {
             attachments.remove(file);
             earlyImages.remove(file);
@@ -4554,7 +4581,8 @@ public final class ChatPanel extends JPanel {
         for (String file : files) {
             try {
                 Path path = Path.of(file);
-                if (Files.isRegularFile(path)) {
+                if (Files.isRegularFile(path)
+                        || com.aresstack.spaceharvester.app.chat.VirtualAttachments.isVirtual(path)) {
                     existing.add(path);
                 }
             } catch (java.nio.file.InvalidPathException gone) {

@@ -203,6 +203,9 @@ final class FtpDatasetsView extends JPanel {
         this.editors = editors;
         this.store = new FtpDocumentStore(owner.session());
         setOpaque(false);
+        // Datasets, Members und Dateien aus beiden Bäumen in den Chat ziehen (Angelo 03.12.2026), Text wie im Editor.
+        DeckChatDrag.install(navigation, this::chatItem);
+        DeckChatDrag.install(tree, this::chatItem);
 
         // Kopf: Pfad mit seinen Knöpfen im Feld, rechts der Filter.
         InputFrame pathFrame = new InputFrame(path);
@@ -1261,6 +1264,24 @@ final class FtpDatasetsView extends JPanel {
      * ein Dataset, das nicht als partitioniert bekannt ist – NLST sagt nicht, ob es sequenziell ist; ein PDS meldet
      * dann beim Lesen einen verständlichen Fehler.
      */
+    /** Herkunft der aus diesen Bäumen gezogenen Anhänge. */
+    static final String CHAT_ORIGIN = "FTP";
+
+    /**
+     * Ein lesbarer Eintrag (Datei, Member, sequenzielles Dataset) als virtueller Dateianhang des Chats (Angelo
+     * 03.12.2026); Ordner, HLQs und partitionierte Datasets liefern nichts. Gelesen wird über die Ablage des Editors.
+     */
+    com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item chatItem(javax.swing.tree.TreePath path) {
+        Object node = path == null ? null : path.getLastPathComponent();
+        if (!(node instanceof javax.swing.tree.DefaultMutableTreeNode treeNode)
+                || !(treeNode.getUserObject() instanceof RemoteEntry entry) || !readable(entry)) {
+            return null;
+        }
+        String remotePath = entry.path();
+        return new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item(FtpDocumentStore.name(remotePath),
+                CHAT_ORIGIN, remotePath, () -> store.load(remotePath).text());
+    }
+
     private boolean readable(RemoteEntry entry) {
         if (entry == null) {
             return false;
