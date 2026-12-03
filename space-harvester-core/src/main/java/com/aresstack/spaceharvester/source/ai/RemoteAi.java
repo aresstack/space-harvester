@@ -238,11 +238,23 @@ public final class RemoteAi {
      */
     static ChatResponse streamed(ChatCompletionPort adapter, ChatRequest request) {
         ChatRequest current = request;
+        boolean shortened = false;
         while (true) {
             try {
                 return streamedOnce(adapter, current);
             } catch (ChatCompletionException e) {
                 ChatOptions options = current.options();
+                // Passen Prompt und Ausgabelimit zusammen nicht in den Kontext des Modells, lehnt ein vLLM-Dienst mit
+                // HTTP 400 ab und nennt Kontextlänge und Prompt-Tokens (etwa granite-docling: 8192 Token Kontext,
+                // eingestellt 8192 Token Antwort, dazu das Seitenbild). Dann einmal mit dem Rest des Kontexts.
+                java.util.OptionalInt room = rejection(e) ? contextRoom(e.getMessage()) : java.util.OptionalInt.empty();
+                if (room.isPresent() && !shortened) {
+                    shortened = true;
+                    ChatOptions base = options == null ? ChatOptions.defaults() : options;
+                    current = new ChatRequest(current.messages(), base.toBuilder().maxTokens(room.getAsInt()).build(),
+                            current.tools());
+                    continue;
+                }
                 String effort = options == null ? null : options.reasoningEffort();
                 // Lehnt der Dienst das eingestellte Nachdenken technisch ab (HTTP 400), weicht die Anfrage aus:
                 // „none“ zum kleinsten Nachdenken, sonst ohne Angabe (Angelo 22.11.2026).
@@ -252,6 +264,39 @@ public final class RemoteAi {
                 current = new ChatRequest(current.messages(),
                         options.toBuilder().reasoningEffort(fallbackEffort(effort)).build(), current.tools());
             }
+        }
+    }
+
+    /** „maximum context length is 8192 tokens“ (vLLM, LiteLLM, OpenAI). */
+    private static final java.util.regex.Pattern CONTEXT_LENGTH =
+            java.util.regex.Pattern.compile("maximum context length is (\\d+)");
+    /**
+     * Die Prompt-Tokens in der Ablehnung: „your request has 832 input tokens“ (vLLM ab 0.6) oder „(832 in the
+     * messages, 8192 in the completion)“ (ältere vLLM, OpenAI).
+     */
+    private static final java.util.regex.Pattern PROMPT_TOKENS = java.util.regex.Pattern.compile(
+            "request has (\\d+) input tokens|\\((\\d+) in the messages");
+
+    /**
+     * Wie viele Token nach dem Prompt im Kontext bleiben, laut Ablehnung des Dienstes; leer, wenn die Meldung keine
+     * Kontextüberschreitung mit Zahlen ist oder nichts übrig bleibt.
+     */
+    static java.util.OptionalInt contextRoom(String message) {
+        if (message == null) {
+            return java.util.OptionalInt.empty();
+        }
+        java.util.regex.Matcher context = CONTEXT_LENGTH.matcher(message);
+        java.util.regex.Matcher prompt = PROMPT_TOKENS.matcher(message);
+        if (!context.find() || !prompt.find()) {
+            return java.util.OptionalInt.empty();
+        }
+        try {
+            int length = Integer.parseInt(context.group(1));
+            int used = Integer.parseInt(prompt.group(1) != null ? prompt.group(1) : prompt.group(2));
+            int room = length - used;
+            return room > 0 ? java.util.OptionalInt.of(room) : java.util.OptionalInt.empty();
+        } catch (NumberFormatException e) {
+            return java.util.OptionalInt.empty();
         }
     }
 
@@ -746,6 +791,14 @@ public final class RemoteAi {
      * Bildbeschreibung des Enterprise AI Client.
      */
     public String describeImage(byte[] image, String mediaType, String instruction) {
+        return describeImage(image, mediaType, instruction, null);
+    }
+
+    /**
+     * Wie {@link #describeImage(byte[], String, String)} mit eigenem Ausgabelimit für diese Anfrage ({@code null}: das
+     * eingestellte), etwa das, was nach dem Seitenbild im Kontext des Modells bleibt (Texterkennung).
+     */
+    public String describeImage(byte[] image, String mediaType, String instruction, Integer maxTokens) {
         if (instruction != null) {
             if (!settings.vision()) {
                 throw new AiServiceException(AiServiceException.Reason.NOT_CONFIGURED,
@@ -755,7 +808,8 @@ public final class RemoteAi {
             try {
                 return visionAnswer(streamed(adapter, new ChatRequest(List.of(ChatMessage.userWithImages(instruction,
                         List.of(new com.aresstack.enterpriseai.astu.chat.ChatImage(mediaType, image)))),
-                        visionOptions())), settings.contextTokens(), settings.visionMaxTokens());
+                        maxTokens == null ? visionOptions() : visionOptions().toBuilder().maxTokens(maxTokens).build())),
+                        settings.contextTokens(), maxTokens == null ? settings.visionMaxTokens() : maxTokens);
             } catch (ChatCompletionException e) {
                 throw chatFailure(e);
             }
@@ -1344,7 +1398,23 @@ public final class RemoteAi {
         };
         return new AiServiceException(reason, "Chat-Dienst: " + e.kind()
                 + (e.statusCode() > 0 ? " (HTTP " + e.statusCode() + ")"
-                : e.kind() == ChatErrorKind.PROVIDER_ERROR ? " (Fehlermeldung im Antwortstrom)" : ""));
+                : e.kind() == ChatErrorKind.PROVIDER_ERROR ? " (Fehlermeldung im Antwortstrom)" : "")
+                + serviceDetail(e));
+    }
+
+    /**
+     * Die Begründung des Dienstes bei einer Ablehnung (HTTP 4xx), wie der Adapter sie liefert: ohne Token, auf eine
+     * Zeile gekürzt. Ohne sie sieht der Benutzer nur „HTTP 400“ und nicht, was der Dienst beanstandet (falsches Modell,
+     * zu großes Ausgabelimit, nicht unterstützter Parameter).
+     */
+    static String serviceDetail(ChatCompletionException e) {
+        if (e.kind() != ChatErrorKind.INVALID_REQUEST || e.getMessage() == null) {
+            return "";
+        }
+        String message = e.getMessage();
+        String prefix = "HTTP " + e.statusCode() + ": ";
+        String detail = message.startsWith(prefix) ? message.substring(prefix.length()) : "";
+        return detail.isBlank() ? "" : ": " + detail.strip();
     }
 
     /**

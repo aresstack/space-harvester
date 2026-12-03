@@ -208,6 +208,22 @@ class TextRecognitionTest {
         assertThat(TextRecognition.isPdf("x.txt", "text/plain", "Hallo".getBytes())).isFalse();
     }
 
+    @Test
+    void theOutputLimitLeavesRoomForThePageImage() throws IOException {
+        // A4 bei 144 dpi wie gerendert: 1191 × 1684 Pixel.
+        BufferedImage page = new BufferedImage(1191, 1684, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(page, "png", png);
+
+        int limit = TextRecognition.outputLimit(8192, 8192, png.toByteArray());
+
+        // granite-docling: 8192 Token Kontext; 8192 Token Antwort plus Bild lehnt der Dienst ab.
+        assertThat(limit).isEqualTo(8192 - 43 * 61 - TextRecognition.PROMPT_RESERVE_TOKENS);
+        assertThat(TextRecognition.outputLimit(8192, 0, png.toByteArray())).as("Kontext unbekannt").isEqualTo(8192);
+        assertThat(TextRecognition.outputLimit(4096, 131072, png.toByteArray())).as("genug Platz").isEqualTo(4096);
+        assertThat(TextRecognition.prompt("opendatalab/MinerU2.5-Pro-2604-1.2B")).isEqualTo("\nText Recognition:");
+    }
+
     /** Seite 1 nur Bild (wie ein Scan), Seite 2 mit Text. */
     private static byte[] scanAndLetter() throws IOException {
         try (PDDocument document = new PDDocument()) {

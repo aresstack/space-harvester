@@ -59,6 +59,8 @@ class RemoteAiTest {
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private volatile int status = 200;
     private volatile boolean rejectNone;
+    /** Wie vLLM mit einem Modell von 8192 Token Kontext: ein Ausgabelimit über dem Rest wird abgelehnt. */
+    private volatile boolean contextOf8192;
     private volatile String chatAnswer = """
             {"choices":[{"index":0,"message":{"role":"assistant",
               "content":"{\\"queries\\":[{\\"text\\":\\"Nachtlauf Abbruch\\",\\"priority\\":1}]}"}}]}""";
@@ -97,6 +99,18 @@ class RemoteAiTest {
                         .getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+                return;
+            }
+            if (contextOf8192 && !request.contains("\"max_tokens\":7360")) {
+                // Wortlaut von vLLM (serving_engine, ab 0.6), wie granite-docling-258M mit Seitenbild.
+                byte[] bytes = ("{\"object\":\"error\",\"message\":\"'max_tokens' or 'max_completion_tokens' is "
+                        + "too large: 8192. This model's maximum context length is 8192 tokens and your request has "
+                        + "832 input tokens (8192 > 8192 - 832). None\",\"type\":\"BadRequestError\",\"param\":null,"
+                        + "\"code\":400}").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(400, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
                 return;
@@ -345,6 +359,40 @@ class RemoteAiTest {
         AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of());
 
         assertThat(remote(settings).termCompletions().apply("Anweisung", "{}")).isEqualTo("fertig");
+    }
+
+    /**
+     * Angelo 03.12.2026: granite-docling lieferte in der Texterkennung nur „INVALID_REQUEST (HTTP 400)“. Das Modell hat
+     * 8192 Token Kontext ({@code max_position_embeddings}), eingestellt waren 8192 Token Antwort, dazu das Seitenbild.
+     * Die Anfrage geht dann einmal mit dem Rest des Kontexts.
+     */
+    @Test
+    void anOutputLimitBeyondTheContextIsShortenedToWhatRemains() {
+        contextOf8192 = true;
+        AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of(),
+                null, "ibm-granite/granite-docling-258M").withVisionMaxTokens(8192);
+
+        String answer = remote(settings).describeImage(new byte[] {1, 2, 3}, "image/png",
+                "Convert this page to docling.");
+
+        assertThat(answer).isNotBlank();
+        assertThat(bodies).hasSize(2);
+        assertThat(bodies.get(0)).contains("\"max_tokens\":8192");
+        assertThat(bodies.get(1)).contains("\"max_tokens\":7360").contains("Convert this page to docling.");
+    }
+
+    @Test
+    void aRejectionSaysWhatTheServiceObjectsTo() {
+        status = 404;
+        AiServiceSettings settings = new AiServiceSettings(base(), KEY, "gpt-x", null, null, null, null, Set.of(),
+                null, "kein-modell");
+
+        assertThatThrownBy(() -> remote(settings).describeImage(new byte[] {1, 2, 3}, "image/png", "Lies das."))
+                .isInstanceOfSatisfying(AiServiceException.class, e -> assertThat(e.getMessage())
+                        .endsWith("(HTTP 404): nein").doesNotContain(KEY));
+        assertThat(RemoteAi.contextRoom("This model's maximum context length is 8192 tokens. However, you requested "
+                + "9024 tokens (832 in the messages, 8192 in the completion).")).hasValue(7360);
+        assertThat(RemoteAi.contextRoom("unsupported reasoning_effort")).isEmpty();
     }
 
     @Test
