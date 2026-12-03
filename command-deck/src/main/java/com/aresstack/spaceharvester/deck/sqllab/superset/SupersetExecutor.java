@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -52,6 +54,10 @@ final class SupersetExecutor implements SqlExecutor {
 
     private final SqlLabApi sqlLab;
     private final QueriesApi queries;
+    /** Abfragen, die der Server angenommen hat und die noch laufen; nur sie kann ein Abbruch beim Server erreichen. */
+    private final Set<String> accepted = ConcurrentHashMap.newKeySet();
+    /** Abbrüche, die verlangt wurden, bevor der Server die Abfrage kannte; sie gehen nach der Annahme hinaus. */
+    private final Set<String> stopBeforeAccepted = ConcurrentHashMap.newKeySet();
     private final Pause pause;
 
     /** @param client Zugang, der nur ausführen, Zustand lesen, Ergebnis holen und abbrechen darf */
@@ -83,10 +89,21 @@ final class SupersetExecutor implements SqlExecutor {
             throw new SqlLabException(Reason.UNREACHABLE, "Abfrage: Die Antwort des Servers war leer");
         }
         if (answer.getStatusCode() != ACCEPTED) {
+            stopBeforeAccepted.remove(run.id());
             watch.accept(new SqlProgress(SqlRunState.SUCCESS, DONE));
             return result(body);
         }
-        String resultsKey = awaitEnd(queryId(body), watch);
+        int queryId = queryId(body);
+        String resultsKey;
+        try {
+            if (accept(run)) {
+                stopNow(run);
+            }
+            resultsKey = awaitEnd(queryId, watch);
+        } finally {
+            accepted.remove(run.id());
+            stopBeforeAccepted.remove(run.id());
+        }
         watch.accept(new SqlProgress(SqlRunState.FETCHING, DONE));
         try {
             QueryExecutionResponseSchema fetched = sqlLab.apiV1SqllabResultsGet(
@@ -100,6 +117,25 @@ final class SupersetExecutor implements SqlExecutor {
 
     @Override
     public void stop(SqlRun run) throws IOException {
+        synchronized (accepted) {
+            if (!accepted.contains(run.id())) {
+                // Der Server kennt die Abfrage noch nicht, ein Abbruch ginge ins Leere: Er geht nach der Annahme hinaus.
+                stopBeforeAccepted.add(run.id());
+                return;
+            }
+        }
+        stopNow(run);
+    }
+
+    /** Merkt die Abfrage als angenommen; liefert, ob schon vorher ein Abbruch verlangt war. */
+    private boolean accept(SqlRun run) {
+        synchronized (accepted) {
+            accepted.add(run.id());
+            return stopBeforeAccepted.remove(run.id());
+        }
+    }
+
+    private void stopNow(SqlRun run) throws IOException {
         try {
             queries.apiV1QueryStopPost(new StopQuerySchema().clientId(run.id()));
         } catch (ApiException e) {

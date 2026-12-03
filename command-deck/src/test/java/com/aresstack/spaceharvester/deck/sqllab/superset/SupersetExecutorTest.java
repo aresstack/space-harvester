@@ -203,6 +203,28 @@ class SupersetExecutorTest {
     }
 
     @Test
+    void aStopBeforeTheServerAcceptedTheQueryReachesItAfterTheAcceptance() throws Exception {
+        SqlRun run = SqlRun.in(TestSuperset.FLEET, null, "fahrten", "SELECT * FROM artikel", LIMIT);
+        // Der Nutzer bricht ab, sobald die Oberfläche „läuft“ zeigt: noch bevor die Abfrage beim Server ist.
+        assertThatThrownBy(() -> executor.execute(run, now -> {
+            progress.add(now);
+            if (progress.size() == 1) {
+                try {
+                    executor.stop(run);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+                assertThat(fake.count("POST", STOP)).as("vor der Annahme geht nichts hinaus").isZero();
+            }
+        })).isInstanceOfSatisfying(SqlLabException.class,
+                e -> assertThat(e.reason()).isEqualTo(SqlLabException.Reason.STOPPED));
+
+        assertThat(fake.count("POST", STOP)).isEqualTo(1);
+        assertThat(fake.executions()).isEqualTo(1);
+        assertThat(fake.count("GET", "/api/v1/sqllab/results/")).isZero();
+    }
+
+    @Test
     void endsWaitingWhenTheThreadIsInterrupted() throws Exception {
         SqlLabConnection interrupted = TestSuperset.connect(fake, time -> {
             throw new InterruptedException();
