@@ -387,6 +387,95 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
     }
 
     @Override
+    public List<State> findStates(PageKey key) {
+        Objects.requireNonNull(key, "key");
+        return reading(searcher -> {
+            TopDocs top = searcher.search(new TermQuery(new Term(PAGE, page(key))), MAX_PER_PAGE);
+            List<State> found = states(searcher, top.scoreDocs);
+            found.sort(Comparator.comparing(State::processorId));
+            return found;
+        });
+    }
+
+    @Override
+    public List<State> findStates(DocumentKey document) {
+        Objects.requireNonNull(document, "document");
+        if (document.isPage()) {
+            return findStates(document.page());
+        }
+        return reading(searcher -> {
+            List<State> found = states(searcher, LuceneHits.all(searcher,
+                    new TermQuery(new Term(DOCUMENT, document.value()))));
+            found.sort(Comparator.comparingInt(State::section).thenComparing(State::processorId));
+            return found;
+        });
+    }
+
+    @Override
+    public List<State> findDocumentStates(PageKey key) {
+        Objects.requireNonNull(key, "key");
+        return reading(searcher -> states(searcher, LuceneHits.all(searcher,
+                new TermQuery(new Term(DOCUMENT_PAGE, page(key))))));
+    }
+
+    /** Über die Kennung des Anhangs, unter der {@link #removeDocument} ihn samt enthaltenen Dateien entfernt. */
+    @Override
+    public List<State> findStatesWithin(DocumentKey attachment) {
+        Objects.requireNonNull(attachment, "attachment");
+        return reading(searcher -> {
+            List<State> found = states(searcher, LuceneHits.all(searcher,
+                    new TermQuery(new Term(DOCUMENT_ATTACHMENT, attachment(attachment)))));
+            found.removeIf(state -> !EnrichmentStore.within(attachment, state.document()));
+            return found;
+        });
+    }
+
+    @Override
+    public List<Enrichment> find(DocumentKey document, int section) {
+        Objects.requireNonNull(document, "document");
+        if (document.isPage()) {
+            return section == 0 ? find(document.page()) : List.of();
+        }
+        return reading(searcher -> {
+            ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(new Term(DOCUMENT, document.value())));
+            StoredFields stored = searcher.storedFields();
+            List<Enrichment> found = new ArrayList<>();
+            for (ScoreDoc hit : hits) {
+                // Erst der Stand: Die Payloads der anderen Abschnitte bleiben ungelesen.
+                if (state(stored, hit.doc).section() == section) {
+                    found.add(enrichment(stored.document(hit.doc)));
+                }
+            }
+            found.sort(Comparator.comparing(Enrichment::processorId));
+            return found;
+        });
+    }
+
+    @Override
+    public Optional<Enrichment> find(DocumentKey document, int section, String processorId) {
+        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(processorId, "processorId");
+        if (document.isPage()) {
+            return section == 0 ? find(document.page(), processorId) : Optional.empty();
+        }
+        return reading(searcher -> {
+            TopDocs top = searcher.search(new TermQuery(new Term(ID, id(document, section, processorId))), 1);
+            return top.scoreDocs.length == 0 ? Optional.<Enrichment>empty()
+                    : Optional.of(enrichment(searcher.storedFields().document(top.scoreDocs[0].doc)));
+        });
+    }
+
+    /** Die Stände der Treffer in ihrer Folge, je aus den Feldern vor der Payload. */
+    private static List<State> states(IndexSearcher searcher, ScoreDoc[] hits) throws IOException {
+        StoredFields stored = searcher.storedFields();
+        List<State> found = new ArrayList<>(hits.length);
+        for (ScoreDoc hit : hits) {
+            found.add(state(stored, hit.doc));
+        }
+        return found;
+    }
+
+    @Override
     public Optional<EmbeddedChunk> bestChunk(PageKey key, String processorVersion, float[] query) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(processorVersion, "processorVersion");
@@ -674,9 +763,10 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         }
         requireOpen();
         try {
-            for (Enrichment enrichment : find(document)) {
-                if (enrichment.section() == section) {
-                    String id = id(enrichment);
+            // Nur die Stände: Zum Entfernen genügt die Kennung, die Payloads des Dokuments bleiben ungelesen.
+            for (State state : findStates(document)) {
+                if (state.section() == section) {
+                    String id = id(state.document(), state.section(), state.processorId());
                     writer.deleteDocuments(new Term(ID, id), new Term(VECTOR_OF, id), new Term(TERM_OF, id),
                             new Term(FACT_OF, id));
                 }
@@ -719,7 +809,7 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
     }
 
     private List<String> processorIds(PageKey key) {
-        return find(key).stream().map(Enrichment::processorId).toList();
+        return findStates(key).stream().map(State::processorId).toList();
     }
 
     @Override

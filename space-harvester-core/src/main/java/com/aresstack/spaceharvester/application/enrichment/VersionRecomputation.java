@@ -176,7 +176,7 @@ public final class VersionRecomputation implements AutoCloseable {
     /** Die lokalen Prozessoren, deren gespeichertes Ergebnis eine andere Version trägt; liest nur die Ablage. */
     private List<String> outdated(PageSnapshot snapshot) {
         List<String> due = new ArrayList<>();
-        for (Enrichment stored : enrichments.store().find(snapshot.key())) {
+        for (EnrichmentStore.State stored : enrichments.store().findStates(snapshot.key())) {
             String processorId = stored.processorId();
             if (enrichments.local(processorId) && enrichments.appliesTo(processorId, snapshot.key())
                     && !enrichments.version(processorId).map(stored.processorVersion()::equals).orElse(true)) {

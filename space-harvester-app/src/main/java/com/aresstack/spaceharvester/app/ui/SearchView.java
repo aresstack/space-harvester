@@ -920,8 +920,8 @@ public final class SearchView implements View {
     }
 
     /**
-     * Der Rang des Treffers (Spalte „Relevanz“), ganz rechts der Öffnen-Knopf der Titeltreffer ({@link Glyph#EXPORT}, Tooltip
-     * {@link PinnedHits#OPEN_TIP}); ein Klick darauf öffnet, was der Doppelklick öffnet.
+     * Der Rang des Treffers (Spalte „Relevanz“), ganz rechts der Öffnen-Knopf der Titeltreffer
+     * ({@link Glyph#EXPORT}, Tooltip {@link PinnedHits#OPEN_TIP}); ein Klick darauf öffnet, was der Doppelklick öffnet.
      */
     static final class OpenerRenderer extends javax.swing.table.DefaultTableCellRenderer {
 

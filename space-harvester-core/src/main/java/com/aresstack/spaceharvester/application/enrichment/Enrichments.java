@@ -348,7 +348,49 @@ public class Enrichments {
      */
     public boolean outdated(Enrichment stored) {
         EnrichmentProcessor processor = processors.get(stored.processorId());
-        return processor != null && processor.outdated(stored);
+        return processor != null && EnrichmentProcessor.outdated(processor, stored);
+    }
+
+    /**
+     * Wie {@link #outdated(Enrichment)}, wenn nur der Stand vorliegt: Das Ergebnis selbst wird erst gelesen, wenn der
+     * Prozessor es für die Antwort braucht, die Vektoren eines Embeddings also nie. Ein inzwischen entferntes Ergebnis
+     * gilt als veraltet.
+     */
+    public boolean outdated(EnrichmentStore.State stored) {
+        EnrichmentProcessor processor = processors.get(stored.processorId());
+        return processor != null && outdated(processor, stored);
+    }
+
+    private boolean outdated(EnrichmentProcessor processor, EnrichmentStore.State stored) {
+        try {
+            return processor.outdated(stored, () -> (stored.document().isPage()
+                    ? store.find(stored.key(), stored.processorId())
+                    : store.find(stored.document(), stored.section(), stored.processorId()))
+                    .orElseThrow(Removed::new));
+        } catch (Removed e) {
+            return true;
+        }
+    }
+
+    /** Das Ergebnis zu einem eben gelesenen Stand gibt es nicht mehr. */
+    private static final class Removed extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        Removed() {
+            super(null, null, false, false);
+        }
+    }
+
+    /**
+     * Ob das gespeicherte Ergebnis des Prozessors für die Seite zu diesem Eingabe-Hash und der Version des Prozessors
+     * gehört und nicht aus anderem Grund veraltet ist; am Stand entschieden, ohne die Ergebnisse der anderen
+     * Prozessoren und möglichst ohne das eigene zu lesen.
+     */
+    private boolean current(PageKey key, EnrichmentProcessor processor, String input) {
+        EnrichmentStore.State stored = store.findState(key, processor.id()).orElse(null);
+        return stored != null && stored.inputSha256().equals(input)
+                && stored.processorVersion().equals(processor.version()) && !outdated(processor, stored);
     }
 
     /**
@@ -364,7 +406,7 @@ public class Enrichments {
         }
         return store.findState(key, processorId)
                 .filter(state -> state.processorVersion().equals(processor.version()))
-                .filter(state -> !processor.outdated(state, () -> store.find(key, processorId).orElseThrow()));
+                .filter(state -> !outdated(processor, state));
     }
 
     /** Ob ein Stand aus dem aktuellen Lesetext dieses Snapshots stammt; rechnet dazu den Lesetext aus der Payload. */
@@ -536,7 +578,7 @@ public class Enrichments {
         String input = text.inputSha256();
         PageKey key = snapshot.key();
         Set<String> stored = new HashSet<>();
-        store.find(key).forEach(enrichment -> stored.add(enrichment.processorId()));
+        store.findStates(key).forEach(state -> stored.add(state.processorId()));
         int count = 0;
         for (EnrichmentProcessor processor : processors.values()) {
             if (!processorIds.contains(processor.id()) || sectionOwned(snapshot, processor)) {
@@ -673,8 +715,8 @@ public class Enrichments {
      */
     public int forget(PageKey key) {
         java.util.Set<String> stored = new java.util.HashSet<>();
-        for (Enrichment enrichment : store.find(key)) {
-            stored.add(enrichment.processorId());
+        for (EnrichmentStore.State state : store.findStates(key)) {
+            stored.add(state.processorId());
         }
         int removed = 0;
         for (EnrichmentProcessor processor : processors.values()) {
@@ -746,10 +788,6 @@ public class Enrichments {
         }
         PageText text = projected.get();
         String input = text.inputSha256();
-        Map<String, Enrichment> stored = new HashMap<>();
-        for (Enrichment enrichment : store.find(snapshot.key())) {
-            stored.put(enrichment.processorId(), enrichment);
-        }
         int computed = 0;
         int current = 0;
         int failed = 0;
@@ -758,10 +796,8 @@ public class Enrichments {
                     || !processor.appliesTo(snapshot.key()) || localOnly && processor.background(snapshot.key())) {
                 continue;
             }
-            Enrichment previous = stored.get(processor.id());
-            if (!force && previous != null
-                    && previous.freshness(input, processor.version()) == Enrichment.Freshness.CURRENT
-                    && !processor.outdated(previous)) {
+            // Je Prozessor nur der Stand: Nach jeder Ernte läuft das für jede Seite, auch wenn alles aktuell ist.
+            if (!force && current(snapshot.key(), processor, input)) {
                 current++;
                 continue;
             }
@@ -848,11 +884,7 @@ public class Enrichments {
                 if (sectionOwned(snapshot, processor) || !processor.appliesTo(snapshot.key())) {
                     return Queued.SKIPPED;
                 }
-                Enrichment previous = store.find(snapshot.key()).stream()
-                        .filter(enrichment -> enrichment.processorId().equals(processor.id())).findFirst()
-                        .orElse(null);
-                if (!force && previous != null && previous.freshness(currentInput, processor.version())
-                        == Enrichment.Freshness.CURRENT && !processor.outdated(previous)) {
+                if (!force && current(snapshot.key(), processor, currentInput)) {
                     return Queued.SKIPPED;
                 }
                 Computed computed = attempt(processor, snapshot, current, currentInput);

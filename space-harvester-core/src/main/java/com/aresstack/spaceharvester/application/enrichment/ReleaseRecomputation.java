@@ -730,17 +730,25 @@ public final class ReleaseRecomputation implements ConfigurationListener, AutoCl
      * damit etwa ein Bestand ohne Navigation nicht alle Seiten neu einbettet.
      */
     private List<String> outdated(PageKey key, boolean release, String notApproved) {
-        List<Enrichment> stored = enrichments.store().find(key);
         List<String> due = new ArrayList<>();
         for (String processorId : processorIds) {
-            Enrichment result = stored.stream().filter(enrichment -> enrichment.processorId().equals(processorId))
-                    .findFirst().orElse(null);
             // Ein fehlendes Ergebnis zählt nur, wenn der Prozessor die Seite bearbeitet; sonst rechnete jeder Start sie
             // erneut (etwa ohne Chat-Modell oder für einen nicht eingerichteten Prozessor).
-            boolean mismatch = release
-                    ? result == null ? enrichments.appliesTo(processorId, key)
-                            : notApproved(result, notApproved) || staleEmbedding(result, key)
-                    : result != null && !notApproved(result, notApproved);
+            boolean mismatch;
+            if (EMBEDDING.equals(processorId)) {
+                // Ein Embedding trägt keinen Grund (EmbeddingPayload), sein Stand genügt: Der Start läse sonst die
+                // Vektoren jeder Seite, nur um sie nach einem Grund zu durchsuchen.
+                EnrichmentStore.State stored = enrichments.store().findState(key, EMBEDDING).orElse(null);
+                mismatch = release
+                        ? stored == null ? enrichments.appliesTo(EMBEDDING, key) : staleEmbedding(stored, key)
+                        : stored != null;
+            } else {
+                // Nur das Ergebnis des gefragten Prozessors, nicht jedes der Seite.
+                Enrichment result = enrichments.store().find(key, processorId).orElse(null);
+                mismatch = release
+                        ? result == null ? enrichments.appliesTo(processorId, key) : notApproved(result, notApproved)
+                        : result != null && !notApproved(result, notApproved);
+            }
             if (mismatch) {
                 due.add(processorId);
             }
@@ -753,11 +761,11 @@ public final class ReleaseRecomputation implements ConfigurationListener, AutoCl
      * gedrosselten Hintergrund neu ein, statt erst beim nächsten Abgleich oder Öffnen der Seite. Andere Prozessoren
      * rechnen wie bisher nach Bedarf neu.
      */
-    private boolean staleEmbedding(Enrichment result, PageKey key) {
+    private boolean staleEmbedding(EnrichmentStore.State stored, PageKey key) {
         // Nur, wenn embedding die Seite jetzt bearbeitet: Ohne Embedding-Modell (der Start läuft dann etwa für die
         // Satzanalyse) hieße „veraltet“ sonst Entfernen.
-        return EMBEDDING.equals(result.processorId()) && enrichments.appliesTo(EMBEDDING, key)
-                && !enrichments.version(EMBEDDING).map(result.processorVersion()::equals).orElse(true);
+        return enrichments.appliesTo(EMBEDDING, key)
+                && !enrichments.version(EMBEDDING).map(stored.processorVersion()::equals).orElse(true);
     }
 
     /**
