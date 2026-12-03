@@ -14,6 +14,18 @@ import java.net.URI;
 public interface BearerTokenSource {
 
     /**
+     * Die Quelle für genau eine Verbindung, einmal beim Verbinden gefragt. Eine Quelle, bei der der Nutzer wählt,
+     * welcher Zugang gilt, hält hier seine Wahl fest: Die Verbindung liest danach immer denselben Zugang, auch wenn
+     * inzwischen für eine andere Verbindung ein anderer gewählt wurde. Alle weiteren Aufrufe der Verbindung gehen an
+     * das Ergebnis.
+     *
+     * @throws IOException mit einem lesbaren Grund, wenn für diesen Server nichts gewählt ist
+     */
+    default BearerTokenSource forConnection(URI server) throws IOException {
+        return this;
+    }
+
+    /**
      * Liest das Token für diesen Server, jedes Mal frisch (ein inzwischen ersetzter Schlüssel gilt sofort). Der
      * Aufrufer schließt das Ergebnis.
      *

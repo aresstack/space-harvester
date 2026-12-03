@@ -64,6 +64,11 @@ Verbindung im SQL Lab verwirft nur die Kopie im Arbeitsspeicher der App.
 - Er geht nur an den Rechner, den das URL-Feld seines Eintrags nennt. Ein Eintrag ohne URL oder mit
   der Adresse eines anderen Systems wird abgelehnt, bevor etwas gesendet wird; so landet nicht
   versehentlich das Kennwort eines anderen Systems beim Superset-Server.
+- Jede Verbindung behält den KeePass-Eintrag, mit dem sie verbunden wurde, und liest bei abgelaufener
+  Anmeldung nur diesen neu, auch wenn inzwischen für einen anderen Reiter ein anderer Eintrag gewählt
+  wurde. Einschränkung: „Erneut anmelden“ baut die Verbindung neu auf und nimmt dafür den zuletzt im
+  Formular gewählten Eintrag, sofern er zum selben Server gehört. Wer am selben Server mit zwei
+  verschiedenen Schlüsseln arbeitet, prüft danach den Namen in „Angemeldet als …“.
 - Schlüssel, CSRF-Token und Cookies erscheinen in keiner Meldung und in keinem Log. Ein Wert mit
   Leerraum, Zeilenumbruch oder Sonderzeichen wird nicht gesendet.
 - Cookies nimmt und sendet die Verbindung nur für ihren eigenen Server; jede Verbindung hat ihren

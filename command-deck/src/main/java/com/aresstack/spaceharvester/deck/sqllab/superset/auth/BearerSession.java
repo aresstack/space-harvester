@@ -31,7 +31,8 @@ import tools.jackson.core.JacksonException;
  * <p>Was die Sitzung an Antworten erkennt:
  * <ul>
  * <li>HTTP 401, eine Weiterleitung zur Anmeldeseite oder eine HTML-Seite statt JSON: Das Token gilt nicht (mehr).
- *     {@link #renew()} liest es dann neu aus der Quelle; nur ein anderes Token als das abgelehnte wird versucht.</li>
+ *     {@link #renew()} liest es dann neu aus der Quelle und prüft es am Server ({@code GET /api/v1/me/}); die
+ *     abgelehnte Anfrage selbst wird mit einem unveränderten, weiter abgelehnten Token nicht wiederholt.</li>
  * <li>Ein abgelehntes CSRF-Token (HTTP 400 oder 403, deren Text CSRF nennt): {@link #renew()} holt ein neues.</li>
  * <li>HTTP 403 ohne CSRF ist eine fehlende Berechtigung und bleibt ein Fehler des Vorgangs.</li>
  * </ul>
@@ -72,9 +73,16 @@ final class BearerSession implements SupersetAuthentication.Session {
     /** Schützt {@link #token} und {@link #closed}: Ein Token wird nie gelesen, während es überschrieben wird. */
     private final Object tokenLock = new Object();
     private final ReentrantLock csrfLock = new ReentrantLock();
+    /**
+     * Erneuert wird nacheinander: Lehnt der Server mehrere Anfragen zugleich ab, liest die erste das neue Token, und
+     * die folgenden finden es schon vor. Reihenfolge der Sperren: erst {@link #csrfLock}, dann diese.
+     */
+    private final ReentrantLock renewLock = new ReentrantLock();
     private final AtomicBoolean csrfRefused = new AtomicBoolean();
     private BearerSecret token;
     private boolean closed;
+    /** Die Ablehnung des aktuellen Tokens ist der Quelle schon gemeldet; jedes Token wird höchstens einmal gemeldet. */
+    private boolean rejectionReported;
     private volatile String csrf;
     /** Der Server kennt den CSRF-Endpunkt nicht (HTTP 404): schreibende Anfragen gehen dann ohne. */
     private volatile boolean csrfUnknown;
@@ -135,7 +143,6 @@ final class BearerSession implements SupersetAuthentication.Session {
 
     @Override
     public void apply(HttpRequest.Builder request, String method, URI uri) throws IOException {
-        request.setHeader(AUTHORIZATION, authorization());
         if (!SAFE_METHODS.contains(method.toUpperCase(Locale.ROOT))) {
             String known = csrf();
             if (known != null) {
@@ -143,6 +150,8 @@ final class BearerSession implements SupersetAuthentication.Session {
                 request.setHeader(REFERER, referer);
             }
         }
+        // Zuletzt: Das Holen des CSRF-Tokens kann das Token erneuert haben.
+        request.setHeader(AUTHORIZATION, authorization());
     }
 
     private String authorization() {
@@ -163,7 +172,7 @@ final class BearerSession implements SupersetAuthentication.Session {
         csrfLock.lock();
         try {
             if (csrf == null && !csrfUnknown) {
-                fetchCsrf();
+                fetchCsrf(true);
             }
             return csrf;
         } finally {
@@ -171,7 +180,12 @@ final class BearerSession implements SupersetAuthentication.Session {
         }
     }
 
-    private void fetchCsrf() throws IOException {
+    /**
+     * @param mayRenew ob ein abgelehntes Token (HTTP 401) einmal neu aus der Quelle gelesen werden darf. Das ist
+     *                 keine Wiederholung von SQL: Die schreibende Anfrage, für die das CSRF-Token geholt wird, ist
+     *                 noch nicht gesendet.
+     */
+    private void fetchCsrf(boolean mayRenew) throws IOException {
         try {
             ApiV1QueryStopPost200Response answer = security.apiV1SecurityCsrfTokenGet();
             String value = answer == null ? null : answer.getResult();
@@ -183,6 +197,10 @@ final class BearerSession implements SupersetAuthentication.Session {
         } catch (ApiException failed) {
             if (failed.getCode() == NOT_FOUND) {
                 csrfUnknown = true;
+                return;
+            }
+            if (mayRenew && failed.getCode() == UNAUTHORIZED && renewToken()) {
+                fetchCsrf(false);
                 return;
             }
             throw refused("CSRF-Token holen", failed);
@@ -229,7 +247,7 @@ final class BearerSession implements SupersetAuthentication.Session {
         csrfLock.lock();
         try {
             csrf = null;
-            fetchCsrf();
+            fetchCsrf(true);
             return csrf != null;
         } catch (IOException | RuntimeException failed) {
             return false;
@@ -238,36 +256,49 @@ final class BearerSession implements SupersetAuthentication.Session {
         }
     }
 
-    /** Liest das Token neu; nur ein anderes als das abgelehnte wird übernommen und geprüft. */
+    /**
+     * Liest das Token neu und prüft es am Server. Ein anderes Token als das bisherige wird übernommen. Ist es
+     * dasselbe, entscheidet die Prüfung: Hat eine andere Anfrage es eben erst erneuert, nimmt der Server es an und
+     * diese Anfrage darf damit weiter; lehnt er es ab, erfährt das die Quelle, und zwar einmal.
+     */
     private boolean renewToken() {
-        BearerSecret fresh;
+        renewLock.lock();
         try {
-            fresh = read(source, server);
-        } catch (IOException | RuntimeException unavailable) {
-            return false;
-        }
-        synchronized (tokenLock) {
-            if (closed) {
-                fresh.close();
+            BearerSecret fresh;
+            try {
+                fresh = read(source, server);
+            } catch (IOException | RuntimeException unavailable) {
                 return false;
             }
-            if (fresh.sameAs(token)) {
-                fresh.close();
-                source.rejected(server, "Der Server nimmt das Token nicht mehr an (HTTP " + UNAUTHORIZED + ")");
+            boolean replaced;
+            synchronized (tokenLock) {
+                if (closed) {
+                    fresh.close();
+                    return false;
+                }
+                replaced = !fresh.sameAs(token);
+                if (replaced) {
+                    token.close();
+                    token = fresh;
+                    rejectionReported = false;
+                } else {
+                    fresh.close();
+                }
+            }
+            if (replaced) {
+                // Zum neuen Token gehört eine neue Sitzung am Server: altes Cookie und CSRF-Token gelten nicht weiter.
+                csrf = null;
+                cookies.clear();
+            }
+            try {
+                verify();
+                source.accepted(server);
+                return true;
+            } catch (IOException | RuntimeException failed) {
                 return false;
             }
-            token.close();
-            token = fresh;
-        }
-        // Zum neuen Token gehört eine neue Sitzung am Server: altes Cookie und altes CSRF-Token gelten nicht weiter.
-        csrf = null;
-        cookies.clear();
-        try {
-            verify();
-            source.accepted(server);
-            return true;
-        } catch (IOException | RuntimeException failed) {
-            return false;
+        } finally {
+            renewLock.unlock();
         }
     }
 
@@ -293,7 +324,14 @@ final class BearerSession implements SupersetAuthentication.Session {
     // ---- Fehler ----------------------------------------------------------------------------------------------
 
     private SqlLabException rejected(String reason) {
-        source.rejected(server, reason);
+        boolean report;
+        synchronized (tokenLock) {
+            report = !rejectionReported && !closed;
+            rejectionReported = true;
+        }
+        if (report) {
+            source.rejected(server, reason);
+        }
         return new SqlLabException(Reason.LOGIN_REQUIRED, reason
                 + ". Ist das Token noch gültig, und nimmt der Server Bearer-Token an (für API-Schlüssel muss dort "
                 + SERVER_SWITCH + " eingeschaltet sein)?");

@@ -8,6 +8,7 @@ import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
 import com.aresstack.spaceharvester.deck.access.ServerCredentials;
 import com.aresstack.spaceharvester.deck.sqllab.superset.auth.BearerSecret;
+import com.aresstack.spaceharvester.deck.sqllab.superset.auth.BearerTokenSource;
 import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
@@ -111,22 +112,30 @@ class KeePassApiKeysTest {
     }
 
     @Test
+    void anIpv6AddressMatchesWithItsBrackets() throws Exception {
+        vault.put(ENTRY, "https://[::1]:8088", KEY);
+
+        keys.token(URI.create("https://[::1]:8088")).close();
+    }
+
+    @Test
     void aRejectedKeyLocksItsEntryUntilALoginSucceeds() throws Exception {
         vault.put(ENTRY, "https://superset.example.test", KEY);
-        keys.token(SERVER).close();
+        BearerTokenSource connection = keys.forConnection(SERVER);
+        connection.token(SERVER).close();
 
-        keys.rejected(SERVER, "Der Server lehnt das Token ab (HTTP 401)");
+        connection.rejected(SERVER, "Der Server lehnt das Token ab (HTTP 401)");
         assertThat(guard.mayTry(ENTRY)).isFalse();
         assertThat(guard.failure(ENTRY)).hasValueSatisfying(
                 failure -> assertThat(failure.reason()).contains("HTTP 401").doesNotContain(KEY));
 
-        keys.token(SERVER).close();
-        keys.accepted(SERVER);
+        connection.token(SERVER).close();
+        connection.accepted(SERVER);
         assertThat(guard.mayTry(ENTRY)).isTrue();
     }
 
     @Test
-    void aVerdictWithoutAReadKeyLocksNothing() {
+    void aVerdictWithoutAConnectionLocksNothing() {
         keys.rejected(SERVER, "abgelehnt");
         keys.accepted(SERVER);
 
@@ -134,20 +143,47 @@ class KeePassApiKeysTest {
     }
 
     @Test
-    void twoServersKeepTheirOwnEntries() throws Exception {
+    void aConnectionKeepsItsEntryWhenAnotherAccountIsChosenForTheSameServer() throws Exception {
         vault.put(ENTRY, "https://superset.example.test", KEY);
-        vault.put("Superset zwei", "https://superset-zwei.example.test", "erfundener-schluessel-zwei");
-        keys.token(SERVER).close();
-        // Im Formular wird danach der Eintrag des zweiten Servers gewählt und dorthin verbunden.
-        chosen.set("Superset zwei");
-        keys.token(OTHER_SERVER).close();
+        vault.put("Superset Verwaltung", "https://superset.example.test", "erfundener-schluessel-verwaltung");
+        BearerTokenSource first = keys.forConnection(SERVER);
+        first.token(SERVER).close();
+        first.accepted(SERVER);
+        // Ein zweiter Reiter verbindet sich mit einem anderen Konto am selben Server.
+        chosen.set("Superset Verwaltung");
+        BearerTokenSource second = keys.forConnection(SERVER);
+        second.token(SERVER).close();
+        second.accepted(SERVER);
 
-        // Die erste Verbindung liest ihren Schlüssel neu: mit ihrem Eintrag, nicht mit dem zuletzt gewählten.
-        try (BearerSecret again = keys.token(SERVER);
+        // Der erste Reiter liest seinen Schlüssel neu (abgelaufene Anmeldung): weiter aus seinem Eintrag.
+        try (BearerSecret again = first.token(SERVER);
              BearerSecret expected = BearerSecret.of(KEY.toCharArray())) {
             assertThat(expected.sameAs(again)).isTrue();
         }
-        keys.rejected(OTHER_SERVER, "abgelehnt");
+        first.rejected(SERVER, "abgelehnt");
+        assertThat(guard.mayTry(ENTRY)).isFalse();
+        assertThat(guard.mayTry("Superset Verwaltung")).isTrue();
+    }
+
+    @Test
+    void twoServersKeepTheirOwnEntries() throws Exception {
+        vault.put(ENTRY, "https://superset.example.test", KEY);
+        vault.put("Superset zwei", "https://superset-zwei.example.test", "erfundener-schluessel-zwei");
+        BearerTokenSource first = keys.forConnection(SERVER);
+        first.token(SERVER).close();
+        first.accepted(SERVER);
+        // Im Formular wird danach der Eintrag des zweiten Servers gewählt und dorthin verbunden.
+        chosen.set("Superset zwei");
+        BearerTokenSource second = keys.forConnection(OTHER_SERVER);
+        second.token(OTHER_SERVER).close();
+        second.accepted(OTHER_SERVER);
+
+        // „Erneut anmelden“ am ersten Server: mit dem Eintrag, den er zuletzt angenommen hat, nicht dem gewählten.
+        try (BearerSecret again = keys.forConnection(SERVER).token(SERVER);
+             BearerSecret expected = BearerSecret.of(KEY.toCharArray())) {
+            assertThat(expected.sameAs(again)).isTrue();
+        }
+        second.rejected(OTHER_SERVER, "abgelehnt");
         assertThat(guard.mayTry("Superset zwei")).isFalse();
         assertThat(guard.mayTry(ENTRY)).isTrue();
     }

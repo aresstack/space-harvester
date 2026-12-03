@@ -314,7 +314,70 @@ class BearerTokenAuthenticationTest {
         assertThat(keys.rejected).isEmpty();
     }
 
+    @Test
+    void aKeyReplacedBeforeTheFirstExecutionIsReadWhenTheCsrfTokenIsFetched() throws Exception {
+        try (SqlLabConnection connection = connect()) {
+            // Nach dem Verbinden, vor dem ersten SQL: neuer Schlüssel am Server und in KeePass.
+            gate.key = OTHER_KEY;
+            keys.value = OTHER_KEY;
+
+            assertThat(connection.executor().execute(run("SELECT 1"), progress -> { }).rows()).hasSize(1);
+
+            assertThat(fake.executions()).as("das SQL ging genau einmal hinaus, mit dem neuen Schlüssel").isEqualTo(1);
+            assertThat(gate.executed).hasValue(1);
+            assertThat(lastOf(EXECUTE).headers()).containsEntry("authorization", "Bearer " + OTHER_KEY)
+                    .containsEntry("x-csrftoken", gate.csrf);
+        }
+        assertThat(keys.rejected).isEmpty();
+    }
+
+    @Test
+    void aRevokedKeyAtTheCsrfFetchSendsNoSqlAndIsReportedOnce() throws Exception {
+        try (SqlLabConnection connection = connect()) {
+            gate.key = OTHER_KEY;
+
+            assertThatThrownBy(() -> connection.executor().execute(run("SELECT 1"), progress -> { }))
+                    .isInstanceOfSatisfying(SqlLabException.class, expired -> {
+                        assertThat(expired.reason()).isEqualTo(Reason.LOGIN_REQUIRED);
+                        assertThat(everyMessageOf(expired)).doesNotContain(KEY);
+                    });
+
+            assertThat(fake.executions()).isZero();
+            assertThat(keys.rejected).hasSize(1);
+        }
+    }
+
     // ---- Schlüssel gilt nicht mehr --------------------------------------------------------------------------------
+
+    @Test
+    void requestsRejectedAtTheSameTimeShareOneRenewal() throws Exception {
+        int parallel = 6;
+        try (SqlLabConnection connection = connect()) {
+            gate.key = OTHER_KEY;
+            keys.value = OTHER_KEY;
+            CountDownLatch together = new CountDownLatch(1);
+            List<Throwable> failures = new CopyOnWriteArrayList<>();
+            List<Thread> readers = new ArrayList<>();
+            for (int index = 0; index < parallel; index++) {
+                readers.add(Thread.ofPlatform().start(() -> {
+                    try {
+                        together.await();
+                        assertThat(connection.catalog().databases()).hasSize(2);
+                    } catch (Throwable failed) {
+                        failures.add(failed);
+                    }
+                }));
+            }
+
+            together.countDown();
+            for (Thread reader : readers) {
+                reader.join(TIMEOUT.toMillis());
+            }
+
+            assertThat(failures).as("jede Anfrage läuft mit dem erneuerten Schlüssel weiter").isEmpty();
+        }
+        assertThat(keys.rejected).as("ein eben erneuerter Schlüssel gilt nicht als abgelehnt").isEmpty();
+    }
 
     @Test
     void aRevokedKeyEndsTheRequestAndIsReportedToTheSource() throws Exception {

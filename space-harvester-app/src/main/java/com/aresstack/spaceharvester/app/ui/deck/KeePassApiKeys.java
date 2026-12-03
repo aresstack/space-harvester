@@ -23,7 +23,8 @@ import java.util.function.Supplier;
  *
  * <p>Ein Schlüssel geht nur an den Rechner, den sein Eintrag nennt: Wer versehentlich den Eintrag eines anderen
  * Systems wählt, schickt dessen Kennwort nicht an den Superset-Server. Lehnt der Server den Schlüssel ab, merkt sich
- * das der gemeinsame {@link LoginGuard} am Eintrag, wie bei den anderen Bereichen.
+ * das der gemeinsame {@link LoginGuard} am Eintrag, wie bei den anderen Bereichen. Jede Verbindung behält den
+ * Eintrag, mit dem sie verbunden wurde ({@link #forConnection}).
  */
 public final class KeePassApiKeys implements BearerTokenSource {
 
@@ -33,8 +34,8 @@ public final class KeePassApiKeys implements BearerTokenSource {
     private final ServerAccounts accounts;
     private final Supplier<String> chosen;
     private final LoginGuard guard;
-    /** Der Eintrag, mit dem zuletzt für einen Server gelesen wurde: An ihm meldet sich Erfolg oder Ablehnung. */
-    private final Map<String, String> used = new ConcurrentHashMap<>();
+    /** Der Eintrag, dessen Schlüssel ein Server zuletzt angenommen hat; gilt, wenn der gewählte einem anderen gehört. */
+    private final Map<String, String> acceptedFor = new ConcurrentHashMap<>();
 
     /**
      * @param accounts der Passwortspeicher
@@ -58,25 +59,67 @@ public final class KeePassApiKeys implements BearerTokenSource {
         return saved == null ? "" : saved.strip();
     }
 
+    /**
+     * Hält für eine Verbindung fest, welcher Eintrag gilt: der jetzt im Formular gewählte. Die Verbindung liest
+     * danach immer diesen Eintrag neu, auch wenn inzwischen für eine andere Verbindung ein anderer gewählt wurde.
+     * Gehört der gewählte Eintrag einem anderen Server (mehrere Server zugleich, „Erneut anmelden“ in einem älteren
+     * Reiter), gilt der Eintrag, dessen Schlüssel dieser Server zuletzt angenommen hat.
+     */
     @Override
-    public BearerSecret token(URI server) throws IOException {
+    public BearerTokenSource forConnection(URI server) throws IOException {
         String now = chosen.get() == null ? "" : chosen.get().strip();
-        String before = used.get(key(server));
+        String before = acceptedFor.get(key(server));
         if (now.isEmpty() && before == null) {
             throw new IOException("Kein KeePass-Eintrag mit dem API-Schlüssel gewählt");
         }
-        if (now.isEmpty()) {
-            return read(before, server);
+        return new Connection(now.isEmpty() ? before : now, before);
+    }
+
+    /** Ohne Verbindung: der Schlüssel des jetzt gewählten Eintrags. */
+    @Override
+    public BearerSecret token(URI server) throws IOException {
+        return forConnection(server).token(server);
+    }
+
+    /** Die Quelle einer Verbindung: ein Eintrag, einmal festgelegt. */
+    private final class Connection implements BearerTokenSource {
+
+        private final String fallback;
+        private volatile String entry;
+        /** Der Eintrag steht fest, sobald einmal ein Schlüssel für den Server aus ihm gelesen wurde. */
+        private volatile boolean settled;
+
+        Connection(String entry, String fallback) {
+            this.entry = entry;
+            this.fallback = fallback;
         }
-        try {
-            return read(now, server);
-        } catch (WrongServerException other) {
-            // Mehrere Server zugleich: Der gewählte Eintrag gehört inzwischen einem anderen; für diesen Server gilt
-            // weiter der Eintrag, mit dem er verbunden wurde.
-            if (before == null || before.equals(now)) {
-                throw other;
+
+        @Override
+        public BearerSecret token(URI server) throws IOException {
+            try {
+                BearerSecret secret = read(entry, server);
+                settled = true;
+                return secret;
+            } catch (WrongServerException other) {
+                if (settled || fallback == null || fallback.equals(entry)) {
+                    throw other;
+                }
+                BearerSecret secret = read(fallback, server);
+                entry = fallback;
+                settled = true;
+                return secret;
             }
-            return read(before, server);
+        }
+
+        @Override
+        public void accepted(URI server) {
+            acceptedFor.put(key(server), entry);
+            guard.succeeded(entry);
+        }
+
+        @Override
+        public void rejected(URI server, String reason) {
+            guard.failed(entry, reason);
         }
     }
 
@@ -94,15 +137,13 @@ public final class KeePassApiKeys implements BearerTokenSource {
                         + "Adresse des Superset-Servers in sein URL-Feld eintragen; der Schlüssel geht nur an den "
                         + "Server, den der Eintrag nennt");
             }
-            if (!host.equalsIgnoreCase(server.getHost())) {
+            if (!host.equalsIgnoreCase(host(server))) {
                 throw new WrongServerException("Der KeePass-Eintrag „" + entry + "“ gehört zu " + host + ", nicht zu "
-                        + server.getHost() + "; sein Kennwort wurde nicht gesendet");
+                        + host(server) + "; sein Kennwort wurde nicht gesendet");
             }
             char[] key = read.copyPassword();
             try {
-                BearerSecret secret = BearerSecret.of(key);
-                used.put(key(server), entry);
-                return secret;
+                return BearerSecret.of(key);
             } catch (IllegalArgumentException unusable) {
                 throw new IOException("Kennwortfeld des KeePass-Eintrags „" + entry + "“: " + unusable.getMessage());
             } finally {
@@ -111,24 +152,14 @@ public final class KeePassApiKeys implements BearerTokenSource {
         }
     }
 
-    @Override
-    public void accepted(URI server) {
-        String entry = used.get(key(server));
-        if (entry != null) {
-            guard.succeeded(entry);
-        }
-    }
-
-    @Override
-    public void rejected(URI server, String reason) {
-        String entry = used.get(key(server));
-        if (entry != null) {
-            guard.failed(entry, reason);
-        }
+    /** Der Rechnername wie in {@code ServerAccount.host()}: eine IPv6-Adresse ohne ihre eckigen Klammern. */
+    private static String host(URI server) {
+        String host = server.getHost() == null ? "" : server.getHost();
+        return host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
     }
 
     private static String key(URI server) {
-        return (server.getHost() + ":" + server.getPort()).toLowerCase(Locale.ROOT);
+        return (host(server) + ":" + server.getPort()).toLowerCase(Locale.ROOT);
     }
 
     private static String reason(Throwable error) {

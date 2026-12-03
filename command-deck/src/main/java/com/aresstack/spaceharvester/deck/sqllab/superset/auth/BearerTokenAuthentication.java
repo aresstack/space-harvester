@@ -50,12 +50,13 @@ public final class BearerTokenAuthentication implements SupersetAuthentication {
                         "Der HTTP-Client der Verbindung wurde nicht über configure() eingestellt"));
         cookies.bind(server);
         step.accept("Lese das Token für " + server.getHost());
-        BearerSecret token = BearerSession.read(source, server);
-        BearerSession session = new BearerSession(client, server, source, token, cookies);
+        BearerTokenSource bound = source.forConnection(server);
+        BearerSecret token = BearerSession.read(bound, server);
+        BearerSession session = new BearerSession(client, server, bound, token, cookies);
         try {
             step.accept("Prüfe die Anmeldung am Server");
             String user = session.verify();
-            source.accepted(server);
+            bound.accepted(server);
             step.accept(user.isEmpty() ? "Angemeldet" : "Angemeldet als " + user);
             return session;
         } catch (IOException | RuntimeException failed) {
