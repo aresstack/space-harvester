@@ -179,3 +179,43 @@ Pyloros mit dem erfundenen Erlass.
 - O3: entschieden — frühere Erlasse in denselben Wissensquellen, über Metadaten.
 - O4: entschieden — neues, abhängigkeitsfreies Modul `nlp-lexicon` mit den Wortlisten für Modalität und Verneinung;
   Core und `nlp-parser` hängen davon ab, nicht voneinander (P1c).
+
+## Nachtrag 03.12.2026: annotierter Export
+
+Angelo (03.12.2026): Das Ergebnis der Extraktion soll sich aus der E-Akte als dasselbe PDF mit Kommentaren und
+Unterstreichungen exportieren lassen; Schlagworte wie „durchlaufende Gelder“ per Textmarker; was sich nicht anbringen
+lässt oder offen ist, auf einer Analyseseite am Ende; gescannte PDFs ohne Text bekommen nur die Meldung, zuerst die
+Texterkennung laufen zu lassen. Der Knopf funktioniert immer (er startet die Analyse selbst, als Auftrag); der
+Rechtsklick auf eine Mappe startet einen Auftrag über alle PDFs darin. Die Exporte stehen dort, wo sie bestellt
+wurden, nicht unter den Aufträgen.
+
+- **Annotierer** (`document-export`, `PdfAnnotator`): PDFBox-Annotationen statt neu gesetztem PDF, das Original bleibt
+  Seite für Seite erhalten. Belegte Angaben werden unterstrichen (grün ausdrücklich, orange abgeleitet, rot
+  Widerspruch) und tragen den Kommentar „Bezeichnung: Wert (Stand)“; Schlagworte bekommen einen Textmarker (gelb,
+  verneinte grau). Die Analyseseite am Ende nennt alle Angaben mit Sprung zur Stelle, die Angaben ohne Textstelle, die
+  offenen Punkte, die Schlagworte und die Hinweise. Ein PDF ohne Text, mit Kennwort oder verschlüsselt wird nicht
+  verändert; ein signiertes PDF bekommt den Hinweis, dass die Kopie die Signatur nicht mehr trägt. Die Fundstelle
+  sucht `PassageLocator` (aus der Anzeige verschoben), die Lage auf der Seite liefert `PdfPageText` (ebenfalls aus der
+  Anzeige verschoben): Anzeige und Export markieren dieselbe Stelle.
+- **Schlagworte** (`DeadlineKeywords`): dieselben Begriffe und dieselbe Verneinungsprüfung wie die Regex-Stufe
+  (`IdentifierExtractor`), keine zweite Wortliste.
+- **Abbildung** (`AnnotationPlan`): `DocumentAnalysis` → Auftrag an den Annotierer. Nicht gefundene Felder,
+  Widersprüche und von der KI genannte Werte ohne bestätigte Fundstelle stehen unter den offenen Punkten.
+- **Auftrag** (`AnnotatedExports`): ein interaktiver Auftrag `DOCUMENT_ANALYSIS` je Bestellung (kein neuer Auftragstyp,
+  keine neuen gespeicherten Felder). Er analysiert jedes Dokument, sofern kein fertiges Ergebnis vorliegt, und schreibt
+  die Kopie „<Name> (annotiert).pdf“ in einen eigenen Ordner je Lauf (Zeit und Titel, bei gleichem Namen mit
+  Nummer); ein Lauf über eine Mappe schreibt dazu
+  „Zusammenfassung.pdf“ und lässt Dokumente ohne Befund aus. Die Freigabe je Dokument (ADR 0028) gilt unverändert. Die
+  Läufe meldet der Dienst per Beobachter (ADR 0027); frühere Läufe liest er aus ihren Ordnern wieder ein.
+- **Mehrfach vorkommende Auszüge**: Steht der Auszug einer Fundstelle mehrfach im Dokument, zählt `AnnotationPlan`
+  aus dem Text der Analyse und dem Zeichenbereich der Fundstelle, die wievielte Stelle gemeint ist; der Annotierer
+  unterstreicht genau diese, wenn das PDF den Auszug genauso oft führt. Sonst steht die Angabe ohne Unterstreichung
+  auf der Analyseseite mit dem Satz, dass die Stelle nicht eindeutig ist. Geraten wird nie: Eine Unterstreichung an
+  einer verneinten Wiederholung wäre ein falscher Beleg.
+- **Stand je Dokument**: Auch der Lauf über eine Mappe liest jedes Dokument wie die Analyse eines einzelnen (Mappe,
+  dann Inhalt); die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung der Mappe.
+- **E-Akte** (`EakteBrowser`, `EakteExports`, `EakteExportsView`): Knopf rechtsbündig in der Leiste mit der Lupe,
+  Rechtsklick im Baum (Mappe: alle PDFs samt Untermappen und PDF-Anlagen der E-Mails; E-Mail: ihre PDF-Anlagen;
+  E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text mit Stand je Lauf,
+  Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
+- **Offen**: Word-Dokumente mit Kommentaren (eigener Schritt).

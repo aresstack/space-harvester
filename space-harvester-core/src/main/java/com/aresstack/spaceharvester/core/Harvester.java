@@ -406,6 +406,7 @@ public final class Harvester implements AutoCloseable {
     private final com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService documentAnalyses;
     /** Texterkennung für PDFs ohne Textebene (Zeile „Texterkennung“, Angelo 03.12.2026). */
     private final com.aresstack.spaceharvester.application.recognition.TextRecognition textRecognition;
+    private final com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports;
     private final StatementChecks statementChecks;
     private final StatementAnalysis statementAnalysis;
     private final KnowledgeGraph knowledgeGraph;
@@ -1443,6 +1444,9 @@ public final class Harvester implements AutoCloseable {
             this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(
                     builder.dataDirectory.resolve("recognized-pdfs"), this::recognitionReader, Clock.systemUTC());
             this.documentAnalyses.recognition(this.textRecognition::apply);
+            // Annotierter Export (Angelo 03.12.2026): analysieren und die Angaben ins PDF schreiben, als ein Auftrag.
+            this.annotatedExports = new com.aresstack.spaceharvester.application.deadlines.AnnotatedExports(jobs,
+                    OWNER, documentAnalyses, clock);
             // „In PPTX umwandeln“ (Angelo 20.11.2026): fünf Aufträge je Video, Text-Modell = ai.chat-model, an den
             // KI-Dienst nur Seiten mit KI-Freigabe; die Zwischenergebnisse fallen mit der Freigabe.
             PageQueries presentationPages = this.pages;
@@ -2331,6 +2335,14 @@ public final class Harvester implements AutoCloseable {
                         () -> remote.describeImage(png, "image/png", prompt));
             }
         };
+    }
+
+    /**
+     * Der annotierte Export aus der Dokumentanalyse: je PDF eine Kopie mit Kommentaren, Textmarker und Analyseseite,
+     * für ein Dokument oder eine ganze Mappe, als Auftrag.
+     */
+    public com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports() {
+        return annotatedExports;
     }
 
     /**

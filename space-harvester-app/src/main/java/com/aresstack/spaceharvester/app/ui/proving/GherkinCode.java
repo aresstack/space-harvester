@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.proving;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.controls.ComicDivider;
 import com.aresstack.spaceharvester.app.ui.controls.MessagePlate;
+import com.aresstack.spaceharvester.app.ui.controls.RememberedShare;
 import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
 import com.aresstack.spaceharvester.provingground.compile.InMemoryCompiler;
 import com.aresstack.spaceharvester.provingground.compile.JavaSource;

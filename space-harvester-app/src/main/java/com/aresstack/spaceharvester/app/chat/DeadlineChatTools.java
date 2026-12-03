@@ -25,9 +25,11 @@ public final class DeadlineChatTools implements ChatToolset {
     public static final String DEADLINES = "fristen_auswerten";
 
     static final String DESCRIPTION = "Wertet das offene E-Akte-Dokument mit der Fristen-Analyse der App aus "
-            + "(Fristen, Termine, Aktenzeichen, Beteiligte; mit Stand und Fundstelle) und liefert die Tabelle als Text. "
-            + "Ein vorhandenes Ergebnis wird gelesen; mit neu=true läuft die Analyse erneut. Passt die Tabelle nicht "
-            + "auf einmal, liefert ab=<Zeichen> den Rest.";
+            + "(Dokumentangaben wie Art, Datum, Aussteller, Referat, Geschäftszeichen, Betreff und Bezug; "
+            + "Kontoangaben; Fristaussagen und Regelungen; Art, Aussteller und Regelungen nur mit KI; mit Stand und "
+            + "Fundstelle) und liefert die Tabelle als Text. Hinweise am Anfang sagen, was nicht gelaufen ist (etwa nur "
+            + "Mustersuche ohne KI); dann ist das Ergebnis unvollständig. Ein vorhandenes Ergebnis wird gelesen; mit "
+            + "neu=true läuft die Analyse erneut. Passt die Tabelle nicht auf einmal, liefert ab=<Zeichen> den Rest.";
     static final String SCHEMA = "{\"type\":\"object\",\"properties\":{"
             + "\"neu\":{\"type\":\"boolean\",\"description\":\"true: Analyse neu starten statt vorhandenes Ergebnis\"},"
             + "\"ab\":{\"type\":\"integer\",\"description\":\"Zeichen, ab dem die Tabelle weitergeht\"}"

@@ -1,4 +1,4 @@
-package com.aresstack.spaceharvester.app.ui.proving;
+package com.aresstack.spaceharvester.app.ui.controls;
 
 import com.aresstack.spaceharvester.app.ui.AppState;
 
@@ -7,9 +7,10 @@ import javax.swing.SwingUtilities;
 
 /**
  * The share of a split pane that the user dragged to, remembered in the app's state under {@code key} and restored
- * when the pane is shown again (code beside the views, Gherkin text above its step).
+ * when the pane is shown again (Proving Ground: code beside the views, Gherkin text above its step; E-Akte: the
+ * exports above their documents).
  */
-final class RememberedShare {
+public final class RememberedShare {
 
     private final JSplitPane split;
     private final String key;
@@ -17,7 +18,7 @@ final class RememberedShare {
     private boolean restoring;
 
     /** Remembers every move of the divider that the user makes while the pane is shown. */
-    RememberedShare(JSplitPane split, String key, double fallback) {
+    public RememberedShare(JSplitPane split, String key, double fallback) {
         this.split = split;
         this.key = key;
         this.fallback = fallback;
@@ -25,7 +26,7 @@ final class RememberedShare {
     }
 
     /** Puts the divider where it was left last (or at the fallback share), after the pane is laid out. */
-    void restore() {
+    public void restore() {
         double share = fallback;
         String remembered = AppState.shared().get(key);
         if (remembered != null) {

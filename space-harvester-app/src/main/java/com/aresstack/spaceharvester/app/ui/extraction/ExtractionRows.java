@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.app.ui.extraction;
 
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.application.extraction.AnalysisNote;
 import com.aresstack.spaceharvester.application.extraction.AnalysisSection;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.ExtractedField;
@@ -18,6 +19,8 @@ import java.util.List;
 public final class ExtractionRows {
 
     static final String NOT_FOUND_VALUE = "— nicht gefunden —";
+    /** Vorsatz eines Hinweises in Ansicht und Chat. */
+    static final String HINT = "Hinweis: ";
 
     private ExtractionRows() {
     }
@@ -122,9 +125,36 @@ public final class ExtractionRows {
             case NOT_ANALYZED -> "Noch nicht analysiert";
             case IN_PROGRESS -> "Analyse läuft …";
             case FAILED -> "Analyse fehlgeschlagen" + (analysis.failure().isEmpty() ? "" : ": " + analysis.failure());
-            case COMPLETED -> analysis.fieldCount() == 0 ? "Analysiert: keine Informationen gefunden"
+            case COMPLETED -> (analysis.fieldCount() == 0 ? "Analysiert: keine Informationen gefunden"
                     : "Analysiert: " + analysis.fieldCount() + " Informationen, davon "
-                    + conflicts(analysis.count(FieldStatus.CONFLICT));
+                    + conflicts(analysis.count(FieldStatus.CONFLICT))) + hintCount(notes(analysis).size());
+        };
+    }
+
+    /**
+     * Die Hinweise zum ganzen Ergebnis als Sätze: was nicht gelaufen ist (KI nicht freigegeben, kein Modell), was
+     * verworfen oder gekürzt wurde. Ohne sie hielte man das Ergebnis für vollständig. Leer ohne Hinweise.
+     */
+    static List<String> notes(DocumentAnalysis analysis) {
+        if (analysis == null) {
+            return List.of();
+        }
+        return analysis.notes().stream().map(ExtractionRows::note).distinct().toList();
+    }
+
+    /** Der Text des Hinweises; fehlt er, ein Satz zum Code. */
+    static String note(AnalysisNote note) {
+        if (!note.text().isBlank()) {
+            return note.text();
+        }
+        return switch (note.code()) {
+            case TEXT_TRUNCATED -> "Der Dokumenttext wurde gekürzt; nicht alles wurde gelesen.";
+            case TEXT_RECOGNIZED -> "Der Text stammt aus der Texterkennung; bitte am Original prüfen.";
+            case AI_UNAVAILABLE -> "Die KI war nicht verfügbar; nur die Mustersuche ist gelaufen.";
+            case AI_PARTIAL -> "Die KI lieferte nur einen Teil.";
+            case AI_NOT_RELEASED -> "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen.";
+            // Neue Codes ohne Text bleiben übersetzbar und sichtbar
+            default -> "Die Analyse ist unvollständig.";
         };
     }
 
@@ -136,8 +166,8 @@ public final class ExtractionRows {
         StringBuilder text = new StringBuilder(status(analysis));
         if (analysis != null) {
             // Hinweise zum ganzen Ergebnis (abgeschnitten, ohne KI …): ohne sie hielte der Chat es für vollständig.
-            for (com.aresstack.spaceharvester.application.extraction.AnalysisNote note : analysis.notes()) {
-                text.append("\nHinweis: ").append(note.text().isEmpty() ? note.code().name() : note.text());
+            for (String note : notes(analysis)) {
+                text.append('\n').append(HINT).append(note);
             }
         }
         for (Row row : rows(analysis)) {
@@ -151,6 +181,10 @@ public final class ExtractionRows {
                     .append(word(field.status())).append(where.isEmpty() ? "" : " · " + where).append(']');
         }
         return text.toString();
+    }
+
+    private static String hintCount(int count) {
+        return count == 0 ? "" : " · " + count + (count == 1 ? " Hinweis" : " Hinweise");
     }
 
     private static String conflicts(long count) {
