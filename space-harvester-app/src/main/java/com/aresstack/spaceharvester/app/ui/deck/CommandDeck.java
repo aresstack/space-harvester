@@ -106,6 +106,21 @@ public final class CommandDeck {
             new com.aresstack.spaceharvester.deck.eakte.EakteSessions(
                     (profile, password) -> eakteServer.connect(profile, password), connecting);
     private final EakteWorkspace eakte;
+    /**
+     * SQL Lab: der Superset-Adapter über den Netzweg, den die App setzt ({@link #sqlLab}); ohne App direkt und ohne
+     * Anmeldung. Ausführen lässt die Sitzung nur aus einer Eingabe des Nutzers ({@link UserGesture}, ADR 0051).
+     */
+    private volatile com.aresstack.spaceharvester.deck.sqllab.SqlLabServer sqlLabServer =
+            new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer(
+                    com.aresstack.spaceharvester.deck.http.HttpClientFactory.direct(),
+                    () -> DeckTimeouts.shared().get(DeckTimeouts.Value.SQLLAB),
+                    java.util.List.of(com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin.none()));
+    private final com.aresstack.spaceharvester.deck.sqllab.SqlLabSessions sqlLabSessions =
+            new com.aresstack.spaceharvester.deck.sqllab.SqlLabSessions(new SqlLabServerDelegate(), connecting,
+                    new UserGesture());
+    /** Zusätzliche Zeilen des Formulars „Neue Verbindung“ je Anmeldeverfahren ({@link #sqlLabLoginFields}). */
+    private volatile java.util.List<SqlLabLoginField> sqlLabLoginFields = java.util.List.of();
+    private final SqlLabWorkspace sqlLab;
     private final Perspective perspective;
     /** Startseite: beim Wechsel ins Deck gewählt, verbindet nichts. */
     private final DeckHome home;
@@ -174,6 +189,7 @@ public final class CommandDeck {
         tools.setOpaque(false);
         ndv = new NdvWorkspace(ndvSessions, accounts, editors);
         eakte = new EakteWorkspace(eakteSessions, accounts);
+        sqlLab = new SqlLabWorkspace(sqlLabSessions, () -> sqlLabLoginFields);
         wireNatural();
         workspace.setBackground(Comic.SURFACE);
         navigation.setOpaque(false);
@@ -192,7 +208,8 @@ public final class CommandDeck {
                 new DeckHome.Tile(DeckArea.BETAVIEW, () -> status(betaView.connectedCount(),
                         com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewWorkspace.ENTRY_KEY)),
                 new DeckHome.Tile(DeckArea.FILES, () -> java.util.List.of("Lokale Ordner: ohne Anmeldung bereit")),
-                new DeckHome.Tile(DeckArea.EAKTE, () -> status(eakte.connectedCount(), EakteWorkspace.ENTRY_KEY))),
+                new DeckHome.Tile(DeckArea.EAKTE, () -> status(eakte.connectedCount(), EakteWorkspace.ENTRY_KEY)),
+                new DeckHome.Tile(DeckArea.SQLLAB, sqlLab::homeLines)),
                 this::show);
         ButtonGroup group = new ButtonGroup();
         for (DeckArea candidate : DeckArea.values()) {
@@ -212,6 +229,7 @@ public final class CommandDeck {
                 case FTP -> ftp;
                 case NDV -> ndv;
                 case EAKTE -> eakte;
+                case SQLLAB -> sqlLab;
             }, candidate.name());
             javax.swing.JComponent info = switch (candidate) {
                 case TERMINAL -> terminal.statusInfo();
@@ -220,6 +238,7 @@ public final class CommandDeck {
                 case FTP -> ftp.statusInfo();
                 case NDV -> ndv.statusInfo();
                 case EAKTE -> eakte.statusInfo();
+                case SQLLAB -> sqlLab.statusInfo();
                 default -> new JPanel();
             };
             info.setOpaque(false);
@@ -263,7 +282,8 @@ public final class CommandDeck {
         // Deshalb steht das verdeckte Deck auf Home (Chat-Werkzeuge und Freigaben des Bereichs verfallen dabei), und
         // erst onShown holt den gemerkten Bereich zurück, wenn er dann noch eine Sitzung hat.
         perspective = new Perspective(Perspectives.COMMAND_DECK, "Command Deck",
-                "Interaktiv mit Host-Systemen arbeiten: Terminal, FTP, NDV, BetaView, Dateien, E-Akte", true, navigation,
+                "Interaktiv mit Host-Systemen arbeiten: Terminal, FTP, NDV, BetaView, Dateien, E-Akte, SQL Lab", true,
+                navigation,
                 stage, null, tools, this::returning, this::leaving, status);
     }
 
@@ -288,15 +308,15 @@ public final class CommandDeck {
 
     /**
      * Ob {@code shown} beim Wiederkommen gefahrlos wieder zu sehen ist. Terminal, FTP und NDV verbinden beim Zeigen,
-     * wenn sie keine Sitzung haben; BetaView und E-Akte versuchen es nur beim ersten Zeigen, Dateien und Home melden
-     * sich nirgends an.
+     * wenn sie keine Sitzung haben; BetaView, E-Akte und SQL Lab versuchen es nur beim ersten Zeigen, Dateien und
+     * Home melden sich nirgends an.
      */
     boolean keepOnLeave(DeckArea shown) {
         return switch (shown) {
             case TERMINAL -> !sessions.all().isEmpty();
             case FTP -> !ftpSessions.all().isEmpty();
             case NDV -> !ndvSessions.all().isEmpty();
-            case HOME, BETAVIEW, FILES, EAKTE -> true;
+            case HOME, BETAVIEW, FILES, EAKTE, SQLLAB -> true;
         };
     }
 
@@ -306,8 +326,7 @@ public final class CommandDeck {
      */
     private static java.util.List<String> status(long connected, String entryKey) {
         java.util.List<String> lines = new java.util.ArrayList<>();
-        lines.add(connected == 0 ? "nicht verbunden" : connected == 1 ? "1 Verbindung offen"
-                : connected + " Verbindungen offen");
+        lines.add(connections(connected));
         String entry = com.aresstack.spaceharvester.app.ui.AppState.shared().get(entryKey);
         if (entry != null && !entry.isBlank()) {
             lines.add("Zugang: " + entry.strip());
@@ -315,6 +334,12 @@ public final class CommandDeck {
                     lines.add("Automatische Anmeldung gesperrt: " + failure.reason()));
         }
         return lines;
+    }
+
+    /** Die erste Zeile jeder Kachel auf Home: wie viele Verbindungen der Bereich offen hat. */
+    static String connections(long connected) {
+        return connected == 0 ? "nicht verbunden" : connected == 1 ? "1 Verbindung offen"
+                : connected + " Verbindungen offen";
     }
 
     /** Die Startseite (für Tests). */
@@ -381,7 +406,9 @@ public final class CommandDeck {
      * Was der globale Chat in dieser Perspektive bekommt (#1151, ADR 0033): die Werkzeuge des gerade gewählten
      * Bereichs. Terminal: der Maskenassistent (Maske lesen, Felder lokal ausfüllen, nie abschicken). FTP, NDV,
      * BetaView, Dateien: die aktuelle Ansicht geht mit, dazu Ansicht und Texte lesen, im Bereich Dateien auch Ordner
-     * auflisten und Dateien lesen (PDF, Word … über die Dokumentvorschau). Beim Senden ausgewertet, auf dem EDT.
+     * auflisten und Dateien lesen (PDF, Word … über die Dokumentvorschau). SQL Lab: Datenquellen erkunden und den
+     * SQL-Entwurf lesen und schreiben; ein Werkzeug zum Ausführen gibt es nicht (ADR 0051). Beim Senden ausgewertet,
+     * auf dem EDT.
      */
     public com.aresstack.spaceharvester.app.ui.content.ChatPanel.ToolScope chatScope() {
         DeckArea sent = area;
@@ -432,6 +459,18 @@ public final class CommandDeck {
             com.aresstack.spaceharvester.application.extraction.DocumentRef document = eakte.shownDocument();
             extra = new com.aresstack.spaceharvester.app.chat.DeadlineChatTools(
                     () -> stillShown.getAsBoolean() ? document : null, eakte.analyses());
+        } else if (sent == DeckArea.SQLLAB) {
+            // Nur Katalog (Metadaten) und Entwürfe der gerade gewählten Verbindung; die Sitzung selbst, über die der
+            // Nutzer ausführt, bekommt der Chat nicht in die Hand.
+            String connection = sqlLab.shownId();
+            extra = new com.aresstack.spaceharvester.app.chat.SqlLabChatTools(sqlLab.shownCatalog().orElse(null),
+                    sqlLab.shownDrafts().orElse(null), sqlLab.shownLastRun(),
+                    () -> stillShown.getAsBoolean() && java.util.Objects.equals(sqlLab.shownId(), connection));
+            rules = com.aresstack.spaceharvester.app.chat.SqlLabChatTools.rules();
+            if (connection != null) {
+                where += " (Verbindung " + sqlLab.shownLabel() + ")";
+                key += "/" + connection;
+            }
         } else if (sent == DeckArea.FILES) {
             String folder = files.browser().location().orElse(null);
             extra = new com.aresstack.spaceharvester.app.chat.FilesChatTools(files.browser().source(), folder,
@@ -515,6 +554,8 @@ public final class CommandDeck {
             case FILES -> "Command Deck › Dateien: Der Chat sieht den offenen Ordner und liest Dateien darin, auch "
                     + "PDF, Word und Excel – ändern kannst nur du.";
             case EAKTE -> "Command Deck › E-Akte: Der Chat sieht die offene Mappe – ändern kannst nur du.";
+            case SQLLAB -> "Command Deck › SQL Lab: Der Chat erkundet Datenbanken, Tabellen und Datasets und schreibt "
+                    + "den SQL-Entwurf – ausführen kannst nur du.";
         }, switch (shown) {
             case HOME -> java.util.List.of(action("Bereiche erklären",
                     "Erkläre mir kurz, wofür die Bereiche des Command Deck da sind."));
@@ -530,6 +571,10 @@ public final class CommandDeck {
                     action("Auswahl zusammenfassen", "Fasse die ausgewählte Datei zusammen."));
             case EAKTE -> java.util.List.of(action("Ansicht erklären", "Erkläre mir, was ich gerade sehe."),
                     action("Fristen auswerten", "Werte die Fristen des offenen Dokuments aus."));
+            case SQLLAB -> java.util.List.of(
+                    action("Datenquellen zeigen", "Welche Datenbanken und Schemata gibt es hier?"),
+                    action("Entwurf erklären", "Erkläre mir den SQL-Entwurf im Editor."),
+                    action("Ergebnis erklären", "Erkläre mir das Ergebnis meiner letzten Abfrage."));
         });
     }
 
@@ -551,8 +596,11 @@ public final class CommandDeck {
                     + "als Text im Editor.";
             case TERMINAL -> "Dort arbeitet er in einer TN3270-Sitzung.";
             case EAKTE -> "Dort sieht er Mappen und Dokumente der E-Akte (Fabasoft) über WebDAV.";
-            case HOME -> "Dort sieht er die Übersicht der Bereiche Terminal, FTP, NDV, BetaView, Dateien und E-Akte mit ihrem "
-                    + "Verbindungsstand; verbunden wird erst beim Öffnen eines Bereichs.";
+            case SQLLAB -> "Dort erkundet er SQL-Datenquellen über Apache Superset (Datenbanken, Schemata, Tabellen, "
+                    + "Sichten, Datasets), schreibt SQL im Editor und führt es selbst aus; das Ergebnis steht als "
+                    + "Tabelle unter dem Editor.";
+            case HOME -> "Dort sieht er die Übersicht der Bereiche Terminal, FTP, NDV, BetaView, Dateien, E-Akte und "
+                    + "SQL Lab mit ihrem Verbindungsstand; verbunden wird erst beim Öffnen eines Bereichs.";
         };
     }
 
@@ -566,6 +614,7 @@ public final class CommandDeck {
             case BETAVIEW -> betaView;
             case FILES -> files;
             case EAKTE -> eakte;
+            case SQLLAB -> sqlLab;
         };
     }
 
@@ -701,8 +750,8 @@ public final class CommandDeck {
                 }
             }
             default -> {
-                // Home hat keinen Verlauf; das Terminal belegt die Seitentasten selbst mit F-Tasten (Einstellungen ›
-                // Maus).
+                // Home und SQL Lab haben keinen Verlauf; das Terminal belegt die Seitentasten selbst mit F-Tasten
+                // (Einstellungen › Maus).
             }
         }
     }
@@ -718,6 +767,7 @@ public final class CommandDeck {
         ftpSessions.closeAll();
         ndvSessions.closeAll();
         eakte.shutdown();
+        sqlLab.shutdown();
         connecting.shutdownNow();
     }
 
@@ -791,6 +841,43 @@ public final class CommandDeck {
     public void eakte(com.aresstack.spaceharvester.deck.eakte.EakteServer server) {
         if (server != null) {
             eakteServer = server;
+        }
+    }
+
+    SqlLabWorkspace sqlLab() {
+        return sqlLab;
+    }
+
+    /**
+     * Der Server-Adapter für SQL Lab aus der App: Netzweg (Proxy, TLS-Vertrauen) und die Anmeldeverfahren, die er
+     * anbietet. Gilt für jede Verbindung, die danach geöffnet wird.
+     */
+    public void sqlLab(com.aresstack.spaceharvester.deck.sqllab.SqlLabServer server) {
+        if (server != null) {
+            sqlLabServer = server;
+        }
+    }
+
+    /**
+     * Zusätzliche Zeilen im Formular „Neue Verbindung“ von SQL Lab, je Anmeldeverfahren (etwa der KeePass-Eintrag
+     * eines Verfahrens mit Zugangsdaten). Das Formular liest sie bei jedem Zeigen neu.
+     */
+    public void sqlLabLoginFields(java.util.List<SqlLabLoginField> fields) {
+        sqlLabLoginFields = fields == null ? java.util.List.of() : java.util.List.copyOf(fields);
+    }
+
+    /** Reicht an den gerade gesetzten Server-Adapter weiter (er kommt erst nach dem Bau aus der App). */
+    private final class SqlLabServerDelegate implements com.aresstack.spaceharvester.deck.sqllab.SqlLabServer {
+        @Override
+        public java.util.List<com.aresstack.spaceharvester.deck.sqllab.SqlLabLogin> logins() {
+            return sqlLabServer.logins();
+        }
+
+        @Override
+        public com.aresstack.spaceharvester.deck.sqllab.SqlLabConnection connect(
+                com.aresstack.spaceharvester.deck.sqllab.SqlLabProfile profile,
+                java.util.function.Consumer<String> step) throws java.io.IOException {
+            return sqlLabServer.connect(profile, step);
         }
     }
 

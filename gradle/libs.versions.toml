@@ -96,6 +96,11 @@ snakeyaml = "2.4"
 # QR-Codes für den Zertifikatsexport einer Quelle (Strang ZX): nur zxing core (Apache-2.0, reines Java, ohne
 # weitere Abhängigkeiten); Bild-Anbindung selbst, damit zxing javase (jcommander, jai-imageio) entfällt
 zxing = "3.5.3"
+# Superset-REST-Client (superset-api-client, ADR 0051): der OpenAPI Generator erzeugt ihn im Build aus der Spezifikation
+# im Repository; das CLI-JAR enthält alles und läuft als eigenes Programm, nichts davon wird ausgeliefert
+openapiGenerator = "7.28.0"
+# @Nonnull/@Nullable des erzeugten Superset-Clients; dieselbe Fassung wie über Spring Boot 4.1
+jakartaAnnotation = "3.0.0"
 
 [libraries]
 cucumber-java = { module = "io.cucumber:cucumber-java", version.ref = "cucumber" }
@@ -166,6 +171,8 @@ poi-ooxml = { module = "org.apache.poi:poi-ooxml", version.ref = "poi" }
 mime4j-dom = { module = "org.apache.james:apache-mime4j-dom", version.ref = "mime4j" }
 snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+openapi-generator-cli = { module = "org.openapitools:openapi-generator-cli", version.ref = "openapiGenerator" }
+jakarta-annotation-api = { module = "jakarta.annotation:jakarta.annotation-api", version.ref = "jakartaAnnotation" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }

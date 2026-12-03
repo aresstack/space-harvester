@@ -383,6 +383,15 @@ public final class MainWindow implements AppContext.Navigator {
                         java.time.Duration.ofSeconds(30), eakteLog::info,
                         // Abgerissene Dokumente so oft ab dem letzten Byte fortsetzen wie jobs.retry.max-attempts.
                         () -> context.settings() == null ? 0 : context.settings().jobLimits().retry().maxAttempts()));
+        // SQL Lab (ADR 0051): Proxy und TLS-Vertrauen der App. Die Anmeldeverfahren stehen in dieser Liste, das erste
+        // ist die Vorgabe; ihre Zeilen im Formular „Neue Verbindung“ in sqlLabLoginFields.
+        commandDeck.sqlLab(new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.SqlLabWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.SQLLAB),
+                java.util.List.of(com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin.none())));
+        commandDeck.sqlLabLoginFields(java.util.List.of());
         // ADR 0035: Dokumentanalyse der E-Akte aus dem laufenden Core, nach jedem (Neu-)Start neu angeschlossen.
         Runnable documentAnalyses = () -> {
             AppRuntime running = context.runtime();
