@@ -1,5 +1,6 @@
 package com.aresstack.spaceharvester.application.changelog;
 
+import com.aresstack.spaceharvester.application.assets.DocumentTextException;
 import com.aresstack.spaceharvester.application.convert.SpaceNames;
 import com.aresstack.spaceharvester.application.enrichment.PageText;
 import com.aresstack.spaceharvester.application.enrichment.PageTextProjector;
@@ -25,11 +26,29 @@ public final class SnapshotSummaryMaterial implements SummaryMaterial {
 
     @Override
     public Optional<String> text(PageKey page) {
+        Optional<PageSnapshot> snapshot;
         try {
-            return snapshots.apply(page).flatMap(projector::project).map(PageText::text);
+            snapshot = snapshots.apply(page);
         } catch (RuntimeException e) {
             // Payload fehlt, ist beschädigt oder verletzt ihr Format: kein Auszug, die Seite geht nur mit Titel ein.
             return Optional.empty();
+        }
+        if (snapshot.isEmpty()) {
+            return Optional.empty();
+        }
+        while (true) {
+            try {
+                return projector.project(snapshot.get()).map(PageText::text);
+            } catch (DocumentTextException e) {
+                // Alle Plätze der Textextraktion belegt (Dateiquellen, mehrere Leseschritte zugleich): erneut anstellen,
+                // die Extraktion wartet selbst auf einen freien Platz. Nie die Seite ohne Inhalt weitergeben, nur weil
+                // gerade andere Dokumente gelesen werden. Abgebrochen (Unterbrechung): kein Auszug.
+                if (e.reason() != DocumentTextException.Reason.BUSY || Thread.currentThread().isInterrupted()) {
+                    return Optional.empty();
+                }
+            } catch (RuntimeException e) {
+                return Optional.empty();
+            }
         }
     }
 

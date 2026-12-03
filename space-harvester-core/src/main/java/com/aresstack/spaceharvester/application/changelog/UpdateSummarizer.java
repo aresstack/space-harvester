@@ -169,12 +169,12 @@ final class UpdateSummarizer {
                 .thenComparing(ReportedPage::pageId));
         Map<PageKey, String> aliases = ThematicSummarizer.aliases(readable.stream()
                 .map(page -> new PageKey(page.sourceId(), page.pageId())).toList());
-        List<ThematicSummarizer.Material> materials = new ArrayList<>(readable.size());
-        for (ReportedPage page : readable) {
-            materials.add(material(page, aliases.get(new PageKey(page.sourceId(), page.pageId())), path, text,
-                    spaceNames));
-        }
-        return new ThematicSummarizer(model, runner, planner, PROMPTS).summarize(materials,
+        ThematicSummarizer summarizer = new ThematicSummarizer(model, runner, planner, PROMPTS);
+        // Lesen in Schritten mit Fortschritt, gleichzeitig (bei Dateiquellen je Datei eine Textextraktion).
+        List<ThematicSummarizer.Material> materials = summarizer.read(readable,
+                page -> material(page, aliases.get(new PageKey(page.sourceId(), page.pageId())), path, text,
+                        spaceNames), context);
+        return summarizer.summarize(materials,
                 frame(update, spaces, spaceNames, withheld), frame(update, Map.of(), spaceNames, withheld), withheld,
                 context);
     }
