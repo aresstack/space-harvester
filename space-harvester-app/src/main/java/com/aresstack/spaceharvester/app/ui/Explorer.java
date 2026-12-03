@@ -828,10 +828,7 @@ public final class Explorer {
         tree.onActivate(this::activate);
         // In der Suche öffnet der Doppelklick die Seite in der Leseansicht; der erste Klick des Doppelklicks hat den
         // Filter schon umgestellt, deshalb merkt sich der Baum die Auswahl vor dem Drücken (Angelo, 03.12.2026).
-        tree.beforePress(() -> {
-            beforeClick = remember();
-            beforeClickExternal = externalScopes;
-        });
+        tree.beforePress(this::rememberBeforeClick);
         tree.onDoubleActivate(this::doubleActivate);
         tree.onPopup(this::popup);
         // Der Stern ganz rechts ist der des gemeinsamen Baums; hier nur, wer ihn trägt und was er merkt.
@@ -1934,6 +1931,12 @@ public final class Explorer {
      * Doppelklick kehrt zurück, die Leseansicht hebt die Seite links nur blau umrandet hervor wie einen geöffneten
      * Treffer (Angelo, 03.12.2026), damit die Suche beim Zurückwechseln nicht auf sie eingeschränkt ist.
      */
+    /** Merkt sich beim Drücken der Maus die Auswahl links, bevor Swing sie ändert (auch für Tests ohne Bildschirm). */
+    void rememberBeforeClick() {
+        beforeClick = remember();
+        beforeClickExternal = externalScopes;
+    }
+
     void doubleActivate(TreePath path) {
         if (!(path.getLastPathComponent() instanceof Node node && node.item() instanceof PageItem page)
                 || !context.navigator().treeFiltersSearch()) {

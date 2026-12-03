@@ -746,9 +746,8 @@ class ExplorerTest {
             java.awt.Rectangle row = tree.getPathBounds(page);
             int x = row.x + 5;
             int y = row.y + row.height / 2;
-            tree.dispatchEvent(new java.awt.event.MouseEvent(tree, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                    System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false,
-                    java.awt.event.MouseEvent.BUTTON1));
+            // Das Drücken (ohne Bildschirm nicht über Swing zustellbar) merkt sich die Auswahl davor.
+            explorer[0].rememberBeforeClick();
             // Der erste Klick des Doppelklicks wählt die Seite (der Filter folgt ihr kurz).
             tree.setSelectionPath(page);
             tree.dispatchEvent(new java.awt.event.MouseEvent(tree, java.awt.event.MouseEvent.MOUSE_CLICKED,
