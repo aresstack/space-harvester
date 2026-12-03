@@ -90,6 +90,9 @@ final class EakteBrowser extends JPanel {
     static final String ANNOTATE_FOLDER = "Alle Dokumente annotiert exportieren";
     static final String ANNOTATE_DOCUMENT = "Annotiert exportieren";
     static final String ANNOTATE_MAIL = "Anlagen annotiert exportieren";
+    /** Statuszeile hinter dem Namen einer Datei anderer Art. */
+    static final String NOT_ANNOTATABLE = "ist weder PDF noch Word (.docx). Annotiert exportieren geht nur für diese "
+            + "beiden.";
     /** Tooltip der Menüeinträge: welche Arten von Dokumenten der Export annotiert. */
     static final String ANNOTATE_KINDS = "PDF und Word (.docx)";
     static final String EXPORT_FOLDER = "E-Akte annotiert";
@@ -295,8 +298,7 @@ final class EakteBrowser extends JPanel {
         } else if (EakteExports.mail(entry)) {
             startExport(entry.name(), false, () -> EakteExports.mail(session, entry));
         } else {
-            report(new StatusNote("Annotiert exportieren geht für " + ANNOTATE_KINDS + "; „" + entry.name()
-                    + "“ ist keines von beiden", StatusNote.Tone.WARNING, null, null));
+            report(new StatusNote("„" + entry.name() + "“ " + NOT_ANNOTATABLE, StatusNote.Tone.WARNING, null, null));
         }
     }
 

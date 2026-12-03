@@ -241,6 +241,8 @@ class DocxAnnotatorTest {
                     .contains("Frist bis 31.12.2026");
             assertThat(document.getParagraphs().stream().map(XWPFParagraph::getText))
                     .contains("• Stichtag: 31.12.2026 (ausdrücklich)", PdfAnnotator.AMBIGUOUS);
+            // Wie im PDF steht unter einer Angabe ohne Textstelle ihr Auszug, kursiv.
+            assertThat(runWith(document, "„Frist bis 31.12.2026“").isItalic()).isTrue();
         }
     }
 

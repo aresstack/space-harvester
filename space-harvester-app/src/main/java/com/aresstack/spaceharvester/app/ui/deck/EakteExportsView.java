@@ -51,7 +51,8 @@ final class EakteExportsView extends JPanel {
 
     static final String EMPTY = "Noch kein Export. Der Knopf rechts in der Leiste oder ein Rechtsklick auf eine Mappe "
             + "startet einen.";
-    static final String NOTHING_THERE = "kein PDF oder Word-Dokument gefunden";
+    /** Wortlaut: UX-Manager, 03.12.2026. */
+    static final String NOTHING_THERE = "kein PDF und kein Word-Dokument";
     static final String NO_SERVICE = "Der annotierte Export steht bereit, sobald der Analysedienst läuft.";
     static final String OPEN = "Öffnen";
     static final String SAVE = "Speichern unter …";
