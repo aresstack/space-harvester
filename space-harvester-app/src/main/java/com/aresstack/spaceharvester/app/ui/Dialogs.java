@@ -98,9 +98,19 @@ public final class Dialogs {
      * @return {@code true} nur nach {@code action}
      */
     public static boolean formOverlay(Component parent, String title, JComponent body, String action) {
+        return formOverlay(parent, title, body, action, accept -> { });
+    }
+
+    /**
+     * Wie {@link #formOverlay(Component, String, JComponent, String)}; {@code wire} bekommt den Knopf {@code action},
+     * bevor das Fenster erscheint, etwa um ihn erst wählbar zu machen, wenn das Formular vollständig ist.
+     */
+    public static boolean formOverlay(Component parent, String title, JComponent body, String action,
+                                      java.util.function.Consumer<? super ComposerButton> wire) {
         boolean[] result = {false};
         JDialog dialog = dialog(parent, title);
         ComposerButton accept = Comic.primary(action, null);
+        wire.accept(accept);
         accept.addActionListener(e -> {
             result[0] = true;
             dialog.dispose();

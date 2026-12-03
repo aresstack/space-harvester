@@ -33,12 +33,18 @@ public final class ProfileForm extends javax.swing.JPanel {
     static final String FILE_REFERENCE = "Geschäftszeichen";
     static final String VALID_FROM = "Gültig von";
     static final String VALID_UNTIL = "Gültig bis";
-    static final String IDENTIFIERS = "Kennzeichen";
+    /** Die Kennzeichen, für die die Rechtsquelle gilt (UX-Manager 03.12.2026: „Gilt für“ statt „Kennzeichen“). */
+    static final String IDENTIFIERS = "Gilt für";
+    /** Der Hauptknopf im Prüfpfad und im Formular beim Ablegen einer Datei: legt wirklich ab, daher ohne Punkte. */
+    public static final String FILE_AS_LEGAL_SOURCE = "Als Rechtsquelle ablegen";
     static final String DATE_PLACEHOLDER = "TT.MM.JJJJ";
     static final String IDENTIFIERS_HINT = "Buchungsstellen, Objektkonten oder Bewirtschafternummern, durch Komma "
             + "getrennt";
     static final String ISSUER_HINT = "Eine Einzelgenehmigung wirkt nur vom Bundesministerium der Finanzen (BMF)";
     static final String BAD_DATE = "„%s“ ist kein Datum. Bitte als TT.MM.JJJJ eingeben.";
+    static final String INCOMPLETE = "Geht erst, wenn der Steckbrief vollständig ist (fehlt: %s).";
+    /** Abstand zwischen zwei Zeilen; ein Hinweis steht eng unter seinem Feld. */
+    private static final int ROW_GAP = 10;
     /** Spaltenbreite der Datumsfelder. */
     private static final int DATE_COLUMNS = 10;
     /** Spaltenbreite der Textfelder. */
@@ -74,7 +80,7 @@ public final class ProfileForm extends javax.swing.JPanel {
         setOpaque(false);
         KIND_ORDER.forEach(kind::addItem);
         kind.getAccessibleContext().setAccessibleName(KIND);
-        SettingDialogs.Rows rows = new SettingDialogs.Rows();
+        SettingDialogs.Rows rows = new SettingDialogs.Rows(ROW_GAP);
         rows.add(KIND, kind, null);
         rows.add(ISSUER, named(issuer, ISSUER), ISSUER_HINT);
         rows.add(DATE, named(date, DATE), null);
@@ -105,6 +111,20 @@ public final class ProfileForm extends javax.swing.JPanel {
         }
     }
 
+    /**
+     * Macht {@code button} nur wählbar, solange nichts fehlt ({@link #problem()}); der Tooltip nennt, was fehlt. Für das
+     * Formular beim Ablegen einer Datei; ersetzt {@link #onChange}.
+     */
+    public void guard(javax.swing.JComponent button) {
+        Runnable update = () -> {
+            String problem = problem();
+            button.setEnabled(problem.isEmpty());
+            button.setToolTipText(problem.isEmpty() ? null : problem);
+        };
+        onChange(update);
+        update.run();
+    }
+
     /** Wird nach jeder Eingabe gerufen. */
     public void onChange(Runnable action) {
         onChange = Objects.requireNonNull(action, "action");
@@ -121,7 +141,11 @@ public final class ProfileForm extends javax.swing.JPanel {
                         .toList()));
     }
 
-    /** Der erste Grund, warum die Angaben noch nicht übernommen werden können, sonst leer. */
+    /**
+     * Der erste Grund, warum die Angaben noch nicht übernommen werden können, sonst leer: ein unlesbares Datum oder
+     * fehlende Pflichtangaben (Aussteller und Datum; bei einer Einzelgenehmigung auch „Gilt für“, ohne Kennzeichen
+     * trägt sie nichts).
+     */
     public String problem() {
         for (JTextField field : List.of(date, validFrom, validUntil)) {
             String text = field.getText().strip();
@@ -129,7 +153,19 @@ public final class ProfileForm extends javax.swing.JPanel {
                 return BAD_DATE.formatted(text);
             }
         }
-        return "";
+        List<String> missing = new java.util.ArrayList<>();
+        if (issuer.getText().isBlank()) {
+            missing.add(ISSUER);
+        }
+        if (date.getText().isBlank()) {
+            missing.add(DATE);
+        }
+        if (kind.getSelectedItem() == LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL
+                && Arrays.stream(identifiers.getText().split("[,;]"))
+                .noneMatch(part -> IdentifierNormalizer.digits(part).isPresent())) {
+            missing.add(IDENTIFIERS);
+        }
+        return missing.isEmpty() ? "" : INCOMPLETE.formatted(String.join(", ", missing));
     }
 
     private void show(LegalSourceProfile.Facts facts) {

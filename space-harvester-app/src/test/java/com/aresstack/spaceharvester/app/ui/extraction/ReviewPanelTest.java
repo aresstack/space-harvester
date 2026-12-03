@@ -197,8 +197,17 @@ class ReviewPanelTest {
             AbstractButton file = button(view.reviewPanel().rows(), ReviewPanel.FILE_AS_LEGAL_SOURCE);
             assertThat(file.isEnabled()).as("kein lesbares Datum").isFalse();
             form.field(ProfileForm.VALID_UNTIL).setText("31.12.2027");
+            form.field(ProfileForm.ISSUER).setText("");
+            form.field(ProfileForm.DATE).setText("");
+            assertThat(file.isEnabled()).as("Pflichtangaben fehlen").isFalse();
+            assertThat(file.getToolTipText()).isEqualTo(ProfileForm.INCOMPLETE.formatted("Aussteller, Datum"));
             form.field(ProfileForm.ISSUER).setText("Bundesministerium der Finanzen");
+            form.field(ProfileForm.DATE).setText("01.02.2026");
             form.kind().setSelectedItem(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL);
+            form.field(ProfileForm.IDENTIFIERS).setText("");
+            assertThat(file.getToolTipText()).as("eine Einzelgenehmigung braucht „Gilt für“")
+                    .isEqualTo(ProfileForm.INCOMPLETE.formatted(ProfileForm.IDENTIFIERS));
+            form.field(ProfileForm.IDENTIFIERS).setText("9099 0000 42");
             assertThat(file.isEnabled()).isTrue();
             file.doClick();
 

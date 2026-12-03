@@ -339,6 +339,45 @@ class EakteWorkspaceTest {
      * und das Ergebnis steht unter „Exporte“, dort, wo es bestellt wurde, zum Öffnen und Speichern.
      */
     @Test
+    void pickingALegalSourceUsesTheSameTreeLoadsMailAttachmentsAndOpensTheProfile() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(1).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(0).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 1), "Vorgang 4711");
+        String mailHref = onEdt(() -> browser.entries().get(0).href());
+        assertThat(onEdt(() -> browser.partsOf(mailHref))).as("die E-Mail wurde nie gezeigt").isEmpty();
+
+        List<String> said = new java.util.concurrent.CopyOnWriteArrayList<>();
+        var picker = onEdt(() -> browser.pickerTree(said::add));
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(picker.getModel()).as("dasselbe Modell wie die Seitenleiste, kein zweiter Baum")
+                    .isSameAs(browser.tree().getModel());
+            javax.swing.tree.TreePath mail = browser.pathOf(mailHref);
+            assertThat(EakteBrowser.choosable(mail.getLastPathComponent())).as("keine E-Mail selbst").isFalse();
+            picker.setSelectionPath(mail);
+        });
+        String attachment = com.aresstack.spaceharvester.deck.eakte.http.FakeOutlookMessage.ATTACHMENT;
+        await(() -> onEdt(() -> browser.partsOf(mailHref).contains(attachment)), "Anlagen geladen");
+        assertThat(said).first().asString().startsWith("Lade „");
+        javax.swing.tree.TreePath part = onEdt(() -> browser.pathOf(mailHref + EakteBrowser.PART + 0));
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(EakteBrowser.choosable(part.getLastPathComponent())).as("die Anlage einer E-Mail").isTrue();
+            browser.fileAsLegalSource(part);
+        });
+        await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(attachment)),
+                "die gewählte Anlage wird gezeigt");
+        assertThat(onEdt(() -> ((com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle) browser.viewToggle())
+                .selected())).as("weiter wie über das Kontextmenü: zur Extraktion").isEqualTo(EakteBrowser.EXTRACTION);
+    }
+
+    @Test
     void annotatedExportRunsAsAJobForAFolderAndAnAttachmentAndShowsUnderExports() throws Exception {
         build(FakeEakteServer.PASSWORD);
         fillForm();

@@ -97,7 +97,16 @@ final class EakteBrowser extends JPanel {
     /** Tooltip der Menüeinträge: welche Arten von Dokumenten der Export annotiert. */
     static final String ANNOTATE_KINDS = "PDF und Word (.docx)";
     static final String EXPORT_FOLDER = "E-Akte annotiert";
-    static final String FILE_AS_LEGAL_SOURCE = "Als Rechtsquelle ablegen";
+    /** Öffnet erst den Steckbrief, daher mit Punkten (UX-Manager 03.12.2026); abgelegt wird dort. */
+    static final String FILE_AS_LEGAL_SOURCE = "Als Rechtsquelle ablegen…";
+    static final String PICK_TITLE = "Unterlage aus der E-Akte wählen";
+    static final String PICK_ACTION = "Weiter";
+    static final String PICK_TIP = "Öffnet den Steckbrief der gewählten Unterlage";
+    static final String PICK_DOCUMENT = "Wähle ein Dokument oder die Anlage einer E-Mail";
+    static final String PICK_ATTACHMENT = "Wähle eine Anlage der E-Mail";
+    static final String PICK_SIZE_KEY = "eakte.pickLegalSource";
+    /** Anteil des Bildschirms für die Auswahl, solange der Benutzer keine Größe gezogen hat. */
+    private static final double PICK_SHARE = 0.4;
     /** Herkunft der Dokumentreferenzen der Extraktion. */
     static final String ORIGIN = "eakte";
 
@@ -217,6 +226,7 @@ final class EakteBrowser extends JPanel {
             }
         });
         tree.addTreeSelectionListener(event -> selectionChanged());
+        extraction.eaktePicker(this::pickLegalSource);
         // Der Stern an Mappe und Dokument wie in den anderen Bereichen (Angelo 03.12.2026); die Wurzel und die
         // Anlagen einer E-Mail haben keine eigene Adresse und bekommen keinen.
         tree.stars(new com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars() {
@@ -412,13 +422,10 @@ final class EakteBrowser extends JPanel {
             item.addActionListener(e -> annotateSelected());
             menu.add(item);
         }
-        if (entry != null && !(node instanceof Folder) && extraction.canFile()) {
+        if (choosable(node) && extraction.canFile()) {
             // Paket 4b2: öffnet die Extraktion auf der Seite „Rechtsquelle“ mit dem Steckbrief; abgelegt wird dort.
             javax.swing.JMenuItem legal = new javax.swing.JMenuItem(FILE_AS_LEGAL_SOURCE);
-            legal.addActionListener(e -> {
-                extraction.wantLegalSource(documentRef(entry));
-                viewToggle.select(EXTRACTION);
-            });
+            legal.addActionListener(e -> fileAsLegalSource(path));
             menu.add(legal);
         }
         addLinkItems(menu);
@@ -923,14 +930,19 @@ final class EakteBrowser extends JPanel {
     /** Hängt die Anlagen der gezeigten E-Mail als Unterknoten an ihren Knoten im Baum. */
     private void mailShown(EakteEntry mail) {
         Doc doc = docNode(mail.href());
-        if (doc == null || viewer == null || viewer.mail().isEmpty() || doc.getChildCount() > 0) {
+        if (doc == null || viewer == null || viewer.mail().isEmpty()) {
             return;
         }
-        List<com.aresstack.spaceharvester.app.ui.content.viewer.MailMessage.Attachment> attachments =
-                viewer.mail().get().attachments();
-        if (attachments.isEmpty()) {
+        addParts(doc, viewer.mail().get().attachments());
+    }
+
+    /** Die Anlagen einer E-Mail als Unterknoten ihres Knotens; beide Bäume (Seitenleiste, Auswahl) sehen sie. */
+    private void addParts(Doc doc, List<com.aresstack.spaceharvester.app.ui.content.viewer.MailMessage.Attachment>
+            attachments) {
+        if (doc.getChildCount() > 0 || attachments.isEmpty()) {
             return;
         }
+        EakteEntry mail = doc.entry;
         TreePath chosen = tree.getSelectionPath();
         for (var attachment : attachments) {
             EakteEntry part = new EakteEntry(attachment.name(), mail.href() + PART + attachment.index(), false,
@@ -969,6 +981,129 @@ final class EakteBrowser extends JPanel {
     }
 
     /** Der Knoten des Dokuments {@code href} im Baum, sonst {@code null}. */
+    // ---- Rechtsquelle ablegen (Paket 4b2) ---------------------------------------------------------------------------
+
+    /** Wählbar als Rechtsquelle sind Dokumente und Anlagen von E-Mails, keine Mappen und keine E-Mails selbst. */
+    static boolean choosable(Object node) {
+        return node instanceof Part || node instanceof Doc doc && !EakteExports.mail(doc.entry);
+    }
+
+    /**
+     * Der eine Weg zum Steckbrief, aus dem Kontextmenü und aus der Auswahl: die Unterlage im Baum zeigen und die
+     * Extraktion auf der Seite „Rechtsquelle“ öffnen. Abgelegt wird erst dort, mit dem Hauptknopf.
+     */
+    void fileAsLegalSource(TreePath path) {
+        if (path == null || !choosable(path.getLastPathComponent())) {
+            return;
+        }
+        EakteEntry entry = path.getLastPathComponent() instanceof Part part ? part.entry
+                : ((Doc) path.getLastPathComponent()).entry;
+        tree.setSelectionPath(path);
+        tree.scrollPathToVisible(path);
+        extraction.wantLegalSource(documentRef(entry));
+        viewToggle.select(EXTRACTION);
+    }
+
+    /**
+     * „Ablegen…“ → „Aus der E-Akte…“: eine Auswahl mit demselben Baum der Akte (dieselben Knoten, dieselbe Sitzung,
+     * dieselben Meldungen). Gelesene Mappen stehen schon da, ungelesene laden beim Aufklappen; eine gewählte E-Mail
+     * lädt ihre Anlagen (der Klick). Danach weiter wie über das Kontextmenü.
+     */
+    void pickLegalSource() {
+        javax.swing.JTextArea note = Comic.hint(" ");
+        var picker = pickerTree(note::setText);
+        JPanel body = new JPanel(new BorderLayout(0, 6));
+        body.setOpaque(false);
+        body.add(Comic.scroll(picker), BorderLayout.CENTER);
+        body.add(note, BorderLayout.SOUTH);
+        boolean chosen = com.aresstack.spaceharvester.app.ui.Dialogs.formOverlaySized(this, PICK_TITLE, body,
+                PICK_ACTION, PICK_SIZE_KEY, PICK_SHARE, accept -> {
+                    Runnable update = () -> {
+                        TreePath path = picker.getSelectionPath();
+                        Object node = path == null ? null : path.getLastPathComponent();
+                        accept.setEnabled(choosable(node));
+                        accept.setToolTipText(choosable(node) ? PICK_TIP
+                                : node instanceof Doc ? PICK_ATTACHMENT : PICK_DOCUMENT);
+                    };
+                    update.run();
+                    picker.addTreeSelectionListener(event -> update.run());
+                });
+        TreePath path = picker.getSelectionPath();
+        // Die Auswahl hängt danach nicht mehr am Modell der Seitenleiste.
+        picker.setModel(new DefaultTreeModel(new DefaultMutableTreeNode()));
+        if (chosen) {
+            fileAsLegalSource(path);
+        }
+    }
+
+    /**
+     * Der Baum der Auswahl: dasselbe Modell und dieselben Knoten wie die Seitenleiste, derselbe Renderer, Mappen laden
+     * beim Aufklappen; eine gewählte E-Mail lädt ihre Anlagen. {@code say} bekommt die Meldungen der E-Akte.
+     */
+    com.aresstack.spaceharvester.app.ui.controls.NavigationTree pickerTree(Consumer<String> say) {
+        var picker = new com.aresstack.spaceharvester.app.ui.controls.NavigationTree(treeModel, PICK_TITLE);
+        picker.setRootVisible(true);
+        picker.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        picker.setCellRenderer(new FolderRenderer());
+        picker.onExpand(path -> {
+            if (path.getLastPathComponent() instanceof Folder folder && !folder.loaded) {
+                load(folder);
+            }
+        });
+        picker.expandPath(new TreePath(root));
+        TreePath shown = tree.getSelectionPath();
+        if (shown != null) {
+            picker.scrollPathToVisible(shown);
+        }
+        picker.addTreeSelectionListener(event -> {
+            TreePath path = event.getNewLeadSelectionPath();
+            if (path != null && path.getLastPathComponent() instanceof Doc mail && EakteExports.mail(mail.entry)
+                    && mail.getChildCount() == 0) {
+                loadParts(mail, say, () -> picker.expandPath(path));
+            }
+        });
+        return picker;
+    }
+
+    /** Liest eine E-Mail (Mappe, dann Inhalt, wie beim Export) außerhalb des EDT und hängt ihre Anlagen an. */
+    private void loadParts(Doc doc, Consumer<String> say, Runnable done) {
+        EakteEntry mail = doc.entry;
+        say.accept(loading(mail));
+        com.aresstack.spaceharvester.app.ui.Background.run(() -> {
+            EakteDocumentContent.Current current = EakteDocumentContent.current(session, mail.href(), mail.etag())
+                    .orElseThrow(() -> new IOException(EakteDocumentContent.NOT_FOUND));
+            return com.aresstack.spaceharvester.app.ui.content.viewer.MailMessage.read(mail.name(),
+                    current.bytes()).attachments();
+        }, attachments -> {
+            addParts(doc, attachments);
+            say.accept(" ");
+            done.run();
+        }, failure -> say.accept("„" + mail.name() + "“: " + EakteSessions.describe(failure)));
+    }
+
+    /** Für Tests: der Baum der Seitenleiste. */
+    JTree tree() {
+        return tree;
+    }
+
+    /** Für Tests: der Weg zu einem Dokument oder einer Anlage im Baum, sonst {@code null}. */
+    TreePath pathOf(String href) {
+        java.util.Enumeration<javax.swing.tree.TreeNode> all = root.depthFirstEnumeration();
+        while (all.hasMoreElements()) {
+            javax.swing.tree.TreeNode node = all.nextElement();
+            if (node instanceof Doc doc && doc.entry.href().equals(href)
+                    || node instanceof Part part && part.entry.href().equals(href)) {
+                return new TreePath(((DefaultMutableTreeNode) node).getPath());
+            }
+        }
+        return null;
+    }
+
+    /** Die Meldung, während ein Dokument vom Server kommt. */
+    private static String loading(EakteEntry entry) {
+        return "Lade „" + entry.name() + "“ …";
+    }
+
     private Doc docNode(String href) {
         java.util.Enumeration<javax.swing.tree.TreeNode> all = root.depthFirstEnumeration();
         while (all.hasMoreElements()) {
@@ -1090,7 +1225,7 @@ final class EakteBrowser extends JPanel {
             }
             return done;
         }
-        report(StatusNote.plain("Lade „" + entry.name() + "“ …"));
+        report(StatusNote.plain(loading(entry)));
         Path part;
         OutputStream out;
         try {

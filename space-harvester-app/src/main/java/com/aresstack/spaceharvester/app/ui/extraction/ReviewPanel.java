@@ -92,7 +92,7 @@ final class ReviewPanel extends JPanel {
     static final String NO_SOURCES = "keine";
     static final String SOURCES_STAND = "Stand %s";
     static final String MORE_TIP = "Weitere Aktionen";
-    static final String REOPEN = "Abschluss zurücknehmen …";
+    static final String REOPEN = "Abschluss zurücknehmen…";
     static final String REOPEN_TITLE = "Abschluss zurücknehmen";
     static final String REOPEN_QUESTION = "Abschluss der Ausnahmenprüfung für „%s“ wirklich zurücknehmen?";
     static final String STALE_DOCUMENT = "Seit dem Abschluss gibt es eine neue Fassung des Dokuments. Bitte erneut "
@@ -104,11 +104,9 @@ final class ReviewPanel extends JPanel {
     static final String APPLY_TIP = "Übernimmt die Angabe und prüft sofort neu";
     static final String FILE = "Ablegen…";
     static final String FILE_TIP = "Unterlage aus der E-Akte oder als Datei ablegen";
-    static final String FILE_FROM_EAKTE = "Aus der E-Akte …";
-    static final String FILE_FROM_DISK = "Datei …";
-    static final String EAKTE_HINT = "Wähle die Unterlage im Baum der E-Akte und dann im Kontextmenü „Als "
-            + "Rechtsquelle ablegen“.";
-    static final String FILE_AS_LEGAL_SOURCE = "Als Rechtsquelle ablegen";
+    static final String FILE_FROM_EAKTE = "Aus der E-Akte…";
+    static final String FILE_FROM_DISK = "Datei…";
+    static final String FILE_AS_LEGAL_SOURCE = ProfileForm.FILE_AS_LEGAL_SOURCE;
     static final String FILE_AS_LEGAL_SOURCE_TIP = "Kopiert das Dokument in die Rechtsquellen-Ablage, liest es ein "
             + "und bestätigt den Steckbrief";
     static final String NO_FILING_TARGET = "Es gibt noch keine Rechtsquellen-Ablage: eine Ordner-Quelle, die als "
@@ -158,6 +156,15 @@ final class ReviewPanel extends JPanel {
 
         /** Ein Satz für den Benutzer in der Statuszeile, etwa nach dem Ablegen. */
         void status(String text);
+
+        /** Ob es eine Auswahl aus der E-Akte gibt („Ablegen…“ → „Aus der E-Akte…“). */
+        default boolean canPickFromEakte() {
+            return false;
+        }
+
+        /** Öffnet die Auswahl aus der E-Akte; danach geht es weiter wie über das Kontextmenü im Baum. */
+        default void pickFromEakte() {
+        }
     }
 
     private final Listener listener;
@@ -448,10 +455,10 @@ final class ReviewPanel extends JPanel {
             JLabel text = Comic.text(closedBy(closure));
             text.setToolTipText(CLOSED_BY_TIP.formatted(closure.catalogVersion(),
                     closure.knowledgeGeneration().isEmpty() ? NO_SOURCES : closure.knowledgeGeneration()));
-            // Dasselbe Dreieck wie „Weitere Aktionen“ in den Seitenleisten; „⋯“ fehlt in Windows-Schriften.
+            // Ein Menü: derselbe gezeichnete „…“-Knopf wie an den Nachrichten im Chat (das Dreieck heißt aufklappen).
             com.aresstack.spaceharvester.app.ui.IconButton more =
                     new com.aresstack.spaceharvester.app.ui.IconButton(
-                            new com.aresstack.spaceharvester.app.ui.controls.DownTriangle(), MORE_TIP).compact();
+                            com.aresstack.spaceharvester.app.ui.Glyph.MORE, MORE_TIP).compact();
             more.addActionListener(e -> {
                 JPopupMenu menu = new JPopupMenu();
                 JMenuItem reopen = new JMenuItem(REOPEN);
@@ -644,11 +651,18 @@ final class ReviewPanel extends JPanel {
         return page;
     }
 
-    /** „Ablegen…“: Auswahl aus der E-Akte oder einer Datei (UX 4). */
+    /**
+     * „Ablegen…“: Auswahl aus der E-Akte oder einer Datei (UX 4); ohne E-Akte hat es nur ein Ziel und öffnet ohne Menü
+     * gleich die Dateiauswahl (UX-Manager 03.12.2026).
+     */
     private void fileMenu(JComponent anchor) {
+        if (!listener.canPickFromEakte()) {
+            actions.fileFromDisk(listener::status);
+            return;
+        }
         JPopupMenu menu = new JPopupMenu();
         JMenuItem eakte = new JMenuItem(FILE_FROM_EAKTE);
-        eakte.addActionListener(e -> listener.status(EAKTE_HINT));
+        eakte.addActionListener(e -> listener.pickFromEakte());
         menu.add(eakte);
         JMenuItem disk = new JMenuItem(FILE_FROM_DISK);
         disk.addActionListener(e -> actions.fileFromDisk(listener::status));

@@ -72,6 +72,8 @@ public final class ExtractionView extends JPanel {
     private ReviewActions reviewActions = ReviewActions.NONE;
     /** Dokument, das der Benutzer per Kontextmenü als Rechtsquelle ablegen will; seine Einordnung folgt beim Laden. */
     private DocumentRef legalSourceWanted;
+    /** Die Auswahl aus der E-Akte für „Ablegen…“; {@code null} ohne E-Akte. */
+    private Runnable eaktePicker;
     private Subscription reviewSubscription = Subscription.NONE;
     /** Das gezeigte Prüfergebnis; {@code null}, solange der Prüfpfad nicht zu sehen ist. */
     private DeadlineReview review;
@@ -464,6 +466,11 @@ public final class ExtractionView extends JPanel {
      * Zeigt beim Dokument die Seite „Rechtsquelle“ mit dem Steckbrief, sobald seine Analyse fertig ist (Kontextmenü
      * „Als Rechtsquelle ablegen“ im Baum). Ohne fertige Analyse startet der Benutzer sie wie sonst per Klick.
      */
+    /** Die Auswahl aus der E-Akte für „Ablegen…“ → „Aus der E-Akte…“ (Paket 4b2); {@code null} nimmt sie weg. */
+    public void eaktePicker(Runnable picker) {
+        eaktePicker = picker;
+    }
+
     public void wantLegalSource(DocumentRef document) {
         legalSourceWanted = Objects.requireNonNull(document, "document");
         if (review != null) {
@@ -519,6 +526,18 @@ public final class ExtractionView extends JPanel {
         @Override
         public void status(String text) {
             say(text);
+        }
+
+        @Override
+        public boolean canPickFromEakte() {
+            return eaktePicker != null;
+        }
+
+        @Override
+        public void pickFromEakte() {
+            if (eaktePicker != null) {
+                eaktePicker.run();
+            }
         }
     }
 

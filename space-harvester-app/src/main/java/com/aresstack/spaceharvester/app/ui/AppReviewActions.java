@@ -34,7 +34,7 @@ final class AppReviewActions implements ReviewActions {
     static final String FAILED = "Ablegen gescheitert: %s";
     static final String CHOOSE_FILE = "Unterlage als Rechtsquelle ablegen";
     static final String PROFILE_TITLE = "Steckbrief der Unterlage";
-    static final String PROFILE_ACTION = "Ablegen";
+    static final String PROFILE_ACTION = ProfileForm.FILE_AS_LEGAL_SOURCE;
 
     private final AppContext context;
     private final Consumer<AppContext.Section> show;
@@ -121,7 +121,8 @@ final class AppReviewActions implements ReviewActions {
         }
         Path chosen = chooser.getSelectedFile().toPath();
         ProfileForm form = new ProfileForm(LegalSourceProfile.Facts.EMPTY);
-        if (!Dialogs.formOverlay(parent, PROFILE_TITLE, form, PROFILE_ACTION)) {
+        // Wie im Prüfpfad: gesperrt, solange Pflichtangaben fehlen; der Tooltip nennt, was fehlt.
+        if (!Dialogs.formOverlay(parent, PROFILE_TITLE, form, PROFILE_ACTION, accept -> form.guard(accept))) {
             return;
         }
         Optional<LegalSourceProfile.Facts> facts = form.facts();
