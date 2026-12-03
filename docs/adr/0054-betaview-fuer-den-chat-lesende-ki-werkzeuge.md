@@ -52,7 +52,7 @@ Belegt aus dem Protokollcode (Weboberfläche, wie MainframeMate sie benutzt): Au
 Feldern Form, Extension, Report, Jobname, Ordner, Reiter, Titel, Empfänger, Zeitraum und Status; Ergebnisliste;
 gespeicherte Suchen; Lesezeichen; Dokument mit Seiten, Eigenschaften, Notizen und Textsuche; offene Reiter. Die
 vordefinierten Filter aus MainframeMate (`FilterPatterns`, dort gegen den echten Server erprobt) belegen, dass die
-Weboberfläche `*` am Anfang, in der Mitte und am Ende annimmt und ebenso `%`. Sie zeigen auch das Namensschema der
+Weboberfläche `*` am Anfang und am Ende eines Werts annimmt und ebenso `%`. Sie zeigen auch das Namensschema der
 Installation: Die Extension trägt Stelle und Listenart, der Report Liste und Kategorie.
 
 Nicht belegt: ob die Weboberfläche die Tabelle der Listendefinitionen anbietet (im Protokollcode kommt sie nicht
