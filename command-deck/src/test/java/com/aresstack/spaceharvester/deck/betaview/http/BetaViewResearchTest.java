@@ -174,6 +174,23 @@ class BetaViewResearchTest {
     }
 
     @Test
+    void aStepAbandonedByStopStillHasItsTabClosed() throws Exception {
+        BetaViewResearch research = new BetaViewResearch(session);
+        BetaViewResearch.Search day = research.search(filter(null, "01.12.2026"));
+        research.cancel();
+        assertThatThrownBy(() -> research.read(day.hitId(1), 1)).hasMessageContaining("Abgebrochen");
+        research.questionEnded();
+
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (!(fake.requests().stream().anyMatch(r -> r.endsWith("closeSingleDocument.action")) && tabs().isEmpty())
+                && System.nanoTime() < until) {
+            Thread.sleep(20);
+        }
+        assertThat(fake.requests()).as("der Schritt lief beim Server zu Ende").anyMatch(r -> r.endsWith("open.action"));
+        assertThat(tabs()).as("sein Reiter wurde trotzdem geschlossen").isEmpty();
+    }
+
+    @Test
     void unknownIdsAreExplained() throws Exception {
         BetaViewResearch research = new BetaViewResearch(session);
         assertThatThrownBy(() -> research.read("S9-1", 1)).hasMessageContaining("zuerst suchen");

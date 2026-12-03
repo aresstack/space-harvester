@@ -50,6 +50,11 @@ public final class BetaViewResearch {
     /** Das Dokument, das der Chat gerade liest; sein Reiter ist der eigene, wenn er erst durch den Chat entstand. */
     private volatile Reading reading;
     private volatile boolean cancelled;
+    /**
+     * Lesen und Suchen im Dokument wechseln den eigenen Reiter; parallele Werkzeugaufrufe (mehrere Agenten) dürfen sich
+     * dabei nicht überholen, sonst blieben zwei eigene Reiter stehen.
+     */
+    private final Object documents = new Object();
 
     public BetaViewResearch(BetaViewSession session) {
         this.session = Objects.requireNonNull(session, "session");
@@ -150,9 +155,9 @@ public final class BetaViewResearch {
 
     /** Verbindung, gespeicherte Suchen und die Auswahlmaske des Favoriten {@code favoriteId}. */
     public Overview overview(String favoriteId) throws IOException {
-        List<SavedSearch> saved = await(session.tracked(BetaViewConnection::savedSearches)).value();
+        List<SavedSearch> saved = awaitTracked(session.tracked(BetaViewConnection::savedSearches)).value();
         try {
-            SelectionMask mask = await(session.tracked(connection -> connection.selectionMask(favoriteId))).value();
+            SelectionMask mask = awaitTracked(session.tracked(connection -> connection.selectionMask(favoriteId))).value();
             return new Overview(session.profile().label(), saved, mask, "");
         } catch (IOException e) {
             if (cancelled) {
@@ -164,17 +169,17 @@ public final class BetaViewResearch {
 
     /** Sucht mit der Auswahl; die Trefferliste bekommt eine Kennung. */
     public Search search(SearchFilter filter) throws IOException {
-        return keep(await(session.tracked(session.searching(filter))));
+        return keep(awaitTracked(session.tracked(session.searching(filter))));
     }
 
     /** Führt eine gespeicherte Suche aus, gefunden über ihren Namen (ohne Groß/klein). */
     public Search runSaved(String name) throws IOException {
         String wanted = name == null ? "" : name.strip();
-        List<SavedSearch> saved = await(session.tracked(BetaViewConnection::savedSearches)).value();
+        List<SavedSearch> saved = awaitTracked(session.tracked(BetaViewConnection::savedSearches)).value();
         SavedSearch found = saved.stream().filter(search -> search.name().equalsIgnoreCase(wanted)).findFirst()
                 .orElseThrow(() -> new IOException("Keine gespeicherte Suche heißt „" + wanted + "“. Vorhanden: "
                         + String.join(", ", saved.stream().map(SavedSearch::name).toList())));
-        return keep(await(session.tracked(session.searching(found))));
+        return keep(awaitTracked(session.tracked(session.searching(found))));
     }
 
     /** Eine Suche dieser Frage über ihre Kennung. */
@@ -257,6 +262,12 @@ public final class BetaViewResearch {
      * und schließt vorher den eigenen Reiter der vorigen. Mit der ersten Seite kommen die Eigenschaften.
      */
     public ListPage read(String hitId, int page) throws IOException {
+        synchronized (documents) {
+            return readLocked(hitId, page);
+        }
+    }
+
+    private ListPage readLocked(String hitId, int page) throws IOException {
         Reading current = open(hitId);
         int pages = current.opened().pageCount();
         if (page < 1 || page > pages) {
@@ -276,18 +287,22 @@ public final class BetaViewResearch {
         if (query.isEmpty()) {
             throw new IOException("Suchbegriff fehlt.");
         }
-        DocumentTab document = open(hitId).opened().document();
-        return step(session.onDocumentStep(document, connection -> connection.searchText(query)), document);
+        synchronized (documents) {
+            DocumentTab document = open(hitId).opened().document();
+            return step(session.onDocumentStep(document, connection -> connection.searchText(query)), document);
+        }
     }
 
     /** Ende der Frage (letzte Antwort oder Stopp): schließt den eigenen Reiter und vergisst die Trefferlisten. */
     public void questionEnded() {
-        Reading last = reading;
-        reading = null;
-        if (last != null && last.own() != null) {
-            close(last.own());
+        synchronized (documents) {
+            Reading last = reading;
+            reading = null;
+            if (last != null && last.own() != null) {
+                close(last.own());
+            }
+            searches.clear();
         }
-        searches.clear();
     }
 
     /** Bricht wartende Aufrufe ab (Stopp im Chat); der Schritt beim Server läuft in der Warteschlange zu Ende. */
@@ -312,7 +327,7 @@ public final class BetaViewResearch {
             close(current.own());
         }
         ResultTable.Row target = search.table().rows().get(row - 1);
-        BetaViewSession.Tracked<OpenedDocument> opened = await(session.tracked(session.opening(search.hits(), target)));
+        BetaViewSession.Tracked<OpenedDocument> opened = awaitTracked(session.tracked(session.opening(search.hits(), target)));
         DocumentTab own = settle(opened.appeared(), opened.value().document());
         Reading next = new Reading(id, opened.value(), own);
         reading = next;
@@ -321,7 +336,7 @@ public final class BetaViewResearch {
 
     /** Führt einen Schritt am Dokument aus und räumt auf, was dabei neu entstand. */
     private <T> T step(BetaViewSession.ServerCall<T> work, DocumentTab document) throws IOException {
-        BetaViewSession.Tracked<T> done = await(session.tracked(work));
+        BetaViewSession.Tracked<T> done = awaitTracked(session.tracked(work));
         DocumentTab own = settle(done.appeared(), document);
         Reading current = reading;
         if (own != null && current != null && current.own() == null) {
@@ -395,14 +410,29 @@ public final class BetaViewResearch {
                 + (searches.isEmpty() ? "; zuerst suchen." : "; vorhanden: " + String.join(", ", searches.keySet())));
     }
 
+    /**
+     * Wartet auf einen Schritt mit Reitervergleich. Endet das Warten vorher (Stopp), läuft der Schritt beim Server in
+     * der Warteschlange zu Ende; was er an Reitern anlegt, gehört dem Chat und wird danach geschlossen.
+     */
+    private <T> BetaViewSession.Tracked<T> awaitTracked(CompletableFuture<BetaViewSession.Tracked<T>> future)
+            throws IOException {
+        try {
+            return await(future);
+        } catch (IOException e) {
+            future.thenAccept(done -> done.appeared().forEach(this::close));
+            throw e;
+        }
+    }
+
+    /** Wartet auf das Ergebnis; Stopp beendet nur das Warten, nicht den Schritt selbst (der gehört der Warteschlange). */
     private <T> T await(CompletableFuture<T> future) throws IOException {
         if (cancelled) {
-            future.cancel(false);
             throw new IOException("Abgebrochen.");
         }
-        pending.add(future);
+        CompletableFuture<T> waiting = future.copy();
+        pending.add(waiting);
         try {
-            return future.get();
+            return waiting.get();
         } catch (CancellationException e) {
             throw new IOException("Abgebrochen.");
         } catch (InterruptedException e) {
@@ -416,7 +446,7 @@ public final class BetaViewResearch {
             throw new IOException(cause == null || cause.getMessage() == null ? "BetaView-Aufruf gescheitert"
                     : cause.getMessage(), cause);
         } finally {
-            pending.remove(future);
+            pending.remove(waiting);
         }
     }
 

@@ -500,7 +500,14 @@ public final class BetaViewChatTools implements ChatToolset {
         for (int i = start - 1; i < lines.size(); i++) {
             String line = lines.get(i) + '\n';
             long cost = ModelBudget.units(line, 0, line.length());
-            if (shown > 0 && used + cost > budget) {
+            if (used + cost > budget) {
+                if (shown == 0) {
+                    // Auch die erste Zeile geht ganz oder gar nicht an das Modell, nie über den Platz der Anfrage.
+                    return b.append(unit).append(' ').append(i + 1).append(" (").append(line.length() - 1)
+                            .append(" Zeichen) passt nicht mehr in den Platz der Anfrage und geht darum nicht mit. "
+                                    + "Antworte mit dem bisher Gelesenen oder schneide den Ausschnitt kleiner.")
+                            .toString();
+                }
                 break;
             }
             b.append(line);

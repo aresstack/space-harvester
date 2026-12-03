@@ -225,7 +225,7 @@ final class BetaViewHtml {
                     + "|\\d+\\s*(treffer|dokumente|ergebnisse|hits|results|documents)|[»›]");
 
     /**
-     * Was die Ergebnisseite außerhalb der Trefferliste über weitere Treffer sagt: kurze Texte, die nach Blättern oder
+     * Was die Ergebnisseite außerhalb der Trefferliste über weitere Treffer sagt: die Texte, die nach Blättern oder
      * Zählen aussehen, ohne die Tabelle selbst. Wie das echte BetaView blättert, ist nicht belegt; deshalb wird nur
      * weitergegeben, nicht gedeutet.
      */
@@ -244,16 +244,13 @@ final class BetaViewHtml {
         for (Element element : rest.getAllElements()) {
             if (!element.ownText().isBlank() || element.is("a")) {
                 String text = element.is("a") ? element.text().trim() : element.ownText().trim();
-                if (!text.isEmpty() && text.length() <= HINT_MAX && MORE_TEXT.matcher(text).find()) {
+                if (!text.isEmpty() && MORE_TEXT.matcher(text).find()) {
                     hints.add(text);
                 }
             }
         }
         return List.copyOf(hints);
     }
-
-    /** Länger ist kein Blätter- oder Zähltext mehr, sondern Fließtext der Seite. */
-    private static final int HINT_MAX = 120;
 
     /** Die Reiter des Dokumentbrowsers ({@code #we_id_docbrowser_tabs li}). */
     static List<DocumentTab> documentTabs(String html) {
