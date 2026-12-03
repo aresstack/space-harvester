@@ -65,6 +65,15 @@ class PdfTextLayerTest {
         }
     }
 
+    @Test
+    void charactersWithoutFontDoNotBreakThePage() throws IOException {
+        byte[] pdf = page(0, List.of(new PdfTextLayer.Block("Aktenzeichen 中文 4711", 0.1f, 0.1f, 0.6f, 0.13f)));
+
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            assertThat(new PDFTextStripper().getText(document)).contains("Aktenzeichen").contains("4711");
+        }
+    }
+
     private static byte[] page(int rotation, List<PdfTextLayer.Block> blocks) throws IOException {
         try (PDDocument document = new PDDocument()) {
             PDPage page = new PDPage(PDRectangle.A4);

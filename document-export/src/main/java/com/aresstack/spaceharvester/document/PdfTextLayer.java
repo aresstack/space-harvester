@@ -80,7 +80,13 @@ public final class PdfTextLayer {
                 }
                 float width = (block.right() - block.left()) * view.width();
                 float height = (block.bottom() - block.top()) * view.height();
-                List<String> lines = fit(block.text(), width, height, fonts, font);
+                // Zeichen ohne Schrift (etwa chinesische in einer Modellantwort) werden zu „?“, wie in den
+                // anderen PDF-Ausgaben; sonst bräche PDFBox beim Kodieren die ganze Seite ab.
+                String text = PdfSlidesWriter.printable(block.text(), font, fonts);
+                if (text.isBlank()) {
+                    continue;
+                }
+                List<String> lines = fit(text, width, height, fonts, font);
                 float lineHeight = height / lines.size();
                 float size = lineHeight * FONT_SHARE_OF_LINE;
                 if (size <= 0f) {

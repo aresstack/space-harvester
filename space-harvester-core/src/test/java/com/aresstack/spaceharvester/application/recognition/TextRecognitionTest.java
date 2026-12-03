@@ -28,6 +28,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
@@ -149,6 +150,29 @@ class TextRecognitionTest {
         TextRecognition recognition = new TextRecognition(directory, () -> granite, CLOCK);
 
         assertThatThrownBy(() -> recognition.recognize(original, null, () -> true))
+                .isInstanceOf(CancellationException.class);
+        assertThat(recognition.recognized(original)).isEmpty();
+    }
+
+    @Test
+    void cancellingDuringTheLastPageStoresNothing() throws Exception {
+        byte[] original = scanAndLetter();
+        AtomicBoolean cancelled = new AtomicBoolean();
+        TextRecognition.PageReader slow = new TextRecognition.PageReader() {
+            @Override
+            public String model() {
+                return "ibm-granite/granite-docling-258M";
+            }
+
+            @Override
+            public String read(byte[] png, BooleanSupplier stop) {
+                cancelled.set(true); // Esc, während die Anfrage läuft; die Antwort kommt trotzdem
+                return ANSWER;
+            }
+        };
+        TextRecognition recognition = new TextRecognition(directory, () -> slow, CLOCK);
+
+        assertThatThrownBy(() -> recognition.recognize(original, null, cancelled::get))
                 .isInstanceOf(CancellationException.class);
         assertThat(recognition.recognized(original)).isEmpty();
     }

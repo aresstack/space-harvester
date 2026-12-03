@@ -243,7 +243,8 @@ public final class TextRecognition {
      *
      * @throws RecognitionException ohne Modell, bei unlesbarem oder verschlüsseltem PDF, ohne Seiten ohne Text oder
      *                              wenn das Modell scheitert
-     * @throws CancellationException wenn {@code cancelled} gesetzt wurde
+     * @throws CancellationException wenn {@code cancelled} gesetzt wurde; geprüft vor und nach jeder Seite, abgelegt
+     *                               wird dann nichts
      */
     public Result recognize(byte[] original, Progress progress, BooleanSupplier cancelled)
             throws RecognitionException {
@@ -277,6 +278,10 @@ public final class TextRecognition {
                 } catch (RuntimeException e) {
                     throw new RecognitionException("Seite " + page + ": Das Modell „" + model.model()
                             + "“ lieferte keinen Text (" + reason(e) + ").", e);
+                }
+                if (stop.getAsBoolean()) {
+                    // Abbruch während der letzten Anfrage: nichts ablegen, auch wenn die Antwort noch kam.
+                    throw new CancellationException("Texterkennung abgebrochen");
                 }
                 PdfTextLayer.write(document, page - 1, DocTags.parse(answer));
             }

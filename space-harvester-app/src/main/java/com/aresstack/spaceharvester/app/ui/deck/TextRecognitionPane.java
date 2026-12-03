@@ -268,9 +268,11 @@ final class TextRecognitionPane extends JPanel {
                     if (page > 0) {
                         busy.setText("Seite " + page + " wird erkannt (" + (done + 1) + " von " + total + ") …");
                     }
-                }), () -> cancelled);
+                }), () -> cancelled || !released());
             } catch (CancellationException e) {
-                failure = "Texterkennung abgebrochen.";
+                // Vor jeder Seite neu geprüft: Wer die KI-Freigabe zurücknimmt, stoppt die Erkennung (ADR 0028).
+                failure = cancelled || released() ? "Texterkennung abgebrochen."
+                        : "KI-Freigabe zurückgenommen, Texterkennung abgebrochen.";
             } catch (TextRecognition.RecognitionException e) {
                 failure = e.getMessage();
             } catch (RuntimeException e) {
