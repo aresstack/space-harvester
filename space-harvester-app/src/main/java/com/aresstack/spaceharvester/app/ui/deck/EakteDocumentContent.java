@@ -23,6 +23,8 @@ import java.util.concurrent.TimeoutException;
  */
 final class EakteDocumentContent implements DocumentContent {
 
+    static final String NOT_FOUND = "Dokument in keiner angemeldeten Verbindung gefunden";
+
 
     private final EakteSessions sessions;
 
@@ -56,7 +58,7 @@ final class EakteDocumentContent implements DocumentContent {
             }
             return new Content(found.name(), found.contentType(), current.get().bytes());
         }
-        throw new IOException("Dokument in keiner angemeldeten Verbindung gefunden");
+        throw new IOException(NOT_FOUND);
     }
 
     /** Ein Eintrag mit seinem Inhalt, so wie die Mappe ihn unmittelbar vor dem Lesen führte (Name, Typ, ETag). */
