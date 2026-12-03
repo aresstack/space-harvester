@@ -1139,6 +1139,60 @@ class ChatPanelTest {
         assertThat(seen).containsExactly(true, true, List.of(page, space), 2, List.of(space));
     }
 
+    /**
+     * Angelo 03.12.2026: Elemente aus den Bäumen des Command Deck (E-Akte, Dateien, FTP, NDV) kommen über denselben
+     * Empfang als virtuelle Dateianhänge an: eine Anhang-Pille mit ihrem Namen, dasselbe Element nur einmal; sie laufen
+     * als Anhang mit, obwohl es keine Datei gibt.
+     */
+    @Test
+    void deckItemsDropInAsVirtualAttachments() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item letter =
+                new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item("Bescheid.pdf", "E-Akte",
+                        "/akte/Bescheid.pdf", () -> "Frist 31.12.");
+        com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item member =
+                new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Item("PGM01.cbl", "FTP",
+                        "'HLQ.SRC(PGM01)'", () -> "IDENTIFICATION DIVISION.");
+        java.awt.datatransfer.Transferable dragged = new java.awt.datatransfer.Transferable() {
+            @Override
+            public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                return new java.awt.datatransfer.DataFlavor[]{
+                        com.aresstack.spaceharvester.app.chat.VirtualAttachments.FLAVOR,
+                        java.awt.datatransfer.DataFlavor.stringFlavor};
+            }
+
+            @Override
+            public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+                return List.of(getTransferDataFlavors()).contains(flavor);
+            }
+
+            @Override
+            public Object getTransferData(java.awt.datatransfer.DataFlavor flavor) {
+                return com.aresstack.spaceharvester.app.chat.VirtualAttachments.FLAVOR.equals(flavor)
+                        ? new com.aresstack.spaceharvester.app.chat.VirtualAttachments.Drop(List.of(letter, member))
+                        : "Bescheid.pdf\nPGM01.cbl";
+            }
+        };
+        List<Object> seen = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            javax.swing.TransferHandler.TransferSupport drop = new javax.swing.TransferHandler.TransferSupport(panel,
+                    dragged);
+            seen.add(panel.getTransferHandler().canImport(drop));
+            seen.add(panel.getTransferHandler().importData(drop));
+            panel.attach(letter); // dasselbe Element nur einmal
+            seen.add(panel.attachments().stream().map(file -> file.getFileName().toString()).toList());
+            seen.add(panel.attachments().stream()
+                    .allMatch(com.aresstack.spaceharvester.app.chat.VirtualAttachments::isVirtual));
+            List<java.awt.Component> found = new ArrayList<>();
+            collectNamed(panel, "chat.attachmentChip", found);
+            seen.add(found.size());
+        });
+        assertThat(seen).containsExactly(true, true, List.of("Bescheid.pdf", "PGM01.cbl"), true, 2);
+    }
+
     private static void collectNamed(java.awt.Container root, String name, List<java.awt.Component> into) {
         for (java.awt.Component child : root.getComponents()) {
             if (name.equals(child.getName())) {
