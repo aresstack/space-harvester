@@ -160,7 +160,8 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
             return known;
         }
         // Paket 4c: ein gespeichertes Ergebnis nach dem Neustart, veraltete Stufen als veraltet gekennzeichnet.
-        return archive.load(document).flatMap(this::restored).map(results::record).orElse(known);
+        // Nur, wenn inzwischen kein Lauf begonnen hat: Das Laden kann sich mit dem Start einer Analyse überschneiden.
+        return archive.load(document).flatMap(this::restored).map(results::recordIfAbsent).orElse(known);
     }
 
     /**
@@ -212,8 +213,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         }
         try {
             // Ein neuer Lauf ersetzt das bisherige Ergebnis ganz, auch Angaben, deren Freigabe inzwischen fehlt.
-            results.forget(document);
-            results.record(DocumentAnalysis.inProgress(document));
+            results.replace(DocumentAnalysis.inProgress(document));
             jobs.submitInteractive(JobType.DOCUMENT_ANALYSIS, document.origin(), null, null, owner,
                     Map.of(DOCUMENT_PARAMETER, document.id(), VERSION_PARAMETER, document.version()),
                     JobTask.blocking(context -> {
@@ -276,8 +276,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         if (known.state() == AnalysisState.COMPLETED) {
             return new Analyzed(known, text(context, document, read).text());
         }
-        results.forget(document);
-        results.record(DocumentAnalysis.inProgress(document));
+        results.replace(DocumentAnalysis.inProgress(document));
         try {
             AnalysisInput input = text(context, document, read);
             return new Analyzed(run(context, input, read.recognized()), input.text());
