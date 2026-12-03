@@ -28,7 +28,9 @@ class BetaViewLayeringTest {
     @Test
     void onlyTheHttpAdaptersReadHtml() {
         noClasses().that().resideOutsideOfPackages("com.aresstack.spaceharvester.deck.betaview.http..",
-                        "com.aresstack.spaceharvester.deck.eakte.http..")
+                        "com.aresstack.spaceharvester.deck.eakte.http..",
+                        // Die Anmeldung über Keycloak liest die Zieladresse des Anmeldeformulars, sonst nichts.
+                        "com.aresstack.spaceharvester.deck.keycloak..")
                 .should().dependOnClassesThat().resideInAPackage("org.jsoup..")
                 .check(classes);
     }
