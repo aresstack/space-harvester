@@ -70,6 +70,63 @@ public interface EnrichmentStore {
     }
 
     /**
+     * Die Stände aller Ergebnisse einer Seite ohne die Ergebnisse selbst, in der Folge von {@link #find(PageKey)}. Für
+     * alles, was nur wissen muss, welche Prozessoren ein Ergebnis haben und in welchem Stand; siehe
+     * {@link #findState(PageKey, String)}.
+     */
+    default List<State> findStates(PageKey key) {
+        return find(key).stream().map(State::of).toList();
+    }
+
+    /**
+     * Die Stände aller Ergebnisse eines Dokuments ohne die Ergebnisse selbst, in der Folge von
+     * {@link #find(DocumentKey)}.
+     */
+    default List<State> findStates(DocumentKey document) {
+        return find(document).stream().map(State::of).toList();
+    }
+
+    /**
+     * Die Stände aller Ergebnisse der Anhänge und enthaltenen Dateien einer Seite ohne die Ergebnisse selbst, in der
+     * Folge von {@link #findDocuments(PageKey)}.
+     */
+    default List<State> findDocumentStates(PageKey key) {
+        return findDocuments(key).stream().map(State::of).toList();
+    }
+
+    /**
+     * Die Stände aller Ergebnisse eines Anhangs samt seinen enthaltenen Dateien, oder des lokalen Originals samt seinen
+     * Teilen, ohne die Ergebnisse selbst und ohne die übrigen Anhänge der Seite zu lesen: alles, was
+     * {@link #removeDocument(DocumentKey)} für diesen Anhang entfernte.
+     *
+     * @param attachment der Anhang oder das lokale Original; eine enthaltene Datei steht für ihren Anhang
+     */
+    default List<State> findStatesWithin(DocumentKey attachment) {
+        return findDocumentStates(attachment.page()).stream().filter(state -> within(attachment, state.document()))
+                .toList();
+    }
+
+    /** Ob ein Dokument zu diesem Anhang oder lokalen Original gehört, es selbst eingeschlossen. */
+    static boolean within(DocumentKey attachment, DocumentKey document) {
+        return document.page().equals(attachment.page()) && document.localOriginal() == attachment.localOriginal()
+                && document.attachmentId().equals(attachment.attachmentId());
+    }
+
+    /**
+     * Die Ergebnisse eines Abschnitts eines Dokuments, aufsteigend nach {@link Enrichment#processorId()}, ohne die
+     * übrigen Abschnitte zu lesen; für die Seite selbst ihr einziger Abschnitt 0.
+     */
+    default List<Enrichment> find(DocumentKey document, int section) {
+        return find(document).stream().filter(found -> found.section() == section).toList();
+    }
+
+    /** Das Ergebnis eines Prozessors für einen Abschnitt eines Dokuments, ohne ein anderes zu lesen. */
+    default java.util.Optional<Enrichment> find(DocumentKey document, int section, String processorId) {
+        return find(document).stream()
+                .filter(found -> found.section() == section && processorId.equals(found.processorId())).findFirst();
+    }
+
+    /**
      * Das ähnlichste Stück des Embeddings der Seite selbst zum Anfragevektor, nur aus einem erfolgreichen Ergebnis
      * genau dieser Prozessorversion; bei Gleichstand das frühere Stück. Exakt verglichen, nicht genähert. Eine Ablage
      * mit eigenem Vektorindex antwortet aus ihm, ohne die Payload zu lesen und ihre Vektoren neu zu zerlegen.

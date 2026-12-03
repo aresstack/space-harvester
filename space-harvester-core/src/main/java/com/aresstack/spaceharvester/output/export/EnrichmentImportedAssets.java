@@ -61,9 +61,8 @@ public final class EnrichmentImportedAssets implements ImportedAssets {
 
     @Override
     public Optional<ExportAssetManifest> find(PageKey page, String version) {
-        for (Enrichment found : store.find(page)) {
-            if (!Enrichments.IMPORTED_ASSETS.equals(found.processorId()) || found.status() != Enrichment.Status.OK
-                    || !Objects.equals(found.revision(), version)) {
+        for (Enrichment found : store.find(page, Enrichments.IMPORTED_ASSETS).stream().toList()) {
+            if (found.status() != Enrichment.Status.OK || !Objects.equals(found.revision(), version)) {
                 continue;
             }
             try {

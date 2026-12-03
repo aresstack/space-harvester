@@ -158,7 +158,7 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
                     .map(part -> part.map(entry -> item.attachment().child(entry.id())).orElse(item.attachment()))
                     .toList();
             return !expected.isEmpty() && expected.stream().allMatch(document -> {
-                List<Enrichment> results = manifest.stored().getOrDefault(document, List.of()).stream()
+                List<EnrichmentStore.State> results = manifest.stored().getOrDefault(document, List.of()).stream()
                         .filter(result -> processorId.equals(result.processorId())).toList();
                 return !results.isEmpty() && results.stream().allMatch(result ->
                         result.status() == Enrichment.Status.OK && version.equals(result.processorVersion())
@@ -793,8 +793,9 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
                 }
             }
         }
-        for (Enrichment enrichment : enrichments.store().findDocuments(page)) {
-            enrichment.document().attachmentId().filter(id -> !attachmentIds.contains(id)).ifPresent(gone::add);
+        // Nur die Stände: Welche Anhänge Ergebnisse haben, steht vor deren Payloads.
+        for (EnrichmentStore.State stored : enrichments.store().findDocumentStates(page)) {
+            stored.document().attachmentId().filter(id -> !attachmentIds.contains(id)).ifPresent(gone::add);
         }
         for (String attachmentId : gone) {
             DocumentKey attachment = DocumentKey.attachment(page, attachmentId);
@@ -1073,7 +1074,7 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
         long embeddingMaxChars = manifest.embeddingMaxChars();
         String basis = manifest.basis();
         Map<String, String> versions = manifest.versions();
-        Map<DocumentKey, List<Enrichment>> stored = manifest.stored();
+        Map<DocumentKey, List<EnrichmentStore.State>> stored = manifest.stored();
         // Erster Durchgang: Hash des Lesetextes je Dokument und die Abschnitte mit Text.
         Map<DocumentKey, MessageDigest> digests = new LinkedHashMap<>();
         Map<DocumentKey, Set<Integer>> seen = new HashMap<>();
@@ -1087,7 +1088,7 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
                 + HexFormat.of().formatHex(digest.digest())));
         Set<DocumentKey> work = new HashSet<>();
         for (Map.Entry<DocumentKey, String> hash : hashes.entrySet()) {
-            List<Enrichment> results = stored.getOrDefault(hash.getKey(), List.of());
+            List<EnrichmentStore.State> results = stored.getOrDefault(hash.getKey(), List.of());
             // Andere Grenze oder inzwischen freigegeben: der zweite Durchgang entscheidet je Abschnitt und rechnet nur,
             // was an dieser Stelle nicht mehr gilt (Enrichments#refreshDocument).
             if (force || !covered(results, versions, hash.getValue(), seen.get(hash.getKey()))
@@ -1111,9 +1112,13 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
                     context.discovered(1);
                 }
                 // Ohne Extraktion: die trägt erst der Abschluss unten nach, wenn alle Abschnitte durchliefen.
-                List<Enrichment> previous = stored.getOrDefault(document, List.of());
-                if (force) {
-                    previous = processorId == null ? List.of() : previous.stream()
+                // Die Ergebnisse erst hier und nur die dieses Abschnitts: Das Manifest führt nur Stände, die Payloads
+                // der übrigen Abschnitte und Anhänge der Seite bleiben ungelesen.
+                List<Enrichment> previous = List.of();
+                if (!force) {
+                    previous = enrichments.store().find(document, index);
+                } else if (processorId != null) {
+                    previous = enrichments.store().find(document, index).stream()
                             .filter(result -> !processorId.equals(result.processorId())).toList();
                 }
                 Enrichments.Run run = enrichments.refreshDocument(document, index, hashes.get(document), null, text,
@@ -1149,13 +1154,15 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
             Set<Integer> current = seen.getOrDefault(document, Set.of());
             String hash = hashes.get(document);
             Set<Integer> sections = new HashSet<>();
-            for (Enrichment result : enrichments.store().find(document)) {
+            for (EnrichmentStore.State result : enrichments.store().findStates(document)) {
                 sections.add(result.section());
                 if (!current.contains(result.section())) {
                     continue;
                 }
                 if (!Objects.equals(result.revision(), hash) || !basis.equals(result.extraction())) {
-                    enrichments.store().save(result.withBasis(hash, basis));
+                    // Nur was nachzutragen ist, wird gelesen, je ein Ergebnis.
+                    enrichments.store().find(document, result.section(), result.processorId())
+                            .ifPresent(full -> enrichments.store().save(full.withBasis(hash, basis)));
                 }
             }
             sections.stream().filter(section -> !current.contains(section))
@@ -1167,8 +1174,7 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
 
     /** Entfernt die gescheiterten Ergebnisse eines Abschnitts und behält die gelungenen. */
     private void forgetFailed(DocumentKey document, int section) {
-        List<Enrichment> results = enrichments.store().find(document).stream()
-                .filter(result -> result.section() == section).toList();
+        List<Enrichment> results = enrichments.store().find(document, section);
         if (results.stream().noneMatch(result -> result.status() == Enrichment.Status.FAILED)) {
             return;
         }
@@ -1189,7 +1195,7 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
      *                abgebrochener Lauf genügt also nie
      */
     private record Manifest(String basis, long embeddingMaxChars, Map<String, String> versions,
-                            Map<DocumentKey, List<Enrichment>> stored, boolean current) {
+                            Map<DocumentKey, List<EnrichmentStore.State>> stored, boolean current) {
     }
 
     private Manifest manifest(Pending item, StoredExtraction extraction) {
@@ -1197,17 +1203,16 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
         long embeddingMaxChars = settings.get().documentEmbeddingMaxChars();
         String basis = basis(extraction) + "|embedding-max-chars=" + embeddingMaxChars;
         Map<String, String> versions = enrichments.documentProcessorVersions(attachment.page());
-        Map<DocumentKey, List<Enrichment>> stored = new HashMap<>();
-        for (Enrichment enrichment : enrichments.store().findDocuments(attachment.page())) {
-            if (enrichment.document().localOriginal() == attachment.localOriginal()
-                    && enrichment.document().attachmentId().equals(attachment.attachmentId())) {
-                stored.computeIfAbsent(enrichment.document(), key -> new ArrayList<>()).add(enrichment);
-            }
+        Map<DocumentKey, List<EnrichmentStore.State>> stored = new HashMap<>();
+        // Nur die Stände dieses Anhangs: Das läuft nach jeder Ernte für jeden Anhang; die Ergebnisse aller Anhänge
+        // der Seite samt Vektoren dafür zu lesen, kostete ein Vielfaches ihrer Texte an Speicher.
+        for (EnrichmentStore.State state : enrichments.store().findStatesWithin(attachment)) {
+            stored.computeIfAbsent(state.document(), key -> new ArrayList<>()).add(state);
         }
         List<DocumentKey> expected = item.extractions().documents(extraction).stream()
                 .map(part -> part.map(entry -> attachment.child(entry.id())).orElse(attachment)).toList();
         boolean current = expected.isEmpty() ? stored.isEmpty() : expected.stream().allMatch(document -> {
-            List<Enrichment> results = stored.get(document);
+            List<EnrichmentStore.State> results = stored.get(document);
             return current(results, versions, basis)
                     && (results == null || results.stream().noneMatch(result -> enrichments.outdated(result)
                     || attachment.localOriginal() && result.status() == Enrichment.Status.FAILED));
@@ -1219,12 +1224,13 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
      * Ob der Analysestand eines Dokuments zu dieser Extraktion ({@code basis}) gehört: je zuständigem Prozessor Stände in
      * seiner Version, alle mit dieser Extraktion.
      */
-    private static boolean current(List<Enrichment> stored, Map<String, String> versions, String basis) {
+    private static boolean current(List<EnrichmentStore.State> stored, Map<String, String> versions,
+                                   String basis) {
         if (stored == null || stored.isEmpty()) {
             return versions.isEmpty();
         }
         for (Map.Entry<String, String> processor : versions.entrySet()) {
-            List<Enrichment> results = stored.stream()
+            List<EnrichmentStore.State> results = stored.stream()
                     .filter(result -> result.processorId().equals(processor.getKey())).toList();
             if (results.isEmpty() || results.stream().anyMatch(result -> !result.processorVersion()
                     .equals(processor.getValue()) || !basis.equals(result.extraction()))) {
@@ -1238,12 +1244,12 @@ public final class DocumentEnrichments implements IndexedDocuments, AutoCloseabl
      * Ob jeder Abschnitt mit Text ({@code sections}) je zuständigem Prozessor einen Stand in seiner Version für diesen
      * Hash des Lesetextes hat; fehlt einer, etwa nach einem Abbruch mitten im Dokument, wird das Dokument gerechnet.
      */
-    private boolean covered(List<Enrichment> stored, Map<String, String> versions, String hash,
+    private boolean covered(List<EnrichmentStore.State> stored, Map<String, String> versions, String hash,
                                    Set<Integer> sections) {
         for (Map.Entry<String, String> processor : versions.entrySet()) {
             Set<Integer> done = new HashSet<>();
             if (stored != null) {
-                for (Enrichment result : stored) {
+                for (EnrichmentStore.State result : stored) {
                     if (result.processorId().equals(processor.getKey())
                             && result.processorVersion().equals(processor.getValue())
                             && hash.equals(result.revision()) && !enrichments.outdated(result)
