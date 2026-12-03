@@ -172,6 +172,76 @@ final class ThematicSummarizer {
         this.prompts = Objects.requireNonNull(prompts, "prompts");
     }
 
+    /** Phase, solange die Seiten für das Modell gelesen werden (Lesetext, bei Dateiquellen samt Textextraktion). */
+    static final String READ_PHASE = "Seiten lesen";
+    /**
+     * Seiten je Leseschritt: Jeder Schritt ist ein eigener Unterauftrag mit Fortschritt je Seite. Bei Dateiquellen
+     * liest jede Seite ihr Dokument über die Textextraktion, das dauert je Datei Sekunden (Angelo 03.12.2026: ein
+     * „Zusammenfassen“ stand ohne Fortschritt und ohne Unteraufträge auf „Läuft“).
+     */
+    static final int READ_PAGES_PER_STEP = 20;
+
+    /**
+     * Baut das Material der Seiten: in Schritten von höchstens {@link #READ_PAGES_PER_STEP} Seiten, die über den
+     * {@link Runner} laufen, also als Unteraufträge „Seiten lesen i von n“ bis {@code ai.parallel} zugleich, sonst im
+     * Auftrag selbst gleichzeitig. Vorher stand das Lesen als eine Schleife im Oberauftrag vor dem ersten Teil: ohne
+     * Zähler, ohne Unteraufträge, und bei Dateiquellen mit einer Textextraktion je Datei nacheinander. Jeder Schritt
+     * zählt seine Seiten; das Ergebnis hat die Reihenfolge von {@code pages}. Gehalten wird je Seite nur ihr Material
+     * (Auszug), nie der ganze Lesetext.
+     */
+    <P> List<Material> read(List<P> pages, Function<P, Material> build, JobContext context) {
+        if (pages.isEmpty()) {
+            return List.of();
+        }
+        int parallel = Math.max(1, model.parallel());
+        int perStep = Math.max(1, Math.min(READ_PAGES_PER_STEP, (pages.size() + parallel - 1) / parallel));
+        List<List<P>> steps = new ArrayList<>();
+        for (int from = 0; from < pages.size(); from += perStep) {
+            steps.add(pages.subList(from, Math.min(pages.size(), from + perStep)));
+        }
+        context.phase(COMPONENT, READ_PHASE);
+        context.discovered(steps.size());
+        int count = steps.size();
+        List<List<Material>> read = runner().run(steps, index -> READ_PHASE + " " + (index + 1) + " von " + count,
+                (step, lane) -> {
+                    // Ein Unterauftrag hat schon einen Schritt angekündigt; er zählt jede Seite. Im Auftrag selbst
+                    // zählt der Schritt so ebenfalls seine Seiten.
+                    lane.discovered(step.size() - 1L);
+                    List<Material> materials = new ArrayList<>(step.size());
+                    for (P page : step) {
+                        materials.add(readOne(page, build, lane));
+                        lane.processed(1);
+                    }
+                    return materials;
+                }, context);
+        List<Material> materials = new ArrayList<>(pages.size());
+        read.forEach(materials::addAll);
+        return materials;
+    }
+
+    /**
+     * Das Material einer Seite. Sind alle Plätze der Textextraktion belegt, stellt sich die Seite erneut an: Die
+     * Extraktion wartet dabei selbst auf einen freien Platz, dazwischen gelten Abbruch und Laufzeitgrenze des Auftrags
+     * ({@link JobContext#checkpoint}). So geht keine Seite ohne Inhalt ein, nur weil gerade andere Dokumente gelesen
+     * werden, und kein Leseschritt bleibt nach einem Abbruch stehen.
+     */
+    private static <P> Material readOne(P page, Function<P, Material> build, JobContext lane) {
+        while (true) {
+            lane.checkpoint();
+            try {
+                return build.apply(page);
+            } catch (com.aresstack.spaceharvester.application.assets.DocumentTextException e) {
+                if (e.reason() != com.aresstack.spaceharvester.application.assets.DocumentTextException.Reason.BUSY) {
+                    throw e;
+                }
+                if (Thread.currentThread().isInterrupted()) {
+                    // Das Warten auf einen Platz wurde unterbrochen: der Auftrag endet, statt erneut anzustehen.
+                    throw new JobCancelledException(lane.jobId());
+                }
+            }
+        }
+    }
+
     /**
      * Aliase der Seiten für das Modell: die Seiten-ID, solange sie unter den Seiten eindeutig ist, sonst
      * {@code <Quelle>:<Seite>}. Seiten einer einzigen Quelle heißen also wie bisher.
