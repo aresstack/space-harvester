@@ -89,7 +89,7 @@ public final class FakeBetaViewServer implements AutoCloseable {
             for (int type = 0; type < LIST_TYPES.length; type++) {
                 String[] t = LIST_TYPES[type];
                 String title = t[0].toUpperCase(java.util.Locale.ROOT);
-                docs.add(new Doc("Z" + (day + 1) + "T" + (type + 1), t[0], ARCHIVE_DAYS.get(day) + " " + t[5], t[1],
+                docs.add(new Doc(String.format(java.util.Locale.ROOT, "D%d%03d", day + 1, type + 1), t[0], ARCHIVE_DAYS.get(day) + " " + t[5], t[1],
                         t[2], t[3], t[4], List.of(page(title, 1, t[6].split("\\|")),
                         page(title, 2, "EMPFAENGER " + t[4], "ERZEUGT VON " + t[1], "ENDE DER LISTE"))));
             }
@@ -105,6 +105,7 @@ public final class FakeBetaViewServer implements AutoCloseable {
     private final List<Doc> docs;
     /** Ob die Trefferliste Report und Empfänger zeigt: sobald der Bestand sie trägt. */
     private final boolean extended;
+    private volatile int pageLimit = Integer.MAX_VALUE;
     private volatile Map<String, String> lastDownload = Map.of();
 
     private static final class Session {
@@ -161,6 +162,15 @@ public final class FakeBetaViewServer implements AutoCloseable {
     /** Vier Listentypen an drei Tagen, je mit Empfänger und Report (alles erfunden). */
     public static List<Doc> archive() {
         return ARCHIVE;
+    }
+
+    /**
+     * Zeigt höchstens {@code rows} Treffer je Ergebnisseite und darunter einen Blätterverweis mit Zähltext, wie es ein
+     * Server mit Trefferobergrenze tun könnte (erfunden; wie das echte BetaView blättert, ist nicht belegt).
+     */
+    public FakeBetaViewServer pageLimit(int rows) {
+        pageLimit = rows;
+        return this;
     }
 
     /** Nimmt ein Dokument aus dem Bestand: spätere Suchen finden es nicht mehr. */
@@ -517,7 +527,8 @@ public final class FakeBetaViewServer implements AutoCloseable {
         StringBuilder html = new StringBuilder("<html><body><table id=\"resulttable\"><thead><tr><th>Erstellt</th>"
                 + "<th>Titel</th><th>Jobname</th><th>Form</th>" + (extended ? "<th>Report</th><th>Empfänger</th>" : "")
                 + "<th>Seiten</th></tr></thead><tbody>");
-        for (int i = 0; i < found.size(); i++) {
+        int shown = Math.min(found.size(), pageLimit);
+        for (int i = 0; i < shown; i++) {
             Doc doc = found.get(i);
             html.append("<tr><td><a href=\"#\" onclick=\"javascript:bwe.result.openDocument('open.action?index=")
                     .append(i).append("&amp;source=resulttable');\">").append(doc.timestamp()).append("</a></td><td>")
@@ -528,7 +539,12 @@ public final class FakeBetaViewServer implements AutoCloseable {
             }
             html.append(doc.pages().size()).append("</td></tr>");
         }
-        return html.append("</tbody></table></body></html>").toString();
+        html.append("</tbody></table>");
+        if (shown < found.size()) {
+            html.append("<div class=\"el_pagination\"><span>Treffer 1 - ").append(shown).append(" von ")
+                    .append(found.size()).append("</span> <a href=\"showResult.action?page=2\">weiter</a></div>");
+        }
+        return html.append("</body></html>").toString();
     }
 
     private String loginForm(Session session) {

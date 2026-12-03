@@ -118,7 +118,7 @@ class BetaViewSessionHitsTest {
         ResultTable.Row last = first.table().rows().get(3);
         await(session.search(filter("CONTROL*", null)));
         // Der erste Treffer des Tages verschwindet: der gewählte rückt eine Nummer vor.
-        fake.remove("Z1T1");
+        fake.remove("D1001");
 
         OpenedDocument opened = await(session.open(first, last));
         assertThat(opened.document().title()).isEqualTo(last.cell(1));
@@ -130,7 +130,7 @@ class BetaViewSessionHitsTest {
         Hits first = await(session.search(filter(null, "01.12.2026")));
         ResultTable.Row gone = first.table().rows().get(0);
         await(session.search(filter("CONTROL*", null)));
-        fake.remove("Z1T1");
+        fake.remove("D1001");
 
         assertThatThrownBy(() -> await(session.open(first, gone))).hasCauseInstanceOf(HitGoneException.class)
                 .hasMessageContaining("Treffer nicht mehr vorhanden");

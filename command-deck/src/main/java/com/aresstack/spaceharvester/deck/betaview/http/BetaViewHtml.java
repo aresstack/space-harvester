@@ -91,7 +91,8 @@ final class BetaViewHtml {
         if (html == null || html.isBlank()) {
             return ResultTable.empty();
         }
-        Element table = Jsoup.parse(html).selectFirst("table");
+        Document page = Jsoup.parse(html);
+        Element table = page.selectFirst("table");
         if (table == null) {
             return ResultTable.empty();
         }
@@ -131,8 +132,44 @@ final class BetaViewHtml {
             }
             rows.add(new ResultTable.Row(values, action));
         }
-        return new ResultTable(columns, rows);
+        return new ResultTable(columns, rows, moreHints(page));
     }
+
+    /** Blätterverweise und Zähltexte, etwa „weiter“, „Seite 1 von 3“ oder „500 von 1.234 Treffern“. */
+    private static final Pattern MORE_TEXT = Pattern.compile(
+            "(?iu)\\b(weiter|nächste|naechste|next|mehr|more|seite\\s*\\d+|page\\s*\\d+)\\b|\\d+\\s*(von|of|/)\\s*\\d"
+                    + "|\\d+\\s*(treffer|dokumente|ergebnisse|hits|results|documents)|[»›]");
+
+    /**
+     * Was die Ergebnisseite außerhalb der Trefferliste über weitere Treffer sagt: kurze Texte, die nach Blättern oder
+     * Zählen aussehen, ohne die Tabelle selbst. Wie das echte BetaView blättert, ist nicht belegt; deshalb wird nur
+     * weitergegeben, nicht gedeutet.
+     */
+    static List<String> moreHints(Document page) {
+        Element body = page.body();
+        if (body == null) {
+            return List.of();
+        }
+        Element rest = body.clone();
+        Element ownTable = rest.selectFirst("table");
+        if (ownTable != null) {
+            ownTable.remove();
+        }
+        rest.select("script, style, form").remove();
+        java.util.LinkedHashSet<String> hints = new java.util.LinkedHashSet<>();
+        for (Element element : rest.getAllElements()) {
+            if (!element.ownText().isBlank() || element.is("a")) {
+                String text = element.is("a") ? element.text().trim() : element.ownText().trim();
+                if (!text.isEmpty() && text.length() <= HINT_MAX && MORE_TEXT.matcher(text).find()) {
+                    hints.add(text);
+                }
+            }
+        }
+        return List.copyOf(hints);
+    }
+
+    /** Länger ist kein Blätter- oder Zähltext mehr, sondern Fließtext der Seite. */
+    private static final int HINT_MAX = 120;
 
     /** Die Reiter des Dokumentbrowsers ({@code #we_id_docbrowser_tabs li}). */
     static List<DocumentTab> documentTabs(String html) {

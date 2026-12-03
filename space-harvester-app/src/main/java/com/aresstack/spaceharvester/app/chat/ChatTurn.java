@@ -418,6 +418,9 @@ public final class ChatTurn {
 
     /** Werkzeuge der gezeigten Perspektive zusätzlich zu allen anderen (Proving Ground: Gherkin aus einer Sitzung). */
     private ChatToolset extraTools;
+    /** Ob den Werkzeugen das Ende der Frage schon gemeldet ist ({@link #endQuestion()}). */
+    private final java.util.concurrent.atomic.AtomicBoolean questionEnded =
+            new java.util.concurrent.atomic.AtomicBoolean();
     private String extraRules;
 
     /**
@@ -1011,6 +1014,11 @@ public final class ChatTurn {
             @Override
             public void cancel() {
                 base.cancel();
+            }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
             }
         };
     }
@@ -2687,6 +2695,12 @@ public final class ChatTurn {
                 base.cancel();
                 extra.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+                extra.questionEnded();
+            }
         };
     }
 
@@ -2762,6 +2776,11 @@ public final class ChatTurn {
                     worker.interrupt();
                 }
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 
@@ -2814,6 +2833,11 @@ public final class ChatTurn {
             public void cancel() {
                 base.cancel();
                 subTasks.forEach(AiChat.Task::cancel);
+            }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
             }
         };
     }
@@ -3018,6 +3042,19 @@ public final class ChatTurn {
         return tools == null ? "" : tools.footer();
     }
 
+    /**
+     * Meldet den Werkzeugen genau einmal das Ende der Frage (letzte Antwort, Fehler oder Stopp), damit sie aufräumen,
+     * was sie für die Frage angelegt haben (BetaView: der eigene Reiter, ADR 0054).
+     */
+    private void endQuestion() {
+        if (questionEnded.compareAndSet(false, true)) {
+            ChatToolset using = toolset;
+            if (using != null) {
+                using.questionEnded();
+            }
+        }
+    }
+
     /** Beendet die Websuche des Turns einmal, auf eigenem Thread (der Browser schließt). */
     private void endWebSearch() {
         WebSearch web = webSearch;
@@ -3033,6 +3070,7 @@ public final class ChatTurn {
         try {
             busy.close();
             endWebSearch();
+            endQuestion();
         } catch (RuntimeException e) {
             // Aufräumen darf das Ende nie verschlucken (Angelo 30.11.2026: der Chat endet nie stumm).
             TOOL_LOG.log(System.Logger.Level.WARNING, "Chat-Zug: Aufräumen gescheitert", e);
