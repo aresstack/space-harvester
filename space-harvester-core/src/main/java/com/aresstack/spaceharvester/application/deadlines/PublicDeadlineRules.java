@@ -4,7 +4,10 @@ import com.aresstack.spaceharvester.application.deadlines.DeadlineRule.Formula;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineRule.Kind;
 
 import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -85,6 +88,13 @@ public final class PublicDeadlineRules implements DeadlineRuleCatalog {
     /** Kategorie „unanbringliche Einzahlung“ (Nr. 9.2.2.3). */
     public static final String CATEGORY_UNDELIVERABLE_PAYMENT = "unanbringliche-einzahlung";
 
+    /**
+     * Die Kontenkategorien, an denen eine Regel dieses Katalogs erkennbar ist, mit ihrer Bedeutung nach dem Wortlaut,
+     * in fester Reihenfolge. Eine geschlossene Liste: Die KI-Stufe darf für {@code konto.kategorie} nur diese Werte
+     * liefern ({@link AiFactExtractor}); jede Kategorie einer Regel steht hier.
+     */
+    public static final Map<String, String> CATEGORIES = categories();
+
     private static final List<DeadlineRule> RULES = List.of(
             standard("rib-6-vorschuss", "Nr. 6 Satz 1 VO/VW-RiB", NR6, BOOK_ADVANCE),
             exception("rib-6-sockel", "Nr. 6 Satz 2 VO/VW-RiB", NR6, BOOK_ADVANCE, "rib-6-vorschuss",
@@ -151,6 +161,19 @@ public final class PublicDeadlineRules implements DeadlineRuleCatalog {
         return new DeadlineRule(id, "1", "Nr. 5.5 Abs. 3 Bewi-Bund", BEWI_5_5_3, List.of(BEWI_PDF, BEWI_FROM_SOURCE),
                 BEWI_FROM, book, Kind.PROCEDURE, Optional.empty(), Set.of(), false, Formula.NONE, Optional.empty(),
                 Set.of(), Set.of(), "Bewi-Bund Nr. 5.5 Abs. 3, S. 23");
+    }
+
+    private static Map<String, String> categories() {
+        Map<String, String> categories = new LinkedHashMap<>();
+        categories.put(CATEGORY_PASS_THROUGH, "durchlaufende Gelder (Nr. 6 und Nr. 8)");
+        categories.put(CATEGORY_BASE_AMOUNT, "Auszahlungen für die Sockelbeträge einer Geldstelle (Nr. 6)");
+        categories.put(CATEGORY_SECURITY, "in Verwahrung gebuchte Sicherheiten (Nr. 8)");
+        categories.put(CATEGORY_SEIZED, "beschlagnahmte Gelder in Straf- und Bußgeldverfahren (Nr. 8)");
+        categories.put(CATEGORY_UNDELIVERABLE, "unanbringliche Auszahlungen (Nr. 8)");
+        categories.put(CATEGORY_UNCLEARED, "Einzahlungen bei der Kasse mit ungeklärtem Verwendungszweck (Nr. 9.2.2.3)");
+        categories.put(CATEGORY_UNDELIVERABLE_PAYMENT, "unanbringliche Einzahlungen, Einzahler nicht ermittelt "
+                + "(Nr. 9.2.2.3)");
+        return Collections.unmodifiableMap(categories);
     }
 
     @Override

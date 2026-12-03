@@ -2211,10 +2211,6 @@ public final class MainWindow implements AppContext.Navigator {
 
     /** Zeigt den Bereich, ohne die große Chat-Ansicht zu verlassen (Auswahl im Explorer). */
     private void showSection(AppContext.Section section) {
-        showSection(section, false);
-    }
-
-    private void showSection(AppContext.Section section, boolean followingDocumentHistory) {
         // Ein Bereich des Space Harvesters (auch über einen Link im Chat) führt in dessen Perspektive zurück; die Aufträge
         // stehen in der globalen Seitenleiste und lassen die Perspektive, wie sie ist. Die Einstellungen gehören allen
         // Perspektiven und öffnen über der aktuellen.
@@ -2245,13 +2241,9 @@ public final class MainWindow implements AppContext.Navigator {
         if (changed && current != AppContext.Section.SETTINGS && settingsOver == null) {
             beforeSettings = current;
         }
-        boolean leftSearch = changed && current == AppContext.Section.SEARCH;
         current = section;
-        if (!followingDocumentHistory && leftSearch && explorer.scopes().isEmpty() && !explorer.allSelected()) {
-            // Raus aus der Suche ohne Auswahl: „Wissensquellen“ wird gewählt und gelb markiert, als hätte man es
-            // angeklickt (Angelo, 24.11.2026).
-            explorer.selectAll();
-        }
+        // Raus aus der Suche ohne Auswahl bleibt ohne Auswahl: „Wissensquellen“ wählt nur ein Klick auf Überschrift
+        // oder Kästchen, nie der Wechsel in die Leseansicht (Angelo 03.12.2026, ersetzt die Regel vom 24.11.2026).
         content.searchFront(section == AppContext.Section.SEARCH);
         placeDocumentNavigation(section);
         placeOverlay();
@@ -2302,10 +2294,10 @@ public final class MainWindow implements AppContext.Navigator {
 
     private void restoreHistoryLocation(WorkspaceLocation location) {
         if (location instanceof WorkspaceLocation.Document document) {
-            showSection(AppContext.Section.CONTENT, true);
+            showSection(AppContext.Section.CONTENT);
             content.restoreHistoryPlace(document.place());
         } else if (location instanceof WorkspaceLocation.Search search) {
-            showSection(AppContext.Section.SEARCH, true);
+            showSection(AppContext.Section.SEARCH);
             explorer.select(search.location().area());
             searchView.restoreSearchLocation(search.location());
         }
