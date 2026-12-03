@@ -104,6 +104,31 @@ class ApiKeyEntryFieldTest {
     }
 
     @Test
+    void aRejectedEntryIsNotTriedAgainUntilItsReasonWasShownOnce() throws Exception {
+        String entry = "ApiKeyEntryFieldTest-" + System.nanoTime();
+        try {
+            DeckLogin.guard().failed(entry, "Der Server lehnt das Token ab (HTTP 401)");
+            SwingUtilities.invokeAndWait(() -> {
+                ApiKeyEntryField field = new ApiKeyEntryField(ServerAccounts.NONE);
+                field.entry.getEditor().setItem(entry);
+
+                // Verbinden ohne Formular (Wechsel in den Bereich): kein Versuch, der Grund erscheint.
+                assertThat(field.accept()).hasValueSatisfying(reason -> assertThat(reason).contains("HTTP 401"));
+                assertThat(field.hintText()).contains("HTTP 401");
+                // Der Mensch hat den Grund gelesen und drückt „Verbinden“: Er darf es versuchen.
+                assertThat(field.accept()).isEmpty();
+
+                // Eine neue Ablehnung wird wieder erst gezeigt.
+                DeckLogin.guard().failed(entry, "Der Server lehnt das Token ab (HTTP 401), zweiter Versuch");
+                assertThat(field.accept()).hasValueSatisfying(reason -> assertThat(reason).contains("zweiter"));
+                assertThat(field.accept()).isEmpty();
+            });
+        } finally {
+            DeckLogin.guard().succeeded(entry);
+        }
+    }
+
+    @Test
     void aRejectedEntryShowsWhyUnderTheField() throws Exception {
         String entry = "ApiKeyEntryFieldTest-" + System.nanoTime();
         try {

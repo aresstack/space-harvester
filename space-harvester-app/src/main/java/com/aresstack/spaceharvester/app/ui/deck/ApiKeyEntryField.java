@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.deck;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Background;
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.deck.access.LoginGuard;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
 import java.util.List;
@@ -34,6 +35,8 @@ final class ApiKeyEntryField {
     private final JLabel hint = Comic.muted(HINT);
     private final JPanel field = new JPanel();
     private final ServerAccounts accounts;
+    /** Die Ablehnung, deren Grund im Formular schon zu lesen war; nur sie darf „Verbinden“ übergehen. */
+    private LoginGuard.Failure shownFailure;
 
     ApiKeyEntryField(ServerAccounts accounts) {
         this.accounts = accounts;
@@ -67,13 +70,25 @@ final class ApiKeyEntryField {
         Background.run(accounts::accounts, this::entries, this::unreadable);
     }
 
-    /** Vor dem Verbinden: die Auswahl merken. Ohne Eintrag wird nicht verbunden. */
+    /**
+     * Vor dem Verbinden: die Auswahl merken. Ohne Eintrag wird nicht verbunden. Hat der Server den Schlüssel des
+     * Eintrags zuletzt abgelehnt, wird einmal nicht verbunden, sondern der Grund gezeigt: So versucht das Verbinden
+     * ohne Formular (Wechsel in den Bereich) es nicht von selbst wieder. Wer den Grund gesehen hat und „Verbinden“
+     * drückt, hat die Daten geprüft und darf es versuchen ({@link LoginGuard}).
+     */
     public Optional<String> accept() {
         String title = entryTitle();
         if (title.isEmpty()) {
             return Optional.of(MISSING);
         }
         AppState.shared().put(KeePassApiKeys.ENTRY_KEY, title);
+        Optional<LoginGuard.Failure> failure = DeckLogin.guard().failure(title);
+        if (failure.isPresent() && !failure.get().equals(shownFailure)) {
+            shownFailure = failure.get();
+            String notice = DeckLogin.notice(title);
+            hint.setText(notice);
+            return Optional.of(notice);
+        }
         return Optional.empty();
     }
 
@@ -117,7 +132,12 @@ final class ApiKeyEntryField {
 
     /** Unter dem Feld steht, was im Eintrag stehen muss, oder warum seine letzte Anmeldung abgelehnt wurde. */
     private void describeChoice() {
-        String notice = DeckLogin.notice(entryTitle());
+        String title = entryTitle();
+        String notice = DeckLogin.notice(title);
         hint.setText(notice.isEmpty() ? HINT : notice);
+        if (!notice.isEmpty() && field.isShowing()) {
+            // Der Grund steht sichtbar unter dem Feld: „Verbinden“ ist dann schon die geprüfte Entscheidung.
+            shownFailure = DeckLogin.guard().failure(title).orElse(null);
+        }
     }
 }
