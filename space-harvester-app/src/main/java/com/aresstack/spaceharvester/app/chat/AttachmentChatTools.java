@@ -281,6 +281,12 @@ public final class AttachmentChatTools {
     }
 
     private String extract(Path file) {
+        // Ein Element aus einem Baum des Command Deck (Angelo 03.12.2026): Text wie in der Textansicht seines Bereichs,
+        // auch bei Bildern und Dokumenten; erkennen soll die Textansicht, kein eigener Schritt hier.
+        java.util.Optional<VirtualAttachments.Item> virtual = VirtualAttachments.item(file);
+        if (virtual.isPresent()) {
+            return VirtualAttachments.read(virtual.get());
+        }
         String name = name(file);
         try {
             if (AttachmentImages.isImage(name)) {
