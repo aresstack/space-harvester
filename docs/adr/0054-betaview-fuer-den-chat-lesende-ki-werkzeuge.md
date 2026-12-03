@@ -50,10 +50,13 @@ Belegt aus den Unterlagen:
 
 Belegt aus dem Protokollcode (Weboberfläche, wie MainframeMate sie benutzt): Auswahlmaske eines Favoriten mit den
 Feldern Form, Extension, Report, Jobname, Ordner, Reiter, Titel, Empfänger, Zeitraum und Status; Ergebnisliste;
-gespeicherte Suchen; Lesezeichen; Dokument mit Seiten, Eigenschaften, Notizen und Textsuche; offene Reiter.
+gespeicherte Suchen; Lesezeichen; Dokument mit Seiten, Eigenschaften, Notizen und Textsuche; offene Reiter. Die
+vordefinierten Filter aus MainframeMate (`FilterPatterns`, dort gegen den echten Server erprobt) belegen, dass die
+Weboberfläche `*` am Anfang, in der Mitte und am Ende annimmt und ebenso `%`. Sie zeigen auch das Namensschema der
+Installation: Die Extension trägt Stelle und Listenart, der Report Liste und Kategorie.
 
 Nicht belegt: ob die Weboberfläche die Tabelle der Listendefinitionen anbietet (im Protokollcode kommt sie nicht
-vor); ob sie `%` annimmt; was sie bei sehr vielen Treffern tut; was die Unterlagen unter Empfänger verstehen (das
+vor); was sie bei sehr vielen Treffern tut; was die Unterlagen unter Empfänger verstehen (das
 Wort kommt in den gelesenen Seiten nicht vor). Deshalb liest `betaview_ueberblick` die Auswahlmaske vom echten Server
 und gibt wieder, welche Felder und Auswahlwerte sie tatsächlich hat, statt nur die im Programm hinterlegten zu nennen.
 
