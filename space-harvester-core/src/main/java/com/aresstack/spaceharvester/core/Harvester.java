@@ -1951,12 +1951,6 @@ public final class Harvester implements AutoCloseable {
                 ai::mayProcessExternally).withPageReleases(pageReleased);
     }
 
-    /**
-     * Bereitet einen Wechsel der Konfiguration vor (ADR 0015): baut Embedding-Modell, Reranker und Zeitplan neu, wo
-     * sich etwas geändert hat, und tauscht erst beim Aktivieren. Regeln je Quelle (Aktualität, Frist, Betriebsart)
-     * liest jeder Abruf und jeder Lauf aus der dann wirksamen Konfiguration; laufende Aufträge enden mit ihren. Proxy
-     * und Vertrauen ohne Bundle ({@code network.*}) prüft sie hier und stellt der Katalog beim Aktivieren um.
-     */
     /** Ablagen, die mit diesem Wechsel ihre KI-Freigabe verlieren. */
     static Set<String> lostReleases(ConfigurationChange change) {
         AiServiceSettings before = change.previous().ai();
@@ -1971,6 +1965,12 @@ public final class Harvester implements AutoCloseable {
         return Set.copyOf(lost);
     }
 
+    /**
+     * Bereitet einen Wechsel der Konfiguration vor (ADR 0015): baut Embedding-Modell, Reranker und Zeitplan neu, wo
+     * sich etwas geändert hat, und tauscht erst beim Aktivieren. Regeln je Quelle (Aktualität, Frist, Betriebsart)
+     * liest jeder Abruf und jeder Lauf aus der dann wirksamen Konfiguration; laufende Aufträge enden mit ihren. Proxy
+     * und Vertrauen ohne Bundle ({@code network.*}) prüft sie hier und stellt der Katalog beim Aktivieren um.
+     */
     private ConfigurationListener.Preparation prepare(ConfigurationChange change) {
         HarvesterConfiguration next = change.next();
         NetworkSettings network = networkFollows && change.networkChanged() ? next.network() : null;
