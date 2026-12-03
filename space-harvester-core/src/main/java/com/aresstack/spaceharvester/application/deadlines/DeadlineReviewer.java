@@ -42,6 +42,8 @@ public final class DeadlineReviewer {
 
     static final String AI_NOT_RELEASED = "Die KI ist für dieses Dokument nicht freigegeben. Gelaufen ist nur die "
             + "Mustersuche.";
+    static final String OUTDATED = "Das gespeicherte Ergebnis stammt von einer früheren Version der Analyse. Bitte "
+            + "analysiere das Dokument neu.";
     static final String AI_UNAVAILABLE = "Die KI ist nicht gelaufen. Gelaufen ist nur die Mustersuche.";
     static final String AI_PARTIAL = "Die KI hat einen Teil des Dokuments nicht gelesen (%s).";
     static final String KNOWLEDGE_NOT_CONFIGURED = "Noch keine Wissensquelle ist als Rechtsquelle markiert. Ausnahmen "
@@ -145,6 +147,9 @@ public final class DeadlineReviewer {
         for (AnalysisNote note : analysis.notes()) {
             if (note.code() == AnalysisNote.Code.AI_NOT_RELEASED) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, AI_NOT_RELEASED, SourceReference.NONE, Remedy.RELEASE,
+                        note.code().name()));
+            } else if (note.code() == AnalysisNote.Code.OUTDATED) {
+                documentOpen.add(Entry.open(Kind.OUTDATED, OUTDATED, SourceReference.NONE, Remedy.REANALYZE,
                         note.code().name()));
             } else if (note.code() == AnalysisNote.Code.AI_UNAVAILABLE) {
                 documentOpen.add(Entry.open(Kind.AI_NOT_RUN, note.text().isBlank() ? AI_UNAVAILABLE : note.text(),

@@ -42,7 +42,9 @@ public record WhatIsMissing(List<Entry> open, List<Entry> done) {
         /** Die KI ist nicht gelaufen; nur die Mustersuche. */
         AI_NOT_RUN,
         /** Keine Rechtsquellen eingerichtet oder eingelesen. */
-        LEGAL_SOURCES_EMPTY
+        LEGAL_SOURCES_EMPTY,
+        /** Das gespeicherte Ergebnis stammt von einer früheren Version der Analyse. */
+        OUTDATED
     }
 
     /** Was einen Eintrag erledigt; genau eine Aktion je Eintrag. */

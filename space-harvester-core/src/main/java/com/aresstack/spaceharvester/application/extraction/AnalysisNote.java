@@ -24,7 +24,12 @@ public record AnalysisNote(Code code, String text, Processor processor) {
         /** Die KI lieferte nur einen Teil. */
         AI_PARTIAL,
         /** Das Dokument ist nicht für die KI freigegeben (ADR 0028); nur deterministische Extraktion. */
-        AI_NOT_RELEASED
+        AI_NOT_RELEASED,
+        /**
+         * Gespeichertes Ergebnis einer früheren Version einer Stufe (ADR 0035 §6, Paket 4c); es wird als veraltet
+         * gezeigt, nie still weitergeführt.
+         */
+        OUTDATED
     }
 
     public AnalysisNote {
