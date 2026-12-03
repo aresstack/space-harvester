@@ -19,14 +19,21 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Die Gedankenzeile (Angelo 30.11.2026, UX): nur echter Gedankentext, zugeklappt der Anfang mit „…“, ein Klick klappt
- * auf und wieder zu, der Schimmer hält mit der Antwort an. Legt dazu Bilder mit erfundenen Daten unter
- * build/thought-line ab: gleich nach dem Senden, Werkzeugblase mit Gedankenzeile, Gedanken aufgeklappt.
+ * auf und wieder zu, der Komet zieht durch die Überschrift selbst (Angelo 03.12.2026) und hält mit der Antwort an.
+ * Legt dazu Bilder mit erfundenen Daten unter build/thought-line ab: gleich nach dem Senden, Werkzeugblase mit
+ * Gedankenzeile, Gedanken aufgeklappt.
  */
 class ThoughtLineTest {
 
     private static final String THOUGHT = "Der Nutzer fragt nach dem Nachtlauf. Ich suche zuerst intern nach "
             + "„Nachtlauf Spool“ und lese dann die Betriebsanleitung, weil dort die Abbruchgründe stehen. Danach prüfe "
             + "ich, ob der Spool-Grenzwert in der Konfiguration steht.";
+    /** Mitten im Lauf: Der Komet steht in der Mitte seines Weges. */
+    private static final long MID_SWEEP = ThoughtLine.SWEEP_MILLIS / 2;
+    /** Ein Farbkanal bei Weiß; die Bilder der Tests sind grau auf weiß, ein Kanal genügt. */
+    private static final int WHITE_LEVEL = 0xFF;
+    /** In der Pause am Rand ist kein Komet zu sehen. */
+    private static final long IN_PAUSE = ThoughtLine.SWEEP_MILLIS + ThoughtLine.PAUSE_MILLIS / 2;
 
     @Test
     void theLineShowsTheStartOfTheThoughtExpandsOnClickAndStopsShimmering() throws Exception {
@@ -103,7 +110,8 @@ class ThoughtLineTest {
 
     /**
      * JFR 01.12.2026: Jedes Gedanken-Stück vermaß über {@code revalidate()} den ganzen Verlauf neu. Zugeklappt bleibt
-     * die Zeile einzeilig, also bleibt das Layout gültig; die Leiste verschwindet mit dem Ende.
+     * die Zeile einzeilig, also bleibt das Layout gültig. Seit der Komet durch die Schrift zieht (Angelo 03.12.2026),
+     * ändert auch das Ende des Denkens die Höhe nicht mehr; nur die Leiste ohne Gedanken gibt ihre Höhe frei.
      */
     @Test
     void furtherThoughtsKeepTheLayoutValidWhileCollapsed() throws Exception {
@@ -133,11 +141,143 @@ class ThoughtLineTest {
                 javax.swing.RepaintManager.setCurrentManager(previous);
             }
             int height = line.preferredHeightForWidth(400);
-            assertThat(line.preferredHeightForWidth(400)).isEqualTo(height);
             line.stop();
-            assertThat(line.preferredHeightForWidth(400)).as("ohne Leiste niedriger").isLessThan(height);
+            assertThat(line.preferredHeightForWidth(400)).as("keine eigene Leiste unter der Schrift").isEqualTo(height);
+            ThoughtLine bar = new ThoughtLine();
+            int working = bar.preferredHeightForWidth(400);
+            bar.stop();
+            assertThat(bar.preferredHeightForWidth(400)).as("ohne Gedanken: die Leiste gibt ihre Höhe frei")
+                    .isEqualTo(working - ThoughtLine.BAR_HEIGHT);
         });
     }
+
+    /**
+     * Angelo 03.12.2026: Die Schrift selbst ist die Fortschrittsanzeige, keine eigene Leiste mehr darunter. Der Komet
+     * hellt die grauen Buchstaben der Überschrift dort auf, wo er gerade steht („weiß“, nicht schwarz), und wandert mit
+     * der Zeit nach hinten; in der Pause und nach dem Ende steht die Schrift ruhig.
+     */
+    @Test
+    void theCometRunsThroughTheLettersOfTheHeadline() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            long[] now = {IN_PAUSE};
+            ThoughtLine line = new ThoughtLine(() -> now[0]);
+            line.append(THOUGHT);
+            line.setForeground(java.awt.Color.BLACK);
+            line.setSize(400, line.preferredHeightForWidth(400));
+            BufferedImage calm = paint(line);
+            now[0] = ThoughtLine.SWEEP_MILLIS / 4;
+            BufferedImage early = paint(line);
+            now[0] = ThoughtLine.SWEEP_MILLIS * 3L / 4;
+            BufferedImage late = paint(line);
+            int[] earlySpan = changedColumns(calm, early);
+            int[] lateSpan = changedColumns(calm, late);
+            assertThat(earlySpan).as("im Lauf hellen sich Buchstaben auf").isNotNull();
+            assertThat(lateSpan).isNotNull();
+            assertThat(lateSpan[0]).as("der Komet ist weitergezogen").isGreaterThan(earlySpan[1]);
+            assertThat(ink(early, earlySpan)).as("im Kometen heller als die graue Schrift, nie dunkler")
+                    .isLessThan(ink(calm, earlySpan));
+            assertThat(darkest(early)).as("nirgends dunkler als die ruhige Schrift").isGreaterThanOrEqualTo(darkest(calm));
+            assertThat(inkedRows(calm)).as("keine Leiste unter der Schrift").isEqualTo(inkedRows(early));
+            line.stop();
+            now[0] = MID_SWEEP;
+            assertThat(changedColumns(calm, paint(line))).as("nach dem Ende ruhig").isNull();
+        });
+    }
+
+    /** Angelo 03.12.2026: Aufgeklappt zieht der Komet nur durch die oberste Zeile, der Text darunter bleibt ruhig. */
+    @Test
+    void expandedOnlyTheTopLineCarriesTheComet() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            long[] now = {IN_PAUSE};
+            ThoughtLine line = new ThoughtLine(() -> now[0]);
+            line.append(THOUGHT);
+            line.setForeground(java.awt.Color.BLACK);
+            line.setSize(400, 40);
+            int collapsed = line.preferredHeightForWidth(400);
+            click(line);
+            line.setSize(400, line.preferredHeightForWidth(400));
+            int rowHeight = line.getFontMetrics(javax.swing.UIManager.getFont("Label.font")).getHeight();
+            assertThat(line.getHeight()).as("mehrere Zeilen").isGreaterThan(3 * rowHeight);
+            BufferedImage calm = paint(line);
+            now[0] = MID_SWEEP;
+            BufferedImage running = paint(line);
+            // Zugeklappt steht genau eine Zeile zwischen gleichen Rändern: Daraus ergibt sich ihre Unterkante.
+            int firstRowBottom = (collapsed + rowHeight) / 2;
+            boolean top = false;
+            for (int y = 0; y < calm.getHeight(); y++) {
+                for (int x = 0; x < calm.getWidth(); x++) {
+                    if (calm.getRGB(x, y) != running.getRGB(x, y)) {
+                        assertThat(y).as("nur die oberste Zeile verändert sich").isLessThan(firstRowBottom);
+                        top = true;
+                    }
+                }
+            }
+            assertThat(top).as("die oberste Zeile trägt den Kometen").isTrue();
+        });
+    }
+
+    private static BufferedImage paint(ThoughtLine line) {
+        BufferedImage image = new BufferedImage(line.getWidth(), line.getHeight(), BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        g.setColor(java.awt.Color.WHITE);
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        line.paint(g);
+        g.dispose();
+        return image;
+    }
+
+    /** Erste und letzte Spalte, in der sich zwei Bilder unterscheiden, oder {@code null}. */
+    private static int[] changedColumns(BufferedImage a, BufferedImage b) {
+        int first = -1;
+        int last = -1;
+        for (int x = 0; x < a.getWidth(); x++) {
+            for (int y = 0; y < a.getHeight(); y++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) {
+                    first = first < 0 ? x : first;
+                    last = x;
+                    break;
+                }
+            }
+        }
+        return first < 0 ? null : new int[]{first, last};
+    }
+
+    /** Wie viel Farbe in den Spalten auf dem weißen Grund liegt: je weniger, desto heller die Schrift. */
+    private static long ink(BufferedImage image, int[] columns) {
+        long ink = 0;
+        for (int x = columns[0]; x <= columns[1]; x++) {
+            for (int y = 0; y < image.getHeight(); y++) {
+                ink += WHITE_LEVEL - (image.getRGB(x, y) & WHITE_LEVEL);
+            }
+        }
+        return ink;
+    }
+
+    /** Der dunkelste Punkt des Bildes. */
+    private static int darkest(BufferedImage image) {
+        int darkest = WHITE_LEVEL;
+        for (int x = 0; x < image.getWidth(); x++) {
+            for (int y = 0; y < image.getHeight(); y++) {
+                darkest = Math.min(darkest, image.getRGB(x, y) & WHITE_LEVEL);
+            }
+        }
+        return darkest;
+    }
+
+    /** Zeilen des Bildes, in denen überhaupt etwas gezeichnet ist: eine Leiste unter der Schrift käme hinzu. */
+    private static int inkedRows(BufferedImage image) {
+        int rows = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) & 0xFFFFFF) != 0xFFFFFF) {
+                    rows++;
+                    break;
+                }
+            }
+        }
+        return rows;
+    }
+
 
     /** Ein „…“ im Gedankentext ist keine Kürzung; Leerraum vorn kostet keinen Platz (Review #1927). */
     @Test
@@ -161,18 +301,18 @@ class ThoughtLineTest {
     void picturesOfTheThreeStates() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             BubblePalette palette = BubblePalette.windowsPhoneInspired();
-            // 1. gleich nach dem Senden: Frage, darunter der schimmernde Balken
+            // 1. gleich nach dem Senden: Frage, darunter die Leiste mit dem Kometen
             JPanel sent = transcript();
             sent.add(question(palette));
-            ThoughtLine bar = new ThoughtLine();
+            ThoughtLine bar = new ThoughtLine(() -> MID_SWEEP);
             sent.add(bar);
             shot(sent, "1-gesendet");
             bar.stop();
 
-            // 2. Werkzeugblase mit Gedankenzeile (zugeklappt, schimmert)
+            // 2. Werkzeugblase mit Gedankenzeile (zugeklappt, der Komet zieht durch die Schrift)
             JPanel tools = transcript();
             tools.add(question(palette));
-            ThoughtLine thinking = new ThoughtLine();
+            ThoughtLine thinking = new ThoughtLine(() -> MID_SWEEP);
             thinking.append(THOUGHT);
             tools.add(thinking);
             AgentActivityBubblePanel bubble = new AgentActivityBubblePanel(BubbleSide.LEFT,
