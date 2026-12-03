@@ -138,6 +138,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_DEADLINE_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_EMBEDDING_BATCH` | `32` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
+| `AiServiceSettings.DEFAULT_RECOGNITION_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
 | `FlowLabels.Layout.DEFAULT` | `140` / `600` / `44` Zeichen | Vorgabe | Lesbarkeit der Diagrammknoten | Einstellungen › Diagramme |
 | `AiServiceSettings.DEFAULT_IMAGE_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
@@ -711,6 +712,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `MarkdownExportWriter.MAX_LEVEL` | `6` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
 | `PdfExportWriter.MAX_PAGES` | `20_000` | fest | Bestandsgrenze | beseitigen |
 | `PdfSlidesWriter.MAX_PAGE_HEIGHT` | `1400f` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
+| `PdfTextLayer.MAX_LINES_PER_BLOCK` | `400` | fest | Invariante/Darstellung | im Code belassen |
 
 ### `mainframe-languages`
 
