@@ -469,8 +469,11 @@ public final class AnnotatedExports {
      * Word-Dokument ({@code .doc}) wird gemeldet und nicht übergangen. Wirft nur bei Abbruch.
      */
     private Entry one(JobContext context, Live live, DocumentRef document, String path,
-                      DocumentContent.Content content) {
+                      DocumentContent.Content given) {
         try {
+            // Texterkennung (Angelo 03.12.2026): Gibt es zum PDF eine erkannte Kopie aus dem Text-Reiter, wird sie
+            // annotiert; die Analyse liest denselben Stand, so passen Text und Fundstellen zusammen.
+            DocumentContent.Content content = analyses.recognized(given);
             byte[] bytes = content.bytes();
             if (isPdf(bytes)) {
                 return annotated(context, live, document, path, content, Format.PDF);

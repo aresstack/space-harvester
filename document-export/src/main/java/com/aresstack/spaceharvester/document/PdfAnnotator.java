@@ -63,7 +63,7 @@ public final class PdfAnnotator {
     static final String HINTS_TITLE = "Hinweise";
     /** Angelo, 03.12.2026: für gescannte PDFs nur die Meldung, zuerst die Texterkennung laufen zu lassen. */
     static final String NO_TEXT = "Dieses PDF enthält keinen Text, vermutlich ein Scan. Es wurde nicht annotiert. "
-            + "Bitte zuerst eine Texterkennung (OCR) laufen lassen.";
+            + "Bitte zuerst im Text-Reiter die Texterkennung (OCR) starten.";
     static final String PASSWORD = "Das PDF ist mit einem Passwort geschützt und wird nicht verändert.";
     static final String ENCRYPTED = "Das PDF ist geschützt und wird nicht verändert.";
     static final String SIGNED = "Das Original ist signiert. Diese Arbeitskopie trägt Kommentare; die Signatur gilt "

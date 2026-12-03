@@ -878,9 +878,17 @@ final class EakteBrowser extends JPanel {
         shownEditor = editor;
         viewerShows = DeckFileViewer.shows(entry.name());
         editor.readOnlyView(); // ganze Fläche fürs Dokument; gesucht wird nur mit der Lupe des Deck
-        previewStage.add(editor, opened.location());
+        // Der Text-Reiter kümmert sich um die Texterkennung von PDFs ohne Textebene (Angelo 03.12.2026); danach zeigt
+        // auch die Vorschau die erkannte Kopie, damit sich dort Text markieren lässt.
+        previewStage.add(new TextRecognitionPane(editor, file, entry.name(), ORIGIN, entry.href(), "E-Akte", opened)
+                .onRecognized(() -> {
+                    if (entry.href().equals(shownHref)) {
+                        previewSelected();
+                    }
+                }), opened.location());
         // Gemeinsamer Viewer für lokale Dateien im Deck (wie im Bereich Dateien); Umschalter unten in der Leiste
-        DeckFileViewer fileViewer = new DeckFileViewer(file, entry.name(), null);
+        DeckFileViewer fileViewer = new DeckFileViewer(TextRecognitionPane.viewable(file, entry.name()),
+                entry.name(), null);
         viewer = fileViewer.viewer();
         viewer.detachFooter(); // Speichern/Öffnen stehen schon in der Fußleiste des Deck
         viewer.onHeadings(this::refreshOutline);
@@ -970,7 +978,8 @@ final class EakteBrowser extends JPanel {
         shownHref = null;
         shownEditor = null;
         for (Component component : previewStage.getComponents()) {
-            if (component instanceof DocumentEditor || component instanceof DeckFileViewer) {
+            if (component instanceof DocumentEditor || component instanceof DeckFileViewer
+                    || component instanceof TextRecognitionPane) {
                 previewStage.remove(component);
             }
         }

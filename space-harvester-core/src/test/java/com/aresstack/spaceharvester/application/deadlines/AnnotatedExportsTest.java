@@ -4,6 +4,7 @@ import com.aresstack.spaceharvester.ai.ModelRetry;
 import com.aresstack.spaceharvester.application.assets.DocumentText;
 import com.aresstack.spaceharvester.application.extraction.AnalysisSection;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
+import com.aresstack.spaceharvester.application.extraction.AnalysisNote;
 import com.aresstack.spaceharvester.application.extraction.DocumentContent;
 import com.aresstack.spaceharvester.application.extraction.DocumentRef;
 import com.aresstack.spaceharvester.application.extraction.ExtractedField;
@@ -240,6 +241,25 @@ class AnnotatedExportsTest {
 
         assertThat(text(exports.runs().get(0).overview().get())).contains("0 Dokumente geprüft")
                 .contains(AnnotatedExports.NOTHING_THERE);
+    }
+
+    @Test
+    void aScanWithTextFromTheRecognitionIsAnnotatedFromThatText() throws IOException {
+        byte[] scan = pdf(List.of());
+        byte[] recognized = pdf(DECREE);
+        // Die Texterkennung im Text-Reiter hat eine Kopie mit Textebene abgelegt (Angelo 03.12.2026).
+        analyses.recognition(read -> java.util.Arrays.equals(read.bytes(), scan)
+                ? new DocumentContent.Content(read.title(), read.mediaType(), recognized, true) : read);
+
+        exports.start("eakte", "Scan.pdf", root, true, visitor -> deliver(visitor, "Scan.pdf", scan));
+
+        AnnotatedExports.Run run = exports.runs().get(0);
+        assertThat(run.entries()).singleElement().satisfies(entry -> {
+            assertThat(entry.outcome()).isEqualTo(AnnotatedExports.Outcome.ANNOTATED);
+            assertThat(entry.facts()).isPositive();
+        });
+        assertThat(analyses.result(ref("Scan.pdf")).notes()).extracting(AnalysisNote::code)
+                .contains(AnalysisNote.Code.TEXT_RECOGNIZED);
     }
 
     @Test
