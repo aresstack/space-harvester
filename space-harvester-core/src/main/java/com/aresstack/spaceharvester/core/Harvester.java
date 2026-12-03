@@ -404,6 +404,7 @@ public final class Harvester implements AutoCloseable {
     private final com.aresstack.spaceharvester.application.quality.SearchQualityRuns searchQuality;
     private final Simplifications simplifications;
     private final com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService documentAnalyses;
+    private final com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports;
     private final StatementChecks statementChecks;
     private final StatementAnalysis statementAnalysis;
     private final KnowledgeGraph knowledgeGraph;
@@ -1436,6 +1437,9 @@ public final class Harvester implements AutoCloseable {
                     new com.aresstack.spaceharvester.application.deadlines.ExtractionValidator(
                             com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor::parts),
                     withdrawn::mayProcess);
+            // Annotierter Export (Angelo 03.12.2026): analysieren und die Angaben ins PDF schreiben, als ein Auftrag.
+            this.annotatedExports = new com.aresstack.spaceharvester.application.deadlines.AnnotatedExports(jobs,
+                    OWNER, documentAnalyses, clock);
             // „In PPTX umwandeln“ (Angelo 20.11.2026): fünf Aufträge je Video, Text-Modell = ai.chat-model, an den
             // KI-Dienst nur Seiten mit KI-Freigabe; die Zwischenergebnisse fallen mit der Freigabe.
             PageQueries presentationPages = this.pages;
@@ -2284,6 +2288,14 @@ public final class Harvester implements AutoCloseable {
      */
     public com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService documentAnalyses() {
         return documentAnalyses;
+    }
+
+    /**
+     * Der annotierte Export aus der Dokumentanalyse: je PDF eine Kopie mit Kommentaren, Textmarker und Analyseseite,
+     * für ein Dokument oder eine ganze Mappe, als Auftrag.
+     */
+    public com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports() {
+        return annotatedExports;
     }
 
     /**
