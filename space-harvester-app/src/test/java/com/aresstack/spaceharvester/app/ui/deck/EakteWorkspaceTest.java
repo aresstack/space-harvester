@@ -357,6 +357,8 @@ class EakteWorkspaceTest {
         List<String> said = new java.util.concurrent.CopyOnWriteArrayList<>();
         var picker = onEdt(() -> browser.pickerTree(said::add));
         SwingUtilities.invokeAndWait(() -> {
+            assertThat(picker.isVisible(browser.pathOf(mailHref).getParentPath()))
+                    .as("offen beim Vorgang, aus dem man kommt, nicht nur die Wurzel").isTrue();
             assertThat(picker.getModel()).as("dasselbe Modell wie die Seitenleiste, kein zweiter Baum")
                     .isSameAs(browser.tree().getModel());
             javax.swing.tree.TreePath mail = browser.pathOf(mailHref);

@@ -97,6 +97,9 @@ public final class Dialogs {
      *
      * @return {@code true} nur nach {@code action}
      */
+    /** Beschriftung des Knopfs, der ohne Wirkung schließt. */
+    static final String CANCEL = "Abbrechen";
+
     public static boolean formOverlay(Component parent, String title, JComponent body, String action) {
         return formOverlay(parent, title, body, action, accept -> { });
     }
@@ -696,11 +699,25 @@ public final class Dialogs {
     public static boolean formOverlaySized(Component parent, String title, JComponent body, String action,
                                            String sizeKey, double share,
                                            java.util.function.Consumer<? super ComposerButton> wire) {
+        return formOverlaySized(parent, title, body, action, sizeKey, share, wire, false);
+    }
+
+    /**
+     * Wie {@link #formOverlaySized(Component, String, JComponent, String, String, double, java.util.function.Consumer)};
+     * mit {@code cancelable} steht links von {@code action} ein „Abbrechen“, das wie Esc ohne Wirkung schließt.
+     */
+    public static boolean formOverlaySized(Component parent, String title, JComponent body, String action,
+                                           String sizeKey, double share,
+                                           java.util.function.Consumer<? super ComposerButton> wire,
+                                           boolean cancelable) {
         boolean[] result = {false};
         JDialog dialog = dialog(parent, title);
         ComposerButton accept = Comic.primary(action, null);
         wire.accept(accept);
-        presentSized(dialog, title, confirmStack(body, accept), sizeKey, share, true, close -> {
+        ComposerButton cancel = Comic.button(CANCEL, null);
+        JPanel stack = cancelable ? confirmStack(body, cancel, accept) : confirmStack(body, accept);
+        presentSized(dialog, title, stack, sizeKey, share, true, close -> {
+            cancel.addActionListener(e -> close.run());
             accept.addActionListener(e -> {
                 result[0] = true;
                 close.run();

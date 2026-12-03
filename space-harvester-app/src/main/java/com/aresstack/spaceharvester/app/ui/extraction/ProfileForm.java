@@ -42,7 +42,7 @@ public final class ProfileForm extends javax.swing.JPanel {
             + "getrennt";
     static final String ISSUER_HINT = "Eine Einzelgenehmigung wirkt nur vom Bundesministerium der Finanzen (BMF)";
     static final String BAD_DATE = "„%s“ ist kein Datum. Bitte als TT.MM.JJJJ eingeben.";
-    static final String INCOMPLETE = "Geht erst, wenn der Steckbrief vollständig ist (fehlt: %s).";
+    static final String INCOMPLETE = "Erst möglich, wenn der Steckbrief vollständig ist. Es fehlt: %s.";
     /** Abstand zwischen zwei Zeilen; ein Hinweis steht eng unter seinem Feld. */
     private static final int ROW_GAP = 10;
     /** Spaltenbreite der Datumsfelder. */

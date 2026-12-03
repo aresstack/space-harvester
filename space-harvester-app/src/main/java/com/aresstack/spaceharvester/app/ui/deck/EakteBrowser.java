@@ -1027,7 +1027,7 @@ final class EakteBrowser extends JPanel {
                     };
                     update.run();
                     picker.addTreeSelectionListener(event -> update.run());
-                });
+                }, true);
         TreePath path = picker.getSelectionPath();
         // Die Auswahl hängt danach nicht mehr am Modell der Seitenleiste.
         picker.setModel(new DefaultTreeModel(new DefaultMutableTreeNode()));
@@ -1051,9 +1051,12 @@ final class EakteBrowser extends JPanel {
             }
         });
         picker.expandPath(new TreePath(root));
+        // Offen beim Vorgang des Dokuments, aus dem man kommt (UX-Manager 03.12.2026); der ganze Baum bleibt sichtbar,
+        // die Genehmigung kann in einem anderen Vorgang liegen.
         TreePath shown = tree.getSelectionPath();
         if (shown != null) {
-            picker.scrollPathToVisible(shown);
+            picker.expandPath(shown.getParentPath());
+            SwingUtilities.invokeLater(() -> picker.scrollPathToVisible(shown));
         }
         picker.addTreeSelectionListener(event -> {
             TreePath path = event.getNewLeadSelectionPath();
