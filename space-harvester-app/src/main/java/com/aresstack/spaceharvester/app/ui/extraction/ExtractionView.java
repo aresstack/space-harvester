@@ -2,16 +2,17 @@ package com.aresstack.spaceharvester.app.ui.extraction;
 
 import com.aresstack.spaceharvester.app.ui.Background;
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.Dialogs;
 import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.controls.StatusLabel;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
-import com.aresstack.spaceharvester.app.ui.controls.TextContextMenu;
+import com.aresstack.spaceharvester.application.deadlines.DeadlineReview;
+import com.aresstack.spaceharvester.application.deadlines.UserInput;
 import com.aresstack.spaceharvester.application.extraction.AnalysisState;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider;
 import com.aresstack.spaceharvester.application.extraction.DocumentRef;
-import com.aresstack.spaceharvester.application.extraction.ExtractedField;
 import com.aresstack.spaceharvester.application.extraction.SourceReference;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 
@@ -19,28 +20,17 @@ import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JMenuItem;
 import javax.swing.JPanel;
-import javax.swing.JPopupMenu;
 import javax.swing.JTable;
-import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingConstants;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
-import java.awt.Toolkit;
-import java.awt.datatransfer.StringSelection;
-import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
-import com.aresstack.spaceharvester.app.ui.theme.AppColors;
 
 /**
  * Die Ansicht „Extraktion“ eines Dokuments (experimentell): eine Tabelle Information · Wert · Stand · Fundstelle,
@@ -64,10 +54,10 @@ public final class ExtractionView extends JPanel {
     static final String START = "Analyse starten";
     static final String START_LATER = "Analyse starten – folgt, noch kein Analysedienst angeschlossen";
     static final String LOADING = "Wird geladen …";
-    static final String[] COLUMNS = {"Information", "Wert", "Stand", "Fundstelle"};
 
     private static final String TABLE_CARD = "table";
     private static final String MESSAGE_CARD = "message";
+    private static final String REVIEW_CARD = "review";
 
     /** Holt Werte im Hintergrund und meldet sie auf dem EDT; in Tests sofort. */
     public interface Runner {
@@ -76,8 +66,17 @@ public final class ExtractionView extends JPanel {
 
     private final Runner runner;
     private DocumentAnalysisProvider provider;
-    private final Model model = new Model();
-    private final JTable table = Comic.table(new JTable(model));
+    private final FactTable facts = new FactTable(source -> this.onSource.accept(source));
+    private final ReviewPanel reviewPanel = new ReviewPanel(new ReviewListener());
+    private ReviewAccess reviews = ReviewAccess.NONE;
+    private ReviewActions reviewActions = ReviewActions.NONE;
+    /** Dokument, das der Benutzer per Kontextmenü als Rechtsquelle ablegen will; seine Einordnung folgt beim Laden. */
+    private DocumentRef legalSourceWanted;
+    /** Die Auswahl aus der E-Akte für „Ablegen…“; {@code null} ohne E-Akte. */
+    private Runnable eaktePicker;
+    private Subscription reviewSubscription = Subscription.NONE;
+    /** Das gezeigte Prüfergebnis; {@code null}, solange der Prüfpfad nicht zu sehen ist. */
+    private DeadlineReview review;
     private final JLabel experimental = notice(EXPERIMENTAL);
     /** Höchstens so viele Hinweiszeilen stehen ohne Scrollen da; der Rest scrollt, die Tabelle bleibt sichtbar. */
     static final int VISIBLE_HINTS = 3;
@@ -100,7 +99,6 @@ public final class ExtractionView extends JPanel {
     private final JPanel actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 6, 0));
     private final StatusLabel status = new StatusLabel();
     private Consumer<SourceReference> onSource = source -> { };
-    private Consumer<String> clipboard = ExtractionView::systemClipboard;
     private Consumer<StatusNote> statusObserver = note -> { };
     private StatusNote currentStatus = StatusNote.plain(" ");
 
@@ -109,6 +107,8 @@ public final class ExtractionView extends JPanel {
     private DocumentAnalysis analysis;
     /** Zählt jeden Wechsel und jeden Auftrag; nur das Ergebnis des letzten zählt. */
     private long generation;
+    /** Ob der Anbieter das gezeigte Dokument analysieren kann (für „Neu analysieren“ im Prüfpfad). */
+    private boolean canStart;
 
     public ExtractionView(DocumentAnalysisProvider provider) {
         this(provider, new Runner() {
@@ -138,47 +138,14 @@ public final class ExtractionView extends JPanel {
         head.add(hintArea, BorderLayout.CENTER);
         add(head, BorderLayout.NORTH);
 
-        table.getColumnModel().getColumn(0).setPreferredWidth(180);
-        table.getColumnModel().getColumn(1).setPreferredWidth(240);
-        table.getColumnModel().getColumn(2).setPreferredWidth(110);
-        table.getColumnModel().getColumn(3).setPreferredWidth(200);
-        table.setDefaultRenderer(Object.class, new Renderer());
-        table.getAccessibleContext().setAccessibleName("Extrahierte Informationen");
-        table.getInputMap(JComponent.WHEN_FOCUSED).put(
-                KeyStroke.getKeyStroke(KeyEvent.VK_C, TextContextMenu.shortcutMask()), "copyValue");
-        table.getActionMap().put("copyValue", new javax.swing.AbstractAction() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent e) {
-                copySelectedValue();
-            }
-        });
-        table.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent event) {
-                popup(event);
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent event) {
-                popup(event);
-            }
-
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                int row = table.rowAtPoint(event.getPoint());
-                if (event.getButton() == MouseEvent.BUTTON1 && table.columnAtPoint(event.getPoint()) == 3) {
-                    openSource(row);
-                }
-            }
-        });
-
         message.setHorizontalAlignment(SwingConstants.CENTER);
         JPanel messagePanel = new JPanel(new BorderLayout());
         messagePanel.setOpaque(false);
         messagePanel.add(message, BorderLayout.CENTER);
         stage.setOpaque(false);
-        stage.add(Comic.scroll(table), TABLE_CARD);
+        stage.add(facts.scrolling(), TABLE_CARD);
         stage.add(messagePanel, MESSAGE_CARD);
+        stage.add(reviewPanel, REVIEW_CARD);
         add(stage, BorderLayout.CENTER);
 
         start.addActionListener(e -> startAnalysis());
@@ -192,6 +159,8 @@ public final class ExtractionView extends JPanel {
     public void close() {
         subscription.close();
         subscription = Subscription.NONE;
+        reviewSubscription.close();
+        reviewSubscription = Subscription.NONE;
     }
 
     private void subscribe() {
@@ -235,12 +204,35 @@ public final class ExtractionView extends JPanel {
         show(shown);
     }
 
+    /**
+     * Schließt die Fristprüfung an (ADR 0035, Paket 4d): Bei einer fertigen Analyse zeigt die Ansicht dann den Prüfpfad
+     * statt nur der Faktentabelle. {@link ReviewAccess#NONE} trennt sie. Liest das gezeigte Dokument neu.
+     *
+     * @param access  Zugang zur Fristprüfung des Core
+     * @param actions was der Prüfpfad außerhalb der Ansicht öffnet (Einstellungen, Ablegen)
+     */
+    public void reviews(ReviewAccess access, ReviewActions actions) {
+        reviews = Objects.requireNonNull(access, "access");
+        reviewActions = actions == null ? ReviewActions.NONE : actions;
+        reviewSubscription.close();
+        reviewSubscription = reviews.observe(changed -> SwingUtilities.invokeLater(() -> {
+            if (changed != null && changed.equals(shown)) {
+                reload();
+            }
+        }));
+        show(shown);
+    }
+
     /** Das gezeigte Dokument; {@code null}: keins. Die Tabelle ist sofort leer, das Ergebnis kommt im Hintergrund. */
     public void show(DocumentRef document) {
         long mine = ++generation;
+        if (!Objects.equals(document, shown)) {
+            reviewPanel.reset();
+        }
         shown = document;
         analysis = null;
-        model.rows(List.of());
+        review = null;
+        facts.rows(List.of());
         if (document == null) {
             refresh();
             return;
@@ -259,17 +251,30 @@ public final class ExtractionView extends JPanel {
 
     private void load(long mine, DocumentRef document) {
         DocumentAnalysisProvider asked = provider;
-        runner.run(() -> new Loaded(asked.result(document), asked.canAnalyze(document)),
+        ReviewAccess checked = reviews;
+        runner.run(() -> loaded(asked, checked, document),
                 loaded -> {
                     if (mine == generation) {
-                        apply(loaded.analysis(), loaded.canAnalyze());
+                        apply(loaded.analysis(), loaded.canAnalyze(), loaded.review());
                     }
                 },
                 failure -> {
                     if (mine == generation) {
-                        apply(DocumentAnalysis.failed(document, reason(failure)), false);
+                        apply(DocumentAnalysis.failed(document, reason(failure)), false, null);
                     }
                 });
+    }
+
+    /** Liest Analyse und, bei fertiger Analyse, das Prüfergebnis; im Hintergrund. */
+    private static Loaded loaded(DocumentAnalysisProvider asked, ReviewAccess checked, DocumentRef document)
+            throws Exception {
+        DocumentAnalysis result = asked.result(document);
+        DeadlineReview checkedReview = null;
+        if (checked.connected() && result != null && result.state() == AnalysisState.COMPLETED
+                && document.equals(result.document())) {
+            checkedReview = checked.review(document);
+        }
+        return new Loaded(result, asked.canAnalyze(document), checkedReview);
     }
 
     /** Das gezeigte Dokument; {@code null} ohne. */
@@ -283,11 +288,21 @@ public final class ExtractionView extends JPanel {
     }
 
     void clipboard(Consumer<String> target) {
-        clipboard = target;
+        facts.clipboard(target);
+        reviewPanel.clipboard(target);
     }
 
     JTable table() {
-        return table;
+        return facts.table();
+    }
+
+    ReviewPanel reviewPanel() {
+        return reviewPanel;
+    }
+
+    /** Ob der Prüfpfad statt der Faktentabelle zu sehen ist. */
+    boolean reviewShown() {
+        return review != null;
     }
 
     IconButton startButton() {
@@ -358,10 +373,7 @@ public final class ExtractionView extends JPanel {
 
     /** Kopiert den Wert der gewählten Zeile; Überschriften und leere Werte nicht. */
     void copySelectedValue() {
-        ExtractedField field = model.field(table.getSelectedRow());
-        if (field != null && !field.value().isEmpty()) {
-            clipboard.accept(field.value());
-        }
+        facts.copySelectedValue();
     }
 
     private void startAnalysis() {
@@ -371,30 +383,46 @@ public final class ExtractionView extends JPanel {
             return;
         }
         long mine = ++generation;
-        apply(DocumentAnalysis.inProgress(document), false);
+        ReviewAccess checked = reviews;
+        apply(DocumentAnalysis.inProgress(document), false, null);
         runner.run(() -> {
                     asked.startAnalysis(document);
-                    return new Loaded(asked.result(document), asked.canAnalyze(document));
+                    return loaded(asked, checked, document);
                 },
                 loaded -> {
                     if (mine == generation) {
-                        apply(loaded.analysis(), loaded.canAnalyze());
+                        apply(loaded.analysis(), loaded.canAnalyze(), loaded.review());
                     }
                 },
                 failure -> {
                     if (mine == generation) {
-                        apply(DocumentAnalysis.failed(document, reason(failure)), asked.canAnalyze(document));
+                        apply(DocumentAnalysis.failed(document, reason(failure)), asked.canAnalyze(document), null);
                     }
                 });
     }
 
-    private void apply(DocumentAnalysis result, boolean canAnalyze) {
+    private void apply(DocumentAnalysis result, boolean canAnalyze, DeadlineReview checked) {
         if (result == null || !Objects.equals(result.document(), shown)) {
             // Ein Ergebnis, das nicht zum gezeigten Dokumentstand gehört, erscheint nie
             result = shown == null ? null : DocumentAnalysis.notAnalyzed(shown);
+            checked = null;
         }
         analysis = result;
-        model.rows(ExtractionRows.rows(result));
+        review = checked != null && result != null && result.state() == AnalysisState.COMPLETED
+                && checked.document().equals(result.document()) ? checked : null;
+        canStart = canAnalyze;
+        facts.rows(ExtractionRows.rows(result));
+        if (review != null) {
+            reviewPanel.show(result, review, reviewActions);
+            if (review.document().equals(legalSourceWanted)) {
+                legalSourceWanted = null;
+                if (!review.classification().legalSource()) {
+                    // „Als Rechtsquelle ablegen“ ist die Wahl des Benutzers: als seine Einordnung angeben (UX 2).
+                    act(document -> reviews.enter(document, "", UserInput.Field.CLASSIFICATION,
+                            UserInput.LEGAL_SOURCE));
+                }
+            }
+        }
         start.setEnabled(canAnalyze && result != null && result.state() != AnalysisState.IN_PROGRESS);
         start.setToolTipText(canAnalyze ? START : START_LATER);
         message.setText(ExtractionRows.status(result));
@@ -408,38 +436,16 @@ public final class ExtractionView extends JPanel {
         }
         boolean sample = analysis != null && analysis.sample();
         experimental.setText(sample ? EXPERIMENTAL + SAMPLE : EXPERIMENTAL);
-        showHints(ExtractionRows.notes(analysis));
-        cards.show(stage, model.getRowCount() > 0 ? TABLE_CARD : MESSAGE_CARD);
+        // Was der Prüfpfad schon als Eintrag zeigt (Platte oder Zeile), steht nicht zusätzlich als Hinweis da.
+        showHints(review == null ? ExtractionRows.notes(analysis)
+                : ExtractionRows.notes(analysis, reviewPanel.notesShownAsEntries()));
+        cards.show(stage, review != null ? REVIEW_CARD : facts.rowCount() > 0 ? TABLE_CARD : MESSAGE_CARD);
         StatusNote.Tone tone = analysis != null && analysis.state() == AnalysisState.FAILED
                 ? StatusNote.Tone.ERROR : StatusNote.Tone.PLAIN;
         String text = shown != null && analysis == null ? LOADING : ExtractionRows.status(analysis);
         currentStatus = new StatusNote("Extraktion: " + text, tone, null, null);
         status.show(currentStatus);
         statusObserver.accept(currentStatus);
-    }
-
-    private void popup(MouseEvent event) {
-        if (!event.isPopupTrigger()) {
-            return;
-        }
-        int row = table.rowAtPoint(event.getPoint());
-        if (row >= 0) {
-            table.setRowSelectionInterval(row, row);
-        }
-        ExtractedField field = model.field(row);
-        JPopupMenu menu = new JPopupMenu();
-        JMenuItem copy = new JMenuItem(TextContextMenu.COPY);
-        copy.setEnabled(field != null && !field.value().isEmpty());
-        copy.addActionListener(e -> copySelectedValue());
-        menu.add(copy);
-        menu.show(table, event.getX(), event.getY());
-    }
-
-    private void openSource(int row) {
-        ExtractedField field = model.field(row);
-        if (field != null && !field.source().isEmpty()) {
-            onSource.accept(field.source());
-        }
     }
 
     private static String reason(Throwable failure) {
@@ -451,116 +457,118 @@ public final class ExtractionView extends JPanel {
         return text == null || text.isBlank() ? cause.getClass().getSimpleName() : text;
     }
 
-    private static void systemClipboard(String value) {
-        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(value), null);
+    /** Ob die App Rechtsquellen ablegen kann ({@link ReviewActions#canFile()}). */
+    public boolean canFile() {
+        return reviews.connected() && reviewActions.canFile();
     }
 
-    private record Loaded(DocumentAnalysis analysis, boolean canAnalyze) {
+    /**
+     * Zeigt beim Dokument die Seite „Rechtsquelle“ mit dem Steckbrief, sobald seine Analyse fertig ist (Kontextmenü
+     * „Als Rechtsquelle ablegen“ im Baum). Ohne fertige Analyse startet der Benutzer sie wie sonst per Klick.
+     */
+    /** Die Auswahl aus der E-Akte für „Ablegen…“ → „Aus der E-Akte…“ (Paket 4b2); {@code null} nimmt sie weg. */
+    public void eaktePicker(Runnable picker) {
+        eaktePicker = picker;
     }
 
-    /** Zeilen der Tabelle: Überschrift oder Feld. */
-    static final class Model extends AbstractTableModel {
-
-        private List<ExtractionRows.Row> rows = List.of();
-
-        void rows(List<ExtractionRows.Row> other) {
-            rows = List.copyOf(other);
-            fireTableDataChanged();
-        }
-
-        ExtractionRows.Row row(int index) {
-            return index < 0 || index >= rows.size() ? null : rows.get(index);
-        }
-
-        ExtractedField field(int index) {
-            ExtractionRows.Row row = row(index);
-            return row == null ? null : row.field();
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return COLUMNS.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return COLUMNS[column];
-        }
-
-        @Override
-        public Object getValueAt(int rowIndex, int column) {
-            ExtractionRows.Row row = rows.get(rowIndex);
-            if (row.isHeading()) {
-                return column == 0 ? row.heading() : "";
-            }
-            ExtractedField field = row.field();
-            return switch (column) {
-                case 0 -> ExtractionRows.label(field);
-                case 1 -> ExtractionRows.value(field);
-                case 2 -> ExtractionRows.word(field.status());
-                default -> ExtractionRows.source(field.source());
-            };
+    public void wantLegalSource(DocumentRef document) {
+        legalSourceWanted = Objects.requireNonNull(document, "document");
+        if (review != null) {
+            apply(analysis, canStart, review);
         }
     }
 
-    /** Überschriften halbfett auf der Fläche, Stand in seiner Farbe, Fundstelle als Link mit vollem Auszug im Tooltip. */
-    private final class Renderer extends DefaultTableCellRenderer {
+    /** Ein Satz in der Statuszeile der Extraktion. */
+    private void say(String text) {
+        currentStatus = StatusNote.plain(text);
+        status.show(currentStatus);
+        statusObserver.accept(currentStatus);
+    }
 
-        Renderer() {
-            putClientProperty("html.disable", Boolean.TRUE);
+    private record Loaded(DocumentAnalysis analysis, boolean canAnalyze, DeadlineReview review) {
+    }
+
+    /** Gibt die Schritte des Prüfpfads an den Core weiter (im Hintergrund) und zeigt das neue Prüfergebnis. */
+    private final class ReviewListener implements ReviewPanel.Listener {
+
+        @Override
+        public void enter(String matterKey, UserInput.Field field, String value) {
+            act(document -> reviews.enter(document, matterKey, field, value));
         }
 
         @Override
-        public Component getTableCellRendererComponent(JTable owner, Object value, boolean selected, boolean focused,
-                                                       int row, int column) {
-            super.getTableCellRendererComponent(owner, value, selected, focused, row, column);
-            setFont(Comic.regular(13f));
-            setToolTipText(null);
-            setForeground(Comic.INK);
-            if (!selected) {
-                setBackground(AppColors.of("comic.fieldBg"));
+        public void close(String matterKey) {
+            act(document -> reviews.close(document, matterKey));
+        }
+
+        @Override
+        public void reopen(String matterKey) {
+            act(document -> reviews.reopen(document, matterKey));
+        }
+
+        @Override
+        public void remove(String matterKey, UserInput.Field field) {
+            act(document -> reviews.remove(document, matterKey, field));
+        }
+
+        @Override
+        public void reanalyze() {
+            if (canStart) {
+                startAnalysis();
             }
-            ExtractionRows.Row shownRow = model.row(row);
-            if (shownRow == null) {
-                return this;
+        }
+
+        @Override
+        public void source(SourceReference source) {
+            onSource.accept(source);
+        }
+
+        @Override
+        public boolean confirm(String title, String question) {
+            return Dialogs.confirm(ExtractionView.this, title, question);
+        }
+
+        @Override
+        public void status(String text) {
+            say(text);
+        }
+
+        @Override
+        public boolean canPickFromEakte() {
+            return eaktePicker != null;
+        }
+
+        @Override
+        public void pickFromEakte() {
+            if (eaktePicker != null) {
+                eaktePicker.run();
             }
-            if (shownRow.isHeading()) {
-                setFont(Comic.semiBold(13f));
-                if (!selected) {
-                    setBackground(Comic.SURFACE);
-                }
-                return this;
-            }
-            ExtractedField field = shownRow.field();
-            switch (column) {
-                case 1 -> {
-                    if (field.value().isEmpty()) {
-                        setForeground(Comic.MUTED);
-                    } else if (!field.rawValue().equals(field.value())) {
-                        setToolTipText("Im Dokument: " + field.rawValue());
+        }
+    }
+
+    /** Ein Schritt des Benutzers: der Core prüft sofort neu (das ist der Klick, kein Hintergrund ohne Klick). */
+    private void act(java.util.function.Function<DocumentRef, DeadlineReview> step) {
+        DocumentRef document = shown;
+        DocumentAnalysis current = analysis;
+        if (document == null || current == null) {
+            return;
+        }
+        long mine = ++generation;
+        boolean startable = canStart;
+        runner.run(() -> step.apply(document),
+                checked -> {
+                    if (mine == generation) {
+                        apply(current, startable, checked);
                     }
-                }
-                case 2 -> {
-                    setForeground(ExtractionRows.tone(field.status()));
-                    setFont(Comic.semiBold(13f));
-                    setToolTipText(ExtractionRows.origin(field));
-                }
-                case 3 -> {
-                    if (!field.source().isEmpty()) {
-                        setForeground(Comic.BLUE);
-                        setToolTipText(field.source().excerpt().isEmpty() ? "Klick springt zur Fundstelle"
-                                : "„" + field.source().excerpt() + "“ – Klick springt zur Fundstelle");
+                },
+                failure -> {
+                    if (mine == generation) {
+                        StatusNote note = new StatusNote("Extraktion: " + reason(failure), StatusNote.Tone.ERROR,
+                                null, null);
+                        currentStatus = note;
+                        status.show(note);
+                        statusObserver.accept(note);
                     }
-                }
-                default -> {
-                }
-            }
-            return this;
-        }
+                });
     }
 }

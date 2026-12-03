@@ -169,7 +169,7 @@ class DeadlineReviewerTest {
                 .containsExactly(DeadlineReviewer.ORIGIN_YEAR_MISSING);
         assertThat(booked.missing().done()).singleElement().satisfies(done -> {
             assertThat(done.settledBy()).isEqualTo(DeadlineReviewer.SETTLED_BY_USER);
-            assertThat(done.sentence()).isEqualTo("Buch: vorschuss");
+            assertThat(done.sentence()).isEqualTo("Buch: Vorschuss");
         });
     }
 
