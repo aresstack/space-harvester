@@ -105,6 +105,13 @@ public final class RetryingAiChat implements AiChat {
                 }
 
                 @Override
+                public void measured(int promptTokens) {
+                    if (open()) {
+                        listener.measured(promptTokens);
+                    }
+                }
+
+                @Override
                 public void completed(String text) {
                     finish(() -> listener.completed(text));
                 }

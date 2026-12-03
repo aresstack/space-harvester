@@ -17,6 +17,9 @@ public interface DocumentAnalysisArchive {
     /** Legt ein fertiges Ergebnis ab; ältere Fassungen desselben Dokuments fallen weg. */
     void save(DocumentAnalysis analysis);
 
+    /** Löscht alle abgelegten Ergebnisse einer Ablage (Entzug der KI-Freigabe, ADR 0028). */
+    void forgetOrigin(String origin);
+
     /** Nichts dauerhaft: Ergebnisse liegen nur im Arbeitsspeicher. */
     DocumentAnalysisArchive NONE = new DocumentAnalysisArchive() {
         @Override
@@ -26,6 +29,10 @@ public interface DocumentAnalysisArchive {
 
         @Override
         public void save(DocumentAnalysis analysis) {
+        }
+
+        @Override
+        public void forgetOrigin(String origin) {
         }
     };
 }

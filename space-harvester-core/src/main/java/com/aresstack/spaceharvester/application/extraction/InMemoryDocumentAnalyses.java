@@ -3,7 +3,9 @@ package com.aresstack.spaceharvester.application.extraction;
 import com.aresstack.spaceharvester.application.observe.Listeners;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -81,5 +83,27 @@ public final class InMemoryDocumentAnalyses implements DocumentAnalysisProvider 
         if (removed) {
             listeners.deliver(document, listener -> listener.accept(document));
         }
+    }
+
+    /**
+     * Vergisst alle Ergebnisse einer Ablage, etwa wenn ihre KI-Freigabe entzogen ist (Angelo 13.11.2026: Entfernen
+     * löscht die Ergebnisse), meldet jedes Dokument und liefert die vergessenen Dokumentstände.
+     */
+    public List<DocumentRef> forgetOrigin(String origin) {
+        Objects.requireNonNull(origin, "origin");
+        List<DocumentRef> removed = new ArrayList<>();
+        synchronized (this) {
+            results.keySet().removeIf(document -> {
+                boolean hit = origin.equals(document.origin());
+                if (hit) {
+                    removed.add(document);
+                }
+                return hit;
+            });
+        }
+        for (DocumentRef document : removed) {
+            listeners.deliver(document, listener -> listener.accept(document));
+        }
+        return List.copyOf(removed);
     }
 }

@@ -151,6 +151,14 @@ public final class StoredDeadlineReviews implements DeadlineReviewStore, Documen
     }
 
     @Override
+    public synchronized void forgetOrigin(String origin) {
+        Objects.requireNonNull(origin, "origin");
+        for (PageKey key : store.pagesWith(KEY_PREFIX + origin, ANALYSIS)) {
+            store.remove(key, ANALYSIS);
+        }
+    }
+
+    @Override
     public synchronized void save(DocumentAnalysis analysis) {
         Objects.requireNonNull(analysis, "analysis");
         if (analysis.state() != AnalysisState.COMPLETED || analysis.sample()) {

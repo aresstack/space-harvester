@@ -77,6 +77,20 @@ class StoredDeadlineReviewsTest {
     }
 
     @Test
+    void withdrawingTheReleaseDeletesTheStoredAnalysesButKeepsTheInputs() throws Exception {
+        try (LuceneEnrichmentStore store = LuceneEnrichmentStore.open(directory)) {
+            StoredDeadlineReviews reviews = new StoredDeadlineReviews(store, CLOCK);
+            reviews.save(analysis());
+            reviews.save(UserInput.of(DOC, KEY, UserInput.Field.ORIGIN_YEAR, "2030", "Erika Muster", CLOCK.instant()));
+
+            reviews.forgetOrigin(DOC.origin());
+
+            assertThat(reviews.load(DOC)).isEmpty();
+            assertThat(reviews.inputs(DOC.origin(), DOC.id())).hasSize(1);
+        }
+    }
+
+    @Test
     void unreadableOrForeignEntriesCountAsMissing() throws Exception {
         try (LuceneEnrichmentStore store = LuceneEnrichmentStore.open(directory)) {
             PageKey key = new PageKey(StoredDeadlineReviews.KEY_PREFIX + DOC.origin(), DOC.id());

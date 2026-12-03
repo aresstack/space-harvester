@@ -184,6 +184,14 @@ public interface AiChat {
          */
         default void restarted() {
         }
+
+        /**
+         * Wie viele Tokens die Anfrage beim Dienst tatsächlich hatte ({@code usage.prompt_tokens}), sofern er es
+         * meldet; kommt vor {@code completed} oder {@code toolCalls}. Damit misst der Chat seine Schätzung nach, statt
+         * sich auf Zeichen je Token zu verlassen (Angelo 03.12.2026, HTTP 400 bei 156761 Tokens).
+         */
+        default void measured(int promptTokens) {
+        }
     }
 
     /** Ein vorübergehender Fehler: sein Grund und wie lange bis zum nächsten Versuch. */

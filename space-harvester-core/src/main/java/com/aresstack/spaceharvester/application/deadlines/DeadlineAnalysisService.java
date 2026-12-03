@@ -153,6 +153,30 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         this.content = content == null ? DocumentContent.NONE : content;
     }
 
+    /**
+     * Die KI-Freigabe der Ablage ist entzogen: Ihre Analyseergebnisse samt KI-Anteil fallen weg, ebenso die daraus
+     * geprüften Ergebnisse (Angelo 13.11.2026: Entfernen löscht die Ergebnisse). Neu analysiert wird nur per Klick.
+     */
+    public void withdraw(String origin) {
+        List<DocumentRef> forgotten;
+        synchronized (releaseLock) {
+            forgotten = results.forgetOrigin(origin);
+            archive.forgetOrigin(origin);
+        }
+        for (DocumentRef document : forgotten) {
+            reviews.refresh(DocumentAnalysis.notAnalyzed(document));
+        }
+    }
+
+    /**
+     * Hält Entzug und Ablage eines fertigen Ergebnisses auseinander: Eine KI-Antwort, die erst nach dem Entzug
+     * eintrifft, darf die gelöschten Ergebnisse nicht wiederherstellen.
+     */
+    private final Object releaseLock = new Object();
+
+    private static final String NOT_RELEASED_NOTE =
+            "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen.";
+
     @Override
     public DocumentAnalysis result(DocumentRef document) {
         DocumentAnalysis known = results.result(document);
@@ -303,15 +327,18 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
         results.record(withState(facts, AnalysisState.IN_PROGRESS, readNotes));
         context.checkpoint();
         List<AnalysisNote> notes = new ArrayList<>(readNotes);
+        DocumentAnalysis patternsOnly = facts;
+        boolean askedAi = false;
         if (!mayProcess.test(document.origin(), document.id())) {
             notes.add(new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED,
-                    "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen.",
+                    NOT_RELEASED_NOTE,
                     ai.processor()));
         } else if (!ai.available(input)) {
             notes.add(new AnalysisNote(AnalysisNote.Code.AI_UNAVAILABLE,
                     "Kein Modell für „Fristen“ eingestellt; nur die Mustersuche ist gelaufen.", ai.processor()));
         } else {
             context.phase("deadline-ai", "KI liest die Sachverhalte");
+            askedAi = true;
             DocumentAnalysis answered = ai.extract(input, DocumentAnalysis.notAnalyzed(document));
             context.checkpoint();
             if (answered.state() == AnalysisState.FAILED) {
@@ -324,8 +351,21 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
                 facts = FieldMerge.merge(facts, checked);
             }
         }
-        DocumentAnalysis completed = results.record(withState(facts, AnalysisState.COMPLETED, notes));
-        archive.save(completed);
+        DocumentAnalysis completed;
+        synchronized (releaseLock) {
+            if (askedAi && !mayProcess.test(document.origin(), document.id())) {
+                // Die Freigabe wurde entzogen, während die KI las: ihr Anteil fällt weg, die Mustersuche bleibt.
+                facts = patternsOnly;
+                notes.clear();
+                notes.addAll(readNotes);
+                notes.add(new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED,
+                        NOT_RELEASED_NOTE,
+                        ai.processor()));
+            }
+            completed = results.record(withState(facts, AnalysisState.COMPLETED, notes));
+            // Paket 4c: unter derselben Sperre wie der Entzug, damit nichts Entzogenes gespeichert bleibt.
+            archive.save(completed);
+        }
         context.checkpoint();
         // ADR 0035, Nachtrag Paket 4a: je Sachverhalt die Regelauswertung, im selben Auftrag.
         context.phase("deadline-rules", "Regeln prüfen");

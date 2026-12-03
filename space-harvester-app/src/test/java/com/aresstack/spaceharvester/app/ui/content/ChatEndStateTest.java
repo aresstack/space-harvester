@@ -147,6 +147,115 @@ class ChatEndStateTest {
         }, "Nach der Suche.");
     }
 
+    /**
+     * Angelo 03.12.2026: „Da steht nur Fehler. Ohne irgendwelche Details“, erst beim Kopieren kam die Ursache. Eine
+     * abgelehnte Anfrage nach einer Werkzeugrunde zeigt ihre Ursache sichtbar in der Antwort, nicht nur das rote
+     * „Fehler“ darunter.
+     */
+    @Test
+    void aRejectedRequestAfterAToolRoundShowsItsReasonInTheAnswer() throws Exception {
+        ChatPanel panel = start((exchange, call) -> {
+            if (call == 0) {
+                sse(exchange, toolCall("wissensquellen_durchsuchen", "{\\\"text\\\":\\\"Giraffe\\\"}"),
+                        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
+            } else {
+                rejectWith(exchange, "{\"error\":{\"message\":\"Parameter temperature ist ungültig\"}}");
+            }
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Parameter temperature ist ungültig");
+        assertRendered(panel, "Parameter temperature ist ungültig");
+    }
+
+    /**
+     * Angelo 03.12.2026: HTTP 400 wegen der Kontextlänge. Der Chat bricht nicht ab: Die lange frühere Antwort geht nur
+     * noch als Verweis mit (das Modell kann sie mit nachricht_lesen holen), die Antwort kommt und sagt, welche
+     * Kontextlänge nötig wäre.
+     */
+    @Test
+    void aRejectionForTheContextLengthEndsWithAnAnswerAndANotice() throws Exception {
+        List<String> bodies = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ChatPanel panel = start((exchange, call) -> {
+            if (call == 0) {
+                sse(exchange, content("Lange frühere Antwort. " + "Die Giraffe frisst Blätter. ".repeat(200)));
+            } else if (call == 1) {
+                rejectWith(exchange, "{\"error\":{\"message\":\"Die Anfrage überschreitet die Kontextlänge des "
+                        + "Modells `test-chat`: Der Prompt umfasst 150000 Tokens und 8192 Tokens sind für die Antwort "
+                        + "reserviert; zusammen überschreiten sie die Kontextlänge des Modells von 128000 Tokens.\","
+                        + "\"code\":\"context_length_exceeded\"}}");
+            } else {
+                sse(exchange, content("Akazienblätter."));
+            }
+        }, bodies);
+        awaitEnd(panel);
+        SwingUtilities.invokeAndWait(() -> {
+            ((JTextComponent) panel.editor()).setText("Und was trinkt sie?");
+            panel.send();
+        });
+        awaitEnd(panel);
+        assertVisibleAnswer(panel, "Akazienblätter.");
+        assertVisibleAnswer(panel, "Hinweis zur Kontextlänge");
+        assertVisibleAnswer(panel, "150.000 Tokens");
+        assertRendered(panel, "Akazienblätter.");
+        assertThat(bodies).hasSize(3);
+        assertThat(bodies.get(2)).as("die lange frühere Antwort geht nur noch als Verweis mit")
+                .contains("ausgelagert").contains("nachricht_lesen").doesNotContain("Die Giraffe frisst Blätter.");
+        SwingUtilities.invokeAndWait(() -> assertThat(panel.chat().messages().get(3).text())
+                .startsWith("Akazienblätter.").contains("Hinweis zur Kontextlänge"));
+    }
+
+    private static void rejectWith(HttpExchange exchange, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(400, body.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(body);
+        }
+    }
+
+    /**
+     * Die letzte Antwort ist nach dem Layout wirklich zu sehen: Ihr Text hat Höhe und steht in einer gerenderten
+     * Textkomponente, nicht nur im Markdown dahinter.
+     */
+    private static void assertRendered(ChatPanel panel, String expected) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            panel.setSize(460, 760);
+            // Ohne Fenster (headless) legt validate() nichts aus; wie in ChatPanelTest jede Ebene selbst auslegen.
+            layoutAll(panel);
+            layoutAll(panel);
+            List<Component> rows = panel.transcriptRows();
+            AssistantMarkdownMessage last = (AssistantMarkdownMessage) rows.get(rows.size() - 1);
+            assertThat(last.getHeight()).as("die Antwort hat Höhe").isPositive();
+            assertThat(last.view().getHeight()).as("der Text der Antwort hat Höhe, nicht nur die Fußzeile")
+                    .isPositive();
+            StringBuilder rendered = new StringBuilder();
+            collectText(last.view(), rendered);
+            assertThat(rendered.toString()).as("gerenderter Text").contains(expected);
+        });
+    }
+
+    private static void layoutAll(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container inner) {
+                layoutAll(inner);
+            }
+        }
+    }
+
+    private static void collectText(Container root, StringBuilder into) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof JTextComponent text) {
+                into.append(text.getText()).append('\n');
+            } else if (child instanceof javax.swing.JLabel label && label.getText() != null) {
+                into.append(label.getText()).append('\n');
+            }
+            if (child instanceof Container inner) {
+                collectText(inner, into);
+            }
+        }
+    }
+
     /** Antwort des Dienstes, sobald er wieder erreichbar ist. */
     private static final String AFTER_RETRY = "Antwort nach neuem Versuch.";
 
@@ -389,6 +498,11 @@ class ChatEndStateTest {
     }
 
     private ChatPanel start(Behavior behavior) throws Exception {
+        return start(behavior, null);
+    }
+
+    /** Wie oben; {@code bodies} sammelt die Anfragen an den Dienst in ihrer Reihenfolge. */
+    private ChatPanel start(Behavior behavior, List<String> bodies) throws Exception {
         Path files = Files.createDirectories(home.resolve("zoo"));
         Files.writeString(files.resolve("giraffe.md"), "# Giraffe\n\nDie Giraffe frisst Akazienblätter.\n");
         int port;
@@ -401,7 +515,10 @@ class ChatEndStateTest {
             AtomicInteger calls = new AtomicInteger();
             model = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             model.createContext("/v1/chat/completions", exchange -> {
-                exchange.getRequestBody().readAllBytes();
+                String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                if (bodies != null) {
+                    bodies.add(request);
+                }
                 behavior.answer(exchange, calls.getAndIncrement());
             });
             model.createContext("/", exchange -> {

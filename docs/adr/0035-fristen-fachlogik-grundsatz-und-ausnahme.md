@@ -117,6 +117,40 @@ Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus
   dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).
 - **Prüfsatz.** `IdentifierExtractorTest` enthält erfundene Erlasse in Briefform, je Befund des Reviews einen Fall.
 
+**Nachtrag 03.12.2026, Regex-Stufe in Version 3: Kontowort als Kontogrenze** (Urteil des Architekten vom 03.12.2026
+zu einem Befund der Durchsicht von PR 1993). Zwei Konten, die nur hinter einem Kontowort im Fließtext stehen
+(„Für das Vorschusskonto 0755 1234 …“, nächster Absatz „Für das Vorschusskonto 0755 1235 …“), sind zwei
+Sachverhalte. Blieben sie einer, hingen Buch, Entstehungsjahr und Abschluss der Ausnahmeprüfung an einer gemeinsamen
+Kennung. Die abgeleitete Lesung ist dabei nur ein Beleg für ein weiteres Konto, nie ein Anfang:
+- **Nur die Fließtext-Regel.** Die achtstellige Nummer hinter einem Kontowort zählt als Objektkonto und trennt wie
+  ein beschriftetes Kennzeichen im Fließtext: andere Nummer desselben Kennzeichens, neuer Absatz, Grenze am
+  Absatzanfang. Beschriftete und abgeleitete Nummern zählen dabei gegeneinander, in beide Richtungen. Die Zeilenregel
+  der wiederholten Beschriftung gilt für ein Kontowort nie, und es zählt dort auch nicht als frühere Beschriftung.
+- **Nie ein Anfang.** Ein Kontowort beginnt nie den ersten Sachverhalt und beendet nie den Kopf. Erst die zweite,
+  andere Nummer trennt; der erste Sachverhalt beginnt, wo er sonst beginnt, ohne Anrede und ohne offenen Sachverhalt
+  rückwirkend am Absatz der ersten Nummer.
+- **Nur das eigene Kennzeichen.** Eine abgeleitete Nummer hält nur Grenzen ihres eigenen Kennzeichens auf (zwei
+  Kontonummern im selben Absatz). An den Grenzen der anderen Kennzeichen ändert sie nichts: Steht im neuen Absatz
+  erst ein Kontowort und dann eine andere Bewirtschafternummer, trennt diese wie ohne das Kontowort, und das Konto
+  vom Absatzanfang gehört zum neuen Sachverhalt.
+- **Kein Trennen** bei gleicher Nummer, bei einer Aufzählung in einem Satz, bei zwei Nummern im selben Absatz (sie
+  bleiben ein Widerspruch), bei einer verneinten Nennung und bei einer Nummer, die vorher irgendwo im Dokument hinter
+  einer Beschriftung stand. Die ist ein Rückverweis; steht sie in einem Sachverhalt mit anderem Konto, bleibt der
+  Widerspruch sichtbar und hält in der Liste „Was fehlt“ den Abschluss offen.
+- **Verneinte Nennung: vorangestellt trennt nicht, nachgestellt trennt** (Urteil des Architekten vom 03.12.2026 zu
+  einem Befund der Durchsicht von PR 2008). Steht die Verneinung in ihrem Teilsatz vor der Nennung („Dies gilt nicht
+  für das Vorschusskonto 0755 1235“), ist das Konto nur ausgenommen und beginnt keinen Sachverhalt. Steht sie
+  dahinter („Für das Vorschusskonto 0755 1235 gilt dies nicht“, „Für das Vorschusskonto 0755 1235 dürfen die Beträge
+  nicht über das Ende des Haushaltsjahres hinaus bestehen“), nennt der Satz ein anderes Konto und sagt etwas über
+  dieses Konto aus; es beginnt einen Sachverhalt. Grund: Eine zu viel gezogene Grenze sieht der Benutzer (eigener
+  Sachverhalt, erscheint im Prüfpfad), eine fehlende schreibt die folgenden Angaben still dem falschen Konto zu. Im
+  Zweifel wird deshalb getrennt, solange das Kontowort nie stärker wirkt als die Beschriftung.
+- **Nie stärker als die Beschriftung.** Eine abgeleitete Lesung trennt nie stärker als die beschriftete desselben
+  Kennzeichens. Buchungsstellen sind keine Grenze, also trennt auch die zehnstellige Nummer hinter einem Kontowort
+  nicht. Ob Buchungsstellen Grenzen sein sollen, wäre eine eigene Frage für beide Formen.
+- Die Felder bleiben abgeleitet mit ihrer Bemerkung. Extraktion und `IdentifierExtractor.parts` nutzen dieselben
+  Grenzen, weil beide `DecreeLayout` lesen.
+
 **Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
 bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
 `IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:
@@ -261,10 +295,23 @@ wurden, nicht unter den Aufträgen.
 - **Stand je Dokument**: Auch der Lauf über eine Mappe liest jedes Dokument wie die Analyse eines einzelnen (Mappe,
   dann Inhalt); die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung der Mappe.
 - **E-Akte** (`EakteBrowser`, `EakteExports`, `EakteExportsView`): Knopf rechtsbündig in der Leiste mit der Lupe,
-  Rechtsklick im Baum (Mappe: alle PDFs samt Untermappen und PDF-Anlagen der E-Mails; E-Mail: ihre PDF-Anlagen;
-  E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text mit Stand je Lauf,
-  Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
-- **Offen**: Word-Dokumente mit Kommentaren (eigener Schritt).
+  Rechtsklick im Baum (Mappe: alle PDFs und Word-Dokumente samt Untermappen und Anlagen der E-Mails; E-Mail: ihre
+  Anlagen dieser Art; E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text
+  mit Stand je Lauf, Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
+- **Word-Dokumente** (`document-export`, `DocxAnnotator`; Angelo, 03.12.2026: „In einem Word-Dokument könnte man zum
+  Beispiel auch Kommentare machen“): dieselbe Bedienung, derselbe Auftrag, die Kopie bleibt ein `.docx`. Jede belegte
+  Angabe bekommt einen Word-Kommentar „Bezeichnung: Wert (Stand)“ genau über ihrer Textstelle und ist in der Farbe
+  ihres Stands unterstrichen; Schlagworte sind hervorgehoben (gelb, verneinte hellgrau); die Analyse steht am Ende auf
+  einer neuen Seite und springt per Textmarke zur Stelle. Eine Stelle mitten in einem Lauf teilt den Lauf, seine
+  Formatierung bleibt; eine Unterstreichung oder Hervorhebung, die das Original schon hat, wird nicht ersetzt; die
+  Kopie trägt keine Änderungsmarken. Gelesen wird der Fließtext samt Tabellen und Inhaltssteuerelementen, nicht Kopf-
+  und Fußzeilen, Fußnoten und Textfelder. Die Wahl unter mehreren gleichen Auszügen und die Texte kommen aus derselben
+  Quelle wie beim PDF.
+- **Was es ist, sagt der Inhalt**: PDF, `.docx`, mit Kennwort verschlüsseltes Word-Dokument oder altes `.doc` erkennt
+  der Auftrag am Inhalt, nicht am Namen. Ein verschlüsseltes Dokument wird nicht verändert. Ein altes `.doc` wird
+  nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
+  speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
+  Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
 
 ## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
 
@@ -341,7 +388,8 @@ Oberfläche des Prüfpfads ist Paket 4d.
   und Wissensstand machen einen Abschluss veraltet. Eine Stufe in anderer Version als die gespeicherte macht das
   Ergebnis veraltet: Hinweis `OUTDATED` und Eintrag „Bitte analysiere das Dokument neu“, nie still weitergeführt.
 - **KI-Freigabe** (ADR 0028): Ein gespeichertes Ergebnis mit Angaben der KI wird nur gezeigt, solange das Dokument
-  freigegeben ist.
+  freigegeben ist. Ein Entzug (`DeadlineAnalysisService.withdraw`) löscht auch die gespeicherten Ergebnisse der Ablage;
+  Angaben und Abschlüsse des Benutzers bleiben.
 - **Format**: JSON-Baum mit Schema-Angabe (`deadline-inputs/v1`, `deadline-analysis/v1`), nie gebundene Records.
   Unbekannte Felder werden überlesen, eine unlesbare Angabe fällt allein weg, ein unlesbarer Eintrag gilt als nicht
   vorhanden (#1737). Inhalte der Dokumente kommen nie ins Log, nur Ablage und Ausnahmeklasse.

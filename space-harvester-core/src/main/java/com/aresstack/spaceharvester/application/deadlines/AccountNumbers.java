@@ -161,6 +161,23 @@ final class AccountNumbers {
                 || ACCOUNT_LABELS.stream().anyMatch(label -> label.alone().matcher(line).find());
     }
 
+    /**
+     * Welches Kennzeichen die Nummer hinter einem Kontowort ist: achtstellig ein Objektkonto, zehnstellig eine
+     * Buchungsstelle. Leer bei jeder anderen Stellenzahl.
+     */
+    static Optional<String> wordKey(NumberHit hit) {
+        return switch (hit.digits().length()) {
+            case ACCOUNT_DIGITS -> Optional.of(OBJECT_ACCOUNT);
+            case BOOKING_DIGITS -> Optional.of(BOOKING_POINT);
+            default -> Optional.empty();
+        };
+    }
+
+    /** Ob eine andere Nummer dieses Kennzeichens einen Sachverhalt beginnen kann. */
+    static boolean isBoundary(String key) {
+        return BOUNDARY_LABELS.stream().anyMatch(label -> label.key().equals(key));
+    }
+
     /** Ob die Zeile nur eine Nummer trägt. */
     static boolean isNumberLine(String line) {
         return NUMBER_LINE.matcher(line).find();
