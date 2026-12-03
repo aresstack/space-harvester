@@ -85,6 +85,10 @@ jobs:
       - name: Fehlgeschlagene Tests ins Log
         if: failure()
         run: python3 .github/scripts/test-summary.py --log space-harvester-*/build/test-results browser-runtime/build/test-results proving-ground/build/test-results parity-tests/build/test-results enterprise-ai-sources/build/test-results nlp-parser/build/test-results nlp-model-training/build/test-results
+      # Speichermangel im Testprozess (develop/main wechselnd rot): Was den Heap füllte, steht dann hier.
+      - name: Heap-Histogramm bei Speichermangel
+        if: failure()
+        run: head -n 60 space-harvester-app/build/oom-histogram.txt || true
       - name: Testübersicht
         if: always()
         run: python3 .github/scripts/test-summary.py space-harvester-*/build/test-results browser-runtime/build/test-results proving-ground/build/test-results parity-tests/build/test-results enterprise-ai-sources/build/test-results nlp-parser/build/test-results nlp-model-training/build/test-results >> "$GITHUB_STEP_SUMMARY"
