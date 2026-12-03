@@ -143,6 +143,25 @@ public final class PageTextIndexing {
         }
     }
 
+    /**
+     * Ob der Volltextindex für die Seite genau den Lesetext mit diesem Eingabe-Hash führt
+     * ({@link PageText#inputSha256()}), unter ihren aktuellen Kopfdaten. Damit lässt sich sagen, ob ein Ergebnis aus
+     * dem Text stammt, den die Suche gerade findet, ohne die Payload zu lesen und den Lesetext neu zu rechnen. Im
+     * Zweifel nein: nach einer Umbenennung ohne neues Indizieren, für Seiten ohne Eintrag oder wenn das Lesen
+     * scheitert.
+     */
+    public boolean holds(PageKey key, String textInputSha256, Function<PageKey, Optional<PageHeader>> headers) {
+        try {
+            Optional<PageHeader> header = headers.apply(key);
+            return header.isPresent() && textInputSha256 != null && index.inputSha256(key)
+                    .filter(entryState(textInputSha256, header.get().metadata())::equals).isPresent();
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Volltextindex einer Seite in {0} nicht prüfbar ({1})",
+                    key.sourceId(), e.getClass().getName());
+            return false;
+        }
+    }
+
     /** Entfernt eine Seite, die es im Cache nicht mehr gibt. */
     public void remove(PageKey key) {
         try {

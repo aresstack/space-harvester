@@ -1071,6 +1071,13 @@ public final class Harvester implements AutoCloseable {
                         DocumentEnrichments sections = sectionTexts.get();
                         return sections != null && sections.localPrepared(snapshot, processorId);
                     });
+            if (preparation != null) {
+                // Führt der Volltextindex genau den Text, aus dem das Embedding entstand, liest die Vorbereitung die
+                // Seite nicht; ein Verweis auf ein lokales Original geht immer den Weg über seine Abschnitte.
+                preparation.indexedText((key, input) -> cache.findStored(key)
+                        .filter(state -> !com.aresstack.spaceharvester.application.snapshot.LocalOriginalReference
+                                .recognizes(state)).isPresent() && texts.holds(key, input, cache::findHeader));
+            }
             // Angelo 24.11.2026: Aufträge „Suchtreffer vorbereiten“ entstehen nicht mehr; unterbrochene alte entfallen.
             SemanticPreparation.forgetInterrupted(jobs);
             // ADR 0026, AP9a: auch in den Vektoren der Anhänge, solange enrichment.documents.enabled gilt.

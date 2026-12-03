@@ -38,10 +38,11 @@ public final class PassageSnippets implements PageTextIndex {
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final Pattern SPACES = Pattern.compile("\\s+");
     /**
-     * Zeichen, die {@link String#toLowerCase(Locale)} nicht einzeln klein schreibt: „İ“ wird zu zwei Zeichen, „Σ“
-     * hängt von seiner Stelle im Wort ab.
+     * Die Zeichen, die {@link String#toLowerCase(Locale)} nicht einzeln klein schreibt: Das I mit Punkt wird zu zwei
+     * Zeichen, das große Sigma hängt von seiner Stelle im Wort ab. Als Codepunkte, weil sie nie angezeigt werden.
      */
-    private static final String SPECIAL_CASED = "\u0130\u03A3";
+    private static final char CAPITAL_I_WITH_DOT = 0x0130;
+    private static final char CAPITAL_SIGMA = 0x03A3;
 
     private final PageTextIndex index;
     private final Function<PageKey, List<Enrichment>> stored;
@@ -195,13 +196,13 @@ public final class PassageSnippets implements PageTextIndex {
      * Das Suchwort, das dem Wort {@code text[start, end)} klein geschrieben gleicht, oder {@code null}; ohne das Wort
      * zu kopieren. Vorher entstanden für jedes Wort des ganzen Textes Kopien, je Treffer und Suche ein Mehrfaches des
      * Textes. Verglichen wird Zeichen für Zeichen, wie {@link String#toLowerCase(Locale)} mit {@link Locale#ROOT}
-     * klein schreibt. Nur mit einem Zeichen, das dort anders behandelt wird ({@link #SPECIAL_CASED}) oder außerhalb der
-     * Grundebene liegt, entscheidet wie bisher die klein geschriebene Kopie.
+     * klein schreibt. Nur mit einem Zeichen, das dort anders behandelt wird ({@link #CAPITAL_I_WITH_DOT},
+     * {@link #CAPITAL_SIGMA}) oder außerhalb der Grundebene liegt, entscheidet wie bisher die klein geschriebene Kopie.
      */
     private static String term(String text, int start, int end, Set<String> terms, String[] wanted) {
         for (int i = start; i < end; i++) {
             char c = text.charAt(i);
-            if (Character.isSurrogate(c) || SPECIAL_CASED.indexOf(c) >= 0) {
+            if (Character.isSurrogate(c) || c == CAPITAL_I_WITH_DOT || c == CAPITAL_SIGMA) {
                 String lower = text.substring(start, end).toLowerCase(Locale.ROOT);
                 return terms.contains(lower) ? lower : null;
             }

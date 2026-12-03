@@ -95,6 +95,17 @@ public interface EnrichmentProcessor {
         return false;
     }
 
+    /**
+     * Wie {@link #outdated(Enrichment)}, wenn nur der Stand vorliegt. Vorgabe: das Ergebnis lesen und
+     * {@link #outdated(Enrichment)} fragen. Ein Prozessor, dessen Antwort nicht am Ergebnis hängt, antwortet ohne es;
+     * dann bleibt die Payload ungelesen.
+     *
+     * @param result liest das Ergebnis samt Payload
+     */
+    default boolean outdated(EnrichmentStore.State stored, java.util.function.Supplier<Enrichment> result) {
+        return outdated(result.get());
+    }
+
     /** Opt in to source-wide reconciliation when other stored documents change. */
     default boolean dependsOnOtherPages(String sourceId) {
         return false;

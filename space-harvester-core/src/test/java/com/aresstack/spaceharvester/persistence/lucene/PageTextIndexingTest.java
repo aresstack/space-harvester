@@ -144,6 +144,45 @@ class PageTextIndexingTest {
     }
 
     /**
+     * Ob der Index genau einen Lesetext führt, sagt sein Eintrag ohne die Payload: nur für den Text, aus dem er
+     * entstand, und nur unter den Kopfdaten, mit denen er entstand.
+     */
+    @Test
+    void theIndexSaysWhichTextItHoldsWithoutThePayload() {
+        try (LucenePageTextIndex index = LucenePageTextIndex.open(dir)) {
+            ConfluenceStorageTextProjector projector = new ConfluenceStorageTextProjector();
+            PageTextIndexing texts = new PageTextIndexing(List.of(projector), index);
+            PageSnapshot snapshot = TestSnapshots.page("wiki", "8", "DEV", null, "4", TestSnapshots.json(
+                    "{\"body\":{\"storage\":{\"value\":\"<p>Nachtlauf</p>\"}}}"));
+            PageSnapshot changed = TestSnapshots.page("wiki", "8", "DEV", null, "5", TestSnapshots.json(
+                    "{\"body\":{\"storage\":{\"value\":\"<p>Tagschicht</p>\"}}}"));
+            PageHeader header = PageHeader.of("wiki", snapshot.metadata(), Instant.EPOCH);
+            String text = projector.project(snapshot).orElseThrow().inputSha256();
+            String other = projector.project(changed).orElseThrow().inputSha256();
+            Function<PageKey, Optional<PageHeader>> headers = key -> Optional.of(header);
+
+            assertThat(texts.holds(snapshot.key(), text, headers)).as("noch nicht indiziert").isFalse();
+            texts.index(snapshot, header.metadata());
+            texts.flush();
+
+            assertThat(texts.holds(snapshot.key(), text, headers)).isTrue();
+            assertThat(texts.holds(snapshot.key(), other, headers)).as("anderer Text").isFalse();
+            assertThat(texts.holds(snapshot.key(), null, headers)).isFalse();
+            assertThat(texts.holds(snapshot.key(), text, key -> Optional.empty())).as("ohne Kopfdaten").isFalse();
+            assertThat(texts.holds(new PageKey("wiki", "9"), text, headers)).as("andere Seite").isFalse();
+            PageHeader renamed = PageHeader.of("wiki", TestSnapshots.page("wiki", "8", "OPS", null, "4",
+                    TestSnapshots.json("{}")).metadata(), Instant.EPOCH);
+            assertThat(texts.holds(snapshot.key(), text, key -> Optional.of(renamed)))
+                    .as("verschoben, aber noch nicht neu indiziert").isFalse();
+
+            texts.index(changed, header.metadata());
+            texts.flush();
+            assertThat(texts.holds(snapshot.key(), text, headers)).as("Index führt den neuen Text").isFalse();
+            assertThat(texts.holds(snapshot.key(), other, headers)).isTrue();
+        }
+    }
+
+    /**
      * Eine Seite, die der Index nicht führt, wird bei jeder Frage wieder gelesen: Ihr Lesetext kann ohne neue Payload
      * entstehen (etwa das Transkript einer Videoseite), und die nächste Frage nimmt sie dann auf.
      */
