@@ -71,6 +71,10 @@ final class OpenMetadataObjectBrowser {
     private final Consumer<StatusNote> report;
     private Consumer<Shown> show = shown -> { };
     private boolean disposed;
+    /** Der Knoten, den der Nutzer zuletzt angeklickt hat; spät eintreffende Antworten ändern die Auswahl nur für ihn. */
+    private Object activated;
+    /** Zählt die Suchen; nur die Antwort der neuesten Suche wird gezeigt. */
+    private int searchRound;
 
     /** Was rechts zu zeigen ist: ein Objekt, bei Tabellen mit Spalten, bei Spalten die Spalte. */
     record Shown(MetadataAsset asset, MetadataTableDetails table, MetadataColumn column, String path) {
@@ -175,6 +179,7 @@ final class OpenMetadataObjectBrowser {
 
     /** Ein Klick: „Weitere laden“ liest die nächste Seite; sonst rechts zeigen, eine Tabelle dafür erst lesen. */
     void activate(NavigationTree target, DefaultTreeModel targetModel, Object node) {
+        activated = node;
         if (node instanceof More more) {
             load(target, targetModel, more.owner, false);
             return;
@@ -192,14 +197,19 @@ final class OpenMetadataObjectBrowser {
     private Shown shown(Item item) {
         String path = describe(item);
         if (item instanceof TableNode table) {
-            return new Shown(table.asset, table.details, null, path);
+            return new Shown(asset(table), table.details, null, path);
         }
         if (item instanceof ColumnNode column) {
             TableNode table = column.table();
-            return new Shown(table == null ? null : table.asset, table == null ? null : table.details,
+            return new Shown(table == null ? null : asset(table), table == null ? null : table.details,
                     column.column, path);
         }
         return new Shown(item instanceof Lazy lazy ? lazy.asset : null, null, null, path);
+    }
+
+    /** Nach dem Lesen der Einzelheiten deren frischer Stand (Titel, Beschreibung), sonst der aus der Liste. */
+    private static MetadataAsset asset(TableNode table) {
+        return table.details == null ? table.asset : table.details.table();
     }
 
     private NavigationTree shownTree() {
@@ -259,8 +269,7 @@ final class OpenMetadataObjectBrowser {
             }
             report.accept(StatusNote.plain(describe(node) + " · " + node.summary()));
             if (node instanceof TableNode table) {
-                target.setSelectionPath(new TreePath(table.getPath()));
-                show.accept(shown(table));
+                showLoaded(target, table);
             }
         }, error -> {
             node.loading = false;
@@ -271,6 +280,23 @@ final class OpenMetadataObjectBrowser {
             targetModel.nodeChanged(node);
             report.accept(new StatusNote(describe(node) + ": " + node.error, StatusNote.Tone.ERROR, null, null));
         });
+    }
+
+    /**
+     * Zeigt eine fertig gelesene Tabelle nur, wenn der Nutzer sie zuletzt angeklickt hat oder gerade sie oder eine
+     * ihrer Spalten ausgewählt ist; sonst bleibt seine neuere Auswahl stehen.
+     */
+    private void showLoaded(NavigationTree target, TableNode table) {
+        TreePath own = new TreePath(table.getPath());
+        if (activated == table) {
+            target.setSelectionPath(own);
+            show.accept(shown(table));
+            return;
+        }
+        TreePath selected = target.getSelectionPath();
+        if (selected != null && own.isDescendant(selected) && selected.getLastPathComponent() instanceof Item item) {
+            show.accept(shown(item));
+        }
     }
 
     /** Sucht Tabellen beim Server; leere Eingabe tut nichts. */
@@ -284,9 +310,10 @@ final class OpenMetadataObjectBrowser {
             report.accept(new StatusNote(NOT_CONNECTED, StatusNote.Tone.ERROR, null, null));
             return;
         }
+        int round = ++searchRound;
         report.accept(StatusNote.plain("Suche Tabellen mit „" + text + "“ …"));
         Background.run(() -> catalog.searchTables(text, SEARCH_LIMIT), found -> {
-            if (disposed) {
+            if (disposed || round != searchRound) {
                 return;
             }
             hitsRoot.removeAllChildren();
@@ -296,7 +323,7 @@ final class OpenMetadataObjectBrowser {
                     ? "keine Tabelle mit „" + text + "“" : count(found.size(), "Tabelle", "Tabellen")
                     + " mit „" + text + "“")));
         }, error -> {
-            if (!disposed) {
+            if (!disposed && round == searchRound) {
                 report.accept(new StatusNote("Suche: " + MetadataSessions.describe(error), StatusNote.Tone.ERROR,
                         null, null));
             }
