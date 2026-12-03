@@ -5,6 +5,7 @@ import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.deck.betaview.http.HttpBetaViewServer;
 import com.aresstack.spaceharvester.deck.files.sharepoint.windows.NetUseLogin;
 import com.aresstack.spaceharvester.deck.files.windows.MappedDriveReconnect;
+import com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataServer;
 import com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer;
 
 import java.time.Duration;
@@ -41,7 +42,10 @@ public final class DeckTimeouts {
         SQLLAB("sqllab-seconds", "SQL-Lab-Antwort (Sekunden)",
                 "So lange wartet SQL Lab höchstens auf Verbindung und Antwort des Superset-Servers; so lange darf "
                         + "auch eine Abfrage laufen, die der Server sofort ausführt",
-                SupersetSqlLabServer.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400);
+                SupersetSqlLabServer.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400),
+        OPENMETADATA("openmetadata-seconds", "OpenMetadata-Antwort (Sekunden)",
+                "So lange wartet der Bereich OpenMetadata höchstens auf Verbindung und Antwort des Servers",
+                OpenMetadataServer.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400);
 
         private final String key;
         private final String label;
