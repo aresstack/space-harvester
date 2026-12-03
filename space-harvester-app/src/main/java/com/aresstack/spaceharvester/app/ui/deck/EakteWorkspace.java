@@ -40,6 +40,8 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
 
     /** Wo der gemerkte KeePass-Eintrag steht (für die Kachel auf der Startseite). */
     public static final String ENTRY_KEY = EakteConnectForm.ENTRY_KEY;
+    /** Herkunft der E-Akte-Dokumente und zugleich ihre Quelle bei der KI-Freigabe (ADR 0035, Abschnitt 2). */
+    public static final String ORIGIN = EakteBrowser.ORIGIN;
 
     private final StatusLabel statusInfo = new StatusLabel();
     private final EakteSessions sessions;
