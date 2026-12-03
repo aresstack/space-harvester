@@ -144,6 +144,8 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
     private final DocumentStore store;
     /** Vorschau von Dokumenten als Text (nur lesen); {@code null} ohne Vorschau. */
     private final DocumentStore preview;
+    /** Ablage der lokalen Dateien für die KI-Freigabe der Texterkennung (ADR 0028), Kennung ist der Pfad. */
+    static final String FILES_ORIGIN = "dateien";
     private final SharePointAccess sharePoint;
     private final Supplier<List<SharePointSite>> sites;
     private final ServerAccounts accounts;
@@ -772,13 +774,18 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
         editorOf.put(session, editor);
         String card = "doc-" + (++cardCounter);
         cardOf.put(session, card);
+        // Der Text-Reiter einer Vorschau kümmert sich um die Texterkennung von PDFs ohne Textebene (Angelo 03.12.2026).
+        java.nio.file.Path file = session.store() == preview ? java.nio.file.Path.of(session.location()) : null;
+        javax.swing.JComponent text = file == null ? editor
+                : new TextRecognitionPane(editor, file, session.name(), FILES_ORIGIN, session.location(), "Dateien",
+                session);
         if (session.store() == preview && DeckFileViewer.shows(session.name())) {
-            DeckFileViewer viewer = new DeckFileViewer(java.nio.file.Path.of(session.location()), session.name(),
-                    editor);
+            DeckFileViewer viewer = new DeckFileViewer(TextRecognitionPane.viewable(file, session.name()),
+                    session.name(), text);
             viewerOf.put(session, viewer);
             center.add(viewer, card);
         } else {
-            center.add(editor, card);
+            center.add(text, card);
         }
         ComposerToggleButton pill = new com.aresstack.spaceharvester.app.ui.controls.ClosableTab(FilesIcons.forName(session.name()),
                 session.store() == preview ? session.name() + " (Vorschau)" : session.name(), session.location(),
@@ -847,7 +854,8 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
             viewer.close();
             center.remove(viewer);
         } else if (editor != null) {
-            center.remove(editor);
+            java.awt.Component pane = SwingUtilities.getAncestorOfClass(TextRecognitionPane.class, editor);
+            center.remove(pane != null ? pane : editor);
         }
         if (session == selected) {
             select(null);

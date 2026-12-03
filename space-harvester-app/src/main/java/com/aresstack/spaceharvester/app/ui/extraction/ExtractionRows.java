@@ -150,6 +150,7 @@ public final class ExtractionRows {
         }
         return switch (note.code()) {
             case TEXT_TRUNCATED -> "Der Dokumenttext wurde gekürzt; nicht alles wurde gelesen.";
+            case TEXT_RECOGNIZED -> "Der Text stammt aus der Texterkennung; bitte am Original prüfen.";
             case AI_UNAVAILABLE -> "Die KI war nicht verfügbar; nur die Mustersuche ist gelaufen.";
             case AI_PARTIAL -> "Die KI lieferte nur einen Teil.";
             case AI_NOT_RELEASED -> "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen.";
