@@ -104,6 +104,15 @@ public record UserInput(String origin, String documentId, String matterKey, Fiel
                 enteredAt);
     }
 
+    /** Der Wert zur Anzeige: „Vorschuss“, „Einzelfall“ statt der gespeicherten Kennung; das Jahr unverändert. */
+    public String shownValue() {
+        return switch (field) {
+            case ORIGIN_YEAR -> value;
+            case BOOK -> DeadlineFieldKeys.BOOK_ADVANCE.equals(value) ? "Vorschuss" : "Verwahrung";
+            case CLASSIFICATION -> SINGLE_CASE.equals(value) ? "Einzelfall" : "Rechtsquelle";
+        };
+    }
+
     /** Ob die Angabe zu genau dieser Fassung gemacht oder bestätigt wurde; sonst ist sie „zu bestätigen“. */
     public boolean confirmedFor(DocumentRef document) {
         return document.origin().equals(origin) && document.id().equals(documentId)
