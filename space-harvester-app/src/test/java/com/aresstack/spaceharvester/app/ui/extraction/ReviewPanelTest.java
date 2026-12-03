@@ -4,6 +4,8 @@ import com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.ExceptionCheckClosure;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineReview;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineReviewer;
+import com.aresstack.spaceharvester.application.deadlines.LegalKnowledgeRepository;
+import com.aresstack.spaceharvester.application.deadlines.LegalSourceProfile;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineReviews;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineRuleEvaluator;
 import com.aresstack.spaceharvester.application.deadlines.InMemoryDeadlineReviewStore;
@@ -62,7 +64,7 @@ class ReviewPanelTest {
     private final AtomicReference<DocumentAnalysis> analysis = new AtomicReference<>(analysis(List.of()));
     private final DeadlineReviews core = new DeadlineReviews(
             new DeadlineReviewer(new DeadlineRuleEvaluator(new PublicDeadlineRules(), CLOCK)),
-            new InMemoryDeadlineReviewStore(), document -> analysis.get(), () -> State.NOT_CONFIGURED, () -> "",
+            new InMemoryDeadlineReviewStore(), document -> analysis.get(), LegalKnowledgeRepository.NONE, () -> "",
             CLOCK);
     private final ReviewAccess access = ReviewAccess.of(core, () -> "tester");
     private final DocumentAnalysisProvider provider = document -> analysis.get();
@@ -155,9 +157,57 @@ class ReviewPanelTest {
             assertThat(review.classification().legalSource()).isTrue();
             assertThat(review.classification().fromUser()).isTrue();
             assertThat(view.reviewPanel().classification().selected()).isEqualTo(ReviewPanel.LEGAL_SOURCE);
-            // Bei einer Rechtsquelle die Faktentabelle des ganzen Dokuments statt der Sachverhalte
-            assertThat(texts(view.reviewPanel().rows())).doesNotContain(ReviewPanel.CLOSE_TEXT);
-            assertThat(view.reviewPanel().tables()).hasSize(1);
+            // Bei einer Rechtsquelle der Steckbrief statt der Sachverhalte; ohne Ablage ist „Ablegen“ aus
+            List<String> texts = texts(view.reviewPanel().rows());
+            assertThat(texts).doesNotContain(ReviewPanel.CLOSE_TEXT)
+                    .contains(ReviewPanel.PROFILE_HEADING, ReviewPanel.NO_FILING_TARGET);
+            assertThat(button(view.reviewPanel().rows(), ReviewPanel.FILE_AS_LEGAL_SOURCE).isEnabled()).isFalse();
+        });
+    }
+
+    @Test
+    void fileAsLegalSourceHandsTheConfirmedProfileToTheAppAndShowsTheResult() throws Exception {
+        List<LegalSourceProfile.Facts> filed = new ArrayList<>();
+        ReviewActions filing = new ReviewActions() {
+            @Override
+            public boolean canFile() {
+                return true;
+            }
+
+            @Override
+            public Optional<String> filingTarget() {
+                return Optional.of("Rechtsquellen (erfunden)");
+            }
+
+            @Override
+            public void fileAsLegalSource(DocumentRef document, LegalSourceProfile.Facts facts,
+                                          java.util.function.Consumer<String> done) {
+                filed.add(facts);
+                done.accept("Abgelegt (erfunden).");
+            }
+        };
+        SwingUtilities.invokeAndWait(() -> {
+            ExtractionView view = view(filing);
+            view.reviewPanel().classification().select(ReviewPanel.LEGAL_SOURCE);
+            assertThat(texts(view.reviewPanel().rows())).contains("Ablage: Rechtsquellen (erfunden)");
+            ProfileForm form = find(view.reviewPanel().rows(), ProfileForm.class).getFirst();
+            assertThat(form.field(ProfileForm.IDENTIFIERS).getText()).as("vorbefüllt aus der Extraktion")
+                    .isEqualTo("9099000042");
+            form.field(ProfileForm.VALID_UNTIL).setText("31.13.2027");
+            AbstractButton file = button(view.reviewPanel().rows(), ReviewPanel.FILE_AS_LEGAL_SOURCE);
+            assertThat(file.isEnabled()).as("kein lesbares Datum").isFalse();
+            form.field(ProfileForm.VALID_UNTIL).setText("31.12.2027");
+            form.field(ProfileForm.ISSUER).setText("Bundesministerium der Finanzen");
+            form.kind().setSelectedItem(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL);
+            assertThat(file.isEnabled()).isTrue();
+            file.doClick();
+
+            assertThat(filed).singleElement().satisfies(facts -> {
+                assertThat(facts.kind()).isEqualTo(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL);
+                assertThat(facts.validUntil()).contains(java.time.LocalDate.of(2027, 12, 31));
+                assertThat(facts.identifiers()).containsExactly("9099000042");
+            });
+            assertThat(texts(view.reviewPanel().rows())).contains("Abgelegt (erfunden).");
         });
     }
 
@@ -320,6 +370,19 @@ class ReviewPanelTest {
             }
         }
         throw new AssertionError("Kein Umschalter „" + name + "“");
+    }
+
+    private static <T> List<T> find(Component component, Class<T> type) {
+        List<T> found = new ArrayList<>();
+        if (type.isInstance(component)) {
+            found.add(type.cast(component));
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                found.addAll(find(child, type));
+            }
+        }
+        return found;
     }
 
     private static AbstractButton button(Container root, String text) {

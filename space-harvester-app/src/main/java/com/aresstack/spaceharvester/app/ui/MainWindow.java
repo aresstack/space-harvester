@@ -391,46 +391,9 @@ public final class MainWindow implements AppContext.Navigator {
         };
         documentAnalyses.run();
         context.onChange(ignored -> documentAnalyses.run());
-        // Paket 4d: „Modell einrichten“ führt zu den Modellen (Zeile „Fristen“), „Rechtsquellen-Ablage einrichten“ zu
-        // den Wissensquellen. Eine Freigabe für die KI gibt es für E-Akte-Dokumente in der App noch nicht; ohne sie
-        // bietet der Prüfpfad keinen Link an, statt ins Leere zu führen.
-        commandDeck.reviewActions(new com.aresstack.spaceharvester.app.ui.extraction.ReviewActions() {
-            // Freigabe einer Ablage, nie eines einzelnen Dokuments: das Häkchen der Quelle in den KI-Einstellungen
-            // (Architekt 03.12.2026, ADR 0028/0035). Gesetzt wird nichts; neu analysiert wird per Klick.
-            @Override
-            public boolean canRelease() {
-                // Das Häkchen „E-Akte“ steht immer bei den Freigaben (AiSettingsPanel.renderReleased).
-                return true;
-            }
-
-            @Override
-            public String releaseTitle(com.aresstack.spaceharvester.application.extraction.DocumentRef document) {
-                return AiSettingsPanel.EAKTE_RELEASE.equals(document.origin()) ? AiSettingsPanel.EAKTE_TITLE
-                        : document.origin();
-            }
-
-            @Override
-            public void release(com.aresstack.spaceharvester.application.extraction.DocumentRef document) {
-                show(AppContext.Section.SETTINGS);
-                settings.select(SettingsView.AI);
-                javax.swing.SwingUtilities.invokeLater(() -> settings.aiPanel().showRelease(document.origin()));
-            }
-
-            @Override
-            public boolean canSetUp(String subject) {
-                return true;
-            }
-
-            @Override
-            public void setUp(String subject) {
-                if (com.aresstack.spaceharvester.app.ui.extraction.ReviewActions.legalSources(subject)) {
-                    show(AppContext.Section.SOURCES);
-                } else {
-                    show(AppContext.Section.SETTINGS);
-                    settings.select(SettingsView.MODELS);
-                }
-            }
-        });
+        // Pakete 4d und 4b2: Freigabe, Einrichten und Ablegen als Rechtsquelle aus dem Prüfpfad.
+        commandDeck.reviewActions(new AppReviewActions(context, this::show, this::settingsView,
+                commandDeck::documentContent, () -> System.getProperty("user.name", "")));
         // Freigegebene Ordner (Einstellungen › Dateizugriff) als Orte im Bereich Dateien, jeweils aktuell gelesen.
         commandDeck.sharedFolders(() -> context.settings() == null ? java.util.List.of()
                 : context.settings().localFiles().roots());
@@ -2205,6 +2168,11 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     /** Die Perspektiven (für Tests und künftige Aufrufer). */
+    /** Die Einstellungen; für Aktionen, die im Konstruktor angeschlossen und erst später gerufen werden. */
+    private SettingsView settingsView() {
+        return settings;
+    }
+
     Perspectives perspectives() {
         return perspectives;
     }

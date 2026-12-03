@@ -97,6 +97,7 @@ final class EakteBrowser extends JPanel {
     /** Tooltip der Menüeinträge: welche Arten von Dokumenten der Export annotiert. */
     static final String ANNOTATE_KINDS = "PDF und Word (.docx)";
     static final String EXPORT_FOLDER = "E-Akte annotiert";
+    static final String FILE_AS_LEGAL_SOURCE = "Als Rechtsquelle ablegen";
     /** Herkunft der Dokumentreferenzen der Extraktion. */
     static final String ORIGIN = "eakte";
 
@@ -410,6 +411,15 @@ final class EakteBrowser extends JPanel {
             item.setToolTipText(ANNOTATE_KINDS);
             item.addActionListener(e -> annotateSelected());
             menu.add(item);
+        }
+        if (entry != null && !(node instanceof Folder) && extraction.canFile()) {
+            // Paket 4b2: öffnet die Extraktion auf der Seite „Rechtsquelle“ mit dem Steckbrief; abgelegt wird dort.
+            javax.swing.JMenuItem legal = new javax.swing.JMenuItem(FILE_AS_LEGAL_SOURCE);
+            legal.addActionListener(e -> {
+                extraction.wantLegalSource(documentRef(entry));
+                viewToggle.select(EXTRACTION);
+            });
+            menu.add(legal);
         }
         addLinkItems(menu);
         return menu;
