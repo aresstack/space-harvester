@@ -35,7 +35,8 @@ class EakteWorkspaceTest {
 
     private static final String ENTRY = "E-Akte Flotte";
     private static final List<String> KEYS = List.of(EakteConnectForm.ENTRY_KEY,
-            EakteConnectForm.START_KEY, EakteConnectForm.USE_PROXY_KEY, EakteConnectForm.WEBDAV_PATH_KEY);
+            EakteConnectForm.START_KEY, EakteConnectForm.USE_PROXY_KEY, EakteConnectForm.WEBDAV_PATH_KEY,
+            EakteFavorites.KEY);
 
     private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
     private FakeEakteServer fake;
@@ -196,9 +197,9 @@ class EakteWorkspaceTest {
             var cards = browser.leftCards();
             assertThat(cards.kind()).isEqualTo(EakteBrowser.SIDE_KIND);
             assertThat(cards.views()).extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::name)
-                    .containsExactly(EakteBrowser.FOLDERS, EakteBrowser.OUTLINE);
+                    .containsExactly(EakteBrowser.FOLDERS, EakteBrowser.OUTLINE, EakteBrowser.FAVORITES);
             assertThat(cards.views()).extracting(com.aresstack.spaceharvester.app.ui.controls.SideViews.View::fixed)
-                    .containsExactly(true, false);
+                    .containsExactly(true, false, false);
             cards.show(EakteBrowser.OUTLINE);
             assertThat(cards.shown()).isEqualTo(EakteBrowser.OUTLINE);
         });
@@ -253,6 +254,81 @@ class EakteWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> workspace.close(session));
         assertThat(Files.exists(temp)).as("Temp-Ordner beim Schließen gelöscht").isFalse();
         assertThat(onEdt(() -> workspace.sessionCount())).isZero();
+    }
+
+    /**
+     * Angelo 03.12.2026: Stern an Dokument und Mappe, Favoriten-Perle links, Link „eakte:“ plus WebDAV-Adresse;
+     * „Link kopieren“ legt den echten Link ohne Präfix ab, „Im Browser öffnen“ öffnet ihn.
+     */
+    @Test
+    void starredDocumentsAndFoldersOpenFromTheFavorites() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteSession session = onEdt(() -> workspace.selected());
+        EakteBrowser browser = onEdt(() -> workspace.browser(session));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        assertThat(onEdt(() -> browser.favoritesList().labels())).isEmpty();
+
+        // Arbeitsvorrat → Vorgang 4711 → Nachricht: Stern am Dokument und an der Mappe „Ablage“
+        String ablage = onEdt(() -> browser.entries().get(0).href());
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(1).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(0).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 1), "Vorgang 4711");
+        EakteEntry mail = onEdt(() -> browser.entries().get(0));
+        SwingUtilities.invokeAndWait(() -> {
+            browser.toggleFavorite(mail.href());
+            browser.toggleFavorite(ablage);
+        });
+        assertThat(onEdt(() -> browser.favoritesList().labels())).containsExactly(mail.name(), "Ablage");
+        assertThat(AppState.shared().get(EakteFavorites.KEY))
+                .contains("eakte:" + fake.webdav().resolve(mail.href()));
+
+        // Rechtsklick: „Link kopieren“ (ohne Präfix) und „Im Browser öffnen“
+        AtomicReference<String> copied = new AtomicReference<>();
+        AtomicReference<java.net.URI> opened = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            browser.clipboard = copied::set;
+            browser.browser = opened::set;
+            browser.selectEntry(mail.href());
+            javax.swing.JPopupMenu menu = browser.contextMenu();
+            List<String> items = new java.util.ArrayList<>();
+            for (java.awt.Component item : menu.getComponents()) {
+                if (item instanceof javax.swing.JMenuItem menuItem) {
+                    items.add(menuItem.getText());
+                }
+            }
+            assertThat(items).contains(EakteBrowser.COPY_LINK, EakteBrowser.OPEN_IN_BROWSER);
+            browser.copyLink();
+            browser.openInBrowser();
+        });
+        assertThat(copied.get()).isEqualTo(fake.webdav().resolve(mail.href()).toString()).doesNotStartWith("eakte:");
+        assertThat(opened.get()).isEqualTo(fake.webdav().resolve(mail.href()));
+
+        // Ein frischer Browser derselben Sitzung (nichts gelesen außer der Wurzel): der Favorit liest nur die Mappen
+        // auf dem Weg und wählt das Dokument, das dann rechts erscheint.
+        EakteBrowser fresh = onEdt(() -> new EakteBrowser(session, new com.aresstack.spaceharvester.deck.editor
+                .EditorSessions(java.util.concurrent.ForkJoinPool.commonPool()),
+                new com.aresstack.spaceharvester.app.deck.DocumentPreviewStore(), workspace.favorites()));
+        try {
+            SwingUtilities.invokeAndWait(fresh::connected);
+            await(() -> onEdt(() -> fresh.entries().size() == 5), "frische Wurzel gelesen");
+            assertThat(onEdt(() -> fresh.favoritesList().labels())).containsExactly(mail.name(), "Ablage");
+            SwingUtilities.invokeAndWait(() -> fresh.favoritesList().open(0));
+            await(() -> onEdt(() -> fresh.shownPreview() != null && fresh.shownEntry() != null
+                    && fresh.shownEntry().href().equals(mail.href())), "Favorit geöffnet");
+            SwingUtilities.invokeAndWait(() -> fresh.favoritesList().open(1));
+            await(() -> onEdt(() -> ablage.equals(fresh.folder()) && fresh.entries().size() == 2), "Mappe geöffnet");
+
+            // Stern wieder lösen: in allen Browsern weg
+            SwingUtilities.invokeAndWait(() -> fresh.toggleFavorite(ablage));
+            assertThat(onEdt(() -> browser.favoritesList().labels())).containsExactly(mail.name());
+        } finally {
+            SwingUtilities.invokeAndWait(fresh::dispose);
+        }
     }
 
     @Test
