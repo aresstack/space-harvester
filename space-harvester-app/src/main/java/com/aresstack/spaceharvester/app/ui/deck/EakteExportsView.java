@@ -40,7 +40,7 @@ import javax.swing.table.AbstractTableModel;
 /**
  * Sicht „Exporte“ der E-Akte (Angelo, 03.12.2026: „Es soll an der Stelle, wo ich das beauftragt habe, nachher stehen,
  * dass es fertig ist, beziehungsweise zum Download angeboten werden“, nicht unter den Aufträgen): oben die annotierten
- * Exporte, der jüngste zuerst, mit ihrem Stand; darunter die PDFs des gewählten Exports mit ihrem Ergebnis, damit
+ * Exporte, der jüngste zuerst, mit ihrem Stand; darunter die Dokumente des gewählten Exports mit ihrem Ergebnis, damit
  * sofort zu sehen ist, wo etwas gefunden wurde. Die Knöpfe öffnen die annotierte Kopie, speichern sie an einen Ort
  * nach Wahl, öffnen den Ordner oder die Zusammenfassung und brechen einen laufenden Export ab.
  *
@@ -51,6 +51,8 @@ final class EakteExportsView extends JPanel {
 
     static final String EMPTY = "Noch kein Export. Der Knopf rechts in der Leiste oder ein Rechtsklick auf eine Mappe "
             + "startet einen.";
+    /** Wortlaut: UX-Manager, 03.12.2026. */
+    static final String NOTHING_THERE = "kein PDF und kein Word-Dokument";
     static final String NO_SERVICE = "Der annotierte Export steht bereit, sobald der Analysedienst läuft.";
     static final String OPEN = "Öffnen";
     static final String SAVE = "Speichern unter …";
@@ -105,7 +107,7 @@ final class EakteExportsView extends JPanel {
                 showEntries(Optional.empty());
             }
         });
-        entryTable.getAccessibleContext().setAccessibleName("PDFs des gewählten Exports");
+        entryTable.getAccessibleContext().setAccessibleName("Dokumente des gewählten Exports");
         entryTable.getColumnModel().getColumn(0).setPreferredWidth(300);
         entryTable.getColumnModel().getColumn(1).setPreferredWidth(110);
         entryTable.getColumnModel().getColumn(2).setPreferredWidth(70);
@@ -227,7 +229,7 @@ final class EakteExportsView extends JPanel {
         }
     }
 
-    /** Die Tabelle der PDFs des gewählten Exports (für Tests). */
+    /** Die Tabelle der Dokumente des gewählten Exports (für Tests). */
     JTable entries() {
         return entryTable;
     }
@@ -251,7 +253,7 @@ final class EakteExportsView extends JPanel {
     /** Die Ergebnisse in Worten; nur, was vorkommt. Der Grund steht unten beim Dokument, nicht in dieser Zeile. */
     private static String counts(AnnotatedExports.Run run) {
         if (run.entries().isEmpty()) {
-            return "kein PDF gefunden";
+            return NOTHING_THERE;
         }
         if (run.single() && run.entries().size() == 1) {
             return AnnotatedExports.word(run.entries().get(0).outcome());
@@ -266,7 +268,7 @@ final class EakteExportsView extends JPanel {
         return String.join(", ", parts);
     }
 
-    /** Für die Statuszeile: Ein einzeln bestelltes PDF ohne Kopie nennt dort gleich seinen Grund. */
+    /** Für die Statuszeile: Ein einzeln bestelltes Dokument ohne Kopie nennt dort gleich seinen Grund. */
     private static String reason(AnnotatedExports.Run run) {
         if (!run.single() || run.entries().size() != 1) {
             return "";
@@ -282,7 +284,8 @@ final class EakteExportsView extends JPanel {
             status.accept(new StatusNote("Annotierter Export „" + run.title() + "“: " + state(run) + reason(run), tone,
                     null, null));
         }
-        // Ein Lauf über eine große Mappe meldet jedes PDF: mehrere Meldungen in einem Zug zu einem Neuzeichnen bündeln.
+        // Ein Lauf über eine große Mappe meldet jedes Dokument: mehrere Meldungen in einem Zug zu einem Neuzeichnen
+        // bündeln.
         if (!refreshQueued) {
             refreshQueued = true;
             SwingUtilities.invokeLater(() -> {
@@ -295,8 +298,9 @@ final class EakteExportsView extends JPanel {
     private void refresh() {
         String chosen = chosenRun().map(AnnotatedExports.Run::id).orElse(null);
         Optional<AnnotatedExports.Entry> entry = chosenEntry();
-        // Das Neuladen der Läufe leert kurz ihre Auswahl. Die Liste der PDFs folgt deshalb erst am Ende, einmal, und
-        // behält das gewählte PDF: Während ein Export läuft, kommt mit jedem PDF eine Meldung.
+        // Das Neuladen der Läufe leert kurz ihre Auswahl. Die Liste der Dokumente folgt deshalb erst am Ende, einmal,
+        // und
+        // behält das gewählte Dokument: Während ein Export läuft, kommt mit jedem Dokument eine Meldung.
         refreshing = true;
         try {
             runModel.runs = service == null ? List.of() : service.runs();
@@ -321,7 +325,7 @@ final class EakteExportsView extends JPanel {
         onChange.run();
     }
 
-    /** Zeigt die PDFs des gewählten Exports; {@code keep} bleibt gewählt, wenn der Export es noch führt. */
+    /** Zeigt die Dokumente des gewählten Exports; {@code keep} bleibt gewählt, wenn der Export es noch führt. */
     private void showEntries(Optional<AnnotatedExports.Entry> keep) {
         entryModel.entries = chosenRun().map(AnnotatedExports.Run::entries).orElse(List.of());
         entryModel.fireTableDataChanged();
@@ -357,7 +361,7 @@ final class EakteExportsView extends JPanel {
                 : Optional.empty();
     }
 
-    /** Die annotierte Kopie, um die es geht: die des gewählten PDF, sonst die einzige des Exports. */
+    /** Die annotierte Kopie, um die es geht: die des gewählten Dokuments, sonst die einzige des Exports. */
     private Optional<Path> chosenFile() {
         Optional<Path> chosen = chosenEntry().map(AnnotatedExports.Entry::file);
         if (chosen.isPresent() || chosenEntry().isPresent()) {

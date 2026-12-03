@@ -261,10 +261,23 @@ wurden, nicht unter den Aufträgen.
 - **Stand je Dokument**: Auch der Lauf über eine Mappe liest jedes Dokument wie die Analyse eines einzelnen (Mappe,
   dann Inhalt); die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung der Mappe.
 - **E-Akte** (`EakteBrowser`, `EakteExports`, `EakteExportsView`): Knopf rechtsbündig in der Leiste mit der Lupe,
-  Rechtsklick im Baum (Mappe: alle PDFs samt Untermappen und PDF-Anlagen der E-Mails; E-Mail: ihre PDF-Anlagen;
-  E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text mit Stand je Lauf,
-  Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
-- **Offen**: Word-Dokumente mit Kommentaren (eigener Schritt).
+  Rechtsklick im Baum (Mappe: alle PDFs und Word-Dokumente samt Untermappen und Anlagen der E-Mails; E-Mail: ihre
+  Anlagen dieser Art; E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text
+  mit Stand je Lauf, Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
+- **Word-Dokumente** (`document-export`, `DocxAnnotator`; Angelo, 03.12.2026: „In einem Word-Dokument könnte man zum
+  Beispiel auch Kommentare machen“): dieselbe Bedienung, derselbe Auftrag, die Kopie bleibt ein `.docx`. Jede belegte
+  Angabe bekommt einen Word-Kommentar „Bezeichnung: Wert (Stand)“ genau über ihrer Textstelle und ist in der Farbe
+  ihres Stands unterstrichen; Schlagworte sind hervorgehoben (gelb, verneinte hellgrau); die Analyse steht am Ende auf
+  einer neuen Seite und springt per Textmarke zur Stelle. Eine Stelle mitten in einem Lauf teilt den Lauf, seine
+  Formatierung bleibt; eine Unterstreichung oder Hervorhebung, die das Original schon hat, wird nicht ersetzt; die
+  Kopie trägt keine Änderungsmarken. Gelesen wird der Fließtext samt Tabellen und Inhaltssteuerelementen, nicht Kopf-
+  und Fußzeilen, Fußnoten und Textfelder. Die Wahl unter mehreren gleichen Auszügen und die Texte kommen aus derselben
+  Quelle wie beim PDF.
+- **Was es ist, sagt der Inhalt**: PDF, `.docx`, mit Kennwort verschlüsseltes Word-Dokument oder altes `.doc` erkennt
+  der Auftrag am Inhalt, nicht am Namen. Ein verschlüsseltes Dokument wird nicht verändert. Ein altes `.doc` wird
+  nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
+  speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
+  Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
 
 ## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
 
@@ -304,3 +317,26 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
   Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).
+
+## Nachtrag 03.12.2026: Rechtsquelle markieren, Treffer in die Auswertung (Paket 4b1)
+
+- **Markierung**: `SourceSettingsConfig.legalSource`, in der Datei `legal-source: true` (Standard aus, dann keine
+  Zeile). In Einstellungen › Wissensquellen als Zeile „Rechtsquelle Ja/Nein“ wie „Im Wissensbaum anzeigen“ und „In
+  globale Suche einbeziehen“. Rechtsquellen bleiben normale Wissensquellen ohne eigenen Index.
+- **Suche**: `DeadlineReviews` fragt je Sachverhalt `SearchLegalKnowledge` (vorhandene Stichwortsuche, nur markierte
+  Quellen) mit den normalisierten Kennzeichen (Bewirtschafternummer, Objektkonto, Buchungsstelle, Haushaltsstelle) und
+  dem Buch, höchstens fünf Treffer. Ohne Kennzeichen wird nicht gesucht. Grenze: Die Stichwortsuche verknüpft Wörter
+  mit ODER; gesucht wird darum nur die zusammengeschriebene Ziffernfolge. Eine Rechtsquelle, die das Kennzeichen mit
+  Leerzeichen schreibt („9099 0000 11“), wird so nicht gefunden; einzelne Ziffernblöcke als Suchwörter brächten fast
+  jedes Dokument als Treffer. Der Evaluator sucht nie selbst; die Treffer
+  kommen über `Request.legalHits`.
+- **Treffer**: immer ein offener Kandidat (`rechtsquelle:<Quelle>/<Dokument>`, alle drei Merkmale offen), nie ein
+  Beleg. In der Liste „Was fehlt“: „Die Rechtsquelle „…“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine
+  Ausnahme regelt.“ Solange er offen ist, geht kein Abschluss; erledigen lässt er sich erst mit dem bestätigten
+  Steckbrief aus 4b2.
+- **Vollständigkeit**: `LegalKnowledgeRepository.find` sagt, ob die Suche alle markierten Quellen ganz durchsucht hat.
+  Laden Quellen noch, antworten sie nicht oder sind ihre Seiten nicht durchsuchbar, steht beim Sachverhalt „Die Suche
+  in den Rechtsquellen ist nicht vollständig …“, und es geht kein Abschluss; ein leeres Ergebnis heißt dann nicht
+  „nichts gefunden“.
+- **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
+  Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.

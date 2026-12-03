@@ -87,6 +87,22 @@ class EakteDocumentContentTest {
                 + "9", entry.etag()))).isInstanceOf(IOException.class).hasMessageContaining("keine Anlage");
     }
 
+    /** Der Export prüft PDF und Word; die Endung entscheidet, ohne Endung der Medientyp. */
+    @Test
+    void theExportTakesPdfAndWordDocumentsAndNothingElse() {
+        String word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+        assertThat(EakteExports.document("Vermerk Nordkai.pdf", "")).isTrue();
+        assertThat(EakteExports.document("Vermerk Nordkai.DOCX", "text/plain")).isTrue();
+        assertThat(EakteExports.document("Vermerk 1998.doc", "")).as("wird als nicht unterstützt gemeldet").isTrue();
+        assertThat(EakteExports.document("Anlage", "application/msword")).isTrue();
+        assertThat(EakteExports.document("Anlage", word + "; name=x")).isTrue();
+        assertThat(EakteExports.document("Liste.xlsx", "application/pdf")).as("die Endung entscheidet").isFalse();
+        assertThat(EakteExports.document("Notiz.txt", word)).isFalse();
+        assertThat(EakteExports.document("Anlage", "application/vnd.ms-excel")).isFalse();
+        assertThat(EakteExports.document(null, null)).isFalse();
+    }
+
     /**
      * Der Export über eine Mappe liest ein spätes Dokument lange nach der Auflistung: Die Kennung trägt das ETag von
      * unmittelbar vor dem Lesen, damit das Ergebnis der Analyse zu genau dem gelesenen Inhalt gehört.

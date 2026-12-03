@@ -103,6 +103,17 @@ public final class ChatTurn {
     private java.util.function.Supplier<ModelBudget> budgetSource = () -> null;
     private volatile ModelBudget budget;
     private volatile boolean budgetKnown;
+    /** Die am Dienst nachgemessene Tokenschätzung dieses Turns ({@link TokenGauge}, Angelo 03.12.2026). */
+    private final TokenGauge gauge = new TokenGauge();
+    /** Was dieser Turn ausgelagert hat, weil die Anfrage sonst die Kontextlänge sprengte ({@link ContextOverflow}). */
+    private volatile ContextOverflow.Offloaded offloaded = ContextOverflow.Offloaded.NONE;
+    /** Die größte gemessene Tokenzahl einer zu großen Anfrage dieses Turns, für den Hinweis; 0 ohne. */
+    private volatile long needed;
+    /** Ausgelagerte Nachrichten des Chats (Nummer in der Anfrage → voller Text) für {@value ContextOverflow#READ_MESSAGE}. */
+    private final Map<Integer, String> offloadedMessages = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Die Systemnachricht der ersten Anfrage und dieselbe mit der offenen Seite nur als Bezug; sonst {@code null}. */
+    private volatile String fullSystem;
+    private volatile String lighterSystem;
     /**
      * Modelle, deren Dienst eine Anfrage mit Werkzeugen abgelehnt hat: Für sie fällt der Chat bis zum Neustart still
      * auf die Suche mit Auszügen zurück (ADR 0033, kein Schalter).
@@ -357,7 +368,7 @@ public final class ChatTurn {
      * in die Anfrage passt ({@link ChatRoom}); ohne bekannte Kontextlänge keine Grenze.
      */
     private int knowledgeRoom() {
-        return ChatRoom.left(budget(), conversation(ChatKnowledge.SYSTEM_PROMPT, question), List.of(), 1);
+        return ChatRoom.left(budget(), gauge, conversation(ChatKnowledge.SYSTEM_PROMPT, question), List.of(), 1);
     }
 
     /** Der Platz je Auszug, wenn sich {@code parts} Auszüge den Kontextblock teilen. */
@@ -673,11 +684,6 @@ public final class ChatTurn {
             + "Dateien liest der Chat nur per Werkzeug. Bitte unter Einstellungen › KI-Dienst › Modelle ein Modell mit "
             + "Werkzeugen wählen.";
 
-    /** Die Meldung, wenn der Dienst die Anfrage wegen der Kontextlänge des Modells abweist. */
-    public static final String TOO_LONG = "Die Anfrage war zu lang für die Kontextlänge des Modells. Bitte die Frage "
-            + "neu stellen; ist die Kontextlänge unter Einstellungen › KI-Dienst › Modelle zu groß eingetragen, dort "
-            + "korrigieren.";
-
     /**
      * Ob der Dienst die Anfrage wegen der Kontextlänge abgewiesen hat (OpenAI-kompatibel „maximum context length“,
      * „context_length_exceeded“, deutsche Dienste „Kontextlänge“). Sonst hielte der Chat das für fehlende
@@ -690,11 +696,323 @@ public final class ChatTurn {
         for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
             String message = t.getMessage() == null ? "" : t.getMessage().toLowerCase(java.util.Locale.ROOT);
             if (message.contains("context length") || message.contains("context_length")
-                    || message.contains("context window") || message.contains("kontextlänge")) {
+                    || message.contains("context window") || message.contains("context size")
+                    || message.contains("kontextlänge")) {
                 return true;
             }
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ Kontextlänge (Angelo 03.12.2026)
+
+    /**
+     * Der Dienst hat die Anfrage wegen der Kontextlänge abgelehnt: Seine Zahlen eichen die Schätzung, eine unbekannte
+     * oder zu groß eingetragene Kontextlänge gilt ab da so, wie er sie nennt; dann die leichtere Anfrage oder
+     * {@code null}, wenn nichts mehr auszulagern ist.
+     */
+    private List<AiChat.Message> afterRejection(List<AiChat.Message> messages, List<AiChat.Tool> tools,
+                                                AiChatException error) {
+        return calibrate(messages, tools, error) == null ? null : lighter(messages, tools);
+    }
+
+    /**
+     * Eicht die Schätzung an den Zahlen einer Ablehnung wegen der Kontextlänge; die Grenzen des Modells danach, oder
+     * {@code null}, wenn die Kontextlänge weder eingestellt noch in der Ablehnung genannt ist.
+     */
+    private ModelBudget calibrate(List<AiChat.Message> messages, List<AiChat.Tool> tools, AiChatException error) {
+        ModelBudget limits = budget();
+        java.util.OptionalLong context = ContextOverflow.contextTokens(error);
+        if (context.isPresent() && context.getAsLong() <= Integer.MAX_VALUE
+                && (limits == null || context.getAsLong() < limits.contextTokens())) {
+            int answer = limits != null ? limits.answerTokens()
+                    : (int) Math.min(Integer.MAX_VALUE, ContextOverflow.answerTokens(error).orElse(
+                    com.aresstack.spaceharvester.ai.AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS));
+            if (context.getAsLong() > answer) {
+                limits = new ModelBudget((int) context.getAsLong(), answer);
+                adoptBudget(limits);
+            }
+        }
+        long estimate = gauge.tokens(messages, tools);
+        long tokens = ContextOverflow.promptTokens(error, limits == null ? 0 : limits.contextTokens())
+                .orElse(limits == null ? estimate : Math.max(estimate, limits.left(0) + 1L));
+        gauge.measured(messages, tools, tokens);
+        needed = Math.max(needed, tokens);
+        TOOL_LOG.log(System.Logger.Level.INFO, "Anfrage zu lang für die Kontextlänge: " + tokens + " Tokens (geschätzt "
+                + ChatRoom.estimate(messages, tools) + "), lagere Älteres aus");
+        return limits;
+    }
+
+    /** Die leichtere Anfrage ohne Werkzeuge samt ihrem Kontextblock. */
+    private record LighterWithout(List<AiChat.Message> messages, ChatKnowledge.Context context) {
+    }
+
+    /**
+     * Wie {@link #afterRejection}, aber ohne Werkzeuge: Das Modell kann nichts nachlesen. Der Kontextblock entsteht neu
+     * mit dem gemessenen Platz (jeder Auszug ganz oder gar nicht, Angelo 02.12.2026); reicht das nicht, bleiben die
+     * ältesten Nachrichten des Chats weg, jede mit Vermerk. {@code null}, wenn nichts mehr wegbleiben kann.
+     */
+    private LighterWithout afterRejectionWithout(List<AiChat.Message> messages, ChatKnowledge.Context context,
+                                                 AiChatException error) {
+        ModelBudget limits = calibrate(messages, List.of(), error);
+        if (limits == null) {
+            return null;
+        }
+        long limit = limits.left(0);
+        List<AiChat.Message> out = new ArrayList<>(messages);
+        ChatKnowledge.Context now = context;
+        int excerpts = 0;
+        int earlier = 0;
+        if (!context.isEmpty()) {
+            List<AiChat.Message> frame = new ArrayList<>(out);
+            frame.set(0, AiChat.Message.system(ChatKnowledge.SYSTEM_PROMPT));
+            ChatKnowledge.Context smaller = ChatKnowledge.assemble(context.accepted(),
+                    ChatRoom.left(limits, gauge, frame, List.of(), 1));
+            if (smaller.accepted().size() < context.accepted().size()) {
+                excerpts = context.accepted().size() - smaller.accepted().size();
+                now = smaller;
+                out.set(0, AiChat.Message.system(systemWithout(smaller)));
+            }
+        }
+        int asked = 1 + historyMessages().size();
+        for (int i = 1; i < asked && i < out.size() && (excerpts + earlier == 0
+                || gauge.tokens(out, List.of()) > limit); i++) {
+            AiChat.Message message = out.get(i);
+            if (ContextOverflow.isReference(message.text())) {
+                continue;
+            }
+            boolean user = message.role() == AiChat.Role.USER;
+            String reference = ContextOverflow.messageReference(i, user,
+                    (long) Math.ceil(ChatRoom.tokens(message) * gauge.ratio()), false);
+            AiChat.Message replacement = user ? AiChat.Message.user(reference) : AiChat.Message.assistant(reference);
+            if (ChatRoom.tokens(replacement) >= ChatRoom.tokens(message)) {
+                continue; // ein Vermerk, der nicht kleiner ist, bringt nichts
+            }
+            out.set(i, replacement);
+            earlier++;
+        }
+        if (excerpts + earlier == 0) {
+            return null;
+        }
+        offloaded = offloaded.plus(new ContextOverflow.Offloaded(0, earlier, false, false, excerpts));
+        return new LighterWithout(out, now);
+    }
+
+    /** Eine vom Dienst genannte Kontextlänge gilt für den Rest des Turns. */
+    private void adoptBudget(ModelBudget limits) {
+        synchronized (this) {
+            budget = limits;
+            budgetKnown = true;
+        }
+    }
+
+    /**
+     * Dieselbe Anfrage mit Älterem nur als Verweis, bis sie nach den Messungen in die Kontextlänge passt; mindestens
+     * eines wird ausgelagert. Reihenfolge: Werkzeugergebnisse früherer Runden, ältere Nachrichten des Chats,
+     * Werkzeugergebnisse der letzten Runde, die offene Seite, zuletzt die Frage selbst. Gekürzt wird nichts: Was
+     * ausgelagert ist, liest das Modell bei Bedarf neu, Werkzeugergebnisse mit demselben Werkzeug, Nachrichten mit
+     * {@value ContextOverflow#READ_MESSAGE}. {@code null}, wenn nichts mehr auszulagern ist.
+     */
+    private List<AiChat.Message> lighter(List<AiChat.Message> messages, List<AiChat.Tool> tools) {
+        ModelBudget limits = budget();
+        if (limits == null) {
+            return null;
+        }
+        long limit = limits.left(0);
+        List<AiChat.Message> out = new ArrayList<>(messages);
+        int asked = 1 + historyMessages().size();
+        int lastCalls = -1;
+        for (int i = out.size() - 1; i >= 0; i--) {
+            AiChat.Message message = out.get(i);
+            if (message.role() == AiChat.Role.ASSISTANT && message.toolCalls() != null
+                    && !message.toolCalls().isEmpty()) {
+                lastCalls = i;
+                break;
+            }
+        }
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < lastCalls; i++) {
+            if (out.get(i).role() == AiChat.Role.TOOL) {
+                order.add(i);
+            }
+        }
+        for (int i = 1; i < asked && i < out.size(); i++) {
+            order.add(i);
+        }
+        for (int i = Math.max(0, lastCalls + 1); i < out.size(); i++) {
+            if (out.get(i).role() == AiChat.Role.TOOL) {
+                order.add(i);
+            }
+        }
+        order.add(0);
+        if (asked < out.size()) {
+            order.add(asked);
+        }
+        int toolResults = 0;
+        int earlier = 0;
+        boolean page = false;
+        boolean question = false;
+        boolean changed = false;
+        for (int index : order) {
+            if (changed && gauge.tokens(out, tools) <= limit) {
+                break;
+            }
+            AiChat.Message message = out.get(index);
+            if (ContextOverflow.isReference(message.text())) {
+                continue;
+            }
+            long tokens = (long) Math.ceil(ChatRoom.tokens(message) * gauge.ratio());
+            AiChat.Message replacement;
+            if (index == 0) {
+                String light = lighterSystem;
+                if (light == null || !message.text().equals(fullSystem)) {
+                    continue;
+                }
+                replacement = AiChat.Message.system(light);
+            } else if (message.role() == AiChat.Role.TOOL) {
+                replacement = AiChat.Message.tool(message.toolCallId(),
+                        ContextOverflow.toolReference(toolName(out, index), tokens, index));
+            } else if (index == asked && message.role() == AiChat.Role.USER) {
+                replacement = AiChat.Message.user(ContextOverflow.questionReference(index, tokens));
+            } else if (index < asked && (message.role() == AiChat.Role.USER
+                    || message.role() == AiChat.Role.ASSISTANT)) {
+                String reference = ContextOverflow.messageReference(index, message.role() == AiChat.Role.USER,
+                        tokens, true);
+                replacement = message.role() == AiChat.Role.USER ? AiChat.Message.user(reference)
+                        : AiChat.Message.assistant(reference);
+            } else {
+                continue;
+            }
+            if (ChatRoom.tokens(replacement) >= ChatRoom.tokens(message)) {
+                continue; // ein Verweis, der nicht kleiner ist, bringt nichts
+            }
+            out.set(index, replacement);
+            if (index == 0) {
+                page = true;
+            } else if (message.role() == AiChat.Role.TOOL) {
+                // Das Ergebnis bleibt beim Client; das Modell liest es unverändert zurück, ohne das Werkzeug erneut
+                // auszuführen.
+                offloadedMessages.put(index, message.text());
+                toolResults++;
+            } else {
+                offloadedMessages.put(index, message.text());
+                if (index == asked) {
+                    question = true;
+                } else {
+                    earlier++;
+                }
+            }
+            changed = true;
+        }
+        if (!changed) {
+            return null;
+        }
+        ContextOverflow.Offloaded now = new ContextOverflow.Offloaded(toolResults, earlier, page, question, 0);
+        offloaded = offloaded.plus(now);
+        TOOL_LOG.log(System.Logger.Level.INFO, "Kontextlänge: ausgelagert " + now + ", jetzt ca. "
+                + gauge.tokens(out, tools) + " von " + limit + " Tokens");
+        String what = "Anfrage zu lang für die Kontextlänge des Modells – Älteres geht nur als Verweis mit";
+        onUi(() -> listener.using(what));
+        return out;
+    }
+
+    /** Der Name des Werkzeugs zum Ergebnis an {@code index}, aus dem Aufruf in der Nachricht des Modells davor. */
+    private static String toolName(List<AiChat.Message> messages, int index) {
+        String id = messages.get(index).toolCallId();
+        for (int i = index - 1; i >= 0; i--) {
+            List<AiChat.ToolCall> calls = messages.get(i).toolCalls();
+            if (calls == null) {
+                continue;
+            }
+            for (AiChat.ToolCall call : calls) {
+                if (Objects.equals(call.id(), id)) {
+                    return call.name();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Ob die Antwort mit Werkzeugen entsteht: Nur dann liest das Modell Ausgelagertes neu. */
+    private volatile boolean byToolsAnswer = true;
+
+    /** Der Hinweis unter der Antwort, falls Älteres nur als Verweis mitging; sonst leer. */
+    private String overflowNotice() {
+        ContextOverflow.Offloaded done = offloaded;
+        if (!done.any()) {
+            return "";
+        }
+        return "\n\n" + ContextOverflow.notice(needed, budget(), done, byToolsAnswer);
+    }
+
+    /** Die Meldung, wenn auch ohne alles Auslagerbare nichts passt, mit der technischen Ursache. */
+    private String tooLong(AiChatException error) {
+        return ContextOverflow.failure(needed, budget(), offloaded) + "\nTechnische Ursache: " + describe(error);
+    }
+
+    /**
+     * Die Werkzeuge {@code base} samt {@value ContextOverflow#READ_MESSAGE}, sobald eine Nachricht des Chats nur als
+     * Verweis mitgeht ({@link #lighter}); vorher unverändert.
+     */
+    private ChatToolset withMessageReader(ChatToolset base) {
+        return new ChatToolset() {
+            @Override
+            public List<AiChat.Tool> definitions() {
+                if (offloadedMessages.isEmpty()) {
+                    return base.definitions();
+                }
+                List<AiChat.Tool> all = new ArrayList<>(base.definitions());
+                all.add(new AiChat.Tool(ContextOverflow.READ_MESSAGE, "Liest einen Inhalt dieses Chats unverändert, "
+                        + "der wegen der Kontextlänge nur als Verweis in der Anfrage steht (früheres Werkzeugergebnis, "
+                        + "frühere Frage, frühere Antwort oder die zu lange Frage selbst); " + DeckChatTools.PIECE,
+                        "{\"type\":\"object\",\"properties\":{"
+                                + "\"nummer\":{\"type\":\"integer\",\"description\":\"Nummer aus dem Verweis\"},"
+                                + "\"ab\":{\"type\":\"integer\",\"description\":\"ab diesem Zeichen, Vorgabe 0\"}},"
+                                + "\"required\":[\"nummer\"]}"));
+                return all;
+            }
+
+            @Override
+            public String run(AiChat.ToolCall call) {
+                if (!ContextOverflow.READ_MESSAGE.equals(call.name())) {
+                    return base.run(call);
+                }
+                var arguments = DeckChatTools.arguments(call);
+                int number = arguments.path("nummer").asInt(-1);
+                String text = offloadedMessages.get(number);
+                if (text == null) {
+                    return "Keine ausgelagerte Nachricht Nr. " + number + "; ausgelagert sind: "
+                            + new java.util.TreeSet<>(offloadedMessages.keySet());
+                }
+                return DeckChatTools.page("Nachricht Nr. " + number, text, arguments.path("ab").asInt(0));
+            }
+
+            @Override
+            public String describe(AiChat.ToolCall call) {
+                return ContextOverflow.READ_MESSAGE.equals(call.name()) ? "Liest einen ausgelagerten Inhalt des Chats"
+                        : base.describe(call);
+            }
+
+            @Override
+            public String viewContext() {
+                return base.viewContext();
+            }
+
+            @Override
+            public String viewIdentity() {
+                return base.viewIdentity();
+            }
+
+            @Override
+            public void modelSelected(String model) {
+                base.modelSelected(model);
+            }
+
+            @Override
+            public void cancel() {
+                base.cancel();
+            }
+        };
     }
 
     /** Für Tests: ein anderes Begriffswissen für {@value ChatTools#TERM}. */
@@ -832,7 +1150,7 @@ public final class ChatTurn {
             web.begin().run();
         }
         if (custom != null) {
-            toolset = withWriting(withModelTools(withWebSearch(custom)));
+            toolset = withMessageReader(withWriting(withModelTools(withWebSearch(custom))));
             onUi(() -> listener.context(ChatKnowledge.Context.EMPTY));
             round(conversation(withWebSearchRules(customSystem), question), 0);
         } else if (byTools || toolsAsked && web != null || extraTools != null) {
@@ -890,9 +1208,18 @@ public final class ChatTurn {
         ChatKnowledge.Context chosen = context;
         onUi(() -> listener.context(chosen));
         // Ohne Bereich gibt es kein Wissen aus dem Bestand: dann aus eigenem Wissen (Angelo 24.11.2026).
-        String system = scope == null && kind == Kind.QUESTION ? ChatKnowledge.OWN_KNOWLEDGE_PROMPT
+        byToolsAnswer = false;
+        answerWithoutTools(conversation(systemWithout(chosen), asked), chosen);
+    }
+
+    /** Die Systemnachricht ohne Werkzeuge: eigenes Wissen ohne Bereich, sonst Rolle, Bereich und Kontextblock. */
+    private String systemWithout(ChatKnowledge.Context context) {
+        return scope == null && kind == Kind.QUESTION ? ChatKnowledge.OWN_KNOWLEDGE_PROMPT
                 : ChatKnowledge.systemMessage(area, context);
-        List<AiChat.Message> messages = conversation(system, asked);
+    }
+
+    /** Stellt die Anfrage ohne Werkzeuge; {@code context} ist der Kontextblock darin. */
+    private void answerWithoutTools(List<AiChat.Message> messages, ChatKnowledge.Context context) {
         task = port.stream(new AiChat.Request(messages, model, effort), guarded(new AiChat.Listener() {
             @Override
             public void delta(String text) {
@@ -905,19 +1232,50 @@ public final class ChatTurn {
             @Override
             public void completed(String text) {
                 String answered;
+                boolean streamed;
                 synchronized (received) {
-                    answered = received.length() > 0 ? received.toString() : text == null ? "" : text;
+                    streamed = received.length() > 0;
+                    answered = streamed ? received.toString() : text == null ? "" : text;
                 }
                 if (answered.isBlank()) {
                     // Wie mit Werkzeugen: ohne jeden Text nie eine leere Blase (Angelo 30.11.2026).
                     finish(() -> listener.failed(EMPTY_ANSWER));
                     return;
                 }
-                finish(() -> listener.completed(text));
+                String note = overflowNotice();
+                if (!note.isEmpty()) {
+                    // Kam die Antwort ohne Deltas (nur als Abschlusstext), geht sie vor dem Hinweis mit; sonst zeigte
+                    // die Blase nur den Hinweis.
+                    String unshown = streamed ? "" : answered;
+                    onUi(() -> listener.delta(unshown + note));
+                }
+                finish(() -> listener.completed(answered + note));
+            }
+
+            @Override
+            public void measured(int promptTokens) {
+                gauge.measured(messages, List.of(), promptTokens);
             }
 
             @Override
             public void failed(AiChatException error) {
+                if (contextExceeded(error)) {
+                    // Auch ohne Werkzeuge nie wegen der Kontextlänge abbrechen (Angelo 03.12.2026).
+                    LighterWithout lighter = afterRejectionWithout(messages, context, error);
+                    if (lighter != null) {
+                        synchronized (received) {
+                            received.setLength(0);
+                        }
+                        if (lighter.context() != context) {
+                            onUi(() -> listener.context(lighter.context()));
+                        }
+                        spawn("chat-turn-round", () -> answerWithoutTools(lighter.messages(), lighter.context()));
+                        return;
+                    }
+                    String message = tooLong(error);
+                    finish(() -> listener.failed(message));
+                    return;
+                }
                 String message = describe(error);
                 finish(() -> listener.failed(message));
             }
@@ -964,6 +1322,14 @@ public final class ChatTurn {
     private List<AiChat.Message> conversation(String system, String asked) {
         List<AiChat.Message> messages = new ArrayList<>();
         messages.add(AiChat.Message.system(system));
+        messages.addAll(historyMessages());
+        messages.add(AiChat.Message.user(asked));
+        return messages;
+    }
+
+    /** Der Verlauf, wie er an das Modell geht: Er steht in jeder Anfrage gleich hinter der Systemnachricht. */
+    private List<AiChat.Message> historyMessages() {
+        List<AiChat.Message> messages = new ArrayList<>();
         for (ChatRecord.Message message : history) {
             if (message.text().isBlank()) {
                 continue;
@@ -973,11 +1339,12 @@ public final class ChatTurn {
             } else if (message.assistant() && !message.cancelled() && !TextToolCalls.leaked(message.text())) {
                 // Eine Antwort, die nur ein Werkzeugaufruf als Text war, geht nicht zurück: Sonst ahmt das Modell sie
                 // in jeder folgenden Frage nach (Angelo 26.11.2026, „We need to call the tool correctly.“).
-                // Schaubilder (SVG) gehen nicht zurück an das Modell, nur ein Vermerk.
-                messages.add(AiChat.Message.assistant(ModelChatTools.withoutDiagrams(message.text())));
+                // Schaubilder (SVG) gehen nicht zurück an das Modell, nur ein Vermerk; der Hinweis zur Kontextlänge
+                // gilt dem Benutzer und geht auch nicht zurück.
+                messages.add(AiChat.Message.assistant(ContextOverflow.withoutNotice(
+                        ModelChatTools.withoutDiagrams(message.text()))));
             }
         }
-        messages.add(AiChat.Message.user(asked));
         return messages;
     }
 
@@ -1055,9 +1422,13 @@ public final class ChatTurn {
                 running.cancel();
             }
         };
-        toolset = withWriting(withModelTools(withWebSearch(withSubAgents(withAreaAnalyses(toolset, running)))));
+        toolset = withMessageReader(withWriting(withModelTools(withWebSearch(withSubAgents(withAreaAnalyses(toolset,
+                running))))));
         String openRef = null;
         ChatKnowledge.Excerpt open = null;
+        // Die offene Seite nur als Bezug, falls sie im Volltext mitgeht: so geht sie mit, wenn die Anfrage später die
+        // Kontextlänge sprengt (ContextOverflow).
+        ChatKnowledge.Excerpt openReference = null;
         int shown = 0;
         int total = 0;
         if (openPage != null && sendOpenPage && running.allows(openPage)) {
@@ -1070,7 +1441,7 @@ public final class ChatTurn {
             // mit; sonst nur als Bezug (Titel, Kennung, Länge), und das Modell liest sie mit seite_lesen vollständig.
             if (page != null && !page.text().isBlank() && spaceKey != null) {
                 total = page.text().length();
-                int room = ChatRoom.left(budget(), conversation(ChatKnowledge.toolSystemMessage(area, null, 0, 0,
+                int room = ChatRoom.left(budget(), gauge, conversation(ChatKnowledge.toolSystemMessage(area, null, 0, 0,
                         null, appSources != null), question), toolset.definitions(), 1);
                 openRef = ChatTools.ref(openPage);
                 if (ModelBudget.fit(page.text(), 0, room) >= total) {
@@ -1081,6 +1452,8 @@ public final class ChatTurn {
                         shown = total;
                         open = new ChatKnowledge.Excerpt(page.title(), openPage.sourceId(), page.location(),
                                 page.text(), openPage.pageId());
+                        openReference = new ChatKnowledge.Excerpt(page.title(), openPage.sourceId(),
+                                page.location(), "");
                         cite(open, openPage);
                     } catch (RuntimeException failed) {
                         ChatTools.diagnosis.accept("Offene Seite: Freigabe gescheitert: "
@@ -1102,14 +1475,21 @@ public final class ChatTurn {
             sourcesAnnounced = true;
         }
         reportSources();
-        String system = searchAgent
+        String system = withWebSearchRules(withSearchHits(toolSystem(open, shown, total, openRef)));
+        fullSystem = system;
+        lighterSystem = openReference == null ? null
+                : withWebSearchRules(withSearchHits(toolSystem(openReference, 0, total, openRef)));
+        List<AiChat.Message> messages = conversation(system, question);
+        round(messages, 0);
+    }
+
+    /** Die Systemnachricht des Wegs mit Werkzeugen, mit der offenen Seite {@code open} (Volltext oder Bezug). */
+    private String toolSystem(ChatKnowledge.Excerpt open, int shown, int total, String openRef) {
+        return searchAgent
                 ? ChatKnowledge.agentSystemMessage(area, scope != null, appSources != null,
                         !toolset.definitions().isEmpty(), open, shown, total, openRef)
                 : ChatKnowledge.toolSystemMessage(area, open, shown, total, openRef, appSources != null,
                         webSearch != null);
-        system = withSearchHits(system);
-        List<AiChat.Message> messages = conversation(withWebSearchRules(system), question);
-        round(messages, 0);
     }
 
     /** Hängt die Trefferliste der Suche an, so viele Treffer, wie neben Verlauf und Frage in die Anfrage passen. */
@@ -1117,8 +1497,8 @@ public final class ChatTurn {
         if (searchHits == null) {
             return system;
         }
-        int room = ChatRoom.left(budget(), conversation(withWebSearchRules(system), question), toolset.definitions(),
-                1);
+        int room = ChatRoom.left(budget(), gauge, conversation(withWebSearchRules(system), question),
+                toolset.definitions(), 1);
         String block = searchHits.format(room);
         return block == null ? system : system + block;
     }
@@ -1173,6 +1553,11 @@ public final class ChatTurn {
                     String shown = release;
                     onUi(() -> listener.delta(shown));
                 }
+            }
+
+            @Override
+            public void measured(int promptTokens) {
+                gauge.measured(messages, offered, promptTokens);
             }
 
             @Override
@@ -1233,8 +1618,9 @@ public final class ChatTurn {
                 if (!unshown.isEmpty()) {
                     onUi(() -> listener.delta(unshown));
                 }
-                // Schaubilder der Werkzeuge stehen unter der Antwort; sie gingen nie durch das Chat-Modell.
-                String below = drainAppendix() + writingFooter();
+                // Schaubilder der Werkzeuge stehen unter der Antwort; sie gingen nie durch das Chat-Modell. Zuletzt der
+                // Hinweis, falls Älteres wegen der Kontextlänge nur als Verweis mitging.
+                String below = drainAppendix() + writingFooter() + overflowNotice();
                 if (!below.isEmpty()) {
                     onUi(() -> listener.delta(below));
                 }
@@ -1283,7 +1669,19 @@ public final class ChatTurn {
                 }
                 if (contextExceeded(error)) {
                     // Zu lang ist zu lang – mit Werkzeugen hat das nichts zu tun; das Modell nicht als werkzeuglos merken.
-                    finish(() -> listener.failed(TOO_LONG + "\nTechnische Ursache: " + describe(error)));
+                    // Nie deshalb abbrechen (Angelo 03.12.2026): Älteres geht nur noch als Verweis mit, solange es
+                    // etwas auszulagern gibt; erst danach endet der Turn mit der nötigen Kontextlänge.
+                    List<AiChat.Message> lighter = afterRejection(messages, offered, error);
+                    if (lighter != null) {
+                        synchronized (received) {
+                            received.setLength(roundStart);
+                            held.setLength(0);
+                        }
+                        spawn("chat-turn-round", () -> round(lighter, round));
+                        return;
+                    }
+                    String message = tooLong(error);
+                    finish(() -> listener.failed(message));
                     return;
                 }
                 if (custom != null && round == 0 && nothingYet
@@ -1488,6 +1886,11 @@ public final class ChatTurn {
                 safely(inner::restarted);
             }
 
+            @Override
+            public void measured(int promptTokens) {
+                safely(() -> inner.measured(promptTokens));
+            }
+
             private void safely(Runnable step) {
                 try {
                     step.run();
@@ -1528,7 +1931,7 @@ public final class ChatTurn {
         List<AiChat.Message> next = new ArrayList<>(messages);
         next.add(AiChat.Message.assistant(text == null ? "" : text, calls));
         // Die Aufrufe dieser Runde teilen sich, was in der Anfrage noch Platz hat (ChatRoom).
-        int room = ChatRoom.left(budget(), next, toolset.definitions(), calls.size());
+        int room = ChatRoom.left(budget(), gauge, next, toolset.definitions(), calls.size());
         // Mehrere Aufrufe einer Runde laufen gleichzeitig (höchstens „Parallele Agenten“); Browser-Aufrufe bleiben
         // nacheinander, der Browser eines Chats bedient eine Aktion nach der anderen. Die Antworten bleiben in der
         // Reihenfolge der Aufrufe.
@@ -2486,7 +2889,7 @@ public final class ChatTurn {
         // ganz neben Anweisung und Frage, geht sie gar nicht hinaus (also auch keine Freigabe), und das Chat-Modell
         // liest sie selbst vollständig mit seite_lesen.
         String frame = "Frage: " + asked + "\n\nSeite [nn] " + page.title() + "\n\n";
-        int room = ChatRoom.left(budget(), List.of(AiChat.Message.system(ChatKnowledge.SUB_AGENT_PROMPT),
+        int room = ChatRoom.left(budget(), gauge, List.of(AiChat.Message.system(ChatKnowledge.SUB_AGENT_PROMPT),
                 AiChat.Message.user(frame)), List.of(), 1);
         String text = page.text();
         if (ModelBudget.fit(text, 0, room) < text.length()) {
