@@ -219,6 +219,49 @@ class IdentifierExtractorTest {
     }
 
     @Test
+    void anApprovalInTheFirstPersonCountsAsGranted() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 3333
+                Der Verlängerung der Frist bis zum 30.06.2028 stimme ich zu.
+
+                2. Verwahrungsbuch
+                Objektkonto: 4444
+                Der Verlängerung der Frist stimme ich nicht zu.
+
+                3. Vorschussbuch
+                Objektkonto: 5555
+                Ihrem Antrag auf Verlängerung der Frist stimme ich zu.
+
+                4. Verwahrungsbuch
+                Objektkonto: 6666
+                Die Ausnahme von der Frist genehmige ich bis zum 31.03.2028.
+
+                5. Vorschussbuch
+                Objektkonto: 7777
+                Gegen die Verlängerung der Frist bis zum 30.06.2028 habe ich keine Bedenken.
+                """);
+
+        assertThat(field(section(result, "sachverhalt-1", SECTION_DEADLINES), DEADLINE_EXTENSION).orElseThrow()
+                .qualifier()).as("„stimme ich zu“ ist die Genehmigung").isEqualTo(Qualifier.GRANTED);
+        ExtractedField refused = field(section(result, "sachverhalt-2", SECTION_DEADLINES), DEADLINE_EXTENSION)
+                .orElseThrow();
+        assertThat(refused.qualifier()).isEqualTo(Qualifier.NONE);
+        assertThat(refused.note()).contains("verneint");
+        ExtractedField withRequest = field(section(result, "sachverhalt-3", SECTION_DEADLINES), DEADLINE_EXTENSION)
+                .orElseThrow();
+        assertThat(withRequest.qualifier()).as("Antrag und Genehmigung im selben Satz wie beim Genehmigungswort")
+                .isEqualTo(Qualifier.NONE);
+        assertThat(withRequest.note()).contains("bitte prüfen");
+        assertThat(field(section(result, "sachverhalt-4", SECTION_DEADLINES), DEADLINE_EXCEPTION).orElseThrow()
+                .qualifier()).isEqualTo(Qualifier.GRANTED);
+        ExtractedField noObjection = field(section(result, "sachverhalt-5", SECTION_DEADLINES), DEADLINE_EXTENSION)
+                .orElseThrow();
+        assertThat(noObjection.qualifier()).as("„keine Bedenken“ stimmt zu").isEqualTo(Qualifier.GRANTED);
+        assertThat(noObjection.note()).as("und ist keine Verneinung").doesNotContain("verneint");
+    }
+
+    @Test
     void secondAccountStartsANewMatterWithoutHeading() {
         DocumentAnalysis result = extract("""
                 Betreff: Konten im Vorschussbuch
@@ -913,6 +956,58 @@ class IdentifierExtractorTest {
         assertThat(exception(result, 4).qualifier()).as("nur eine Möglichkeit").isEqualTo(Qualifier.NONE);
         assertThat(exception(result, 5).qualifier()).as("die abweichende Frist ist verneint").isEqualTo(Qualifier.NONE);
         assertThat(exception(result, 5).note()).contains("verneint");
+    }
+
+    @Test
+    void aDeniedDeviationSetsNoDeadlineOfItsOwn() {
+        DocumentAnalysis result = extract("""
+                1. Vorschussbuch
+                Objektkonto: 8817 2201
+                Nicht abweichend von Nr. 6 VO/VW-RiB, sondern nach der allgemeinen Regel sind die Beträge spätestens
+                bis zum 31.03.2028 auszugleichen.
+
+                2. Vorschussbuch
+                Objektkonto: 8817 2202
+                Abweichend von Nr. 6 VO/VW-RiB wird nicht verfahren; die Beträge sind spätestens bis zum 31.03.2028
+                auszugleichen.
+
+                3. Vorschussbuch
+                Objektkonto: 8817 2203
+                Abweichend von Nr. 6 VO/VW-RiB wird nicht verfahren, sondern nach der allgemeinen Regel sind die
+                Beträge spätestens bis zum 31.03.2028 auszugleichen.
+
+                4. Vorschussbuch
+                Objektkonto: 8817 2204
+                Die Beträge sind keineswegs abweichend von Nr. 6 VO/VW-RiB, sondern spätestens bis zum 31.03.2028
+                auszugleichen.
+
+                5. Vorschussbuch
+                Objektkonto: 8817 2205
+                Die Beträge sind nicht abweichend von Nr. 6 VO/VW-RiB innerhalb von sechs Monaten, sondern nach der
+                allgemeinen Regel spätestens bis zum 31.03.2028 auszugleichen.
+
+                6. Vorschussbuch
+                Objektkonto: 8817 2206
+                Die Beträge sind nicht innerhalb von sechs Monaten, sondern abweichend von Nr. 6 VO/VW-RiB spätestens
+                bis zum 31.03.2028 auszugleichen.
+
+                7. Vorschussbuch
+                Objektkonto: 8817 2207
+                Abweichend von Nr. 6 VO/VW-RiB sind Beträge, die nicht verzinst werden, spätestens bis zum 31.03.2028
+                auszugleichen.
+                """);
+
+        for (int denied = 1; denied <= 5; denied++) {
+            ExtractedField exception = exception(result, denied);
+            assertThat(exception.qualifier()).as("Sachverhalt %d weicht nicht ab", denied).isEqualTo(Qualifier.NONE);
+            assertThat(exception.note()).as("Sachverhalt %d", denied).contains("Abweichung verneint, bitte prüfen")
+                    .doesNotContain("setzt die abweichende Frist selbst");
+        }
+        assertThat(exception(result, 6).qualifier()).as("die Abweichung steht hinter „sondern“ und gilt")
+                .isEqualTo(Qualifier.GRANTED);
+        assertThat(exception(result, 7).qualifier()).as("verneint ist nur der Nebensatz")
+                .isEqualTo(Qualifier.GRANTED);
+        assertThat(exception(result, 7).note()).contains("setzt die abweichende Frist selbst");
     }
 
     @Test
