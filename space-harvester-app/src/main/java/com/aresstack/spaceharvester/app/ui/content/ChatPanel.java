@@ -163,6 +163,12 @@ public final class ChatPanel extends JPanel {
     static final String WAIT_FOR_ANSWER = "Geht erst, wenn die Antwort fertig ist.";
     static final String MESSAGE_DELETED = "Nachricht gelöscht";
     static final String CONTINUED = "Neuer Chat mit dem Verlauf bis hier";
+    /** Angelo 02.12.2026, wie in ChatGPT: Antwort neu holen, eigene Frage bearbeiten und neu abschicken. */
+    static final String RETRY = "Erneut versuchen";
+    static final String EDIT_MESSAGE = "Bearbeiten";
+    static final String EDIT_SEND = "Senden";
+    static final String EDIT_CANCEL = "Abbrechen";
+    static final String NO_QUESTION = "Zu dieser Antwort gibt es keine Frage mehr.";
     static final String DOWNLOAD_DONE = "abgeschlossen";
     static final String DOWNLOAD_FAILED = "fehlgeschlagen";
     static final String ATTACH = "Dateien anhängen";
@@ -3197,6 +3203,8 @@ public final class ChatPanel extends JPanel {
      */
     private void submit(String question, PageSelection scope, String area, ChatTurn.Kind kind, ToolScope custom,
                         com.aresstack.spaceharvester.ai.AiServiceSettings.ModelUse use) {
+        Resend again = resending;
+        resending = null;
         if (turn != null || !send.isEnabled()) {
             return;
         }
@@ -3218,10 +3226,24 @@ public final class ChatPanel extends JPanel {
         // Dateianhänge als Referenz (Angelo 30.11.2026): In Frage, Blase und Verlauf steht nur ihr Name; den Inhalt
         // liest das Modell mit anhang_lesen, auch in späteren Fragen dieses Chats.
         List<Path> attached = List.copyOf(attachments);
+        List<ChatRecord.Reference> referenced = List.copyOf(references);
+        if (again != null) {
+            // Erneut versuchen / Bearbeiten: Die Frage samt allem danach fällt weg, sie geht mit ihren eigenen Anhängen
+            // und Verweisen von dort neu hinaus; Eingabefeld und Pillen bleiben, wie sie sind.
+            ChatRecord current = latestChat();
+            int index = current.indexOf(again.question());
+            if (index < 0) {
+                status.setText(NO_QUESTION);
+                return;
+            }
+            chat = current.before(index);
+            dropRowsFrom(again.row());
+            attached = existingFiles(again.question().attachments());
+            referenced = again.question().references();
+        }
         question = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks(question, attached,
                 chatAttachments(chat));
         // Verweise aus dem Baum ebenso nur mit Titel und Kennung (Angelo 02.12.2026).
-        List<ChatRecord.Reference> referenced = List.copyOf(references);
         question = com.aresstack.spaceharvester.app.chat.ChatTurn.withReferenceMarks(question, referenced);
         java.util.function.Function<Path, String> imageReader = imageReader(runtime, question);
         // Nur die Seite statt der Auswahl samt Unterseiten ist ein eigener Bereich.
@@ -3239,24 +3261,9 @@ public final class ChatPanel extends JPanel {
         List<ChatRecord.Message> history = chat.messages().subList(0, chat.messages().size() - 1);
         store.save(home, chat);
         showChatName();
-        editor.setText("");
-        attachments.clear();
-        references.clear();
-        hideQuoteOverlay();
-        earlyImages.clear();
-        chips.removeAll();
-        chips.add(pagePill);
-        if (sendingQuotes) {
-            quotes.clear();
-            quoteChips.clear();
+        if (again == null) {
+            clearComposerAfterSend();
         }
-        sendingQuotes = false;
-        quoteChips.values().forEach(chips::add);
-        chips.setVisible(chips.getComponentCount() > 0);
-        attach.setToolTipText(ATTACH);
-        showQuickActions();
-        composer.revalidate();
-        composer.repaint();
         answering = addAnswer("…", now);
         ChatRecord target = chat;
         Path targetNode = home;
@@ -3396,20 +3403,33 @@ public final class ChatPanel extends JPanel {
         turn.start();
     }
 
+    /** Nach dem Senden aus der Eingabe: Eingabefeld, Anhänge, Verweise und gesendete Zitate leeren. */
+    private void clearComposerAfterSend() {
+        editor.setText("");
+        attachments.clear();
+        references.clear();
+        hideQuoteOverlay();
+        earlyImages.clear();
+        chips.removeAll();
+        chips.add(pagePill);
+        if (sendingQuotes) {
+            quotes.clear();
+            quoteChips.clear();
+        }
+        sendingQuotes = false;
+        quoteChips.values().forEach(chips::add);
+        chips.setVisible(chips.getComponentCount() > 0);
+        attach.setToolTipText(ATTACH);
+        showQuickActions();
+        composer.revalidate();
+        composer.repaint();
+    }
+
     /** Alle Dateianhänge des Chats in der Reihenfolge der Fragen; nicht mehr vorhandene Dateien fallen weg. */
     static List<Path> chatAttachments(ChatRecord chat) {
         List<Path> all = new ArrayList<>();
         for (ChatRecord.Message message : chat.messages()) {
-            for (String file : message.attachments()) {
-                try {
-                    Path path = Path.of(file);
-                    if (Files.isRegularFile(path)) {
-                        all.add(path);
-                    }
-                } catch (java.nio.file.InvalidPathException gone) {
-                    // Ein Pfad von einem anderen Rechner: nicht lesbar, also kein Anhang mehr.
-                }
-            }
+            all.addAll(existingFiles(message.attachments()));
         }
         return all;
     }
@@ -4306,13 +4326,26 @@ public final class ChatPanel extends JPanel {
     }
 
     /**
-     * Das „…“-Menü einer Nachricht: „Ab hier in neuem Chat fortsetzen“ (nur gespeicherte Nachrichten) und „Nachricht
-     * löschen…“. Beides ist aus, solange die Frage noch beantwortet wird.
+     * Das „…“-Menü einer Nachricht: bei der Antwort „Erneut versuchen“, bei der eigenen Frage „Bearbeiten“ (Angelo
+     * 02.12.2026, wie in ChatGPT), dann „Ab hier in neuem Chat fortsetzen“ (nur gespeicherte Nachrichten) und „Nachricht
+     * löschen…“. Alles ist aus, solange die Frage noch beantwortet wird; Erneut versuchen und Bearbeiten auch, solange
+     * irgendeine Antwort dieses Chats läuft, denn sie schicken neu ab.
      */
     JPopupMenu messageMenu(Component row) {
         ChatRecord.Message message = messageRows.get(row);
         boolean busy = message != null && beingAnswered(message);
+        boolean question = message != null && message.user();
+        boolean resendable = !answerRunning() && (question || questionRowOf(row) != null);
         JPopupMenu menu = new JPopupMenu();
+        JMenuItem again = new JMenuItem(question ? EDIT_MESSAGE : RETRY);
+        again.setEnabled(resendable);
+        again.addActionListener(e -> {
+            if (question) {
+                editMessage(row);
+            } else {
+                retry(row);
+            }
+        });
         JMenuItem continueHere = new JMenuItem(CONTINUE_HERE);
         continueHere.setEnabled(message != null && !busy);
         continueHere.addActionListener(e -> continueFrom(row));
@@ -4323,10 +4356,226 @@ public final class ChatPanel extends JPanel {
             continueHere.setToolTipText(WAIT_FOR_ANSWER);
             delete.setToolTipText(WAIT_FOR_ANSWER);
         }
+        if (!resendable && answerRunning()) {
+            again.setToolTipText(WAIT_FOR_ANSWER);
+        }
+        menu.add(again);
         menu.add(continueHere);
         menu.addSeparator();
         menu.add(delete);
         return menu;
+    }
+
+    /** Eine Frage, die neu hinausgeht (Erneut versuchen, Bearbeiten), mit der Zeile ihrer Blase im Verlauf. */
+    private record Resend(ChatRecord.Message question, Component row) {
+    }
+
+    /** Für den nächsten {@link #submit}: Er verwirft diese Frage samt allem danach und schickt von dort neu ab. */
+    private Resend resending;
+
+    /** Ob im offenen Chat gerade eine Antwort läuft (auch eine von der Ansicht gelöste). */
+    private boolean answerRunning() {
+        if (turn != null) {
+            return true;
+        }
+        for (TurnListener running : pending) {
+            if (!running.discarded && !running.started.isEmpty() && running.started.id().equals(chat.id())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Die Zeile der Frage zu einer Antwort (auch einer nicht gespeicherten Fehlermeldung): die nächste Frage darüber. */
+    private Component questionRowOf(Component row) {
+        int index = transcriptIndex(row);
+        for (int i = index - 1; i >= 0; i--) {
+            Component before = transcript.getComponent(i);
+            ChatRecord.Message message = messageRows.get(before);
+            if (message != null && message.user()) {
+                return before;
+            }
+            if (messageRows.containsKey(before)) {
+                return null; // eine andere Antwort davor: Die Frage dieser Antwort gibt es nicht mehr.
+            }
+        }
+        return null;
+    }
+
+    private int transcriptIndex(Component row) {
+        for (int i = 0; i < transcript.getComponentCount(); i++) {
+            if (transcript.getComponent(i) == row) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * „Erneut versuchen“ an einer Antwort (Angelo 02.12.2026, wie in ChatGPT), auch an einer Fehlermeldung wie „KI-Dienst
+     * nicht erreichbar“: Dieselbe Frage geht noch einmal hinaus; Frage, Antwort und alles danach weichen der neuen Antwort
+     * an derselben Stelle.
+     */
+    void retry(Component row) {
+        Component questionRow = questionRowOf(row);
+        if (questionRow == null || answerRunning()) {
+            status.setText(questionRow == null ? NO_QUESTION : WAIT_FOR_ANSWER);
+            return;
+        }
+        ChatRecord.Message question = messageRows.get(questionRow);
+        resend(question, questionRow, unmarked(question.text()));
+    }
+
+    /** Schickt {@code text} anstelle von {@code question} ab, mit dem Bereich, wie er jetzt am Chat steht. */
+    private void resend(ChatRecord.Message question, Component row, String text) {
+        resending = new Resend(question, row);
+        try {
+            sendAsked(text);
+        } finally {
+            resending = null;
+        }
+    }
+
+    /**
+     * „Bearbeiten“ an einer eigenen Frage (Angelo 02.12.2026, wie in ChatGPT, bei jeder Frage, nicht nur der letzten):
+     * An ihrer Stelle steht ein Eingabefeld mit ihrem Text; „Senden“ (Enter) schickt den geänderten Text ab und verwirft
+     * dabei die Frage samt allem danach, „Abbrechen“ (Escape) lässt alles, wie es war.
+     */
+    void editMessage(Component row) {
+        ChatRecord.Message question = messageRows.get(row);
+        int index = transcriptIndex(row);
+        if (question == null || !question.user() || index < 0 || answerRunning()) {
+            return;
+        }
+        javax.swing.JTextArea field = new javax.swing.JTextArea(unmarked(question.text()));
+        field.setLineWrap(true);
+        field.setWrapStyleWord(true);
+        field.setFont(editor.getFont());
+        field.setRows(Math.min(10, Math.max(2, field.getLineCount())));
+        field.setName("transcript.editMessage");
+        JScrollPane scroll = Comic.scroll(field);
+        javax.swing.JButton cancel = new javax.swing.JButton(EDIT_CANCEL);
+        javax.swing.JButton sendEdit = new javax.swing.JButton(EDIT_SEND);
+        sendEdit.setName("transcript.editSend");
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 4, 0));
+        buttons.setOpaque(false);
+        buttons.add(cancel);
+        buttons.add(sendEdit);
+        JPanel box = new JPanel(new BorderLayout(0, 4));
+        box.setOpaque(false);
+        box.add(scroll, BorderLayout.CENTER);
+        box.add(buttons, BorderLayout.SOUTH);
+        box.setPreferredSize(new Dimension(EDIT_WIDTH, box.getPreferredSize().height));
+        JPanel editing = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 4));
+        editing.setOpaque(false);
+        editing.add(box);
+        editing.setAlignmentX(LEFT_ALIGNMENT);
+        editing.setMaximumSize(new Dimension(Integer.MAX_VALUE, editing.getPreferredSize().height));
+        Runnable close = () -> {
+            transcript.remove(editing);
+            row.setVisible(true);
+            transcript.revalidate();
+            transcript.repaint();
+        };
+        Runnable submitEdit = () -> {
+            String text = field.getText().strip();
+            if (text.isEmpty()) {
+                return;
+            }
+            close.run();
+            resend(question, row, text);
+        };
+        cancel.addActionListener(e -> close.run());
+        sendEdit.addActionListener(e -> submitEdit.run());
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "editSend");
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.SHIFT_DOWN_MASK), "insert-break");
+        field.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "editCancel");
+        field.getActionMap().put("editSend", action(submitEdit));
+        field.getActionMap().put("editCancel", action(close));
+        row.setVisible(false);
+        transcript.add(editing, index);
+        transcript.revalidate();
+        transcript.repaint();
+        SwingUtilities.invokeLater(() -> {
+            field.requestFocusInWindow();
+            field.setCaretPosition(field.getDocument().getLength());
+        });
+    }
+
+    /** Breite des Eingabefelds beim Bearbeiten einer Frage, wie die Sprechblase. */
+    private static final int EDIT_WIDTH = 560;
+
+    private static javax.swing.Action action(Runnable run) {
+        return new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                run.run();
+            }
+        };
+    }
+
+    /** Der Fragetext ohne die angehängten Zeilen „(Anhang: …)“ und „(Verweis: …)“; die setzt das Senden neu. */
+    static String unmarked(String text) {
+        List<String> lines = new ArrayList<>(List.of(text.split("\n", -1)));
+        while (!lines.isEmpty()) {
+            String last = lines.get(lines.size() - 1);
+            if (last.isBlank()
+                    || last.startsWith(com.aresstack.spaceharvester.app.chat.AttachmentChatTools.MARK)
+                    || last.startsWith(com.aresstack.spaceharvester.app.chat.ChatTurn.REFERENCE_MARK)) {
+                lines.remove(lines.size() - 1);
+            } else {
+                break;
+            }
+        }
+        return String.join("\n", lines).strip();
+    }
+
+    /** Die gespeicherten Anhangpfade einer Frage, die es noch gibt. */
+    private static List<Path> existingFiles(List<String> files) {
+        List<Path> existing = new ArrayList<>();
+        for (String file : files) {
+            try {
+                Path path = Path.of(file);
+                if (Files.isRegularFile(path)) {
+                    existing.add(path);
+                }
+            } catch (java.nio.file.InvalidPathException gone) {
+                // Ein Pfad von einem anderen Rechner: nicht lesbar, also kein Anhang mehr.
+            }
+        }
+        return existing;
+    }
+
+    /** Nimmt die Zeile einer Frage samt den Zeilen davor, die zu ihr gehören, und alles danach aus dem Verlauf. */
+    private void dropRowsFrom(Component row) {
+        int index = transcriptIndex(row);
+        if (index < 0) {
+            return;
+        }
+        int from = index;
+        while (from > 0) {
+            Component before = transcript.getComponent(from - 1);
+            if (before == emptyNote || messageRows.containsKey(before) || before == answeringRow) {
+                break;
+            }
+            from--;
+        }
+        for (int i = transcript.getComponentCount() - 1; i >= from; i--) {
+            Component gone = transcript.getComponent(i);
+            if (gone == emptyNote) {
+                continue;
+            }
+            messageRows.remove(gone);
+            if (gone instanceof AssistantMarkdownMessage answer) {
+                readAloud.forget(answer);
+            }
+            if (gone == answeringRow) {
+                answeringRow = null;
+            }
+            transcript.remove(i);
+        }
+        transcript.revalidate();
+        transcript.repaint();
     }
 
     /**
