@@ -272,8 +272,9 @@ class ChatEndStateTest {
     void retryReplacesAFailedAnswerInPlace() throws Exception {
         ChatPanel panel = start((exchange, call) -> {
             if (call == 0) {
-                byte[] body = "{\"error\":{\"message\":\"nicht erreichbar\"}}".getBytes(StandardCharsets.UTF_8);
-                exchange.sendResponseHeaders(502, body.length);
+                // Ein Fehler, der nicht von selbst wiederholt wird (vorübergehende wie 502 wiederholt der Chat selbst).
+                byte[] body = "{\"error\":{\"message\":\"Schlüssel abgelehnt\"}}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(401, body.length);
                 try (OutputStream out = exchange.getResponseBody()) {
                     out.write(body);
                 }
@@ -282,7 +283,7 @@ class ChatEndStateTest {
             }
         });
         awaitEnd(panel);
-        assertVisibleAnswer(panel, "502");
+        assertVisibleAnswer(panel, "401");
         SwingUtilities.invokeAndWait(() -> {
             ((JTextComponent) panel.editor()).setText("Entwurf");
             List<Component> rows = panel.messageRows();
