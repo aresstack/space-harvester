@@ -438,4 +438,23 @@ class ChatArtifactStoreTest {
         assertThat(store.createDocument(Path.of("wiki"), "abc", "x", "y", ChatArtifact.Origin.AI)).isNull();
         assertThat(store.list(Path.of("wiki"), "abc")).isEmpty();
     }
+
+    @Test
+    void theFirstListingAfterTheStartPurgesTheBinAndReportsEachArtifact() throws Exception {
+        // ADR 0053 §3: Ein endgültig gelöschtes Dokument nimmt seinen Podcast mit; dafür meldet der Speicher es.
+        ChatStore chats = new ChatStore(() -> home.resolve("chats"));
+        ChatArtifactStore store = new ChatArtifactStore(chats);
+        Path owner = java.nio.file.Files.createDirectories(home.resolve("projekte").resolve("garten").resolve("artefakte"));
+        store.projects(id -> owner);
+        java.nio.file.Files.writeString(owner.resolve("D4" + ChatArtifactStore.DELETED), "{}");
+        java.util.List<String> purged = new java.util.ArrayList<>();
+        ChatArtifactStore.onPurged((folder, id) -> purged.add(folder.getFileName() + "/" + id));
+        try {
+            store.listInProject("garten");
+        } finally {
+            ChatArtifactStore.onPurged(null);
+        }
+        assertThat(purged).containsExactly("artefakte/D4");
+        assertThat(owner.resolve("D4" + ChatArtifactStore.TOMBSTONE)).exists();
+    }
 }

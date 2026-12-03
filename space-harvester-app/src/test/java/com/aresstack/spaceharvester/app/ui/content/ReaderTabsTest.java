@@ -160,7 +160,20 @@ class ReaderTabsTest {
         assertThat(onEdt(() -> detail.tabs().selected())).as("Leseansicht beim Öffnen").isEqualTo("Leseansicht");
         assertThat(onEdt(() -> detail.artifactPage().view().sectionOrder())).containsExactly("a1", "a2");
         assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isVisible()))
-                .as("die Podcast-Ansicht kommt mit Schritt 2, bis dahin unsichtbar").isFalse();
+                .as("ein Dokument hat eine Podcast-Ansicht (ADR 0053 §3)").isTrue();
+        // Podcast-Ansicht: das Dokument in seinen erzählten Teilen.
+        onEdt(() -> {
+            detail.tabs().select("Podcast-Ansicht");
+            return null;
+        });
+        await(() -> detail.artifactPodcast().shown() != null);
+        assertThat(onEdt(() -> detail.artifactPodcast().shown().id())).isEqualTo(project() + "/" + flyer);
+        assertThat(onEdt(() -> detail.artifactPodcast().isShowing() || detail.artifactPodcast().getParent() != null))
+                .isTrue();
+        onEdt(() -> {
+            detail.tabs().select("Leseansicht");
+            return null;
+        });
         assertThat(onEdt(() -> view.crumbs())).isEqualTo(ContentView.ARTIFACTS + LocationBar.SEPARATOR + "Flyer Sommerfest");
         assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(detail.artifactPage().footBar(),
                 detail.footTools()))).as("unten Rückgängig, Löschen und die Formate").isTrue();
@@ -222,6 +235,22 @@ class ReaderTabsTest {
         });
         await(() -> tabs.count() == 1);
         assertThat(onEdt(() -> detail.showsArtifact(project(), flyer))).isFalse();
+    }
+
+    @Test
+    void aGraphicHasNoPodcastView() throws Exception {
+        // ADR 0053 §3: Eine Grafik hat keinen Sprechtext, ihre Podcast-Ansicht ist nicht wählbar.
+        PageDetailPanel detail = view.detail();
+        var store = context.chatArtifacts();
+        String plan = store.createGraphic(null, store.projectChat(project()), "Lageplan",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI).id();
+        onEdt(() -> {
+            view.openArtifact(plan);
+            return null;
+        });
+        assertThat(onEdt(() -> detail.showsArtifact(project(), plan))).isTrue();
+        assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isVisible())).isFalse();
     }
 
     @Test

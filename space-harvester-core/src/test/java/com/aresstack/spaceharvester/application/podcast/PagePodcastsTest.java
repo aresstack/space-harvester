@@ -199,6 +199,28 @@ class PagePodcastsTest {
     }
 
     @Test
+    void theBookKeyStaysAndADocumentIsKeyedByProjectAndId() throws Exception {
+        AccessContext caller = AccessContext.technicalClient("app");
+        // Der Schlüssel des Buchs bleibt der bisherige (ADR 0053 §3), damit vorhandene Buch-Podcasts gültig bleiben.
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest((PagePodcasts.VERSION + '\n'
+                + caller.jobOwner() + "\nbook\nordner-1").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String before = java.util.HexFormat.of().formatHex(digest, 0, 16);
+        assertThat(PagePodcasts.bookKey(caller, "ordner-1")).isEqualTo(before);
+        assertThat(PagePodcasts.key(caller, new PagePodcasts.Book("ordner-1", "Buch", "# Buch"))).isEqualTo(before);
+
+        PagePodcasts.Book flyer = PagePodcasts.Book.document("garten", "d1", "Flyer", "# Flyer\n\n## Programm\n\nGrillen.");
+        assertThat(flyer.book()).isFalse();
+        assertThat(PagePodcasts.key(caller, flyer))
+                .isEqualTo(PagePodcasts.key(caller, PagePodcasts.Book.document("garten", "D1", "Flyer", "anders")))
+                .isNotEqualTo(PagePodcasts.key(caller, PagePodcasts.Book.document("umzug", "D1", "Flyer", "")))
+                .isNotEqualTo(PagePodcasts.key(caller, PagePodcasts.Book.document("garten", "D2", "Flyer", "")))
+                .isNotEqualTo(before);
+        PodcastWriter.Material material = flyer.material(PagePodcasts.Reading.DEFAULT);
+        assertThat(material.overview()).startsWith("Das Dokument „Flyer“");
+        assertThat(material.stories()).extracting(PodcastWriter.Story::title).containsExactly("Einleitung", "Programm");
+    }
+
+    @Test
     void sectionsBecomePartsAndSubpagesAreStackedBelow() {
         String text = "Wozu es den Nachtlauf gibt.\nAblauf\nErst Prüfung, dann Start.\nSchritte\nDrei Schritte.\n"
                 + "Störungen\nBereitschaft anrufen.";

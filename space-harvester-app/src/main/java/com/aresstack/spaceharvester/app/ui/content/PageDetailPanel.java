@@ -154,6 +154,7 @@ public final class PageDetailPanel extends JPanel {
     private static final String ARTIFACT_READ_CARD = "artifact-read";
     private static final String ARTIFACT_ATTACHMENTS_CARD = "artifact-attachments";
     private static final String ARTIFACT_INFO_CARD = "artifact-info";
+    private static final String ARTIFACT_PODCAST_CARD = "artifact-podcast";
     static final String EMPTY_PAGE = "Wähle links im Explorer eine Seite aus, um ihren Inhalt zu lesen.";
     /** Die übrigen Reiter der Quellenseite bleiben leer, bis sie Quelleninhalte zeigen; kein Hinweistext. */
     static final String EMPTY_SOURCE = " ";
@@ -179,6 +180,10 @@ public final class PageDetailPanel extends JPanel {
     private final ChatPanel chat;
     /** Die Karten eines Artefakt-Reiters (ADR 0053 §2). */
     private final ArtifactPage artifactPage;
+    /** Die Podcast-Ansicht eines Dokuments (ADR 0053 §3), dieselbe Darstellung wie beim Buch eines Ordners. */
+    private final WritingPodcastView artifactPodcast;
+    /** Für welches Artefakt und welchen Stand die Podcast-Ansicht gebaut ist, {@code null} ohne. */
+    private String artifactPodcastFor;
     private final StandingTab standing;
     /**
      * „Analysen“ ohne Seite (Wissensquellen-Kopf, Quelle, Space, Ordner): Unterreiter „Begriffe“ (dieselbe Darstellung
@@ -508,6 +513,8 @@ public final class PageDetailPanel extends JPanel {
     private final JPanel readingSourceFoot = footRow();
     /** Podcast-Ansicht des Bereichs: Transkript, Umschalter, Untertitel. */
     private final JPanel areaFoot = footRow();
+    /** Die Leiste unten in der Podcast-Ansicht eines Artefakts: Kopieren links, Untertitel und Minimieren rechts. */
+    private final JPanel artifactPodcastFoot = footRow();
     /** In der Podcast-Ansicht eines Ordners der Platz für „mit Unterseiten“. */
     private final JPanel areaFolderSlot = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0, 0));
     private final JPanel pageFoot = footRow();
@@ -783,6 +790,21 @@ public final class PageDetailPanel extends JPanel {
             artifactOpened.accept(current());
         });
         artifactPage.chats(chat::chatTitle, chat::openChat);
+        artifactPage.onChanged(this::artifactPodcastShown);
+        this.artifactPodcast = new WritingPodcastView(
+                () -> WritingPodcastView.source(context.runtime() == null ? null : context.runtime().workspace()),
+                book -> context.runtime() == null ? List.of() : context.runtime().workspace().bookPodcastParts(book),
+                new SourceUpdatesView.Runner() {
+                    @Override
+                    public <T> void run(java.util.concurrent.Callable<T> work, Consumer<T> onSuccess,
+                                        Consumer<Throwable> onFailure) {
+                        Background.run(work, onSuccess, onFailure);
+                    }
+                });
+        artifactPodcast.podcast().events(context.events()::publish);
+        artifactPodcastFoot.add(Comic.row(artifactPodcast.podcast().transcriptCopy()), BorderLayout.WEST);
+        artifactPodcastFoot.add(artifactPodcast.podcast().footTools(), BorderLayout.EAST);
+        com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore.onPurged(this::artifactPurged);
         footTools.setOpaque(false);
         this.standing = new StandingTab(context::runtime);
         this.analysisView = new AnalysisView(context, true);
@@ -1278,6 +1300,7 @@ public final class PageDetailPanel extends JPanel {
         deck.add(artifactPage.reading(), ARTIFACT_READ_CARD);
         deck.add(artifactPage.attachments(), ARTIFACT_ATTACHMENTS_CARD);
         deck.add(artifactPage.info(), ARTIFACT_INFO_CARD);
+        deck.add(artifactPodcast, ARTIFACT_PODCAST_CARD);
         add(deck, BorderLayout.CENTER);
         clear();
     }
@@ -1314,6 +1337,7 @@ public final class PageDetailPanel extends JPanel {
         request++;
         artifactPage.clear();
         artifactShown(false);
+        leaveArtifactPodcast();
         sourceId = null;
         pageId = null;
         page = null;
@@ -1505,7 +1529,11 @@ public final class PageDetailPanel extends JPanel {
         }
         if (ARTIFACT_CARD.equals(page)) {
             page = READING.equals(selected) ? ARTIFACT_READ_CARD : ATTACHMENTS.equals(selected)
-                    ? ARTIFACT_ATTACHMENTS_CARD : ADVANCED.equals(selected) ? ARTIFACT_INFO_CARD : EMPTY;
+                    ? ARTIFACT_ATTACHMENTS_CARD : ADVANCED.equals(selected) ? ARTIFACT_INFO_CARD
+                    : READ.equals(selected) ? ARTIFACT_PODCAST_CARD : EMPTY;
+            if (ARTIFACT_PODCAST_CARD.equals(page)) {
+                artifactPodcastShown();
+            }
         }
         boolean wideAdvancedShown = ADVANCED.equals(selected) && wide && !ARTIFACT_CARD.equals(pageCard);
         cards.show(deck, EXPORT.equals(selected) ? EXPORT_CARD : wideAdvancedShown ? WIDE_ADVANCED_CARD : page);
@@ -1615,7 +1643,8 @@ public final class PageDetailPanel extends JPanel {
         artifactShown(true);
         pageCard = ARTIFACT_CARD;
         String selected = tabs.selected();
-        if (selected == null || READ.equals(selected) || EXPORT.equals(selected)) {
+        boolean podcast = tabs.button(READ) != null && tabs.button(READ).isVisible();
+        if (selected == null || READ.equals(selected) && !podcast || EXPORT.equals(selected)) {
             tabs.select(READING);
         }
         showDeck();
@@ -1639,13 +1668,106 @@ public final class PageDetailPanel extends JPanel {
     }
 
     /**
-     * Die Podcast-Ansicht gibt es für Artefakte noch nicht (ADR 0053, Schritt 2): ihr Knopf ist unsichtbar, solange ein
-     * Artefakt vorn ist (UX-Strang 03.12.2026: was noch nichts kann, ist unsichtbar).
+     * Eine Grafik hat keinen Sprechtext (ADR 0053 §3): Solange sie vorn ist, ist der Knopf der Podcast-Ansicht
+     * unsichtbar (UX-Strang 03.12.2026: was nichts kann, ist unsichtbar); bei Dokumenten, Büchern und Seiten ist er da.
      */
     private void artifactShown(boolean shown) {
+        com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact = shown ? artifactPage.artifact() : null;
+        boolean speakable = !shown || artifact != null
+                && artifact.kind() != com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Kind.GRAPHIC;
         if (tabs.button(READ) != null) {
-            tabs.button(READ).setVisible(!shown);
+            tabs.button(READ).setVisible(speakable);
             tabs.button(READ).revalidate();
+        }
+    }
+
+    /**
+     * Baut die Podcast-Ansicht des vorderen Artefakts, wenn sie zu sehen ist und noch zu einem anderen Stand gehört:
+     * Ein Dokument ist sein eigenes Schriftstück, ein Buch nutzt den Podcast seines Ordners (derselbe Schlüssel wie im
+     * Bereich, ADR 0053 §3). Das Buch zu lesen geht im Hintergrund.
+     */
+    private void artifactPodcastShown() {
+        if (!ARTIFACT_CARD.equals(pageCard) || !READ.equals(tabs.selected())) {
+            return;
+        }
+        com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact = artifactPage.artifact();
+        String project = artifactPage.projectId();
+        String wanted = artifact == null ? null : project + '\n' + artifact.id() + '\n' + artifact.revision();
+        if (java.util.Objects.equals(wanted, artifactPodcastFor)) {
+            return;
+        }
+        artifactPodcastFor = wanted;
+        if (artifact == null || artifact.kind() == com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Kind.GRAPHIC) {
+            artifactPodcast.show(null);
+            return;
+        }
+        Background.run(() -> writing(project, artifact), book -> {
+            if (java.util.Objects.equals(wanted, artifactPodcastFor)) {
+                artifactPodcast.show(book);
+            }
+        }, failure -> {
+            if (java.util.Objects.equals(wanted, artifactPodcastFor)) {
+                artifactPodcast.show(null);
+            }
+        });
+    }
+
+    /** Das Schriftstück des Artefakts für den Podcast. Liest beim Buch Dateien, nie auf dem EDT. */
+    private com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book writing(String projectId,
+            com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact) {
+        if (artifact.id().startsWith(com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore.BOOK)) {
+            String folder = context.bookArtifacts().folderOf(projectId, artifact.id());
+            java.nio.file.Path data = context.settings() == null || context.settings().storage() == null ? null
+                    : context.settings().storage().dataDirectory();
+            if (folder != null && data != null) {
+                String name = context.favorites().folder(folder).map(com.aresstack.spaceharvester.app.ui.Favorites.Folder::name).orElse(artifact.title());
+                java.util.Optional<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book> book =
+                        com.aresstack.spaceharvester.app.research.BookEditions.latest(data, folder).map(edition ->
+                                new com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book(folder, name,
+                                        edition.book()));
+                if (book.isPresent()) {
+                    return book.get();
+                }
+            }
+        }
+        return com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book.document(projectId, artifact.id(),
+                artifact.title(), artifact.document().markdown());
+    }
+
+    /** Der Podcast des Artefakts endet sofort, wenn ein anderer Inhalt nach vorn kommt (wie bei der Seite). */
+    private void leaveArtifactPodcast() {
+        if (artifactPodcastFor != null) {
+            artifactPodcastFor = null;
+            artifactPodcast.show(null);
+        }
+    }
+
+    /**
+     * Ein endgültig gelöschtes Dokument nimmt seinen Podcast mit (ADR 0053 §3, ADR 0047 §3: lokales Artefakt). Ein Buch
+     * behält ihn, er gehört seinem Ordner.
+     */
+    private void artifactPurged(java.nio.file.Path owner, String artifactId) {
+        AppRuntime runtime = context.runtime();
+        if (runtime == null || artifactId == null
+                || artifactId.startsWith(com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore.BOOK)) {
+            return;
+        }
+        java.util.List<String> projects = new java.util.ArrayList<>();
+        projects.add(com.aresstack.spaceharvester.app.project.Project.DEFAULT_ID);
+        context.projects().list().forEach(project -> projects.add(project.id()));
+        for (String project : projects) {
+            java.nio.file.Path folder = context.projects().artifacts(project);
+            if (folder != null && folder.toAbsolutePath().normalize().equals(owner.toAbsolutePath().normalize())) {
+                String key = runtime.workspace().bookPodcastKey(
+                        com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book.document(project,
+                                artifactId, null, null));
+                try {
+                    runtime.workspace().deletePagePodcast(key);
+                } catch (IllegalStateException running) {
+                    // Entsteht er gerade, bleibt er; er gehört dann zu keinem Artefakt mehr und stört niemanden.
+                }
+                return;
+            }
         }
     }
 
@@ -1667,6 +1789,11 @@ public final class PageDetailPanel extends JPanel {
     /** Wer ein Artefakt öffnet, etwa einen Anhang: Projekt, Kennung. */
     void onOpenArtifact(java.util.function.BiConsumer<String, String> listener) {
         artifactPage.onOpen(listener);
+    }
+
+    /** Für Tests: die Podcast-Ansicht des Artefakts. */
+    WritingPodcastView artifactPodcast() {
+        return artifactPodcast;
     }
 
     /** Für Tests: die Karten des Artefakts. */
@@ -2328,6 +2455,7 @@ public final class PageDetailPanel extends JPanel {
         // Vom Artefakt zur Seite: Seine Karten lassen es los (Umbenennen und Löschen betreffen sonst diesen Reiter).
         artifactPage.clear();
         artifactShown(false);
+        leaveArtifactPodcast();
         this.sourceId = sourceId;
         this.pageId = pageId;
         this.assetsLoaded = false;
@@ -3934,7 +4062,8 @@ public final class PageDetailPanel extends JPanel {
             subpagesShown();
         }
         JComponent shown = EXPORT.equals(selected) ? exportFoot
-                : ARTIFACT_CARD.equals(pageCard) ? READING.equals(selected) ? artifactPage.footBar() : null
+                : ARTIFACT_CARD.equals(pageCard) ? READING.equals(selected) ? artifactPage.footBar()
+                : READ.equals(selected) ? artifactPodcastFoot : null
                 : ADVANCED.equals(selected) && wide ? wideAdvancedFoot
                 : ADVANCED.equals(selected) && PAGE.equals(pageCard) ? advancedFoot
                 : READING.equals(selected) && originalFileViewer != null ? originalFileViewer.footer()
