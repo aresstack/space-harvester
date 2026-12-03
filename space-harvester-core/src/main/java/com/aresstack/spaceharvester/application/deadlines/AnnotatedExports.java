@@ -429,7 +429,8 @@ public final class AnnotatedExports {
             context.checkpoint();
             context.phase("annotate", "PDF annotieren");
             PdfAnnotator.Result result = annotator.annotate(bytes,
-                    AnnotationPlan.of(content.title(), analysis, analyzed.text()));
+                    AnnotationPlan.of(content.title(), analysis, analyzed.text(),
+                            analyses.reviews().review(document)));
             if (!result.annotated()) {
                 return refused(path, result);
             }

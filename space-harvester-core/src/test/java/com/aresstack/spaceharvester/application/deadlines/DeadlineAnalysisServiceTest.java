@@ -99,6 +99,19 @@ class DeadlineAnalysisServiceTest {
     }
 
     @Test
+    void theSameJobChecksTheRulesAndListsWhatIsMissing() {
+        DeadlineAnalysisService service = service(false);
+        service.content(content(DECREE));
+
+        service.startAnalysis(DOC);
+
+        DeadlineReview review = service.reviews().review(DOC);
+        assertThat(review.missing().open()).extracting(WhatIsMissing.Entry::kind)
+                .containsExactly(WhatIsMissing.Kind.AI_NOT_RUN, WhatIsMissing.Kind.LEGAL_SOURCES_EMPTY);
+        assertThat(review.matters()).isNotEmpty();
+    }
+
+    @Test
     void anUnreadableDocumentFailsWithItsReason() {
         DeadlineAnalysisService service = service(true);
         service.content(new DocumentContent() {

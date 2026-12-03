@@ -5,22 +5,24 @@ import com.aresstack.spaceharvester.application.extraction.AnalysisSection;
 import com.aresstack.spaceharvester.application.extraction.AnalysisState;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.ExtractedField;
-import com.aresstack.spaceharvester.application.extraction.ExtractionOrigin;
 import com.aresstack.spaceharvester.application.extraction.FieldStatus;
 import com.aresstack.spaceharvester.application.extraction.SourceReference;
 import com.aresstack.spaceharvester.document.PassageLocator;
 import com.aresstack.spaceharvester.document.PdfAnnotator;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Übersetzt ein Analyseergebnis in das, was der annotierte Export ins PDF schreibt ({@link PdfAnnotator}): jede
- * gefundene Angabe mit ihrer Fundstelle als Kommentar an der Textstelle, alles Offene als Liste für die Analyseseite
- * (nicht Gefundenes, Widersprüche, unbestätigte Angaben der KI) und die Prüfhinweise des Ergebnisses. Die Worte für
- * den Stand sind die der Extraktionsansicht: ausdrücklich, abgeleitet, nicht gefunden, Widerspruch.
+ * gefundene Angabe mit ihrer Fundstelle als Kommentar an der Textstelle, als offene Punkte der Analyseseite die Liste
+ * „Was fehlt“ aus dem Prüfergebnis ({@link DeadlineReview}, ADR 0035 Nachtrag Paket 4a) und die übrigen Prüfhinweise
+ * des Ergebnisses. Die offenen Punkte leitet der Plan nicht selbst ab; er zeigt dieselben Sätze wie Ansicht und Chat.
+ * Die Worte für den Stand sind die der Extraktionsansicht: ausdrücklich, abgeleitet, nicht gefunden, Widerspruch.
  */
 public final class AnnotationPlan {
 
@@ -30,9 +32,10 @@ public final class AnnotationPlan {
     static final String NOT_FOUND = "nicht gefunden";
     static final String REQUESTED = "beantragt";
     static final String GRANTED = "genehmigt";
-    static final String CONFLICT_OPEN = "widersprüchliche Angaben, bitte prüfen";
-    static final String UNVERIFIED_OPEN = "von der KI genannt, Fundstelle nicht bestätigt";
     static final String FAILED_HINT = "Die Analyse ist fehlgeschlagen: ";
+    /** Hinweise, die die Liste „Was fehlt“ schon als Eintrag trägt. */
+    private static final Set<AnalysisNote.Code> IN_LIST = EnumSet.of(AnalysisNote.Code.AI_NOT_RELEASED,
+            AnalysisNote.Code.AI_UNAVAILABLE);
 
     private AnnotationPlan() {
     }
@@ -43,37 +46,44 @@ public final class AnnotationPlan {
      * @param text der Text, den die Analyse gelesen hat. Aus ihm und dem Zeichenbereich einer Fundstelle ergibt sich,
      *             die wievielte Stelle eines mehrfach vorkommenden Auszugs gemeint ist; leer: unbekannt, die Angabe
      *             wird dann nur an einer eindeutigen Stelle platziert
+     * @param review das Prüfergebnis zu genau diesem Dokumentstand; seine offenen Einträge werden die offenen Punkte
      */
-    public static PdfAnnotator.Request of(String title, DocumentAnalysis analysis, String text) {
+    public static PdfAnnotator.Request of(String title, DocumentAnalysis analysis, String text,
+                                          DeadlineReview review) {
         Map<String, List<int[]>> spots = new HashMap<>();
         List<PdfAnnotator.Fact> facts = new ArrayList<>();
-        List<String> open = new ArrayList<>();
         List<String> hints = new ArrayList<>();
         for (AnalysisSection section : analysis.sections()) {
             for (ExtractedField field : section.fields()) {
                 String label = label(section, field);
                 if (field.status() == FieldStatus.NOT_FOUND) {
-                    open.add(label + ": " + NOT_FOUND);
                     continue;
                 }
                 facts.add(new PdfAnnotator.Fact(label, field.value(), word(field.status()), field.source().excerpt(),
                         tone(field.status()), field.note(), occurrence(text, field.source(), spots)));
-                if (field.status() == FieldStatus.CONFLICT) {
-                    open.add(valued(label, field) + " (" + CONFLICT_OPEN + ")");
-                } else if (field.origin() == ExtractionOrigin.AI && !field.verified()) {
-                    open.add(valued(label, field) + " (" + UNVERIFIED_OPEN + ")");
-                }
             }
         }
         for (AnalysisNote note : analysis.notes()) {
-            if (!note.text().isBlank()) {
+            if (!note.text().isBlank() && !IN_LIST.contains(note.code())) {
                 hints.add(note.text());
             }
         }
         if (analysis.state() == AnalysisState.FAILED && !analysis.failure().isBlank()) {
             hints.add(FAILED_HINT + analysis.failure());
         }
-        return new PdfAnnotator.Request(title, facts, AnnotationPlan::keywords, open, hints);
+        return new PdfAnnotator.Request(title, facts, AnnotationPlan::keywords, open(review), hints);
+    }
+
+    /** Die offenen Einträge der Liste „Was fehlt“, die eines Sachverhalts mit seinem Namen davor. */
+    static List<String> open(DeadlineReview review) {
+        List<String> open = new ArrayList<>();
+        review.missing().open().forEach(entry -> open.add(entry.sentence()));
+        for (DeadlineReview.Matter matter : review.matters()) {
+            for (WhatIsMissing.Entry entry : matter.missing().open()) {
+                open.add(matter.heading().isEmpty() ? entry.sentence() : matter.heading() + ": " + entry.sentence());
+            }
+        }
+        return open;
     }
 
     /** Die wievielte Stelle ihres Auszugs die Fundstelle im Text der Analyse ist. */
@@ -108,10 +118,6 @@ public final class AnnotationPlan {
             case GRANTED -> label + " (" + GRANTED + ")";
             case NONE -> label;
         };
-    }
-
-    private static String valued(String label, ExtractedField field) {
-        return field.value().isEmpty() ? label : label + ": " + field.value();
     }
 
     private static String word(FieldStatus status) {
