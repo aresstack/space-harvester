@@ -155,7 +155,8 @@ Abfrage läuft sichtbar weiter.
 
 Wiederverwendet sind: `NavigationTree` für beide Bäume des Objektbrowsers, `SideCards` für die zwei Sichten
 „Datenbanken“ und „Datasets“, der gemeinsame Editor des Command Deck (`DocumentEditor`, SQL-Hervorhebung über die
-Dateiendung `.sql`), `ClosableTab` für Verbindungen und Entwürfe, die Leiste mit der Lupe samt Aktionen
+Dateiendung `.sql`), `ClosableTab` für Verbindungen und Entwürfe, die Reiterzeile der Leseansicht (`TabStrip`) für
+die Entwürfe (mehr Reiter als Platz rollen, das Plus bleibt zu sehen), die Leiste mit der Lupe samt Aktionen
 (`DeckBars`), die Statuszeile der App (`StatusNote`), der eine Play-Knopf, `SaveChooser` und der Export-Knopf.
 
 - **Objektbrowser:** Jede Ebene wird erst beim Aufklappen gelesen. Ein Fehler steht rot am Knoten und in der
@@ -164,6 +165,8 @@ Dateiendung `.sql`), `ClosableTab` für Verbindungen und Entwürfe, die Leiste m
   und sein Schema. Gespeicherte Abfragen von Superset nutzt dieser Auftrag nicht.
 - **Ergebnis:** Spalten aus der Antwort, Zahlen rechtsbündig, SQL-NULL als blasses „NULL“. Zeilenzahl, Dauer und ein
   erreichtes Limit stehen in der Statuszeile; die Meldung der Datenbank im Wortlaut.
+  Je Verbindung gibt es ein Ergebnis, das der zuletzt ausgeführten Abfrage; die Statuszeile nennt den Entwurf, aus
+  dem sie stammt.
 - **Export:** CSV, so dass Excel auf einem deutschen Windows sie ohne Umweg öffnet (UTF-8 mit Kennung, Semikolon,
   Dezimalkomma). Geschrieben wird, was die Tabelle zeigt, ohne neuen Abruf. Werte bleiben unverändert; einen
   Schutz-Vorsatz gegen Formeln gibt es nicht, weil er Daten verfälschte.

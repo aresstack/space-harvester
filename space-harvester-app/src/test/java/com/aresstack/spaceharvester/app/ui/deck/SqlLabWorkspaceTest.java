@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.deck;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.aresstack.spaceharvester.app.ui.AppState;
+import com.aresstack.spaceharvester.app.ui.controls.ClosableTab;
 import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
 import com.aresstack.spaceharvester.deck.http.HttpClientFactory;
@@ -31,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.AbstractButton;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
@@ -53,6 +55,9 @@ class SqlLabWorkspaceTest {
     private static final List<String> KEYS = List.of(SqlLabConnectForm.SERVER_KEY, SqlLabConnectForm.LOGIN_KEY,
             SqlLabConnectForm.USE_PROXY_KEY, SqlLabEditorPane.DATABASE_KEY, SqlLabEditorPane.ROW_LIMIT_KEY);
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    /** Breite und Höhe eines schmalen Editors, in dem die Auswahllisten nicht mehr in voller Breite passen. */
+    private static final int NARROW = 520;
+    private static final int ROOM_HEIGHT = 400;
     private static final KeyStroke CTRL_ENTER = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK);
 
     private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
@@ -537,6 +542,40 @@ class SqlLabWorkspaceTest {
         assertThat(fake.requests()).as("kein neuer Abruf").hasSize(requests);
     }
 
+    /**
+     * Schmales Fenster: Die Reiter der Entwürfe behalten ihren Platz und das Plus bleibt zu sehen; nach geben die
+     * Auswahllisten rechts daneben. Vorher verschwand das Plus hinter dem Rand der Reiterzeile.
+     */
+    @Test
+    void inANarrowWindowTheDraftTabsKeepTheirRoomAndTheSelectorsGiveWay() throws Exception {
+        build();
+        SqlLabView view = connect();
+
+        SwingUtilities.invokeAndWait(() -> {
+            SqlLabEditorPane editor = view.editor();
+            editor.setSize(NARROW, ROOM_HEIGHT);
+            layout(editor);
+            layout(editor);
+            AbstractButton plus = editor.newDraftButton();
+            ClosableTab tab = TestInput.find(editor, ClosableTab.class);
+            int plusLeft = SwingUtilities.convertPoint(plus, 0, 0, editor).x;
+            int tabRight = SwingUtilities.convertPoint(tab, tab.getWidth(), 0, editor).x;
+            int databaseLeft = SwingUtilities.convertPoint(editor.database, 0, 0, editor).x;
+            int limitRight = SwingUtilities.convertPoint(editor.rowLimit, editor.rowLimit.getWidth(), 0, editor).x;
+
+            assertThat(tab.getWidth()).as("der Reiter ist ganz zu sehen").isEqualTo(tab.getPreferredSize().width);
+            assertThat(tabRight).isLessThanOrEqualTo(plusLeft);
+            assertThat(plusLeft + plus.getWidth()).as("das Plus steht vor den Auswahllisten")
+                    .isLessThanOrEqualTo(SqlLabEditorPane.TABS_WIDTH).isLessThanOrEqualTo(databaseLeft);
+            assertThat(editor.database.getWidth()).as("die Auswahllisten geben nach")
+                    .isPositive().isLessThan(editor.database.getPreferredSize().width);
+            assertThat(limitRight).as("nichts ragt über den Rand").isLessThanOrEqualTo(NARROW);
+
+            plus.doClick();
+            assertThat(editor.titles()).hasSize(2);
+        });
+    }
+
     // ---- Hilfen -----------------------------------------------------------------------------------------------------
 
     private static List<Object> row(Object... values) {
@@ -590,6 +629,15 @@ class SqlLabWorkspaceTest {
             }
         }
         throw new AssertionError("Kein Menüeintrag " + entry);
+    }
+
+    private static void layout(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                layout(child);
+            }
+        }
     }
 
     private static <T> T onEdt(Supplier<T> read) throws Exception {

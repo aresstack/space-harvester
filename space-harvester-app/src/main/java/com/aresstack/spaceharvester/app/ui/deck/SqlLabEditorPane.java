@@ -1,12 +1,11 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
-import com.aresstack.enterpriseai.ui.comic.control.ComposerToggleButton;
-import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Background;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.controls.ClosableTab;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
+import com.aresstack.spaceharvester.app.ui.controls.TabStrip;
 import com.aresstack.spaceharvester.app.ui.deck.editor.DocumentEditor;
 import com.aresstack.spaceharvester.deck.editor.EditorSession;
 import com.aresstack.spaceharvester.deck.editor.EditorSessions;
@@ -18,9 +17,11 @@ import com.aresstack.spaceharvester.deck.sqllab.SqlLabSessions;
 import com.aresstack.spaceharvester.deck.sqllab.SqlRun;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.GridBagLayout;
+import java.awt.LayoutManager;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.text.NumberFormat;
@@ -63,6 +64,10 @@ final class SqlLabEditorPane extends JPanel {
     private static final String RUN_ACTION = "sqllab-run";
     private static final int SELECTOR_WIDTH = 170;
     private static final int ROWS_WIDTH = 130;
+    /** So viel Breite behalten die Reiter der Entwürfe mindestens: ein Reiter mit Kreuz und das Plus. */
+    static final int TABS_WIDTH = 190;
+    /** Abstand zwischen den Auswahllisten, wie in den übrigen Werkzeugzeilen. */
+    private static final int CHOICE_GAP = 6;
     private static final int TITLE_LIMIT = 40;
     private static final char KEY_SEPARATOR = '\n';
 
@@ -71,7 +76,8 @@ final class SqlLabEditorPane extends JPanel {
     private final SqlLabDraftStore store = new SqlLabDraftStore();
     /** Die Entwürfe liegen im Speicher: Geladen wird ohne Hintergrund, der Editor ist sofort gefüllt. */
     private final EditorSessions documents = new EditorSessions(Runnable::run);
-    private final JPanel pills = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+    /** Die Reiter der Entwürfe: dieselbe Zeile wie in Leseansicht und Suche; mehr Reiter als Platz rollen. */
+    private final TabStrip tabs = new TabStrip(NEW_DRAFT_TIP, () -> open(null, ""));
     private final ButtonGroup pillGroup = new ButtonGroup();
     private final List<Draft> drafts = new ArrayList<>();
     private final CardLayout cards = new CardLayout();
@@ -101,7 +107,7 @@ final class SqlLabEditorPane extends JPanel {
         private final String title;
         private final EditorSession document;
         private final DocumentEditor editor;
-        private ComposerToggleButton pill;
+        private ClosableTab pill;
         private SqlDatabase database;
         private String catalog = DEFAULT;
         private String schema = DEFAULT;
@@ -122,8 +128,6 @@ final class SqlLabEditorPane extends JPanel {
         this.session = session;
         this.report = report;
         setOpaque(false);
-        pills.setOpaque(false);
-        pills.add(DeckBars.action(ComposerIcons.plus(12), NEW_DRAFT_TIP, () -> open(null, "")));
 
         size(database, SELECTOR_WIDTH);
         size(catalog, SELECTOR_WIDTH);
@@ -168,7 +172,18 @@ final class SqlLabEditorPane extends JPanel {
         noTools.setOpaque(false);
         editorTools.add(noTools, NO_DRAFT);
 
-        add(DeckBars.head(pills, Comic.row(database, catalog, schema, rowLimit)), BorderLayout.NORTH);
+        JPanel choice = new JPanel(new ChoiceLayout());
+        choice.setOpaque(false);
+        choice.add(database);
+        choice.add(catalog);
+        choice.add(schema);
+        choice.add(rowLimit);
+        JComponent choiceBar = DeckBars.head(null, choice);
+        JPanel head = new JPanel(new HeadLayout(tabs.component(), choiceBar));
+        head.setOpaque(false);
+        head.add(tabs.component());
+        head.add(choiceBar);
+        add(head, BorderLayout.NORTH);
         add(stage, BorderLayout.CENTER);
         open(null, "");
     }
@@ -282,13 +297,11 @@ final class SqlLabEditorPane extends JPanel {
         pill.addActionListener(e -> show(draft));
         draft.pill = pill;
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        tabs.add(pill);
         drafts.add(draft);
         stage.add(editor, id);
         editorTools.add(editor.detachTools(), id);
         show(draft);
-        pills.revalidate();
-        pills.repaint();
         return draft;
     }
 
@@ -301,6 +314,7 @@ final class SqlLabEditorPane extends JPanel {
             return;
         }
         draft.pill.setSelected(true);
+        tabs.reveal(draft.pill);
         cards.show(stage, draft.id);
         toolCards.show(editorTools, draft.id);
         applyContext(draft);
@@ -316,11 +330,9 @@ final class SqlLabEditorPane extends JPanel {
         documents.close(draft.document);
         store.remove(draft.id);
         pillGroup.remove(draft.pill);
-        pills.remove(draft.pill);
+        tabs.remove(draft.pill);
         stage.remove(draft.editor);
         editorTools.remove(draft.editor.detachTools());
-        pills.revalidate();
-        pills.repaint();
         if (ran == draft) {
             ran = null;
         }
@@ -500,6 +512,106 @@ final class SqlLabEditorPane extends JPanel {
 
     private static String chosen(JComboBox<String> combo) {
         return combo.getSelectedItem() instanceof String picked ? picked : DEFAULT;
+    }
+
+    /** Das Plus der Reiterzeile (neuer Entwurf), etwa für Tests. */
+    javax.swing.AbstractButton newDraftButton() {
+        return tabs.plusButton();
+    }
+
+    /**
+     * Kopfzeile des Editors: links die Reiter, rechts die Wahl, wo die Abfrage läuft. Die Wahl bekommt ihre
+     * Wunschbreite, solange den Reitern {@link #TABS_WIDTH} bleibt; wird es enger, gibt die Wahl nach, nie die Reiter
+     * (mehr Reiter als Platz rollen in ihrer Zeile).
+     */
+    private record HeadLayout(JComponent tabs, JComponent choice) implements LayoutManager {
+
+        @Override
+        public void addLayoutComponent(String name, Component component) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component component) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            return new Dimension(tabs.getPreferredSize().width + choice.getPreferredSize().width,
+                    DeckBars.HEAD_HEIGHT);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            return new Dimension(0, DeckBars.HEAD_HEIGHT);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+            int width = parent.getWidth();
+            int east = Math.max(0, Math.min(choice.getPreferredSize().width, width - TABS_WIDTH));
+            tabs.setBounds(0, 0, width - east, parent.getHeight());
+            choice.setBounds(width - east, 0, east, parent.getHeight());
+        }
+    }
+
+    /**
+     * Die Auswahllisten nebeneinander in ihrer Wunschbreite; reicht der Platz nicht, teilen sie ihn im Verhältnis
+     * ihrer Wunschbreiten. Der Text einer schmaleren Liste endet mit „…“, ihr Tooltip nennt ihn ganz.
+     */
+    private static final class ChoiceLayout implements LayoutManager {
+
+        @Override
+        public void addLayoutComponent(String name, Component component) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component component) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            int width = 0;
+            int height = 0;
+            int shown = 0;
+            for (Component each : parent.getComponents()) {
+                if (each.isVisible()) {
+                    Dimension wanted = each.getPreferredSize();
+                    width += wanted.width;
+                    height = Math.max(height, wanted.height);
+                    shown++;
+                }
+            }
+            return new Dimension(width + CHOICE_GAP * Math.max(0, shown - 1), height);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            return new Dimension(0, preferredLayoutSize(parent).height);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+            int wanted = 0;
+            int shown = 0;
+            for (Component each : parent.getComponents()) {
+                if (each.isVisible()) {
+                    wanted += each.getPreferredSize().width;
+                    shown++;
+                }
+            }
+            int room = Math.max(0, parent.getWidth() - CHOICE_GAP * Math.max(0, shown - 1));
+            int x = 0;
+            for (Component each : parent.getComponents()) {
+                if (!each.isVisible()) {
+                    continue;
+                }
+                Dimension own = each.getPreferredSize();
+                int width = wanted <= room ? own.width : (int) ((long) own.width * room / wanted);
+                int height = Math.min(own.height, parent.getHeight());
+                each.setBounds(x, (parent.getHeight() - height) / 2, width, height);
+                x += width + CHOICE_GAP;
+            }
+        }
     }
 
     private static void size(JComboBox<?> combo, int width) {
