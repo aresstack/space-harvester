@@ -224,8 +224,12 @@ class SearchViewTest {
                 .isEqualTo(previewKey(hits.rows.get(table.convertRowIndexToModel(0))));
         assertThat(opened).isEmpty();
         assertThat(AppState.shared().getBoolean(SearchView.STATE_PREVIEW, false)).isTrue();
-        // Eine geleerte Trefferliste (neue Suche) leert auch die Vorschau.
-        SwingUtilities.invokeAndWait(() -> hits.set(List.of()));
+        // Eine geleerte Trefferliste (neue Suche) leert auch die Vorschau; eine neue Suche verwirft auch die
+        // Titeltreffer der vorigen.
+        SwingUtilities.invokeAndWait(() -> {
+            hits.titles(List.of());
+            hits.set(List.of());
+        });
         assertThat(view[0].previewPane().shownKey()).isNull();
         SwingUtilities.invokeAndWait(() -> view[0].previewToggle().doClick());
         assertThat(view[0].previewOpen()).isFalse();
