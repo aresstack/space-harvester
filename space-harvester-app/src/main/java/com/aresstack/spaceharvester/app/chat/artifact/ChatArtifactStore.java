@@ -336,6 +336,8 @@ public final class ChatArtifactStore {
             } catch (IOException e) {
                 LOG.log(System.Logger.Level.WARNING, "Offene Reiter nicht umgestellt: " + e.getClass().getSimpleName());
             }
+            // Die Ordnung des Benutzers (ADR 0053 §5): Einträge ziehen mit den neuen Kennungen mit, Ordner nicht.
+            ArtifactShelf.moved(previous != null && !previous.equals(to) ? previous : null, to, moved);
             return moved;
         }
     }

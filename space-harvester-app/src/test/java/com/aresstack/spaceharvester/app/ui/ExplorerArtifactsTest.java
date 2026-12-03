@@ -111,6 +111,42 @@ class ExplorerArtifactsTest {
             assertThat(list.shownIds()).containsExactly(book.id());
             list.filter("");
 
+            // ADR 0053 §5: Ohne Gruppieren der Baum der Ordnung; „Neuer Ordner“ unten, ein Ordner nimmt Artefakte auf,
+            // ein Dokument die Grafik als Anhang.
+            assertThat(list.treeShown()).isTrue();
+            assertThat(list.newFolderButton().isVisible()).isTrue();
+            var shelf = list.tree();
+            assertThat(shelf.component().getRowCount()).isEqualTo(3);
+            java.nio.file.Path owner = store.projectOwner(null);
+            List<String> live = List.of(book.id(), flow.id(), notes.id());
+            String shelfFolder = com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.createFolder(owner, live,
+                    null, "Jahresabschluss");
+            com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.move(owner, live, List.of(notes.id()),
+                    List.of(notes.id()), shelfFolder, -1);
+            com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.move(owner, live, List.of(notes.id()),
+                    List.of(flow.id()), notes.id(), -1);
+        });
+        SwingUtilities.invokeAndWait(() -> { });
+        SwingUtilities.invokeAndWait(() -> {
+            ArtifactList list = holder[0].artifactList();
+            var shelf = list.tree();
+            List<String> rows = new ArrayList<>();
+            for (int row = 0; row < shelf.component().getRowCount(); row++) {
+                var shown = shelf.entryOf(shelf.component().getPathForRow(row).getLastPathComponent());
+                rows.add(shown instanceof com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.Folder f
+                        ? "[" + f.name() + "]" : shown.id());
+            }
+            assertThat(rows).containsExactly(book.id(), "[Jahresabschluss]", notes.id(), flow.id());
+            shoot(holder[0].component(), "artefakt-baum.png");
+            // Gruppiert zeigt die Leiste wieder die Liste nach Art, ohne „Neuer Ordner“.
+            holder[0].groupByKindButton().doClick();
+            assertThat(list.treeShown()).isFalse();
+            assertThat(list.newFolderButton().isVisible()).isFalse();
+            holder[0].groupByKindButton().doClick();
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            ArtifactList list = holder[0].artifactList();
+
             // Löschen nur nach „Ja“
             list.confirm = (title, question) -> {
                 asked.add(question);
@@ -146,7 +182,8 @@ class ExplorerArtifactsTest {
             // Zurück zu den Wissensquellen: der Baum ist wieder da
             holder[0].view.select(Explorer.SOURCES_TAB);
             assertThat(holder[0].artifactsShown()).isFalse();
-            assertThat(holder[0].groupByKindButton().isVisible()).isFalse();
+            // Die Knöpfe der Artefakte („Neuer Ordner“, „Nach Art gruppieren“) gehen gemeinsam.
+            assertThat(holder[0].groupByKindButton().getParent().isVisible()).isFalse();
         });
     }
 
@@ -223,6 +260,32 @@ class ExplorerArtifactsTest {
     }
 
     /** Mit SCREENSHOTS_DIR: die Seitenleiste und daneben das Kontextmenü eines Eintrags als Bild für den UX-Strang. */
+    /** Bild der Seitenleiste für den UX-Strang, nur mit SCREENSHOTS_DIR. */
+    private static void shoot(javax.swing.JComponent side, String name) {
+        String directory = System.getenv("SCREENSHOTS_DIR");
+        if (directory == null || directory.isBlank()) {
+            return;
+        }
+        side.setSize(320, 420);
+        layout(side);
+        layout(side);
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(320, 420,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        g.setColor(Comic.SURFACE);
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        side.printAll(g);
+        g.dispose();
+        try {
+            Files.createDirectories(Path.of(directory));
+            javax.imageio.ImageIO.write(image, "png", Path.of(directory, name).toFile());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     private static void shootMenu(javax.swing.JComponent side, javax.swing.JPopupMenu menu) {
         String directory = System.getenv("SCREENSHOTS_DIR");
         if (directory == null || directory.isBlank()) {

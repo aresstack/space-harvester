@@ -101,6 +101,35 @@ class ArtifactPageTest {
         assertThat(page[0].footBar().getComponentCount()).as("Rückgängig, Löschen, Abstand, Formate").isEqualTo(4);
     }
 
+    /** ADR 0053 §5: Ein Artefakt, das der Benutzer links unter ein Dokument zieht, steht in dessen Reiter „Anhänge“. */
+    @Test
+    void anArtifactFiledUnderADocumentIsOneOfItsAttachments() throws Exception {
+        ChatArtifactStore store = store();
+        String chat = store.projectChat("garten");
+        ChatArtifact document = store.createDocument(null, chat, "Gartenfibel", "# Gartenfibel", ChatArtifact.Origin.AI);
+        ChatArtifact notes = store.createDocument(null, chat, "Pflanzliste", "# Pflanzliste", ChatArtifact.Origin.AI);
+        ArtifactPage[] page = new ArtifactPage[1];
+        List<String> opened = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            page[0] = new ArtifactPage(store, text -> { }, () -> null);
+            page[0].onOpen((project, id) -> opened.add(project + "/" + id));
+            page[0].show("garten", document.id());
+        });
+        assertThat(named(page[0].attachments(), "artifact.attachment." + notes.id())).isNull();
+
+        List<String> live = store.listInProject("garten").stream().map(ChatArtifact::id).toList();
+        assertThat(com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.move(store.projectOwner("garten"),
+                live, List.of(document.id()), List.of(notes.id()), document.id(), -1)).isTrue();
+        SwingUtilities.invokeAndWait(() -> { });
+        javax.swing.JButton attachment =
+                (javax.swing.JButton) named(page[0].attachments(), "artifact.attachment." + notes.id());
+        assertThat(attachment).as("die Seite folgt der Ordnung links").isNotNull();
+        SwingUtilities.invokeAndWait(attachment::doClick);
+        assertThat(opened).containsExactly("garten/" + notes.id());
+        assertThat(store.readInProject("garten", document.id()).document().markdown())
+                .as("der Text des Dokuments ändert sich nicht").isEqualTo(document.document().markdown());
+    }
+
     @Test
     void anUnsavedEditSurvivesLeavingTheTabAndComingBack() throws Exception {
         ChatArtifactStore store = store();

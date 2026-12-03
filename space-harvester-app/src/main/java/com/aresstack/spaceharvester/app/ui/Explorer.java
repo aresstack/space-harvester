@@ -633,6 +633,8 @@ public final class Explorer {
     private final IconButton followReader = new IconButton(Glyph.LINK, FOLLOW_READER_TIP);
     /** Unten unter „Artefakte“: nach Art gruppieren (Angelo 27.11.2026), global gemerkt. */
     private final IconButton groupByKind = new IconButton(Glyph.TABLE, ArtifactList.GROUP_BY_KIND);
+    /** Die Knöpfe der Artefakte in der Fußleiste: „Neuer Ordner“ und „Nach Art gruppieren“. */
+    private final JPanel artifactTools = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0, 0));
     /** Ob die Hälfte „Favoriten“ gilt: nur die Favoriten als Liste mit Pfad; bleibt unter „Artefakte“ gemerkt. */
     private boolean onlyFavorites;
     /** Die Favoritenansicht an Stelle des Baums (ADR 0034, 2a); im Konstruktor angelegt, sie fragt den Baum. */
@@ -798,7 +800,11 @@ public final class Explorer {
         this.artifacts = new ArtifactList(context);
         panes.put(FAVORITES_TAB, new Pane(FAVORITES_TAB, FAVORITES, favorites.component(),
                 favorites.newFolderButton(), FAVORITES_HELP, null));
-        panes.put(ARTIFACTS_TAB, new Pane(ARTIFACTS_TAB, ARTIFACTS, artifacts.component(), groupByKind,
+        // „Neuer Ordner“ (nur im Baum, ADR 0053 §5) neben „Nach Art gruppieren“.
+        artifactTools.setOpaque(false);
+        artifactTools.add(artifacts.newFolderButton());
+        artifactTools.add(groupByKind);
+        panes.put(ARTIFACTS_TAB, new Pane(ARTIFACTS_TAB, ARTIFACTS, artifacts.component(), artifactTools,
                 ARTIFACTS_HELP, artifacts::filter));
         this.states = new TreeStates(context, this::statesChanged);
         states.onSpaceChanged(this::spaceStructureChanged);
@@ -1084,7 +1090,7 @@ public final class Explorer {
         // (markiert Titel im Baum), mittig die Aktionen, rechts das Bestandszeichen und in der Ecke die Hilfe.
         footBar = new FindBar(() -> deck);
         for (JComponent tool : new JComponent[] {collapseAll, showCurrent, followReader, favorites.newFolderButton(),
-                groupByKind}) {
+                artifactTools}) {
             toolRow.add(tool);
         }
         footBar.tools(toolRow);
