@@ -101,6 +101,8 @@ final class ArtifactPage {
     private ChatArtifact shown;
     /** Der Titel hat sich geändert (umbenannt): der Kopf und der Reiter tragen ihn. */
     private Consumer<String> titled = title -> { };
+    /** Das gezeigte Artefakt hat einen neuen Stand (die Podcast-Ansicht baut sich dann neu). */
+    private Runnable changedListener = () -> { };
     /** Das gezeigte Artefakt wurde gelöscht. */
     private Runnable gone = () -> { };
     /** Öffnet ein anderes Artefakt desselben Projekts (Klick auf einen Anhang): Projekt, Kennung. */
@@ -170,6 +172,10 @@ final class ArtifactPage {
 
     void onTitle(Consumer<String> listener) {
         titled = Objects.requireNonNull(listener, "listener");
+    }
+
+    void onChanged(Runnable listener) {
+        changedListener = Objects.requireNonNull(listener, "listener");
     }
 
     void onGone(Runnable listener) {
@@ -288,6 +294,7 @@ final class ArtifactPage {
             if (renamed) {
                 titled.accept(shown.title());
             }
+            changedListener.run();
         };
         if (SwingUtilities.isEventDispatchThread()) {
             update.run();
