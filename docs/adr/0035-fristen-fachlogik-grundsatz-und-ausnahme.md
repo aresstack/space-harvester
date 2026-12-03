@@ -117,6 +117,18 @@ Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus
   dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).
 - **Prüfsatz.** `IdentifierExtractorTest` enthält erfundene Erlasse in Briefform, je Befund des Reviews einen Fall.
 
+**Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
+bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
+`IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:
+- **Verlängerung, Ausnahme, Kategorie.** Geprüft wird am Teilsatz des Begriffs. Die Angabe gilt, sobald der Begriff
+  einmal unverneint im Zitat steht; sonst bleibt sie mit der Bemerkung „Zitat verneint die Angabe“ unbestätigt. Hat die
+  Regex-Stufe für eine Kategorie kein Muster oder steht der Begriff nicht im Zitat, zählt jede Verneinung im Zitat
+  („Zitat enthält eine Verneinung, bitte prüfen“). Eine Fristaussage darf verneint sein, sie wird nicht geprüft.
+- **Genehmigung.** Wie in der Regex-Stufe bestätigt ein Genehmigungswort in einem Zitat mit Verneinung nichts. Setzt
+  das Dokument die abweichende Frist selbst, gilt die Angabe „genehmigt“ einer Ausnahme auch ohne Genehmigungswort
+  als belegt, nach derselben Regel wie in der Regex-Stufe.
+- Verworfen wird weiter nur, was nirgends im Text steht. Eine verneinte Angabe bleibt sichtbar und unbestätigt.
+
 **`TextGrounding`** (neutrales Paket `application.text`, dorthin ziehen auch `TextSpan` und `GroundedText`; kein
 drittes `TextSpan`). Aus `StatementValidator` herausgelöst ohne Verhaltensänderung (ground, squash, Wortfenster,
 Ablehnungsgründe); `StatementValidator` behält seine Prüfungen und Fehlertexte.
