@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -87,6 +88,39 @@ class StoredDeadlineReviewsTest {
 
             assertThat(reviews.load(DOC)).isEmpty();
             assertThat(reviews.inputs(DOC.origin(), DOC.id())).hasSize(1);
+        }
+    }
+
+    @Test
+    void aConfirmedProfileSurvivesARestartWithItsVersion() throws Exception {
+        LegalSourceProfile profile = new LegalSourceProfile.Facts(LegalKnowledgeRepository.Kind.INDIVIDUAL_APPROVAL,
+                "Bundesministerium der Finanzen", Optional.of(java.time.LocalDate.of(2026, 8, 14)), "GZ-ERFUNDEN-7",
+                Optional.empty(), Optional.of(java.time.LocalDate.of(2031, 12, 31)), List.of("0991 2341"))
+                .confirm("rechtsquellen", "/genehmigung-erfunden-7.pdf", "v3", "Erika Muster", CLOCK.instant());
+        try (LuceneEnrichmentStore store = LuceneEnrichmentStore.open(directory)) {
+            new StoredDeadlineReviews(store, CLOCK).save(profile);
+        }
+        try (LuceneEnrichmentStore store = LuceneEnrichmentStore.open(directory)) {
+            StoredDeadlineReviews reviews = new StoredDeadlineReviews(store, CLOCK);
+            assertThat(reviews.profile("rechtsquellen", "/genehmigung-erfunden-7.pdf")).contains(profile);
+            assertThat(reviews.profile("rechtsquellen", "/andere.pdf")).isEmpty();
+        }
+    }
+
+    @Test
+    void anUnknownKindOrDateInAStoredProfileIsUnknownNotFatal() throws Exception {
+        try (LuceneEnrichmentStore store = LuceneEnrichmentStore.open(directory)) {
+            PageKey key = new PageKey(StoredDeadlineReviews.PROFILE_PREFIX + "rechtsquellen", "/p-1.pdf");
+            store.save(new Enrichment(key, StoredDeadlineReviews.PROFILE, "x", "0", "", Enrichment.Status.OK,
+                    "{\"schema\":\"" + StoredDeadlineReviews.PROFILE_SCHEMA + "\",\"kind\":\"NEUE_ART\","
+                            + "\"validUntil\":\"bald\",\"identifiers\":[\"0991 2342\"],\"by\":\"Erika Muster\","
+                            + "\"at\":\"2026-12-03T12:00:00Z\",\"neu\":7}", List.of(), null, CLOCK.instant()));
+            LegalSourceProfile read = new StoredDeadlineReviews(store, CLOCK).profile("rechtsquellen", "/p-1.pdf")
+                    .orElseThrow();
+            assertThat(read.facts().kind()).isEqualTo(LegalKnowledgeRepository.Kind.UNKNOWN);
+            assertThat(read.facts().validUntil()).isEmpty();
+            assertThat(read.facts().identifiers()).containsExactly("09912342");
+            assertThat(read.version()).isEmpty();
         }
     }
 

@@ -1453,7 +1453,7 @@ public final class Harvester implements AutoCloseable {
                     new com.aresstack.spaceharvester.application.deadlines.SearchLegalKnowledge(keywordSearch,
                             () -> AccessContext.technicalClient(OWNER), this::legalSourceIds,
                             sourceId -> cache.pageCount(sourceId) > 0),
-                    () -> legalKnowledgeGeneration(cache), clock, deadlineStore);
+                    () -> legalKnowledgeGeneration(cache), clock, deadlineStore, deadlineStore);
             // Texterkennung (Angelo 03.12.2026): sitzt im Textbereich; die Analyse liest die erkannte Kopie, wenn es
             // eine gibt, und vermerkt das.
             this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(
