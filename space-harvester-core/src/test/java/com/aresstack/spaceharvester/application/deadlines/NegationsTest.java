@@ -71,6 +71,22 @@ class NegationsTest {
         assertThat(Negations.contrast("Die Beträge sind bis zum 31.03.2028 auszugleichen.")).isFalse();
     }
 
+    @Test
+    void aNegationHitsFromTheFrontOnlyWhenItStandsBeforeThePlaceInItsClause() {
+        String excluded = "Dies gilt nicht für das Vorschusskonto 0755 1235.";
+        assertThat(Negations.before(excluded, excluded.indexOf("Vorschusskonto"))).isTrue();
+        String prohibited = "Für das Vorschusskonto 0755 1235 dürfen die Beträge nicht über das Jahresende hinaus"
+                + " bestehen.";
+        assertThat(Negations.before(prohibited, prohibited.indexOf("Vorschusskonto")))
+                .as("die Verneinung steht dahinter").isFalse();
+        assertThat(Negations.at(prohibited, prohibited.indexOf("Vorschusskonto")))
+                .as("im selben Teilsatz steht sie trotzdem").isEqualTo(Negations.Reach.SAME_CLAUSE);
+        String elsewhere = "Für Beträge, die nicht verzinst werden, gilt das Vorschusskonto 0755 1235.";
+        assertThat(Negations.before(elsewhere, elsewhere.indexOf("Vorschusskonto"))).as("anderer Teilsatz").isFalse();
+        String inserted = "Es handelt sich nicht, wie beantragt, um das Vorschusskonto 0755 1235.";
+        assertThat(Negations.before(inserted, inserted.indexOf("Vorschusskonto"))).as("über den Einschub").isTrue();
+    }
+
     private static Negations.Reach reach(String sentence) {
         return reach(sentence, TERM);
     }

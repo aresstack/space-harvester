@@ -4,8 +4,10 @@ import com.aresstack.spaceharvester.application.deadlines.AccountNumbers.NumberH
 import com.aresstack.spaceharvester.application.deadlines.AccountNumbers.NumberLabel;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -29,6 +31,9 @@ import static com.aresstack.spaceharvester.application.deadlines.IdentifierExtra
  * ohne Beschriftung ist der Absatz direkt vor dem Bezug. Der Text nach der Anrede ist ein Sachverhalt, solange keine
  * Überschrift und kein anderes Konto einen neuen beginnt. Ohne Anrede beginnt ein Sachverhalt an einer
  * Überschriftzeile mit Buch oder Abschnitt und an einer Kontogrenze; der Kopf reicht bis zum ersten Sachverhalt.
+ *
+ * <p>Eine Kontogrenze belegt ein weiteres Konto. Die Nummer hinter einem Kontowort („Vorschusskonto 0755 1234“) ist
+ * dafür nur ein Beleg, nie ein Anfang: Erst eine zweite, andere Nummer trennt, siehe {@link #accountStart}.
  *
  * <p>Eine Vorschrift oder ein Nachschlagetext hat keine Sachverhalte; {@link #referenceReason} sagt, woran das
  * erkannt wurde.
@@ -281,7 +286,7 @@ final class DecreeLayout {
      */
     private List<int[]> starts(int salutation) {
         boolean letter = salutation >= 0;
-        List<List<NumberHit>> hits = boundaryHits();
+        List<List<Mark>> marks = boundaryMarks();
         List<int[]> starts = new ArrayList<>();
         Seen seen = new Seen();
         int index = 0;
@@ -300,61 +305,123 @@ final class DecreeLayout {
                 continue;
             }
             boolean heading = heading(index);
-            int start = heading ? index : accountStart(index, hits.get(index), seen, starts.isEmpty());
-            if (start >= 0) {
+            Optional<AccountStart> account = heading ? Optional.empty()
+                    : accountStart(index, marks.get(index), seen, starts.isEmpty());
+            if (starts.isEmpty() && account.filter(AccountStart::other).isPresent()) {
+                // Die Nummer davor stand hinter einem Kontowort und hat nichts begonnen: Ihr Sachverhalt beginnt
+                // rückwirkend an ihrem Absatz, im Brief nie vor dem Text nach der Anrede.
+                starts.add(new int[]{Math.max(paragraphStart(seen.firstLine), salutation + 1), 0});
+            }
+            if (heading || account.isPresent()) {
+                int start = heading ? index : account.get().line();
                 starts.add(new int[]{start, heading ? 1 : 0});
                 seen.clear();
+                for (int line = start; line < index; line++) {
+                    seen.add(marks.get(line), line); // der Absatzanfang gehört schon zum neuen Sachverhalt
+                }
             }
-            seen.add(hits.get(index), index);
+            seen.add(marks.get(index), index);
             index++;
         }
         return starts;
     }
 
-    /** Je Zeile die Bewirtschafternummern und Objektkonten, die dort hinter ihrer Beschriftung beginnen. */
-    private List<List<NumberHit>> boundaryHits() {
-        List<List<NumberHit>> hits = new ArrayList<>(lines.size());
+    /**
+     * Je Zeile die Nummern, an denen eine Kontogrenze liegen kann: Bewirtschafternummern und Objektkonten, die dort
+     * hinter ihrer Beschriftung beginnen, und die Nummer hinter einem Kontowort, wenn ihre Stellenzahl sie als
+     * Objektkonto ausweist. Eine abgeleitete Lesung trennt nie stärker als die beschriftete: Die zehnstellige Nummer
+     * hinter einem Kontowort ist wie die Buchungsstelle keine Grenze. Keine Grenze ist auch eine verneinte Nennung
+     * und eine Nummer, die vorher schon hinter einer Beschriftung stand; die ist ein Rückverweis, kein weiteres Konto.
+     */
+    private List<List<Mark>> boundaryMarks() {
+        List<List<Mark>> marks = new ArrayList<>(lines.size());
         for (int i = 0; i < lines.size(); i++) {
-            hits.add(new ArrayList<>());
+            marks.add(new ArrayList<>());
         }
         for (NumberLabel label : BOUNDARY_LABELS) {
             for (NumberHit hit : numbers(label, text, 0, text.length())) {
                 if (hit.position() == 0) {
-                    hits.get(lineAt(hit.labelStart())).add(hit);
+                    marks.get(lineAt(hit.labelStart())).add(new Mark(hit.key(), hit.digits(), hit.labelStart(), false));
                 }
             }
         }
-        return hits;
+        Map<String, Integer> labelled = labelledNumbers();
+        for (NumberHit hit : numbers(ACCOUNT_WORD, text, 0, text.length())) {
+            Optional<String> key = AccountNumbers.wordKey(hit).filter(AccountNumbers::isBoundary);
+            boolean reference = labelled.getOrDefault(hit.digits(), text.length()) < hit.labelStart();
+            if (hit.position() == 0 && key.isPresent() && !reference && !negated(hit.labelStart())) {
+                marks.get(lineAt(hit.labelStart())).add(new Mark(key.get(), hit.digits(), hit.labelStart(), true));
+            }
+        }
+        return marks;
+    }
+
+    /** Je Nummer die erste Stelle im Dokument, an der sie hinter einer Beschriftung steht. */
+    private Map<String, Integer> labelledNumbers() {
+        Map<String, Integer> first = new HashMap<>();
+        for (NumberLabel label : ACCOUNT_LABELS) {
+            for (NumberHit hit : numbers(label, text, 0, text.length())) {
+                first.merge(hit.digits(), hit.start(), Math::min);
+            }
+        }
+        return first;
     }
 
     /**
-     * Die Zeile, in der wegen eines Kontos ein Sachverhalt beginnt, sonst -1. Das erste Kennzeichen beginnt den
-     * ersten. Danach in einer Zeile „Beschriftung: Wert“ jede wiederholte Beschriftung; im Fließtext nur eine
-     * andere Nummer als bisher, und nur in einem neuen Absatz, dessen Anfang dann die Grenze ist.
+     * Ob die Nennung an dieser Stelle verneint ist: Die Verneinung steht in ihrem Teilsatz vor ihr („nicht für das
+     * Vorschusskonto …“). Eine Verneinung dahinter gehört zur Aussage über das Konto („Für das Vorschusskonto …
+     * gilt dies nicht“, „… dürfen die Beträge nicht über … hinaus bestehen“) und lässt die Nennung gelten: Eine zu
+     * viel gezogene Grenze ist sichtbar, eine fehlende schreibt Angaben still dem falschen Konto zu. Gelesen wird
+     * ihr Absatz.
      */
-    private int accountStart(int index, List<NumberHit> hits, Seen seen, boolean first) {
-        if (hits.isEmpty()) {
-            return -1;
+    private boolean negated(int offset) {
+        int first = lineAt(offset);
+        int last = first;
+        while (first > 0 && !line(first - 1).isBlank()) {
+            first--;
         }
-        if (first) {
-            return index;
+        while (last + 1 < lines.size() && !line(last + 1).isBlank()) {
+            last++;
         }
-        for (NumberHit hit : hits) {
-            boolean tabular = text.substring(lines.get(index).start(), hit.labelStart()).isBlank();
-            if (tabular && seen.has(hit.key())) {
-                return index;
+        int from = lines.get(first).start();
+        return Negations.before(text.substring(from, lines.get(last).end()), offset - from);
+    }
+
+    /**
+     * Die Zeile, in der wegen eines Kontos ein Sachverhalt beginnt, sonst leer. Das erste beschriftete Kennzeichen
+     * beginnt den ersten. Danach in einer Zeile „Beschriftung: Wert“ jede wiederholte Beschriftung; im Fließtext nur
+     * eine andere Nummer als bisher, und nur in einem neuen Absatz, dessen Anfang dann die Grenze ist.
+     *
+     * <p>Die Nummer hinter einem Kontowort zählt immer wie Fließtext: Sie beginnt nie den ersten Sachverhalt und
+     * wiederholt keine Beschriftung. Als andere Nummer desselben Kennzeichens trennt sie aber, und eine beschriftete
+     * Nummer im Fließtext trennt auch von ihr.
+     */
+    private Optional<AccountStart> accountStart(int index, List<Mark> marks, Seen seen, boolean first) {
+        boolean labelled = false;
+        for (Mark mark : marks) {
+            labelled |= !mark.derived();
+            boolean tabular = !mark.derived()
+                    && text.substring(lines.get(index).start(), mark.labelStart()).isBlank();
+            if (tabular && (first || seen.repeats(mark.key()))) {
+                return Optional.of(new AccountStart(index, false));
             }
-            if (!tabular && seen.hasOther(hit.key(), hit.digits())) {
-                int paragraph = index;
-                while (paragraph > 0 && !line(paragraph - 1).isBlank() && !blockLine[paragraph - 1]) {
-                    paragraph--;
-                }
-                if (paragraph > seen.lastLine) {
-                    return paragraph;
+            if (!tabular && seen.hasOther(mark.key(), mark.digits())) {
+                int paragraph = paragraphStart(index);
+                if (paragraph > seen.lastLine(mark.key())) {
+                    return Optional.of(new AccountStart(paragraph, true));
                 }
             }
         }
-        return -1;
+        return first && labelled ? Optional.of(new AccountStart(index, false)) : Optional.empty();
+    }
+
+    /** Die erste Zeile des Absatzes; davor steht eine Leerzeile, ein Betreff oder ein Bezug. */
+    private int paragraphStart(int index) {
+        int paragraph = index;
+        while (paragraph > 0 && !line(paragraph - 1).isBlank() && !blockLine[paragraph - 1]) {
+            paragraph--;
+        }
+        return paragraph;
     }
 
     /**
@@ -461,34 +528,76 @@ final class DecreeLayout {
     record Block(boolean subject, boolean labelled, int firstLine, int lastLine, int valueStart) {
     }
 
+    /**
+     * Eine Nummer, an der eine Kontogrenze liegen kann.
+     *
+     * @param derived hinter einem Kontowort gelesen; das Kennzeichen sagt dann die Stellenzahl, keine Beschriftung
+     */
+    private record Mark(String key, String digits, int labelStart, boolean derived) {
+    }
+
+    /**
+     * Der Anfang eines Sachverhalts an einer Kontogrenze.
+     *
+     * @param other wegen einer anderen Nummer als bisher, also nach der Regel für Fließtext
+     */
+    private record AccountStart(int line, boolean other) {
+    }
+
     /** Die Kennzeichen, die im laufenden Sachverhalt schon standen. */
     private static final class Seen {
 
+        /** Kennzeichen hinter ihrer Beschriftung; nur sie kann eine Zeile wiederholen. */
+        private final Set<String> labelled = new HashSet<>();
         private final Set<String> keys = new HashSet<>();
         private final Set<String> values = new HashSet<>();
-        int lastLine = -1;
+        /** Je Kennzeichen die letzte Zeile mit einer Nummer hinter einem Kontowort. */
+        private final Map<String, Integer> derivedLines = new HashMap<>();
+        /** Die letzte Zeile mit einem beschrifteten Kennzeichen. */
+        private int labelledLine = -1;
+        int firstLine = -1;
 
-        boolean has(String key) {
-            return keys.contains(key);
+        /** Ob diese Beschriftung schon stand. */
+        boolean repeats(String key) {
+            return labelled.contains(key);
         }
 
-        /** Ob zu diesem Kennzeichen schon eine andere Nummer stand. */
+        /** Ob zu diesem Kennzeichen schon eine andere Nummer stand, beschriftet oder hinter einem Kontowort. */
         boolean hasOther(String key, String digits) {
             return keys.contains(key) && !values.contains(key + "=" + digits);
         }
 
-        void add(List<NumberHit> hits, int line) {
-            for (NumberHit hit : hits) {
-                keys.add(hit.key());
-                values.add(hit.key() + "=" + hit.digits());
-                lastLine = line;
+        /**
+         * Die letzte Zeile, hinter der ein Absatz für dieses Kennzeichen neu beginnt: die letzte mit einem
+         * beschrifteten Kennzeichen, gleich welchem, und die letzte mit einer Nummer desselben Kennzeichens hinter
+         * einem Kontowort. Eine abgeleitete Nummer hält nur ihr eigenes Kennzeichen auf; an den Grenzen der anderen
+         * ändert ein Kontowort nichts.
+         */
+        int lastLine(String key) {
+            return Math.max(labelledLine, derivedLines.getOrDefault(key, -1));
+        }
+
+        void add(List<Mark> marks, int line) {
+            for (Mark mark : marks) {
+                if (mark.derived()) {
+                    derivedLines.put(mark.key(), line);
+                } else {
+                    labelled.add(mark.key());
+                    labelledLine = line;
+                }
+                keys.add(mark.key());
+                values.add(mark.key() + "=" + mark.digits());
+                firstLine = firstLine < 0 ? line : firstLine;
             }
         }
 
         void clear() {
+            labelled.clear();
             keys.clear();
             values.clear();
-            lastLine = -1;
+            derivedLines.clear();
+            labelledLine = -1;
+            firstLine = -1;
         }
     }
 }
