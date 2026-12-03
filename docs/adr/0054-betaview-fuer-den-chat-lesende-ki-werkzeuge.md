@@ -194,3 +194,18 @@ Gegen das echte BetaView kann nur Angelo im latest prüfen. Die App läuft nicht
   Ein MCP-Zugang ist damit eine weitere dünne Schicht neben `BetaViewChatTools` und kein Umbau.
 - **Wissensbank.** Nach Schritt 4 stehen Listenwerkzeuge und Wissenswerkzeuge in derselben Frage zur Verfügung.
 - **Agenten-Recherche in der Suchleiste** (ADR 0038, Punkt 7) bleibt ein eigenes Vorhaben.
+
+## Nachtrag vom 03.12.2026: Abnahme von Schritt 1
+
+Zwei Präzisierungen zu Entscheidung 3 aus der Abnahme von PR 2051 (Entscheidung des Architekten):
+
+- **Die wiederhergestellte Liste gilt wieder.** Sucht die Sitzung eine Trefferliste vor dem Öffnen erneut und ist die
+  neue Tabelle gleich der gemerkten, gilt danach die gemerkte Liste selbst als die Liste des Servers. Das nächste
+  Öffnen aus ihr löst keine weitere Suche aus. Weicht die Tabelle ab, bleibt die neu gesuchte die geltende.
+- **Mehrdeutige Treffer werden nicht geraten** (ADR 0036, Punkt 7). Steht an der Nummer nicht mehr dieselbe Zeile,
+  nimmt die Sitzung die Zeile über ihre Zellen nur, wenn genau eine passt. Passen mehrere, meldet sie, dass der
+  Treffer nicht mehr eindeutig ist und neu gesucht werden muss.
+
+Angenommene Abweichungen: Ein Lesezeichen wird über `open(Bookmark)` geöffnet, die rohe Aktion gibt es nicht mehr.
+Das stille Neuladen der gespeicherten Suchen nach dem Wiederherstellen entfällt, weil `HttpBetaViewConnection.run`
+das Token direkt vor dem Ausführen frisch aus der Liste holt.
