@@ -8,6 +8,8 @@ import com.aresstack.spaceharvester.app.ui.controls.NavigationTree;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
 import com.aresstack.spaceharvester.deck.http.HttpClientFactory;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDatabase;
+import com.aresstack.spaceharvester.deck.sqllab.SqlDataset;
+import com.aresstack.spaceharvester.deck.sqllab.SqlDatasetDetails;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDraft;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDrafts;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabSession;
@@ -19,6 +21,7 @@ import com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin;
 import com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +31,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
@@ -58,6 +62,8 @@ class SqlLabWorkspaceTest {
     /** Breite und Höhe eines schmalen Editors, in dem die Auswahllisten nicht mehr in voller Breite passen. */
     private static final int NARROW = 520;
     private static final int ROOM_HEIGHT = 400;
+    /** Kennung eines Datasets, das der nachgestellte Server nicht kennt. */
+    private static final int UNLISTED_DATASET = 99;
     private static final KeyStroke CTRL_ENTER = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK);
 
     private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
@@ -305,11 +311,48 @@ class SqlLabWorkspaceTest {
         await(() -> rows(tree).contains("summe_umsatz"), "Spalten und Kennzahlen");
         assertThat(rows(tree)).contains("monat  ·  TIMESTAMP", "umsatz_tsd  ·  NUMERIC");
 
+        assertThat(onEdt(() -> view.editor().current().orElseThrow().database())).as("der gezeigte Entwurf")
+                .isEqualTo(FakeSupersetServer.FLEET_NAME);
         SwingUtilities.invokeAndWait(() -> menuItem(view, tree, "umsatz_je_monat", SqlLabObjectBrowser.OPEN_QUERY)
                 .doClick());
         await(() -> onEdt(() -> view.editor().titles().contains("umsatz_je_monat")), "Entwurf aus dem Dataset");
-        assertThat(onEdt(() -> view.editor().current().orElseThrow().sql())).contains("FROM lager.lieferung");
+        SqlDraft opened = onEdt(() -> view.editor().current().orElseThrow());
+        assertThat(opened.sql()).contains("FROM lager.lieferung");
+        assertThat(opened.database()).as("läuft, wo das Dataset liegt, nicht wo der gezeigte Entwurf lief")
+                .isEqualTo(FakeSupersetServer.WAREHOUSE_NAME);
+        assertThat(opened.schema()).isEqualTo("lager");
+        assertThat(onEdt(() -> view.editor().database.getSelectedItem()))
+                .isEqualTo(database(view, FakeSupersetServer.WAREHOUSE_NAME));
+        assertThat(onEdt(() -> view.editor().schema.getSelectedItem())).as("schon während die Schemata gelesen werden")
+                .isEqualTo("lager");
+        await(() -> onEdt(() -> view.editor().schema.getItemCount() > 2), "Schemata gelesen");
+        assertThat(onEdt(() -> view.editor().schema.getSelectedItem())).isEqualTo("lager");
+        assertThat(onEdt(() -> view.editor().current().orElseThrow().schema())).isEqualTo("lager");
         assertThat(fake.executions()).as("Öffnen als Entwurf führt nichts aus").isZero();
+    }
+
+    @Test
+    void aDatasetWhoseDatabaseIsNotOfferedOpensWithoutADatabaseAndSaysSo() throws Exception {
+        build();
+        SqlLabView view = connect();
+        SqlDataset unlisted = new SqlDataset(UNLISTED_DATASET, "gehaltsliste", true, FakeSupersetServer.HIDDEN,
+                FakeSupersetServer.HIDDEN_NAME, "", "akten", "");
+
+        SwingUtilities.invokeAndWait(() -> view.openDatasetQuery(
+                new SqlDatasetDetails(unlisted, "SELECT 1", "", List.of(), List.of())));
+
+        SqlDraft opened = onEdt(() -> view.editor().current().orElseThrow());
+        assertThat(opened.title()).isEqualTo("gehaltsliste");
+        assertThat(opened.database()).as("nicht die Datenbank des vorher gezeigten Entwurfs").isEmpty();
+        assertThat(opened.schema()).isEmpty();
+        assertThat(onEdt(() -> view.editor().database.getSelectedItem())).isNull();
+        assertThat(onEdt(() -> view.status().tone())).isEqualTo(StatusNote.Tone.WARNING);
+        assertThat(onEdt(() -> view.status().text())).contains(FakeSupersetServer.HIDDEN_NAME);
+
+        TestInput.click(view.runButton());
+
+        await(() -> onEdt(() -> view.status().text().equals(SqlLabEditorPane.NO_DATABASE)), "Hinweis statt Lauf");
+        assertThat(fake.executions()).isZero();
     }
 
     @Test
@@ -444,6 +487,55 @@ class SqlLabWorkspaceTest {
         assertThat(onEdt(() -> view.status().tone())).isEqualTo(StatusNote.Tone.ERROR);
         assertThat(onEdt(() -> view.exportButton().isEnabled())).isFalse();
         assertThat(onEdt(() -> view.runButton().isEnabled())).as("danach lässt sich wieder ausführen").isTrue();
+    }
+
+    @Test
+    void aQueryThatFailsForAMissingLoginKeepsTheWayToLogInAgain() throws Exception {
+        build();
+        SqlLabView view = connect();
+        AtomicBoolean expired = new AtomicBoolean(true);
+        // Der Server kennt den Nutzer nicht mehr, sobald er ausführen will (das Lesen der Metadaten geht noch).
+        fake.guard((exchange, request) -> {
+            if (!expired.get() || !request.method().equals("POST")) {
+                return false;
+            }
+            byte[] body = "{\"msg\": \"Missing Authorization Header\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(HttpURLConnection.HTTP_UNAUTHORIZED, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+            return true;
+        });
+        SwingUtilities.invokeAndWait(() -> view.editor().write("SELECT 42"));
+
+        TestInput.click(view.runButton());
+
+        await(() -> onEdt(() -> SqlLabResultView.isError(view.result().shownCard())
+                && workspace.selected().state() == SqlLabState.LOGIN_REQUIRED), "Abfrage gescheitert");
+        // Alles abwarten, was die Sitzung noch gemeldet hat: Die letzte Meldung ist das Ende der Abfrage.
+        SwingUtilities.invokeAndWait(() -> { });
+        SwingUtilities.invokeAndWait(() -> { });
+        assertThat(onEdt(() -> view.status().link())).as("der Weg zurück bleibt in der Statuszeile")
+                .isEqualTo(SqlLabView.LOGIN_AGAIN);
+        assertThat(onEdt(() -> view.status().tone())).isEqualTo(StatusNote.Tone.ERROR);
+        assertThat(onEdt(() -> view.runButton().isEnabled())).isFalse();
+
+        // Auch eine spätere Meldung nimmt ihn nicht weg, etwa der Versuch, ohne Anmeldung auszuführen.
+        RSyntaxTextArea text = onEdt(() -> TestInput.find(view.editor().shownEditor(), RSyntaxTextArea.class));
+        TestInput.press(text, CTRL_ENTER);
+        await(() -> onEdt(() -> view.status().tone() == StatusNote.Tone.WARNING), "Hinweis statt Lauf");
+        assertThat(onEdt(() -> view.status().link())).isEqualTo(SqlLabView.LOGIN_AGAIN);
+
+        long executed = fake.executions();
+        expired.set(false);
+        SwingUtilities.invokeAndWait(() -> view.status().action().run());
+
+        await(() -> onEdt(() -> workspace.selected().state() == SqlLabState.CONNECTED
+                && view.runButton().isEnabled()), "wieder verbunden");
+        assertThat(onEdt(() -> view.editor().current().orElseThrow().sql())).as("der Entwurf bleibt")
+                .isEqualTo("SELECT 42");
+        assertThat(fake.executions()).as("die gescheiterte Abfrage wird nicht wiederholt").isEqualTo(executed);
+        assertThat(onEdt(() -> view.status().link())).as("verbunden braucht keinen Weg zurück").isNull();
     }
 
     @Test

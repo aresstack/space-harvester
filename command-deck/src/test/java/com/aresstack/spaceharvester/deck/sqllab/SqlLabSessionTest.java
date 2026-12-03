@@ -182,6 +182,21 @@ class SqlLabSessionTest {
     }
 
     @Test
+    void closesAConnectionThatArrivesAfterTheUserDisconnected() throws Exception {
+        server.databasesHold = new CountDownLatch(1);
+        SqlLabSession session = sessions.open(PROFILE);
+        await(() -> server.readingDatabases.get());
+
+        sessions.close(session);
+        server.databasesHold.countDown();
+
+        await(() -> server.closed.get() == 1);
+        assertThat(session.state()).isEqualTo(SqlLabState.DISCONNECTED);
+        assertThat(session.catalog()).as("die verspätete Verbindung wird nie gezeigt").isEmpty();
+        assertThat(session.databases()).isEmpty();
+    }
+
+    @Test
     void reportsWhyConnectingFailed() throws Exception {
         server.connectFailure = new SqlLabException(SqlLabException.Reason.UNREACHABLE, "Server nicht erreichbar");
         SqlLabSession session = sessions.open(PROFILE);
@@ -231,6 +246,9 @@ class SqlLabSessionTest {
         private final AtomicBoolean interrupted = new AtomicBoolean();
         private volatile CountDownLatch hold;
         private volatile CountDownLatch loginHold;
+        /** Hält das Lesen der Datenbanken beim Verbinden an, auch über einen Abbruch hinweg. */
+        private volatile CountDownLatch databasesHold;
+        private final AtomicBoolean readingDatabases = new AtomicBoolean();
         private volatile SqlLabException failure;
         private volatile SqlLabException catalogFailure;
         private volatile SqlLabException connectFailure;
@@ -324,7 +342,28 @@ class SqlLabSessionTest {
                 if (catalogFailure != null) {
                     throw catalogFailure;
                 }
+                CountDownLatch waiting = databasesHold;
+                if (waiting != null) {
+                    readingDatabases.set(true);
+                    awaitDespiteInterrupts(waiting);
+                }
                 return List.of(DATABASE);
+            }
+
+            /** Wie ein Server, dessen Antwort trotz Abbruch noch ankommt. */
+            private void awaitDespiteInterrupts(CountDownLatch waiting) {
+                boolean interrupted = false;
+                while (true) {
+                    try {
+                        waiting.await();
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
 
             @Override

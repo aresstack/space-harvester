@@ -11,6 +11,7 @@ import com.aresstack.spaceharvester.deck.editor.EditorSession;
 import com.aresstack.spaceharvester.deck.editor.EditorSessions;
 import com.aresstack.spaceharvester.deck.sqllab.SqlCatalog;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDatabase;
+import com.aresstack.spaceharvester.deck.sqllab.SqlDataset;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDraft;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabSession;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabSessions;
@@ -244,6 +245,15 @@ final class SqlLabEditorPane extends JPanel {
         return snapshot(open(title, sql));
     }
 
+    /**
+     * Legt einen Entwurf mit der Abfrage eines virtuellen Datasets an und zeigt ihn. Er läuft dort, wo das Dataset
+     * liegt (Datenbank, Katalog, Schema), nicht dort, wo der gezeigte Entwurf läuft. Steht die Datenbank des Datasets
+     * nicht zur Wahl, bleibt die Datenbank offen: Ausführen verlangt dann zuerst eine Wahl.
+     */
+    SqlDraft create(SqlDataset origin, String sql) {
+        return snapshot(open(origin.name(), sql, origin));
+    }
+
     /** Fügt Text an der Schreibmarke des gezeigten Entwurfs ein; ohne Entwurf entsteht einer damit. */
     void insert(String text) {
         if (shown == null) {
@@ -270,6 +280,11 @@ final class SqlLabEditorPane extends JPanel {
     }
 
     private Draft open(String title, String sql) {
+        return open(title, sql, null);
+    }
+
+    /** @param origin das Dataset, dessen Abfrage der Entwurf ist; {@code null} für einen gewöhnlichen Entwurf */
+    private Draft open(String title, String sql, SqlDataset origin) {
         String name = unique(title);
         String id = "sqllab:/" + session.id() + "/" + (++counter);
         store.put(id, name, sql);
@@ -278,8 +293,15 @@ final class SqlLabEditorPane extends JPanel {
         editor.codeOnly();
         editor.shortcut(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK), RUN_ACTION, this::run);
         Draft draft = new Draft(id, name, document, editor);
-        // Ein neuer Entwurf beginnt mit der Wahl des gezeigten, sonst mit der gemerkten oder ersten Datenbank.
-        if (shown != null) {
+        // Die Abfrage eines Datasets läuft, wo das Dataset liegt. Sonst beginnt ein neuer Entwurf mit der Wahl des
+        // gezeigten, sonst mit der gemerkten oder ersten Datenbank.
+        if (origin != null) {
+            draft.database = offered(origin.databaseId());
+            if (draft.database != null) {
+                draft.catalog = draft.database.hasCatalogs() ? origin.catalog() : DEFAULT;
+                draft.schema = origin.schema();
+            }
+        } else if (shown != null) {
             draft.database = shown.database;
             draft.catalog = shown.catalog;
             draft.schema = shown.schema;
@@ -303,6 +325,16 @@ final class SqlLabEditorPane extends JPanel {
         editorTools.add(editor.detachTools(), id);
         show(draft);
         return draft;
+    }
+
+    /** Die Datenbank mit dieser Kennung, wenn sie zur Wahl steht; sonst {@code null}. */
+    private SqlDatabase offered(int id) {
+        for (int i = 0; i < database.getItemCount(); i++) {
+            if (database.getItemAt(i).id() == id) {
+                return database.getItemAt(i);
+            }
+        }
+        return null;
     }
 
     private void show(Draft draft) {
@@ -453,21 +485,37 @@ final class SqlLabEditorPane extends JPanel {
         }
         List<String> known = catalogsOf.get(chosen.id());
         if (known != null) {
-            offer(catalog, known, draft.catalog);
+            keepCatalog(draft, offer(catalog, known, draft.catalog));
             return;
         }
-        offer(catalog, List.of(), DEFAULT);
+        offer(catalog, own(draft.catalog), draft.catalog);
         SqlCatalog source = session.catalog().orElse(null);
         if (source == null) {
             return;
         }
         Background.run(() -> source.catalogs(chosen.id(), false), names -> {
             catalogsOf.put(chosen.id(), names);
-            if (shown == draft && draft.database == chosen) {
-                offer(catalog, names, draft.catalog);
+            if (shown == draft && draft.database == chosen && !keepCatalog(draft, offer(catalog, names,
+                    draft.catalog))) {
+                needSchemas(draft);
             }
         }, error -> report.accept(new StatusNote("Kataloge von " + chosen.name() + ": "
                 + SqlLabSessions.describe(error), StatusNote.Tone.ERROR, null, null)));
+    }
+
+    /**
+     * Übernimmt, was die gelesene Liste der Kataloge für den Entwurf zeigt. Gibt es seinen Katalog dort nicht, gilt
+     * die Vorgabe der Datenbank, und sein Schema gilt nicht mehr.
+     *
+     * @return ob der Katalog des Entwurfs geblieben ist
+     */
+    private static boolean keepCatalog(Draft draft, String offered) {
+        if (offered.equals(draft.catalog)) {
+            return true;
+        }
+        draft.catalog = offered;
+        draft.schema = DEFAULT;
+        return false;
     }
 
     private void needSchemas(Draft draft) {
@@ -480,10 +528,10 @@ final class SqlLabEditorPane extends JPanel {
         String key = chosen.id() + String.valueOf(KEY_SEPARATOR) + inCatalog;
         List<String> known = schemasOf.get(key);
         if (known != null) {
-            offer(schema, known, draft.schema);
+            draft.schema = offer(schema, known, draft.schema);
             return;
         }
-        offer(schema, List.of(), DEFAULT);
+        offer(schema, own(draft.schema), draft.schema);
         SqlCatalog source = session.catalog().orElse(null);
         if (source == null) {
             return;
@@ -491,23 +539,37 @@ final class SqlLabEditorPane extends JPanel {
         Background.run(() -> source.schemas(chosen.id(), inCatalog.isEmpty() ? null : inCatalog, false), names -> {
             schemasOf.put(key, names);
             if (shown == draft && draft.database == chosen && draft.catalog.equals(inCatalog)) {
-                offer(schema, names, draft.schema);
+                draft.schema = offer(schema, names, draft.schema);
             }
         }, error -> report.accept(new StatusNote("Schemata von " + chosen.name() + ": "
                 + SqlLabSessions.describe(error), StatusNote.Tone.ERROR, null, null)));
     }
 
-    /** Füllt eine der Listen Katalog oder Schema: zuerst die Vorgabe der Datenbank, dann die Namen. */
-    private void offer(JComboBox<String> combo, List<String> names, String chosen) {
+    /**
+     * Füllt eine der Listen Katalog oder Schema: zuerst die Vorgabe der Datenbank, dann die Namen.
+     *
+     * @return was die Liste danach zeigt: {@code chosen}, wenn es unter den Namen ist, sonst die Vorgabe
+     */
+    private String offer(JComboBox<String> combo, List<String> names, String chosen) {
+        String picked = names.contains(chosen) ? chosen : DEFAULT;
         adjusting = true;
         try {
             combo.removeAllItems();
             combo.addItem(DEFAULT);
             names.forEach(combo::addItem);
-            combo.setSelectedItem(names.contains(chosen) ? chosen : DEFAULT);
+            combo.setSelectedItem(picked);
         } finally {
             adjusting = false;
         }
+        return picked;
+    }
+
+    /**
+     * Was eine Liste zeigt, solange ihre Namen noch nicht gelesen sind: die Wahl des Entwurfs. So zeigt die Liste
+     * immer, womit die Abfrage läuft, auch wenn das Lesen dauert oder scheitert.
+     */
+    private static List<String> own(String chosen) {
+        return chosen.isEmpty() ? List.of() : List.of(chosen);
     }
 
     private static String chosen(JComboBox<String> combo) {

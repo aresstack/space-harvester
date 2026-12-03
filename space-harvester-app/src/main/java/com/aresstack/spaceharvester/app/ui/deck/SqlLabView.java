@@ -10,6 +10,8 @@ import com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane;
 import com.aresstack.spaceharvester.app.ui.controls.SaveChooser;
 import com.aresstack.spaceharvester.app.ui.controls.StatusNote;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDatabase;
+import com.aresstack.spaceharvester.deck.sqllab.SqlDataset;
+import com.aresstack.spaceharvester.deck.sqllab.SqlDatasetDetails;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDraft;
 import com.aresstack.spaceharvester.deck.sqllab.SqlDrafts;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabSession;
@@ -84,10 +86,7 @@ final class SqlLabView extends JPanel {
         browser = new SqlLabObjectBrowser(session, this::report);
         editor = new SqlLabEditorPane(session, this::report);
         browser.onInsert(editor::insert);
-        browser.onOpenDraft((title, sql) -> {
-            editor.create(title, sql);
-            report(StatusNote.plain("Abfrage des Datasets „" + title + "“ als Entwurf geöffnet"));
-        });
+        browser.onOpenDraft(this::openDatasetQuery);
 
         JSplitPane work = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editor, result);
         work.setResizeWeight(EDITOR_WEIGHT);
@@ -154,6 +153,25 @@ final class SqlLabView extends JPanel {
         return export;
     }
 
+    /**
+     * Öffnet die Abfrage eines virtuellen Datasets als neuen Entwurf. Er läuft dort, wo das Dataset liegt (Datenbank,
+     * Katalog, Schema), nicht dort, wo der gezeigte Entwurf läuft. Steht die Datenbank des Datasets in SQL Lab nicht
+     * zur Wahl, bleibt die Datenbank des Entwurfs offen, und die Statuszeile sagt es.
+     */
+    void openDatasetQuery(SqlDatasetDetails details) {
+        SqlDataset dataset = details.dataset();
+        SqlDraft opened = editor.create(dataset, details.sql());
+        String done = "Abfrage des Datasets „" + dataset.name() + "“ als Entwurf geöffnet";
+        if (opened.database().isEmpty()) {
+            report(new StatusNote(done + " · seine Datenbank"
+                    + (dataset.databaseName().isEmpty() ? "" : " „" + dataset.databaseName() + "“")
+                    + " steht in SQL Lab nicht zur Wahl, bitte eine Datenbank wählen", StatusNote.Tone.WARNING, null,
+                    null));
+            return;
+        }
+        report(StatusNote.plain(done));
+    }
+
     /** Folgt der Sitzung: Zustand, Datenbankliste, Lauf und Ende einer Ausführung. Auf dem EDT. */
     void sessionChanged() {
         SqlLabState state = session.state();
@@ -202,10 +220,10 @@ final class SqlLabView extends JPanel {
                 browser.connected();
                 editor.databases(knownDatabases);
             }
-            case LOGIN_REQUIRED -> report(new StatusNote(session.failure().orElse(state.label()) + " · "
-                    + LOGIN_AGAIN, StatusNote.Tone.ERROR, LOGIN_AGAIN, this::reconnect));
-            case FAILED -> report(new StatusNote(session.failure().orElse(state.label()) + " · " + CONNECT_AGAIN,
-                    StatusNote.Tone.ERROR, CONNECT_AGAIN, this::reconnect));
+            // Den Weg zurück („Erneut anmelden“, „Erneut verbinden“) hängt report() an: an diese Meldung und an
+            // jede spätere, solange der Zustand bleibt.
+            case LOGIN_REQUIRED, FAILED -> report(new StatusNote(session.failure().orElse(state.label()),
+                    StatusNote.Tone.ERROR, null, null));
             case DISCONNECTED -> report(StatusNote.plain(state.label()));
         }
     }
@@ -279,8 +297,26 @@ final class SqlLabView extends JPanel {
     }
 
     private void report(StatusNote note) {
-        current = note;
-        status.accept(note);
+        current = withWayBack(note);
+        status.accept(current);
+    }
+
+    /**
+     * Solange die Anmeldung fehlt oder das Verbinden gescheitert ist, trägt jede Meldung den Weg zurück als Link.
+     * Sonst nähme ihn die nächste Meldung (das Ende der gescheiterten Abfrage, ein Fehler des Objektbrowsers) wieder
+     * aus der Statuszeile, und es bliebe nur, die Verbindung samt Entwürfen zu schließen.
+     */
+    private StatusNote withWayBack(StatusNote note) {
+        String again = switch (session.state()) {
+            case LOGIN_REQUIRED -> LOGIN_AGAIN;
+            case FAILED -> CONNECT_AGAIN;
+            case CONNECTING, CONNECTED, DISCONNECTED -> null;
+        };
+        if (again == null || note.action() != null) {
+            return note;
+        }
+        return new StatusNote(note.text() + " · " + again, note.tone(), again, this::reconnect, note.marks(),
+                note.icon());
     }
 
     /**
