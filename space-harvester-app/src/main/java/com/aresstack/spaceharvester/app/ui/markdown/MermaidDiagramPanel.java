@@ -241,20 +241,54 @@ public final class MermaidDiagramPanel extends JPanel {
         Container host = SwingUtilities.getAncestorOfClass(DiagramOverlayHost.class, this);
         if (host instanceof DiagramOverlayHost) {
             ((DiagramOverlayHost) host).showTranscriptOverlay(
-                    new MermaidViewerPanel(diagramCode, imageRenderer, image, kindLabel), kindLabel);
+                    new MermaidViewerPanel(diagramCode, imageRenderer, image, kindLabel,
+                            kind() == Kind.MERMAID ? null : this::svg), kindLabel);
             return;
         }
         Window owner = SwingUtilities.getWindowAncestor(this);
-        MermaidViewerDialog.open(owner, diagramCode, imageRenderer, image);
+        MermaidViewerDialog.open(owner, diagramCode, imageRenderer, image, kindLabel,
+                kind() == Kind.MERMAID ? null : this::svg);
     }
 
+    /**
+     * Kopiert das Diagramm als Bild. Ein draw.io-Diagramm oder eine SVG-Grafik kommt aus dem Vektor in Exportgröße
+     * ({@link com.aresstack.spaceharvester.application.diagrams.VectorDiagram#export}), nicht in der Größe der Blase,
+     * damit die Schrift eines großen Diagramms lesbar bleibt; nur wenn das SVG sich nicht lesen lässt, das Bild der Blase.
+     */
     private void copyImageToClipboard() {
         if (image == null) {
             return;
         }
+        BufferedImage shown = image;
+        if (kind() == Kind.MERMAID) {
+            putOnClipboard(shown);
+            return;
+        }
+        new SwingWorker<BufferedImage, Void>() {
+            @Override
+            protected BufferedImage doInBackground() {
+                return com.aresstack.spaceharvester.application.diagrams.VectorDiagram.of(
+                                svg().getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                        .map(vector -> vector.export(1.0)).orElse(shown);
+            }
+
+            @Override
+            protected void done() {
+                BufferedImage exported = shown;
+                try {
+                    exported = get();
+                } catch (Exception | OutOfMemoryError ex) {
+                    // nicht als Vektor rasterbar: das Bild der Blase
+                }
+                putOnClipboard(exported);
+            }
+        }.execute();
+    }
+
+    private void putOnClipboard(BufferedImage picture) {
         try {
             Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-            clipboard.setContents(imageTransferable(image), null);
+            clipboard.setContents(imageTransferable(picture), null);
         } catch (RuntimeException ex) {
             JOptionPane.showMessageDialog(this, "Das Bild des Diagramms konnte nicht kopiert werden: "
                     + ex.getMessage(), "Kopieren fehlgeschlagen", JOptionPane.WARNING_MESSAGE);

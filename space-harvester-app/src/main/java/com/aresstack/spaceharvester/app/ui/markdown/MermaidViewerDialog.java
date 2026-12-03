@@ -2,7 +2,6 @@ package com.aresstack.spaceharvester.app.ui.markdown;
 
 import com.aresstack.spaceharvester.app.ui.controls.Cursors;
 import com.aresstack.spaceharvester.app.ui.controls.ViewerWheel;
-import javax.imageio.ImageIO;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -10,7 +9,6 @@ import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
@@ -50,6 +48,9 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
  * <p>Das Diagramm wird einmal in hoher Auflösung aus seinem Mermaid-Quelltext neu gerendert (scharfe
  * Vektorausgabe) und dann als Bitmap verschoben und gezoomt, sodass das kopierte oder gespeicherte Bild scharf
  * bleibt.</p>
+ *
+ * <p>draw.io-Diagramme und SVG-Grafiken zeichnet er als Vektor ({@link DiagramVector}): bei jedem Zoom neu und damit
+ * scharf, auch über {@link #HIGH_RES_WIDTH} hinaus; Kopieren und Speichern liefern sie in Exportgröße.</p>
  */
 public final class MermaidViewerDialog extends JDialog {
 
@@ -59,14 +60,14 @@ public final class MermaidViewerDialog extends JDialog {
     private static final int BUTTON_GAP = 4;
 
     private final String diagramCode;
+    private final String kindLabel;
     private final ZoomableImagePanel imagePanel = new ZoomableImagePanel();
     private final JLabel infoLabel = new JLabel(" ", SwingConstants.CENTER);
-    private int imageWidth;
-    private int imageHeight;
 
     private MermaidViewerDialog(Window owner, final String diagramCode, final MermaidImageRenderer imageRenderer,
-                                BufferedImage initial) {
-        super(owner instanceof Frame ? (Frame) owner : null, "Mermaid-Diagramm", true);
+                                BufferedImage initial, String kindLabel, java.util.concurrent.Callable<String> svg) {
+        super(owner instanceof Frame ? (Frame) owner : null, kindLabel, true);
+        this.kindLabel = kindLabel;
         if (owner != null) {
             setIconImages(owner.getIconImages()); // ohne Besitzer-Fenster bliebe die Java-Tasse
         }
@@ -234,7 +235,15 @@ public final class MermaidViewerDialog extends JDialog {
         if (initial != null) {
             setImage(initial);
         }
-        // Abseits des EDT scharf in hoher Auflösung neu rendern und dann in den Ausschnitt einpassen.
+        // Eine Grafik mit SVG als Vektor; sonst (Mermaid, oder das SVG ist nicht lesbar) abseits des EDT scharf in
+        // hoher Auflösung neu rendern und dann in den Ausschnitt einpassen.
+        DiagramVector.load(svg, vector -> {
+            imagePanel.setVector(vector);
+            updateInfo();
+        }, () -> renderHighRes(imageRenderer));
+    }
+
+    private void renderHighRes(MermaidImageRenderer imageRenderer) {
         if (!diagramCode.trim().isEmpty()) {
             new SwingWorker<BufferedImage, Void>() {
                 @Override
@@ -260,20 +269,33 @@ public final class MermaidViewerDialog extends JDialog {
     /** Öffnet den vergrößerten Mermaid-Betrachter für {@code diagramCode}. */
     public static void open(Window owner, String diagramCode, MermaidImageRenderer imageRenderer,
                             BufferedImage initial) {
-        new MermaidViewerDialog(owner, diagramCode == null ? "" : diagramCode, imageRenderer, initial)
+        open(owner, diagramCode, imageRenderer, initial, "Mermaid-Diagramm", null);
+    }
+
+    /**
+     * Öffnet den vergrößerten Betrachter für eine Grafik der Art {@code kindLabel}.
+     *
+     * @param svg liefert das SVG (draw.io, SVG), aus dem bei jedem Zoom als Vektor gezeichnet wird; {@code null}
+     *            (Mermaid): das Rasterbild in hoher Auflösung
+     */
+    static void open(Window owner, String diagramCode, MermaidImageRenderer imageRenderer, BufferedImage initial,
+                     String kindLabel, java.util.concurrent.Callable<String> svg) {
+        new MermaidViewerDialog(owner, diagramCode == null ? "" : diagramCode, imageRenderer, initial, kindLabel, svg)
                 .setVisible(true);
     }
 
     private void setImage(BufferedImage image) {
-        this.imageWidth = image.getWidth();
-        this.imageHeight = image.getHeight();
+        if (imagePanel.vector != null) {
+            return; // der Vektor ist schon da und schärfer als jedes Rasterbild
+        }
         imagePanel.setStaticImage(image);
         updateInfo();
     }
 
     private void updateInfo() {
-        String dims = imageWidth > 0 ? "  (" + imageWidth + " × " + imageHeight + ")" : "";
-        infoLabel.setText("Mermaid-Diagramm" + dims + "  |  Zoom: " + imagePanel.getZoomPercent() + " %");
+        String dims = imagePanel.imgW > 0
+                ? "  (" + Math.round(imagePanel.imgW) + " × " + Math.round(imagePanel.imgH) + ")" : "";
+        infoLabel.setText(kindLabel + dims + "  |  Zoom: " + imagePanel.getZoomPercent() + " %");
     }
 
     private void installKeyBindings() {
@@ -320,22 +342,11 @@ public final class MermaidViewerDialog extends JDialog {
     }
 
     private void copyImage() {
-        BufferedImage image = imagePanel.staticImage;
-        if (image == null) {
-            return;
-        }
-        try {
-            Toolkit.getDefaultToolkit().getSystemClipboard()
-                    .setContents(MermaidDiagramPanel.imageTransferable(image), null);
-        } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, "Das Diagramm konnte nicht kopiert werden: " + ex.getMessage(),
-                    "Kopieren fehlgeschlagen", JOptionPane.WARNING_MESSAGE);
-        }
+        DiagramVector.copy(this, imagePanel.vector, imagePanel.staticImage, imagePanel.zoom);
     }
 
     private void saveImage() {
-        BufferedImage image = imagePanel.staticImage;
-        if (image == null) {
+        if (imagePanel.vector == null && imagePanel.staticImage == null) {
             return;
         }
         JFileChooser chooser = com.aresstack.spaceharvester.app.ui.controls.SaveChooser.create("diagramm.png");
@@ -347,19 +358,16 @@ public final class MermaidViewerDialog extends JDialog {
         if (!target.getName().toLowerCase(Locale.ROOT).endsWith(".png")) {
             target = new File(target.getParentFile(), target.getName() + ".png");
         }
-        try {
-            ImageIO.write(image, "png", target);
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Das Diagramm konnte nicht gespeichert werden: " + ex.getMessage(),
-                    "Speichern fehlgeschlagen", JOptionPane.WARNING_MESSAGE);
-        }
+        DiagramVector.save(this, target, imagePanel.vector, imagePanel.staticImage, imagePanel.zoom);
     }
 
     /** Dunkle Fläche, die das Diagramm in den Ausschnitt einpasst und Zoom am Cursor sowie Verschieben erlaubt. */
     private static final class ZoomableImagePanel extends JPanel {
         private BufferedImage staticImage;
-        private int imgW;
-        private int imgH;
+        /** Die Vektorzeichnung (draw.io, SVG); dann zeichnet die Fläche bei jedem Zoom aus ihr statt aus dem Bild. */
+        private com.aresstack.spaceharvester.application.diagrams.VectorDiagram vector;
+        private double imgW;
+        private double imgH;
         private double zoom = 1.0;
         double offsetX;
         double offsetY;
@@ -379,7 +387,27 @@ public final class MermaidViewerDialog extends JDialog {
             });
         }
 
+        /**
+         * Zeichnet ab jetzt aus dem Vektor. Der Ausschnitt bleibt, wo er ist: Der Zoom wird auf die Eigengröße des
+         * Vektors umgerechnet, damit das Bild beim Wechsel vom Rasterbild nicht springt.
+         */
+        void setVector(com.aresstack.spaceharvester.application.diagrams.VectorDiagram drawing) {
+            boolean hadView = imgW > 0;
+            if (hadView && drawing.width() > 0) {
+                zoom = zoom * imgW / drawing.width();
+            }
+            this.vector = drawing;
+            this.imgW = drawing.width();
+            this.imgH = drawing.height();
+            if (!hadView) {
+                fitted = false;
+                resetView();
+            }
+            repaint();
+        }
+
         void setStaticImage(BufferedImage img) {
+            this.vector = null;
             this.staticImage = img;
             this.imgW = img != null ? img.getWidth() : 0;
             this.imgH = img != null ? img.getHeight() : 0;
@@ -390,7 +418,7 @@ public final class MermaidViewerDialog extends JDialog {
         void resetView() {
             zoom = 1.0;
             if (imgW > 0 && imgH > 0 && getWidth() > 0 && getHeight() > 0) {
-                zoom = Math.min(getWidth() / (double) imgW, getHeight() / (double) imgH);
+                zoom = Math.min(getWidth() / imgW, getHeight() / imgH);
                 offsetX = (getWidth() - imgW * zoom) / 2.0;
                 offsetY = (getHeight() - imgH * zoom) / 2.0;
                 fitted = true;
@@ -437,6 +465,17 @@ public final class MermaidViewerDialog extends JDialog {
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
+            if (vector != null) {
+                // Bei jedem Zoom neu aus dem Vektor gezeichnet wie im Bildbetrachter: scharf in jeder Größe.
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    g2.translate(offsetX, offsetY);
+                    vector.paint(g2, zoom);
+                } finally {
+                    g2.dispose();
+                }
+                return;
+            }
             if (staticImage == null) {
                 return;
             }

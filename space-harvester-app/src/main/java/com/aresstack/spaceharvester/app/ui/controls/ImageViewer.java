@@ -263,9 +263,9 @@ public final class ImageViewer extends JPanel {
         }
         File file = format == null ? new File(target.getPath() + ".png") : target;
         try {
-            // Ein Diagramm als Rasterbild in der Größe, in der es gerade zu sehen ist.
-            BufferedImage image = picture.vector() == null ? picture.image()
-                    : picture.vector().raster(Math.max(1, (int) Math.round(picture.vector().width() * canvas.zoom)));
+            // Ein Diagramm aus dem Vektor in Exportgröße (mindestens doppelte Eigengröße, größer, wenn gerade weiter
+            // hineingezoomt ist), nicht in der eingepassten Größe: sonst ist die Schrift eines großen Diagramms unlesbar.
+            BufferedImage image = picture.vector() == null ? picture.image() : picture.vector().export(canvas.zoom);
             if (("jpg".equals(format) || "bmp".equals(format)) && image.getColorModel().hasAlpha()) {
                 image = opaque(image);
             }
@@ -277,7 +277,7 @@ public final class ImageViewer extends JPanel {
         } catch (IOException | RuntimeException ex) {
             message = SAVE_FAILED_PREFIX + ex.getClass().getSimpleName();
         } catch (OutOfMemoryError ex) {
-            message = SAVE_FAILED_PREFIX + "In dieser Zoomstufe zu groß für ein PNG; kleiner zoomen oder als SVG speichern";
+            message = SAVE_FAILED_PREFIX + "Zu groß für ein PNG; kleiner zoomen oder als SVG speichern";
         }
         updateInfo();
         return message;
