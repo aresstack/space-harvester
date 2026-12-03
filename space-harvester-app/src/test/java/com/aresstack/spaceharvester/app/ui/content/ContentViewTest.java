@@ -112,15 +112,24 @@ class ContentViewTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(directory != null && !directory.isBlank());
         Files.createDirectories(Path.of(directory));
         var store = context.chatArtifacts();
-        String chat = store.projectChat(null);
-        var graphic = store.createGraphic(null, chat, "Lageplan Festwiese",
+        // Erfundener Chat, aus dem das Dokument stammt: die Info-Karte nennt seinen Namen.
+        var chats = new com.aresstack.spaceharvester.app.chat.ChatStore(context::chatsDirectory);
+        var record = com.aresstack.spaceharvester.app.chat.ChatRecord.fresh(1)
+                .plus(com.aresstack.spaceharvester.app.chat.ChatRecord.Message.user("Mach einen Flyer", 1), 1)
+                .withTitle("Sommerfest planen", 1);
+        Path folder = Path.of("_alle");
+        chats.save(folder, record);
+        store.chatProject(record.id(), null);
+        var graphic = store.createGraphic(null, record.id(), "Lageplan Festwiese",
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"80\"><rect width=\"200\" "
                         + "height=\"80\" fill=\"#cde\"/><text x=\"20\" y=\"45\">Festwiese</text></svg>",
                 com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
-        String flyer = store.createDocument(null, chat, "Flyer Sommerfest", "# Flyer Sommerfest\n\nAm Samstag "
-                        + "feiern wir auf der Festwiese.\n\n## Programm\n\n- 15 Uhr Kinderspiele\n- 18 Uhr Grillen\n"
-                        + "- 20 Uhr Musik\n\n" + com.aresstack.spaceharvester.app.chat.artifact.GraphicReferences
+        String flyer = store.createDocument(null, record.id(), "Flyer Sommerfest", "# Flyer Sommerfest\n\nAm "
+                        + "Samstag feiern wir auf der Festwiese.\n\n## Programm\n\n- 15 Uhr Kinderspiele\n- 18 Uhr "
+                        + "Grillen\n- 20 Uhr Musik\n\n" + com.aresstack.spaceharvester.app.chat.artifact.GraphicReferences
                         .reference(graphic),
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI).id();
+        String bare = store.createDocument(null, record.id(), "Einkaufsliste", "# Einkaufsliste\n\n- Brot\n- Kohle",
                 com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI).id();
         String page = firstPage("handbuch", space("handbuch"));
         onEdt(() -> {
@@ -129,24 +138,39 @@ class ContentViewTest {
         });
         Thread.sleep(1500);
         PageDetailPanel detail = view.detail();
+        onEdt(() -> {
+            view.openArtifactInNewTab(flyer);
+            return null;
+        });
+        Thread.sleep(800);
         for (String[] shot : new String[][] {{"Leseansicht", "artefakt-reiter-lesen"},
                 {"Anhänge", "artefakt-reiter-anhaenge"}, {"Info", "artefakt-reiter-info"}}) {
-            onEdt(() -> {
-                view.openArtifactInNewTab(flyer);
-                detail.tabs().select(shot[0]);
-                return null;
-            });
-            Thread.sleep(800);
-            onEdt(() -> {
-                javax.swing.JPanel window = new javax.swing.JPanel(new java.awt.BorderLayout());
-                window.setBackground(com.aresstack.spaceharvester.app.ui.Comic.SURFACE);
-                window.add(view.tabBar(), java.awt.BorderLayout.NORTH);
-                window.add(view.component(), java.awt.BorderLayout.CENTER);
-                window.add(detail.footTools(), java.awt.BorderLayout.SOUTH);
-                AnalysisTabsScreenshotTest.write(window, Path.of(directory, shot[1] + "-1280.png"), 640);
-                return null;
-            });
+            shoot(view, detail, shot[0], Path.of(directory, shot[1] + ".png"));
         }
+        onEdt(() -> {
+            view.openArtifact(bare);
+            return null;
+        });
+        Thread.sleep(800);
+        shoot(view, detail, "Anhänge", Path.of(directory, "artefakt-reiter-ohne-anhaenge.png"));
+    }
+
+    /** Wählt eine Ansicht des vorderen Reiters und schreibt Reiterzeile, Mitte und untere Leiste als Bild. */
+    private static void shoot(ContentView view, PageDetailPanel detail, String tab, Path file) throws Exception {
+        onEdt(() -> {
+            detail.tabs().select(tab);
+            return null;
+        });
+        Thread.sleep(500);
+        onEdt(() -> {
+            javax.swing.JPanel window = new javax.swing.JPanel(new java.awt.BorderLayout());
+            window.setBackground(com.aresstack.spaceharvester.app.ui.Comic.SURFACE);
+            window.add(view.tabBar(), java.awt.BorderLayout.NORTH);
+            window.add(view.component(), java.awt.BorderLayout.CENTER);
+            window.add(detail.footTools(), java.awt.BorderLayout.SOUTH);
+            AnalysisTabsScreenshotTest.write(window, file, 640);
+            return null;
+        });
     }
 
     /** Zählt die sichtbaren ?-Knöpfe unter einer Komponente. */

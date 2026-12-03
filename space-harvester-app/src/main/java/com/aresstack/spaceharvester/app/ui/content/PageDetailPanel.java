@@ -667,6 +667,8 @@ public final class PageDetailPanel extends JPanel {
     private TabState clearedTab;
     /** Die Reiter der Leseansicht ({@link ReaderTabs}): holt den Reiter einer schon geöffneten Seite nach vorn. */
     private TabSwitch tabSwitch = (source, id) -> false;
+    /** Holt den Reiter eines schon geöffneten Artefakts nach vorn: Projekt, Kennung; ob es einen gab. */
+    private java.util.function.BiPredicate<String, String> artifactSwitch = (project, id) -> false;
     /** Die Reiter der Leseansicht ({@link ReaderTabs#takeOver}): räumt vor dem Öffnen einen angepinnten Reiter. */
     private java.util.function.BooleanSupplier tabTakeOver = () -> false;
     /** Ein Reiter wird gerade zurückgeholt: Er zeigt seinen eigenen Stand, das ist kein Öffnen von etwas anderem. */
@@ -776,7 +778,11 @@ public final class PageDetailPanel extends JPanel {
         this.artifactPage = new ArtifactPage(chat.artifactStore(), text -> context.events().publish(
                 new com.aresstack.spaceharvester.app.event.StatusMessageEvent(text, STATUS_MS,
                         com.aresstack.spaceharvester.app.event.Severity.INFO)), context::exportDirectory);
-        artifactPage.onTitle(this.title::setText);
+        artifactPage.onTitle(renamed -> {
+            this.title.setText(renamed);
+            artifactOpened.accept(current());
+        });
+        artifactPage.chats(chat::chatTitle, chat::openChat);
         footTools.setOpaque(false);
         this.standing = new StandingTab(context::runtime);
         this.analysisView = new AnalysisView(context, true);
@@ -1632,11 +1638,20 @@ public final class PageDetailPanel extends JPanel {
         return ARTIFACT_CARD.equals(pageCard) && artifactPage.ownedBy(owner);
     }
 
-    /** Die Podcast-Ansicht gibt es für Artefakte noch nicht (ADR 0053, Schritt 2): ihr Knopf ist gesperrt. */
+    /**
+     * Die Podcast-Ansicht gibt es für Artefakte noch nicht (ADR 0053, Schritt 2): ihr Knopf ist unsichtbar, solange ein
+     * Artefakt vorn ist (UX-Strang 03.12.2026: was noch nichts kann, ist unsichtbar).
+     */
     private void artifactShown(boolean shown) {
-        if (tabs.names().contains(READ)) {
-            tabs.button(READ).setEnabled(!shown);
+        if (tabs.button(READ) != null) {
+            tabs.button(READ).setVisible(!shown);
+            tabs.button(READ).revalidate();
         }
+    }
+
+    /** Wer den Reiter eines schon geöffneten Artefakts nach vorn holt ({@link ReaderTabs}). */
+    void artifactSwitch(java.util.function.BiPredicate<String, String> select) {
+        artifactSwitch = java.util.Objects.requireNonNull(select, "select");
     }
 
     /** Wer erfährt, dass ein Artefakt vorn geöffnet wurde (Bereichsanzeige). */
@@ -2310,6 +2325,9 @@ public final class PageDetailPanel extends JPanel {
             pendingProgramFocus = null;
         }
         remember(Place.page(sourceId, pageId));
+        // Vom Artefakt zur Seite: Seine Karten lassen es los (Umbenennen und Löschen betreffen sonst diesen Reiter).
+        artifactPage.clear();
+        artifactShown(false);
         this.sourceId = sourceId;
         this.pageId = pageId;
         this.assetsLoaded = false;
@@ -4869,7 +4887,9 @@ public final class PageDetailPanel extends JPanel {
         navigating = true;
         try {
             if (place.artifact()) {
-                if (!showsArtifact(place.projectId(), place.pageId())) {
+                // Steht das Artefakt schon in einem anderen Reiter, kommt dieser nach vorn (kein zweiter Reiter).
+                if (!showsArtifact(place.projectId(), place.pageId())
+                        && !artifactSwitch.test(place.projectId(), place.pageId())) {
                     showArtifact(place.projectId(), place.pageId());
                 }
             } else if (place.page() && !showsPage(place.sourceId(), place.pageId())) {

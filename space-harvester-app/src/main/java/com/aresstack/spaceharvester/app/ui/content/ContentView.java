@@ -493,7 +493,8 @@ public final class ContentView implements View {
         signIn.refresh();
         if (artifactFront && detail.shownArtifact().isPresent()) {
             crumbs.show(List.of(new LocationBar.Part(ARTIFACTS, "Artefakte links zeigen",
-                    () -> artifactsListWanted.run())));
+                    () -> artifactsListWanted.run()), new LocationBar.Part(detail.shownArtifact().get().title(),
+                    null, null)));
             return;
         }
         artifactFront = false;

@@ -86,7 +86,7 @@ final class ReaderArtifacts implements ChatPanel.ArtifactHost {
             publishUnseen();
         }
         if (!shown) {
-            status.accept((artifact.kind() == ChatArtifact.Kind.GRAPHIC ? "Grafik" : "Dokument") + " „"
+            status.accept(ArtifactPage.kind(artifact) + " „"
                     + artifact.title() + "“ " + (artifact.revision() <= 1 ? "angelegt" : "geändert"));
         }
     }

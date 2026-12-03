@@ -82,6 +82,7 @@ final class ReaderTabs {
         reusable = front;
         pins();
         detail.tabSwitch(this::select);
+        detail.artifactSwitch(this::selectArtifact);
         detail.tabTakeOver(this::takeOver);
         detail.onTitle(this::titled);
     }

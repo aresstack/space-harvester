@@ -159,9 +159,9 @@ class ReaderTabsTest {
         assertThat(onEdt(() -> detail.showsArtifact(project(), flyer))).isTrue();
         assertThat(onEdt(() -> detail.tabs().selected())).as("Leseansicht beim Öffnen").isEqualTo("Leseansicht");
         assertThat(onEdt(() -> detail.artifactPage().view().sectionOrder())).containsExactly("a1", "a2");
-        assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isEnabled()))
-                .as("die Podcast-Ansicht kommt mit Schritt 2").isFalse();
-        assertThat(onEdt(() -> view.crumbs())).isEqualTo(ContentView.ARTIFACTS);
+        assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isVisible()))
+                .as("die Podcast-Ansicht kommt mit Schritt 2, bis dahin unsichtbar").isFalse();
+        assertThat(onEdt(() -> view.crumbs())).isEqualTo(ContentView.ARTIFACTS + LocationBar.SEPARATOR + "Flyer Sommerfest");
         assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(detail.artifactPage().footBar(),
                 detail.footTools()))).as("unten Rückgängig, Löschen und die Formate").isTrue();
 
@@ -171,6 +171,24 @@ class ReaderTabsTest {
             return null;
         });
         assertThat(onEdt(() -> view.crumbs())).contains("handbuch");
+        assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isVisible())).as("bei der Seite wieder da")
+                .isTrue();
+        String pageTitle = onEdt(() -> detail.titleLabel().getText());
+        context.chatArtifacts().renameInProject(project(), flyer, "Flyer Sommerfest 2026");
+        onEdt(() -> null);
+        assertThat(onEdt(() -> detail.titleLabel().getText())).as("das Artefakt im Hintergrund benennt die Seite nicht um")
+                .isEqualTo(pageTitle);
+        // „Zurück“ im Verlauf zum Artefakt holt seinen Reiter nach vorn, statt einen zweiten zu öffnen.
+        onEdt(() -> {
+            detail.restoreHistoryPlace(PageDetailPanel.Place.artifact(project(), flyer, "Flyer Sommerfest"));
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        onEdt(() -> {
+            tabs.select(0);
+            return null;
+        });
         onEdt(() -> {
             view.openArtifact(flyer.toLowerCase(java.util.Locale.ROOT));
             return null;
@@ -179,14 +197,15 @@ class ReaderTabsTest {
         assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
         assertThat(onEdt(() -> detail.showsArtifact(project(), flyer))).isTrue();
 
-        // Info nennt Art, Titel und Kennung; Anhänge hat das Dokument keine.
+        // Info nennt Art und Titel, die interne Kennung nicht.
         onEdt(() -> {
             detail.tabs().select("Info");
             return null;
         });
         assertThat(onEdt(() -> detail.artifactPage().infoRows(detail.artifactPage().artifact()).stream()
                 .map(row -> row[0] + "=" + row[1]).toList()))
-                .contains("Art=Dokument", "Titel=Flyer Sommerfest", "Kennung=" + flyer);
+                .contains("Art=Dokument", "Titel=Flyer Sommerfest 2026")
+                .noneMatch(row -> row.startsWith("Kennung"));
 
         // Ein Chatwechsel lässt die Reiter stehen (ADR 0053 §2: Reiter gehören dem Fenster).
         onEdt(() -> {

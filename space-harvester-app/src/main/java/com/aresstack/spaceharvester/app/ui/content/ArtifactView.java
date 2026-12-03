@@ -564,6 +564,11 @@ final class ArtifactView extends JPanel {
         return drawing;
     }
 
+    /** Der Abschnitt, dessen Editor gerade offen ist; {@code null} ohne Editor (auch beim Zeichnen). */
+    String editingSection() {
+        return editor == null ? null : editing;
+    }
+
     /** Für Tests: der offene Editor eines Abschnitts, sonst {@code null}. */
     javax.swing.JTextArea editor() {
         return editor;

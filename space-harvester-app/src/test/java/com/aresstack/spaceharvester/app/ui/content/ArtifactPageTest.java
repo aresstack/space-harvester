@@ -94,9 +94,58 @@ class ArtifactPageTest {
         assertThat(attachment).isNotNull();
         SwingUtilities.invokeAndWait(attachment::doClick);
         assertThat(opened).containsExactly("garten/" + graphic.id());
-        assertThat(page[0].infoRows(page[0].artifact()).stream().map(row -> row[0] + "=" + row[1]).toList())
-                .contains("Art=Dokument", "Titel=Gartenfibel", "Kennung=" + document.id(), "Stand=1");
+        List<String> rows = page[0].infoRows(page[0].artifact()).stream().map(row -> row[0] + "=" + row[1]).toList();
+        assertThat(rows).contains("Art=Dokument", "Titel=Gartenfibel", "Stand=1");
+        assertThat(rows).as("die Kennung ist intern (UX-Strang)").noneMatch(row -> row.startsWith("Kennung"));
+        assertThat(rows).as("ohne gespeicherten Chat keine Chat-Zeile").noneMatch(row -> row.startsWith(ArtifactPage.CHAT));
         assertThat(page[0].footBar().getComponentCount()).as("Rückgängig, Löschen, Abstand, Formate").isEqualTo(4);
+    }
+
+    @Test
+    void anUnsavedEditSurvivesLeavingTheTabAndComingBack() throws Exception {
+        ChatArtifactStore store = store();
+        String chat = store.projectChat("garten");
+        store.createDocument(null, chat, "Gartenfibel", "# Gartenfibel\n\n## Boden\n\nHumus.", ChatArtifact.Origin.AI);
+        ArtifactPage[] page = new ArtifactPage[1];
+        SwingUtilities.invokeAndWait(() -> {
+            page[0] = new ArtifactPage(store, text -> { }, () -> null);
+            page[0].show("garten", "D1");
+            page[0].view().edit("a2");
+            page[0].view().editor().setText("## Boden\n\nHalb fertig");
+            // Ein anderer Reiter kommt nach vorn: Die Karten lassen das Artefakt los.
+            page[0].clear();
+        });
+        assertThat(store.readInProject("garten", "D1").revision()).as("nichts gespeichert").isEqualTo(1);
+        SwingUtilities.invokeAndWait(() -> page[0].show("garten", "D1"));
+        assertThat(page[0].view().editor()).as("der Editor ist wieder offen").isNotNull();
+        assertThat(page[0].view().editor().getText()).isEqualTo("## Boden\n\nHalb fertig");
+    }
+
+    @Test
+    void infoNamesTheCreatingChatAndAClickOpensIt() throws Exception {
+        ChatArtifactStore store = store();
+        store.chatProject("chat-7", "garten");
+        store.createDocument(null, "chat-7", "Gartenfibel", "# Gartenfibel", ChatArtifact.Origin.AI);
+        ArtifactPage[] page = new ArtifactPage[1];
+        List<String> opened = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            page[0] = new ArtifactPage(store, text -> { }, () -> null);
+            page[0].chats(id -> "chat-7".equals(id) ? "Beete planen" : null, opened::add);
+            page[0].show("garten", "D1");
+        });
+        assertThat(page[0].infoRows(page[0].artifact()).stream().map(row -> row[0] + "=" + row[1]).toList())
+                .contains(ArtifactPage.CHAT + "=Beete planen");
+        javax.swing.JButton link = null;
+        for (int i = 0; i < 10 && link == null; i++) {
+            java.awt.Component found = named(page[0].info(), "artifact.info." + i);
+            if (found instanceof javax.swing.JButton button) {
+                link = button;
+            }
+        }
+        assertThat(link).isNotNull();
+        assertThat(link.getText()).isEqualTo("Beete planen");
+        SwingUtilities.invokeAndWait(link::doClick);
+        assertThat(opened).containsExactly("chat-7");
     }
 
     @Test

@@ -39,7 +39,7 @@ import java.util.function.Supplier;
  *   <li><b>Leseansicht</b>: die vorhandene {@link ArtifactView} unverändert (Abschnitte, Bearbeiten, Zitieren,
  *       Zeichnen).</li>
  *   <li><b>Anhänge</b>: die Grafiken, die das Dokument einbettet, zum Öffnen als Reiter.</li>
- *   <li><b>Info</b>: Art, Titel, Kennung, Stand, Auflagen, angelegt, geändert, erzeugender Chat.</li>
+ *   <li><b>Info</b>: Art, Titel, Stand, Auflagen, angelegt, geändert, erzeugender Chat (Name, Klick öffnet ihn).</li>
  *   <li><b>Untere Leiste</b>: Rückgängig, Löschen und die Ausgabeformate, verschoben aus {@link ArtifactTabs}.</li>
  * </ul>
  * Gelesen und geschrieben wird im Ordner des Projekts des Artefakts ({@link ChatArtifactStore#projectChat}), nicht in
@@ -56,16 +56,16 @@ final class ArtifactPage {
         return com.aresstack.spaceharvester.app.ui.Texts.artifactDeleteQuestion(title);
     }
     static final String NOT_FOUND = "Dieses Artefakt gibt es nicht mehr.";
-    static final String NO_ATTACHMENTS = "Dieses Artefakt hat keine Anhänge.";
+    static final String NO_ATTACHMENTS = "Keine Anhänge";
     static final String ATTACHMENTS_HEAD = "Eingebettete Grafiken";
     static final String KIND = "Art";
     static final String TITLE = "Titel";
-    static final String ID = "Kennung";
     static final String REVISION = "Stand";
     static final String EDITIONS = "Auflagen";
     static final String CREATED = "Angelegt";
     static final String CHANGED = "Geändert";
     static final String CHAT = "Erzeugt im Chat";
+    static final String OPEN_CHAT = "Chat öffnen";
     static final String DOCUMENT = "Dokument";
     static final String GRAPHIC = "Grafik";
     static final String BOOK = "Buch";
@@ -88,6 +88,11 @@ final class ArtifactPage {
                     com.aresstack.spaceharvester.app.ui.Glyph.TRASH, DELETE);
     private final JPanel formats = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
     private final Consumer<ChatArtifactStore.Event> listener = this::changed;
+    /**
+     * Ungespeicherte Bearbeitungen je Artefakt (Projekt und Kennung): Abschnitt und Text. Wer den Reiter wechselt,
+     * findet seinen Editor beim Zurückkehren so wieder, wie er ihn verlassen hat.
+     */
+    private final java.util.Map<String, String[]> drafts = new java.util.HashMap<>();
     private ZoneId zone = ZoneId.systemDefault();
     private String projectId;
     private String artifactId;
@@ -100,6 +105,10 @@ final class ArtifactPage {
     private Runnable gone = () -> { };
     /** Öffnet ein anderes Artefakt desselben Projekts (Klick auf einen Anhang): Projekt, Kennung. */
     private BiConsumer<String, String> opener = (project, id) -> { };
+    /** Der Name eines gespeicherten Chats; {@code null}, wenn es ihn nicht mehr gibt. */
+    private java.util.function.Function<String, String> chatTitle = id -> null;
+    /** Zeigt einen gespeicherten Chat (Klick auf seinen Namen in der Info-Karte). */
+    private Consumer<String> chatOpener = id -> { };
     /** Die „wirklich“-Rückfrage (Ja/Nein) vor dem Löschen; Tests antworten selbst. */
     java.util.function.BiPredicate<String, String> confirm = (title, question) ->
             com.aresstack.spaceharvester.app.ui.Dialogs.confirm(reading, title, question);
@@ -153,6 +162,12 @@ final class ArtifactPage {
         return foot;
     }
 
+    /** Woher die Info-Karte den Namen des erzeugenden Chats nimmt und wer ihn auf Klick zeigt. */
+    void chats(java.util.function.Function<String, String> title, Consumer<String> open) {
+        chatTitle = Objects.requireNonNull(title, "title");
+        chatOpener = Objects.requireNonNull(open, "open");
+    }
+
     void onTitle(Consumer<String> listener) {
         titled = Objects.requireNonNull(listener, "listener");
     }
@@ -187,6 +202,13 @@ final class ArtifactPage {
         } else {
             view = new ArtifactView(store, null, chatKey, shown.id(), status);
             reading.add(view, BorderLayout.CENTER);
+            String[] draft = drafts.remove(draftKey());
+            if (draft != null) {
+                view.edit(draft[0]);
+                if (view.editor() != null) {
+                    view.editor().setText(draft[1]);
+                }
+            }
         }
         refresh();
         return shown;
@@ -195,6 +217,10 @@ final class ArtifactPage {
     /** Leert die Karten; die Ansicht meldet sich beim Speicher ab. */
     void clear() {
         if (view != null) {
+            String section = view.editingSection();
+            if (section != null && view.editor() != null) {
+                drafts.put(draftKey(), new String[]{section, view.editor().getText()});
+            }
             view.dispose();
             view = null;
         }
@@ -204,6 +230,10 @@ final class ArtifactPage {
         chatKey = null;
         shown = null;
         refresh();
+    }
+
+    private String draftKey() {
+        return (projectId == null ? "" : projectId) + '\n' + artifactId;
     }
 
     /** Ob gerade genau dieses Artefakt gezeigt wird. */
@@ -348,15 +378,37 @@ final class ArtifactPage {
                 at.gridx = 1;
                 at.weightx = 1;
                 at.fill = GridBagConstraints.HORIZONTAL;
-                JLabel value = new JLabel(rows.get(i)[1]);
-                value.setFont(Comic.regular(13f));
-                value.setForeground(Comic.INK);
-                value.setName("artifact.info." + i);
-                infoRows.add(value, at);
+                infoRows.add(infoValue(rows.get(i), i), at);
             }
         }
         infoRows.revalidate();
         infoRows.repaint();
+    }
+
+    /** Der Wert einer Zeile; der Name des Chats ist ein Verweis, der ihn öffnet. */
+    private JComponent infoValue(String[] row, int index) {
+        if (CHAT.equals(row[0]) && shown != null) {
+            String chatId = shown.chatId();
+            JButton link = new JButton(row[1]);
+            link.setName("artifact.info." + index);
+            link.setToolTipText(OPEN_CHAT);
+            link.setFont(Comic.regular(13f));
+            link.setForeground(Comic.BLUE);
+            link.setBorderPainted(false);
+            link.setContentAreaFilled(false);
+            link.setFocusPainted(false);
+            link.setMargin(new Insets(0, 0, 0, 0));
+            link.setBorder(BorderFactory.createEmptyBorder());
+            link.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+            link.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            link.addActionListener(event -> chatOpener.accept(chatId));
+            return link;
+        }
+        JLabel value = new JLabel(row[1]);
+        value.setFont(Comic.regular(13f));
+        value.setForeground(Comic.INK);
+        value.setName("artifact.info." + index);
+        return value;
     }
 
     /** Die Zeilen der Info-Karte: Bezeichnung und Wert. */
@@ -364,7 +416,6 @@ final class ArtifactPage {
         List<String[]> rows = new ArrayList<>();
         rows.add(new String[]{KIND, kind(artifact)});
         rows.add(new String[]{TITLE, artifact.title()});
-        rows.add(new String[]{ID, artifact.id()});
         rows.add(new String[]{REVISION, String.valueOf(artifact.revision())});
         if (artifact.id().startsWith(ChatArtifactStore.BOOK)) {
             rows.add(new String[]{EDITIONS, String.valueOf(artifact.editions().size())});
@@ -372,13 +423,16 @@ final class ArtifactPage {
         rows.add(new String[]{CREATED, when(artifact.createdAt())});
         long changed = artifact.revisions().isEmpty() ? artifact.createdAt() : artifact.current().at();
         rows.add(new String[]{CHANGED, when(changed)});
-        if (artifact.chatId() != null && !artifact.chatId().isBlank()) {
-            rows.add(new String[]{CHAT, artifact.chatId()});
+        String chat = artifact.chatId() == null || artifact.chatId().isBlank() ? null
+                : chatTitle.apply(artifact.chatId());
+        if (chat != null && !chat.isBlank()) {
+            rows.add(new String[]{CHAT, chat});
         }
         return rows;
     }
 
-    private static String kind(ChatArtifact artifact) {
+    /** Die Art in Worten (Info-Karte und Statuszeile): Buch, Grafik oder Dokument. */
+    static String kind(ChatArtifact artifact) {
         if (artifact.id().startsWith(ChatArtifactStore.BOOK)) {
             return BOOK;
         }

@@ -4886,6 +4886,35 @@ public final class ChatPanel extends JPanel {
         open(record, store.folder(stored()));
     }
 
+    /** Der gespeicherte Chat mit dieser Kennung aus allen Bereichen; {@code null}, wenn es ihn nicht (mehr) gibt. */
+    private ChatStore.Entry stored(String chatId) {
+        if (chatId == null || chatId.isBlank()) {
+            return null;
+        }
+        for (ChatStore.Entry entry : store.all()) {
+            if (chatId.equals(entry.record().id())) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /** Der Name eines gespeicherten Chats (Info-Karte eines Artefakts); {@code null}, wenn es ihn nicht mehr gibt. */
+    String chatTitle(String chatId) {
+        ChatStore.Entry entry = stored(chatId);
+        return entry == null ? null : entry.record().title();
+    }
+
+    /** Zeigt einen gespeicherten Chat (Klick in der Info-Karte eines Artefakts); {@code false}, wenn es ihn nicht gibt. */
+    boolean openChat(String chatId) {
+        ChatStore.Entry entry = stored(chatId);
+        if (entry == null) {
+            return false;
+        }
+        open(entry.record(), entry.folder());
+        return true;
+    }
+
     /** Zeigt einen Chat aus seinem Ordner: Verlauf als Blasen samt Marken beim Bereichswechsel, Name in der Kopfzeile. */
     void open(ChatRecord record, Path folder) {
         if (turn != null) {
