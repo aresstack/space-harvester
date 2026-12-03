@@ -135,7 +135,12 @@ public final class BetaViewSession {
             ResultTable.Row target = row;
             if (hits != currentHits) {
                 Hits again = execute(connection, hits.origin());
-                target = locate(again.table(), index, row);
+                if (again.table().equals(hits.table())) {
+                    // Unverändert: die Liste des Aufrufers gilt wieder, das nächste Öffnen aus ihr sucht nicht neu.
+                    currentHits = hits;
+                } else {
+                    target = locate(again.table(), index, row);
+                }
             }
             return remember(connection.open(target.action()));
         });
@@ -291,15 +296,27 @@ public final class BetaViewSession {
         return currentHits;
     }
 
-    /** Die Zeile der neu gesuchten Liste, die {@code wanted} an Nummer {@code index} der alten entspricht. */
+    /**
+     * Die Zeile der neu gesuchten Liste, die {@code wanted} an Nummer {@code index} der alten entspricht: dieselbe
+     * Nummer mit denselben Zellen, sonst die einzige Zeile mit denselben Zellen. Passen mehrere, ist der Treffer nicht
+     * eindeutig und wird nicht über die erste aufgelöst (ADR 0036, Punkt 7).
+     */
     static ResultTable.Row locate(ResultTable fresh, int index, ResultTable.Row wanted) throws HitGoneException {
         List<ResultTable.Row> rows = fresh.rows();
         if (index < rows.size() && rows.get(index).cells().equals(wanted.cells()) && rows.get(index).openable()) {
             return rows.get(index);
         }
-        return rows.stream().filter(row -> row.openable() && row.cells().equals(wanted.cells())).findFirst()
-                .orElseThrow(() -> new HitGoneException("Treffer nicht mehr vorhanden: "
-                        + String.join(" · ", wanted.cells())));
+        List<ResultTable.Row> same = rows.stream()
+                .filter(row -> row.openable() && row.cells().equals(wanted.cells())).toList();
+        String hit = String.join(" · ", wanted.cells());
+        if (same.isEmpty()) {
+            throw new HitGoneException("Treffer nicht mehr vorhanden: " + hit);
+        }
+        if (same.size() > 1) {
+            throw new HitGoneException("Treffer nicht mehr eindeutig (" + same.size() + " gleiche Zeilen), bitte neu "
+                    + "suchen: " + hit);
+        }
+        return same.get(0);
     }
 
     private OpenedDocument remember(OpenedDocument opened) {

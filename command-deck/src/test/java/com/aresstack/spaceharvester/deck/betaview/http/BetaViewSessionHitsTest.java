@@ -92,6 +92,18 @@ class BetaViewSessionHitsTest {
     }
 
     @Test
+    void theSecondOpenFromTheRestoredListDoesNotSearchAgain() throws Exception {
+        Hits first = await(session.search(filter(null, "03.12.2026")));
+        await(session.search(filter("CONTROL*", null)));
+        await(session.open(first, first.table().rows().get(0)));
+        long searches = searches();
+
+        OpenedDocument second = await(session.open(first, first.table().rows().get(1)));
+        assertThat(second.document().title()).isEqualTo(first.table().rows().get(1).cell(1));
+        assertThat(searches()).isEqualTo(searches);
+    }
+
+    @Test
     void aHitOfTheCurrentListOpensWithoutSearchingAgain() throws Exception {
         Hits hits = await(session.search(filter(null, "01.12.2026")));
         long searches = searches();

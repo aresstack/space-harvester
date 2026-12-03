@@ -243,6 +243,60 @@ class BetaViewSessionsTest {
     }
 
     @Test
+    void anAmbiguousHitIsNotResolvedByTheFirstMatch() throws Exception {
+        List<List<ResultTable.Row>> answers = new ArrayList<>(List.of(
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=1")),
+                List.of(new ResultTable.Row(List.of("X"), "open.action?index=0")),
+                List.of(new ResultTable.Row(List.of("Neu"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("Neu"), "open.action?index=1"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=2"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=3"))));
+        Recording connection = new Recording() {
+            @Override
+            public ResultTable search(SearchFilter filter) {
+                calls.add("search");
+                return new ResultTable(List.of("Titel"), answers.remove(0));
+            }
+        };
+        BetaViewSession session = new BetaViewSessions((profile, password) -> connection, DIRECT)
+                .open(PROFILE, "p".toCharArray());
+        Hits older = session.search(FILTER).get();
+        session.search(FILTER).get();
+        connection.calls.clear();
+
+        assertThatThrownBy(() -> session.open(older, older.table().rows().get(1)).get())
+                .hasCauseInstanceOf(HitGoneException.class).hasMessageContaining("nicht mehr eindeutig");
+        assertThat(connection.calls).containsExactly("search");
+    }
+
+    @Test
+    void anUnchangedListCountsAgainAfterItWasSearchedAgain() throws Exception {
+        List<List<ResultTable.Row>> answers = new ArrayList<>(List.of(
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=1")),
+                List.of(new ResultTable.Row(List.of("X"), "open.action?index=0")),
+                List.of(new ResultTable.Row(List.of("A"), "open.action?index=0"),
+                        new ResultTable.Row(List.of("B"), "open.action?index=1"))));
+        Recording connection = new Recording() {
+            @Override
+            public ResultTable search(SearchFilter filter) {
+                calls.add("search");
+                return new ResultTable(List.of("Titel"), answers.remove(0));
+            }
+        };
+        BetaViewSession session = new BetaViewSessions((profile, password) -> connection, DIRECT)
+                .open(PROFILE, "p".toCharArray());
+        Hits older = session.search(FILTER).get();
+        session.search(FILTER).get();
+        connection.calls.clear();
+
+        session.open(older, older.table().rows().get(0)).get();
+        session.open(older, older.table().rows().get(1)).get();
+        assertThat(connection.calls).containsExactly("search", "open open.action?index=0", "open open.action?index=1");
+    }
+
+    @Test
     void aRowOfAnotherListIsRefused() throws Exception {
         BetaViewSession session = new BetaViewSessions((profile, password) -> new Recording(), DIRECT)
                 .open(PROFILE, "p".toCharArray());
