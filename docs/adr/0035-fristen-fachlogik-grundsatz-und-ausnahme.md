@@ -275,5 +275,9 @@ Oberfläche des Prüfpfads ist Paket 4d.
   Beleg. In der Liste „Was fehlt“: „Die Rechtsquelle „…“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine
   Ausnahme regelt.“ Solange er offen ist, geht kein Abschluss; erledigen lässt er sich erst mit dem bestätigten
   Steckbrief aus 4b2.
-- **Wissensstand**: die markierten Quellen mit ihrer Seitenzahl. Kommt eine Quelle oder Seite hinzu, ist ein Abschluss
-  veraltet.
+- **Vollständigkeit**: `LegalKnowledgeRepository.find` sagt, ob die Suche alle markierten Quellen ganz durchsucht hat.
+  Laden Quellen noch, antworten sie nicht oder sind ihre Seiten nicht durchsuchbar, steht beim Sachverhalt „Die Suche
+  in den Rechtsquellen ist nicht vollständig …“, und es geht kein Abschluss; ein leeres Ergebnis heißt dann nicht
+  „nichts gefunden“.
+- **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
+  Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.

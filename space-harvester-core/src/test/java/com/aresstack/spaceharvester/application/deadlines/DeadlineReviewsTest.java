@@ -39,6 +39,7 @@ class DeadlineReviewsTest {
     private final AtomicReference<State> knowledge = new AtomicReference<>(State.READY);
     private final List<LegalKnowledgeRepository.LegalQuery> queries = new ArrayList<>();
     private List<LegalKnowledgeRepository.LegalHit> hits = List.of();
+    private boolean searchComplete = true;
     private final DeadlineReviews reviews = new DeadlineReviews(
             new DeadlineReviewer(new DeadlineRuleEvaluator(new PublicDeadlineRules(), CLOCK)),
             new InMemoryDeadlineReviewStore(), document -> analyses.getOrDefault(document,
@@ -53,6 +54,11 @@ class DeadlineReviewsTest {
                                                                       int limit) {
                     queries.add(query);
                     return hits;
+                }
+
+                @Override
+                public Found find(LegalKnowledgeRepository.LegalQuery query, int limit) {
+                    return new Found(search(query, limit), searchComplete);
                 }
             }, () -> "g1", CLOCK);
 
@@ -136,6 +142,17 @@ class DeadlineReviewsTest {
         });
         assertThat(matter.missing().open()).extracting(WhatIsMissing.Entry::sentence)
                 .containsExactly(DeadlineReviewer.LEGAL_HIT.formatted("Erfundenes Rundschreiben 4"));
+        assertThatThrownBy(() -> reviews.close(DOC, KEY, "Erika Muster")).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void anIncompleteSearchOfTheLegalSourcesBlocksTheClosure() {
+        searchComplete = false;
+        analyses.put(DOC, analysis(DOC));
+        reviews.enter(DOC, KEY, UserInput.Field.ORIGIN_YEAR, "2030", "Erika Muster");
+
+        assertThat(reviews.review(DOC).matters().getFirst().missing().open()).extracting(WhatIsMissing.Entry::sentence)
+                .containsExactly(DeadlineReviewer.LEGAL_SEARCH_INCOMPLETE);
         assertThatThrownBy(() -> reviews.close(DOC, KEY, "Erika Muster")).isInstanceOf(IllegalStateException.class);
     }
 

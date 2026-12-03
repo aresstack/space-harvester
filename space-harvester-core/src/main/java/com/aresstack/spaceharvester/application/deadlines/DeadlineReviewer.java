@@ -70,6 +70,9 @@ public final class DeadlineReviewer {
             + "Bundesministerium der Finanzen (BMF).";
     static final String ISSUER_NOT_COMPETENT = "Die Verlängerung spricht nicht das Bundesministerium der Finanzen "
             + "(BMF) aus. Wirksam ist sie nur mit dessen Genehmigung.";
+    static final String LEGAL_SEARCH_INCOMPLETE = "Die Suche in den Rechtsquellen ist nicht vollständig: Quellen "
+            + "laden noch oder antworten nicht. Öffne das Dokument später erneut.";
+    static final String LEGAL_SEARCH_INCOMPLETE_SUBJECT = "rechtsquellen-unvollstaendig";
     static final String LEGAL_HIT = "Die Rechtsquelle „%s“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine "
             + "Ausnahme regelt.";
     static final String FIELD_CONFLICT = "%s: Der Text macht widersprüchliche Angaben (%s).";
@@ -114,7 +117,8 @@ public final class DeadlineReviewer {
     public DeadlineReview review(DocumentAnalysis analysis, List<UserInput> inputs,
                                  Function<String, Optional<ExceptionCheckClosure>> closures,
                                  LegalKnowledgeRepository.State knowledge, String knowledgeGeneration) {
-        return review(analysis, inputs, closures, knowledge, knowledgeGeneration, query -> List.of());
+        return review(analysis, inputs, closures, knowledge, knowledgeGeneration,
+                query -> new LegalKnowledgeRepository.Found(List.of(), true));
     }
 
     /**
@@ -127,7 +131,7 @@ public final class DeadlineReviewer {
                                  Function<String, Optional<ExceptionCheckClosure>> closures,
                                  LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
                                  Function<LegalKnowledgeRepository.LegalQuery,
-                                         List<LegalKnowledgeRepository.LegalHit>> legalSearch) {
+                                         LegalKnowledgeRepository.Found> legalSearch) {
         Objects.requireNonNull(analysis, "analysis");
         Objects.requireNonNull(legalSearch, "legalSearch");
         DocumentRef document = analysis.document();
@@ -189,7 +193,7 @@ public final class DeadlineReviewer {
                                          LegalKnowledgeRepository.State knowledge, String generation,
                                          Optional<String> issuer,
                                          Function<LegalKnowledgeRepository.LegalQuery,
-                                                 List<LegalKnowledgeRepository.LegalHit>> legalSearch) {
+                                                 LegalKnowledgeRepository.Found> legalSearch) {
         List<ExtractedField> fields = new ArrayList<>();
         sections.forEach(section -> fields.addAll(section.fields()));
         String heading = sections.stream().map(AnalysisSection::matter).filter(m -> !m.isEmpty()).findFirst()
@@ -216,8 +220,13 @@ public final class DeadlineReviewer {
         }
         Optional<ExceptionCheckClosure> closure = closures.apply(matterKey);
         AnalysisSection matter = new AnalysisSection(matterKey, heading, MATTER_SECTION, evaluated);
-        List<LegalKnowledgeRepository.LegalHit> hits = knowledge == LegalKnowledgeRepository.State.READY
-                ? legalQuery(evaluated).map(legalSearch).orElse(List.of()) : List.of();
+        LegalKnowledgeRepository.Found found = knowledge == LegalKnowledgeRepository.State.READY
+                ? legalQuery(evaluated).map(legalSearch).orElse(null) : null;
+        List<LegalKnowledgeRepository.LegalHit> hits = found == null ? List.of() : found.hits();
+        if (found != null && !found.complete()) {
+            open.add(Entry.open(Kind.LEGAL_SOURCES_EMPTY, LEGAL_SEARCH_INCOMPLETE, SourceReference.NONE,
+                    Remedy.CHECK, LEGAL_SEARCH_INCOMPLETE_SUBJECT));
+        }
         DeadlineRuleEvaluator.Result result = evaluator.evaluate(new DeadlineRuleEvaluator.Request(document, matter,
                 yearConfirmed ? Optional.of(year.get().year()) : Optional.empty(), knowledge, generation, closure,
                 issuer, hits == null ? List.of() : hits));

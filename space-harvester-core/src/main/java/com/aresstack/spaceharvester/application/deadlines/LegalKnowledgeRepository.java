@@ -22,6 +22,26 @@ public interface LegalKnowledgeRepository {
      */
     List<LegalHit> search(LegalQuery query, int limit);
 
+    /**
+     * Wie {@link #search}, sagt aber zusätzlich, ob die Suche alle markierten Quellen ganz durchsucht hat. Ein leeres
+     * Ergebnis einer unvollständigen Suche heißt nicht „nichts gefunden“. Blockiert.
+     */
+    default Found find(LegalQuery query, int limit) {
+        return new Found(search(query, limit), true);
+    }
+
+    /**
+     * Treffer einer Suche und ob sie vollständig war.
+     *
+     * @param complete falsch, wenn Quellen noch laden, nicht antworteten oder ihre Seiten nicht durchsuchbar sind
+     */
+    record Found(List<LegalHit> hits, boolean complete) {
+
+        public Found {
+            hits = hits == null ? List.of() : List.copyOf(hits);
+        }
+    }
+
     /** Zustand des Bestands. */
     enum State {
         /** Keine Quelle als Rechtsquelle markiert. */
