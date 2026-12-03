@@ -58,20 +58,28 @@ class ChatTurnContextOverflowTest {
                 (request, listener) -> listener.toolCalls("", List.of(call("c1", "{\"teil\":1}"))),
                 (request, listener) -> listener.toolCalls("", List.of(call("c2", "{\"teil\":2}"))),
                 (request, listener) -> listener.failed(rejected(5000)),
+                // Das Modell liest das ausgelagerte Ergebnis zurück (Nr. 3: System, Frage, Aufruf, Ergebnis).
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("m1",
+                        ContextOverflow.READ_MESSAGE, "{\"nummer\":3}"))),
                 (request, listener) -> {
                     listener.delta("Die Antwort.");
                     listener.completed("Die Antwort.");
                 }));
-        Events events = run(port, List.of(), "Untersuche die HAR-Datei.");
+        java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
+        Events events = run(port, List.of(), "Untersuche die HAR-Datei.", runs);
 
         assertThat(events.failed).as("kein Abbruch wegen der Kontextlänge").isNull();
-        assertThat(port.requests).hasSize(4);
+        assertThat(port.requests).hasSize(5);
         List<AiChat.Message> rejected = port.requests.get(2).messages();
         List<AiChat.Message> retried = port.requests.get(3).messages();
         assertThat(retried).hasSameSizeAs(rejected);
         assertThat(result(retried, "c1")).as("das ältere Ergebnis geht nur als Verweis mit")
-                .startsWith(ContextOverflow.REFERENCE).contains(READ_TOOL);
+                .startsWith(ContextOverflow.REFERENCE).contains(READ_TOOL)
+                .contains(ContextOverflow.READ_MESSAGE + " (nummer 3");
         assertThat(result(retried, "c2")).as("das neueste bleibt, solange es passt").isEqualTo(HAR);
+        assertThat(result(port.requests.get(4).messages(), "m1")).as("das gehaltene Ergebnis kommt unverändert zurück")
+                .contains("{\"url\":\"https://demo/a?b=c\",\"status\":200}");
+        assertThat(runs).as("das Werkzeug lief nicht noch einmal").hasValue(2);
         assertThat(events.completed).startsWith("Die Antwort.").contains(ContextOverflow.NOTICE_HEAD)
                 .contains("ca. 5.000 Tokens").contains("fasst 4.000, davon 500 für die Antwort")
                 .contains("ging ein Werkzeugergebnis nur noch als Verweis mit")
@@ -145,6 +153,25 @@ class ChatTurnContextOverflowTest {
         assertThat(events.completed).startsWith("Ohne Werkzeuge.").contains("blieb eine frühere Nachricht weg.");
     }
 
+    @Test
+    void anAnswerWithoutDeltasStillStandsBeforeTheNotice() throws Exception {
+        List<ChatRecord.Message> history = List.of(
+                ChatRecord.Message.user("Erste Frage", 1L),
+                ChatRecord.Message.assistant("Lange Antwort. ".repeat(500), false, 2L, List.of()));
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.failed(rejected(6000)),
+                // Manche Dienste liefern den Text nur im Abschluss (RemoteAi: Inhalt ohne Deltas).
+                (request, listener) -> listener.completed("Nur im Abschluss.")));
+        Events events = new Events();
+        new ChatTurn(TerminalMaskFixture.workspace(context), port, "modell", null, history, "Und jetzt?", null, null,
+                events, Runnable::run).budget(BUDGET).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(String.join("", events.deltas)).as("die Blase zeigt die Antwort, nicht nur den Hinweis")
+                .startsWith("Nur im Abschluss.").contains(ContextOverflow.NOTICE_HEAD);
+        assertThat(events.completed).startsWith("Nur im Abschluss.").contains(ContextOverflow.NOTICE_HEAD);
+    }
+
     // ------------------------------------------------------------------ Hilfen
 
     private static final String READ_TOOL = "har_lesen";
@@ -161,6 +188,11 @@ class ChatTurnContextOverflowTest {
     }
 
     private Events run(ScriptedChat port, List<ChatRecord.Message> history, String question) throws Exception {
+        return run(port, history, question, new java.util.concurrent.atomic.AtomicInteger());
+    }
+
+    private Events run(ScriptedChat port, List<ChatRecord.Message> history, String question,
+                       java.util.concurrent.atomic.AtomicInteger runs) throws Exception {
         ChatToolset tools = new ChatToolset() {
             @Override
             public List<AiChat.Tool> definitions() {
@@ -170,6 +202,7 @@ class ChatTurnContextOverflowTest {
 
             @Override
             public String run(AiChat.ToolCall call) {
+                runs.incrementAndGet();
                 return HAR;
             }
 

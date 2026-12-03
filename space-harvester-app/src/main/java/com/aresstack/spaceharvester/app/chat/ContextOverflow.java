@@ -135,11 +135,14 @@ final class ContextOverflow {
      * Statt eines Werkzeugergebnisses: wie groß es war und wie das Modell es wieder bekommt. Den Aufruf selbst (Name,
      * Argumente) sieht das Modell in seiner eigenen Nachricht davor.
      */
-    static String toolReference(String tool, long tokens) {
+    static String toolReference(String tool, long tokens, int number) {
+        // Nie „rufe das Werkzeug erneut auf“: Manche Werkzeuge ändern etwas (Dokument anlegen, Browser-Aktion), und ein
+        // zweiter Aufruf liefert nicht dasselbe. Der Client hält das Ergebnis und gibt es unverändert zurück.
         return REFERENCE + " Das Ergebnis dieses Aufrufs" + (tool == null || tool.isBlank() ? "" : " von "
                 + tool) + " (ca. " + format(tokens) + " Tokens) ist hier ausgelassen, weil die Anfrage sonst die "
-                + "Kontextlänge des Modells überschreitet. Rufe das Werkzeug erneut auf, wenn du den Inhalt brauchst; "
-                + "lange Inhalte abschnittsweise (ab), Suchen enger gefasst.";
+                + "Kontextlänge des Modells überschreitet. Rufe das Werkzeug deshalb nicht erneut auf; lies das "
+                + "Ergebnis bei Bedarf unverändert mit " + READ_MESSAGE + " (nummer " + number
+                + ", abschnittsweise mit ab).";
     }
 
     /**

@@ -871,7 +871,7 @@ public final class ChatTurn {
                 replacement = AiChat.Message.system(light);
             } else if (message.role() == AiChat.Role.TOOL) {
                 replacement = AiChat.Message.tool(message.toolCallId(),
-                        ContextOverflow.toolReference(toolName(out, index), tokens));
+                        ContextOverflow.toolReference(toolName(out, index), tokens, index));
             } else if (index == asked && message.role() == AiChat.Role.USER) {
                 replacement = AiChat.Message.user(ContextOverflow.questionReference(index, tokens));
             } else if (index < asked && (message.role() == AiChat.Role.USER
@@ -890,6 +890,9 @@ public final class ChatTurn {
             if (index == 0) {
                 page = true;
             } else if (message.role() == AiChat.Role.TOOL) {
+                // Das Ergebnis bleibt beim Client; das Modell liest es unverändert zurück, ohne das Werkzeug erneut
+                // auszuführen.
+                offloadedMessages.put(index, message.text());
                 toolResults++;
             } else {
                 offloadedMessages.put(index, message.text());
@@ -959,9 +962,9 @@ public final class ChatTurn {
                     return base.definitions();
                 }
                 List<AiChat.Tool> all = new ArrayList<>(base.definitions());
-                all.add(new AiChat.Tool(ContextOverflow.READ_MESSAGE, "Liest eine Nachricht dieses Chats, die wegen "
-                        + "der Kontextlänge nur als Verweis in der Anfrage steht (frühere Frage, frühere Antwort oder "
-                        + "die zu lange Frage selbst); " + DeckChatTools.PIECE,
+                all.add(new AiChat.Tool(ContextOverflow.READ_MESSAGE, "Liest einen Inhalt dieses Chats unverändert, "
+                        + "der wegen der Kontextlänge nur als Verweis in der Anfrage steht (früheres Werkzeugergebnis, "
+                        + "frühere Frage, frühere Antwort oder die zu lange Frage selbst); " + DeckChatTools.PIECE,
                         "{\"type\":\"object\",\"properties\":{"
                                 + "\"nummer\":{\"type\":\"integer\",\"description\":\"Nummer aus dem Verweis\"},"
                                 + "\"ab\":{\"type\":\"integer\",\"description\":\"ab diesem Zeichen, Vorgabe 0\"}},"
@@ -986,7 +989,7 @@ public final class ChatTurn {
 
             @Override
             public String describe(AiChat.ToolCall call) {
-                return ContextOverflow.READ_MESSAGE.equals(call.name()) ? "Liest eine frühere Nachricht des Chats"
+                return ContextOverflow.READ_MESSAGE.equals(call.name()) ? "Liest einen ausgelagerten Inhalt des Chats"
                         : base.describe(call);
             }
 
@@ -1229,8 +1232,10 @@ public final class ChatTurn {
             @Override
             public void completed(String text) {
                 String answered;
+                boolean streamed;
                 synchronized (received) {
-                    answered = received.length() > 0 ? received.toString() : text == null ? "" : text;
+                    streamed = received.length() > 0;
+                    answered = streamed ? received.toString() : text == null ? "" : text;
                 }
                 if (answered.isBlank()) {
                     // Wie mit Werkzeugen: ohne jeden Text nie eine leere Blase (Angelo 30.11.2026).
@@ -1239,7 +1244,10 @@ public final class ChatTurn {
                 }
                 String note = overflowNotice();
                 if (!note.isEmpty()) {
-                    onUi(() -> listener.delta(note));
+                    // Kam die Antwort ohne Deltas (nur als Abschlusstext), geht sie vor dem Hinweis mit; sonst zeigte
+                    // die Blase nur den Hinweis.
+                    String unshown = streamed ? "" : answered;
+                    onUi(() -> listener.delta(unshown + note));
                 }
                 finish(() -> listener.completed(answered + note));
             }

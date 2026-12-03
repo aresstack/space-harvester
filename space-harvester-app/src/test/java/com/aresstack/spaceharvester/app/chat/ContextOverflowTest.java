@@ -93,8 +93,10 @@ class ContextOverflowTest {
 
     @Test
     void referencesAreRecognizedAndNameTheTool() {
-        String tool = ContextOverflow.toolReference("anhang_durchsuchen", 4100);
-        assertThat(tool).startsWith(ContextOverflow.REFERENCE).contains("anhang_durchsuchen").contains("4.100");
+        String tool = ContextOverflow.toolReference("dokument_anlegen", 4100, 7);
+        assertThat(tool).startsWith(ContextOverflow.REFERENCE).contains("dokument_anlegen").contains("4.100")
+                .as("nie das Werkzeug erneut ausführen, sondern das gehaltene Ergebnis lesen")
+                .contains("nicht erneut auf").contains(ContextOverflow.READ_MESSAGE + " (nummer 7");
         assertThat(ContextOverflow.isReference(tool)).isTrue();
         assertThat(ContextOverflow.isReference(ContextOverflow.messageReference(3, true, 900, true)))
                 .isTrue();
