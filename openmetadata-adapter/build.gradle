@@ -1,0 +1,58 @@
+// OpenMetadata-Adapter des Command Deck (ADR 0052): kapselt das offizielle Java-SDK von OpenMetadata
+// (org.open-metadata:openmetadata-sdk, Modelle aus openmetadata-spec) hinter den Ports des Fachmodells
+// com.aresstack.spaceharvester.deck.metadata in :command-deck. Das SDK ist implementation: Oberfläche und Chat der
+// App sehen seine Klassen beim Übersetzen nicht.
+//
+// Das SDK spricht HTTP nicht selbst, sondern über die Schnittstelle org.openmetadata.sdk.network.HttpClient. Der
+// Adapter setzt dort java.net.http mit Proxy und TLS-Vertrauen der App ein (HttpClientFactory) und lässt nur GET
+// hinaus: Der Bereich ändert keine Metadaten.
+plugins {
+    id 'java-library'
+    // Nachgestellter OpenMetadata-Server (FakeOpenMetadataServer) auch für die Tests der App
+    id 'java-test-fixtures'
+}
+
+description = 'OpenMetadata im Command Deck: Adapter um das offizielle Java-SDK, nur lesend.'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+def openMetadataVersion = providers.gradleProperty('openMetadataVersion').getOrElse(libs.versions.openmetadata.get())
+
+dependencies {
+    // Ports und Fachmodell (deck.metadata), HttpClientFactory (deck.http)
+    api project(':command-deck')
+    implementation("org.open-metadata:openmetadata-sdk:${openMetadataVersion}") {
+        // Was das SDK nur für seine eigenen Tests, den Websocket-Kanal oder den Weg über OkHttp braucht: Der Adapter
+        // nutzt weder OpenMetadataClient noch OpenMetadataHttpClient. Apache HttpClient ist im Projekt abgelehnt.
+        exclude group: 'org.glassfish.jersey.core'
+        exclude group: 'org.glassfish.jersey.connectors'
+        exclude group: 'org.glassfish.jersey.inject'
+        exclude group: 'org.apache.httpcomponents'
+        exclude group: 'io.socket'
+        exclude group: 'com.auth0'
+        exclude group: 'org.junit.jupiter'
+        exclude group: 'io.dropwizard'
+        exclude group: 'org.projectlombok'
+    }
+
+    testFixturesImplementation libs.jackson.jr.objects
+    testImplementation platform(libs.junit.bom)
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation platform(libs.spring.boot.dependencies)
+    testImplementation 'org.assertj:assertj-core'
+    testImplementation libs.archunit.junit5
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-parameters'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}

@@ -25,6 +25,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ProvingGroundWorkspaceTest {
 
+    /** Leerzeichen, um die Projektdatei so groß zu machen, dass ihr Einlesen spürbar dauert. */
+    private static final int PADDING = 40_000_000;
+    private static final int PADDING_CHUNK = 1 << 16;
+
     @TempDir
     Path temp;
     /** Der Ordner des Testprojekts, allein im Ordner der Testprojekte (die Projekte daneben gehören zum Baum). */
@@ -187,7 +191,17 @@ class ProvingGroundWorkspaceTest {
         ProjectFile.write(TestProject.of("Früher", List.of()), slow);
         Path big = slow.resolve(ProjectFile.FILE_NAME);
         String json = Files.readString(big);
-        Files.writeString(big, json.substring(0, json.lastIndexOf('}')) + " ".repeat(40_000_000) + "}\n");
+        // Die Füllung stückweise schreiben: als ein String gebaut belegte sie im Testprozess mehrfach 40 MB auf einmal
+        // (CI: OutOfMemoryError in genau dieser Zeile).
+        try (java.io.Writer out = Files.newBufferedWriter(big)) {
+            out.write(json, 0, json.lastIndexOf('}'));
+            char[] padding = new char[PADDING_CHUNK];
+            java.util.Arrays.fill(padding, ' ');
+            for (int written = 0; written < PADDING; written += PADDING_CHUNK) {
+                out.write(padding);
+            }
+            out.write("}\n");
+        }
         Path chosen = directory.resolve("neu");
         Files.createDirectories(chosen);
 

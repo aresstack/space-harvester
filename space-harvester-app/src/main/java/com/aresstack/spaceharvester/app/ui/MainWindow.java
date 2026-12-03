@@ -386,8 +386,10 @@ public final class MainWindow implements AppContext.Navigator {
                         // Abgerissene Dokumente so oft ab dem letzten Byte fortsetzen wie jobs.retry.max-attempts.
                         () -> context.settings() == null ? 0 : context.settings().jobLimits().retry().maxAttempts()));
         // SQL Lab (ADR 0051): Proxy und TLS-Vertrauen der App. Die Anmeldeverfahren stehen in dieser Liste, das erste
-        // ist die Vorgabe; ihre Zeilen im Formular „Neue Verbindung“ in sqlLabLoginFields. Der API-Schlüssel kommt
-        // bei jedem Verbinden frisch aus KeePass (docs/SUPERSET_LOGIN.md).
+        // ist die Vorgabe; ihre Zeilen im Formular „Neue Verbindung“ in sqlLabLoginFields. Zugänge kommen bei jedem
+        // Verbinden frisch aus KeePass; die Anmeldung über Keycloak geht per HTTP, ohne Browser, ihr Protokoll ohne
+        // Werte ins Log (docs/SUPERSET_LOGIN.md).
+        org.slf4j.Logger sqlLabLoginLog = org.slf4j.LoggerFactory.getLogger("command-deck.sqllab.login");
         commandDeck.sqlLab(new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer(
                 com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
                         com.aresstack.spaceharvester.app.ui.deck.SqlLabWorkspace::proxyWanted),
@@ -398,9 +400,25 @@ public final class MainWindow implements AppContext.Navigator {
                                 com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN,
                                 com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN_LABEL,
                                 new com.aresstack.spaceharvester.deck.sqllab.superset.auth.BearerTokenAuthentication(
-                                        com.aresstack.spaceharvester.app.ui.deck.KeePassApiKeys.of(deckAccounts))))));
+                                        com.aresstack.spaceharvester.app.ui.deck.KeePassApiKeys.of(deckAccounts))),
+                        new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin(
+                                com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField.LOGIN,
+                                com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField.LOGIN_LABEL,
+                                new com.aresstack.spaceharvester.deck.sqllab.superset.auth
+                                        .KeycloakSessionAuthentication(
+                                        com.aresstack.spaceharvester.app.ui.deck.KeePassKeycloakAccounts
+                                                .of(deckAccounts), sqlLabLoginLog::info)))));
+        // OpenMetadata (ADR 0052): Proxy und TLS-Vertrauen der App, nur lesend. Gebaut ist nur „Ohne Anmeldung“; ein
+        // Verfahren kommt als weiterer OpenMetadataLogin in diese Liste, sobald feststeht, was der Server verlangt.
+        commandDeck.openMetadata(new com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.OpenMetadataWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.OPENMETADATA),
+                java.util.List.of(com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataLogin.none())));
         commandDeck.sqlLabLoginFields(java.util.List.of(
-                new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts)));
+                new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts),
+                new com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField(deckAccounts)));
         // ADR 0035: Dokumentanalyse der E-Akte aus dem laufenden Core, nach jedem (Neu-)Start neu angeschlossen.
         Runnable documentAnalyses = () -> {
             AppRuntime running = context.runtime();

@@ -1,8 +1,7 @@
 package com.aresstack.spaceharvester.deck.sqllab;
 
+import com.aresstack.spaceharvester.deck.http.ServerAddress;
 import java.net.URI;
-import java.net.URISyntaxException;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -14,10 +13,6 @@ import java.util.Objects;
  * @param login  Kennung des Anmeldeverfahrens ({@link SqlLabLogin#id()}); leer für die Vorgabe des Servers
  */
 public record SqlLabProfile(String label, URI server, String login) {
-
-    private static final String HTTPS = "https";
-    private static final String HTTP = "http";
-    private static final String SCHEME_MARK = "://";
 
     public SqlLabProfile {
         Objects.requireNonNull(label, "label");
@@ -37,30 +32,7 @@ public record SqlLabProfile(String label, URI server, String login) {
      * @throws IllegalArgumentException mit einem lesbaren Grund, wenn die Adresse keine ist
      */
     public static SqlLabProfile fromAddress(String address) {
-        String typed = address == null ? "" : address.strip();
-        if (typed.isEmpty()) {
-            throw new IllegalArgumentException("Adresse des Superset-Servers fehlt");
-        }
-        String full = typed.contains(SCHEME_MARK) ? typed : HTTPS + SCHEME_MARK + typed;
-        while (full.endsWith("/")) {
-            full = full.substring(0, full.length() - 1);
-        }
-        URI server;
-        try {
-            server = new URI(full);
-        } catch (URISyntaxException e) {
-            throw new IllegalArgumentException("Keine gültige Adresse: " + typed, e);
-        }
-        String scheme = server.getScheme() == null ? "" : server.getScheme().toLowerCase(Locale.ROOT);
-        if (!HTTPS.equals(scheme) && !HTTP.equals(scheme)) {
-            throw new IllegalArgumentException("Die Adresse muss mit http:// oder https:// beginnen: " + typed);
-        }
-        if (server.getHost() == null || server.getHost().isBlank()) {
-            throw new IllegalArgumentException("In der Adresse fehlt der Rechnername: " + typed);
-        }
-        if (server.getRawQuery() != null || server.getRawFragment() != null || server.getRawUserInfo() != null) {
-            throw new IllegalArgumentException("Nur Rechner, Port und Pfad angeben: " + typed);
-        }
+        URI server = ServerAddress.parse(address, "Adresse des Superset-Servers fehlt");
         return new SqlLabProfile(server.getHost(), server, "");
     }
 }
