@@ -131,6 +131,17 @@ class DeadlineReviewerTest {
     }
 
     @Test
+    void aTextThePatternSearchCallsALegalSourceIsOneWithoutMatters() {
+        AnalysisSection header = new AnalysisSection("", "", "Kopf", List.of(
+                fact(DeadlineFieldKeys.DOCUMENT_CLASS, DeadlineFieldKeys.CLASS_REFERENCE)
+                        .withStatus(FieldStatus.DERIVED).withNote("Nachschlagetext; keine Sachverhalte gebildet")));
+        DeadlineReview review = review(analysis(DOC, List.of(), header), List.of(), State.READY, Map.of());
+        assertThat(review.classification().value()).isEqualTo(UserInput.LEGAL_SOURCE);
+        assertThat(review.classification().reason()).isEqualTo("Nachschlagetext; keine Sachverhalte gebildet");
+        assertThat(review.matters()).isEmpty();
+    }
+
+    @Test
     void theMatterKeyComesFromTheIdentifiersNotFromThePosition() {
         DeadlineReview first = review(analysis(DOC, List.of(), account("sachverhalt-1", fact(BOOK, BOOK_ADVANCE))),
                 List.of(), State.READY, Map.of());

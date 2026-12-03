@@ -31,6 +31,11 @@ public final class DeadlineFieldKeys {
     public static final String REFERENCED_DOCUMENT = "dokument.bezug";
     public static final String VALID_FROM = "dokument.geltung-beginn";
     public static final String VALID_UNTIL = "dokument.geltung-ende";
+    /**
+     * Ob das Dokument ein Einzelfall ist oder eine Vorschrift, in der man nachschlägt; Werte {@link #CLASS_CASE},
+     * {@link #CLASS_REFERENCE}. Die Mustersuche meldet nur die Rechtsquelle, und nur als abgeleitet.
+     */
+    public static final String DOCUMENT_CLASS = "dokument.einordnung";
 
     // Konten- und Haushaltsmerkmale (je Sachverhalt)
     public static final String MANAGER_NUMBER = "konto.bewirtschafternummer";
@@ -75,6 +80,8 @@ public final class DeadlineFieldKeys {
     public static final String REFERS_TO_PAYMENT = "einzelne-zahlung";
     public static final String REFERS_TO_ACCOUNT = "konto";
     public static final String CATEGORY_PASS_THROUGH = "durchlaufende-gelder";
+    public static final String CLASS_CASE = "einzelfall";
+    public static final String CLASS_REFERENCE = "rechtsquelle";
 
     /** Schlüssel, die zu genau einer Fristaussage gehören und darum eine Gruppe tragen. */
     public static final List<String> DEADLINE_GROUP_KEYS = List.of(DEADLINE_STATEMENT, DEADLINE_START,

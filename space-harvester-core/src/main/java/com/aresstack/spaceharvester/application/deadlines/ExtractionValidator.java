@@ -16,7 +16,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKeys.*;
@@ -28,11 +32,22 @@ import static com.aresstack.spaceharvester.application.deadlines.DeadlineFieldKe
  * wenn der Wert zum Zitat passt (Ziffern und Daten) und eine „genehmigt“-Angabe ein Genehmigungswort zitiert: Ein
  * Antrag ist nie eine Genehmigung.
  *
+ * <p>Ein Zitat, das die Angabe verneint, bestätigt sie nicht (Ticket #1303 Punkt 2): „wird nicht verlängert“ ist
+ * keine Verlängerung, „keine durchlaufenden Gelder“ keine Kategorie. Geprüft wird mit den Bausteinen der Regex-Stufe
+ * ({@link Negations}, {@link IdentifierExtractor}), damit beide Stufen denselben Satz gleich lesen; die Angabe bleibt
+ * mit Bemerkung stehen und ist unbestätigt.
+ *
  * <p>Felder anderer Stufen bleiben unverändert. Zusammengeführt wird danach über {@code FieldMerge}.
  */
 public final class ExtractionValidator implements ExtractionStage {
 
-    public static final Processor PROCESSOR = new Processor("deadline-validation", "1");
+    public static final Processor PROCESSOR = new Processor("deadline-validation", "2");
+
+    /** Angaben, die ein verneintes Zitat ins Gegenteil verkehrt; eine Fristaussage darf dagegen verneint sein. */
+    private static final Set<String> NEGATABLE = Set.of(ACCOUNT_CATEGORY, DEADLINE_EXTENSION, DEADLINE_EXCEPTION);
+    static final String NOTE_NEGATED = "Zitat verneint die Angabe";
+    static final String NOTE_NEGATION = "Zitat enthält eine Verneinung, bitte prüfen";
+    static final String NOTE_GRANT_NEGATION = "Zitat mit Verneinung, Genehmigung bitte prüfen";
 
     private final Function<AnalysisInput, List<DocumentPart>> parts;
 
@@ -110,17 +125,72 @@ public final class ExtractionValidator implements ExtractionStage {
         if (!valueMatchesQuote(field, found.text())) {
             problems.add("Wert steht so nicht im Zitat");
         }
-        if (field.qualifier() == Qualifier.GRANTED && !ApprovalWording.namesGrant(found.text())) {
-            problems.add(ApprovalWording.namesRequest(found.text())
-                    ? "Zitat nennt nur einen Antrag, keine Genehmigung" : "Zitat nennt keine Genehmigung");
+        String read = FlowText.of(found.text()).text();
+        boolean ownDeadline = field.key().equals(DEADLINE_EXCEPTION) && IdentifierExtractor.setsOwnDeadline(read);
+        Optional<String> negation = ownDeadline ? Optional.empty() : negation(field, read);
+        negation.ifPresent(problems::add);
+        String remark = "";
+        if (field.qualifier() == Qualifier.GRANTED) {
+            if (ApprovalWording.namesGrant(read)) {
+                if (negation.isEmpty() && IdentifierExtractor.negated(read)) {
+                    problems.add(NOTE_GRANT_NEGATION);
+                }
+            } else if (ownDeadline) {
+                remark = IdentifierExtractor.NOTE_OWN_DEADLINE;
+            } else {
+                problems.add(ApprovalWording.namesRequest(read)
+                        ? "Zitat nennt nur einen Antrag, keine Genehmigung" : "Zitat nennt keine Genehmigung");
+            }
+        }
+        List<String> remarks = new ArrayList<>(problems);
+        if (!remark.isEmpty()) {
+            remarks.add(remark);
         }
         String note = field.note();
-        if (!problems.isEmpty()) {
-            String joined = String.join("; ", problems);
+        if (!remarks.isEmpty()) {
+            String joined = String.join("; ", remarks);
             note = note.isEmpty() ? joined : note + "; " + joined;
         }
         return new ExtractedField(field.key(), field.label(), field.value(), field.rawValue(), field.status(),
                 field.origin(), field.processor(), problems.isEmpty(), source, field.qualifier(), field.group(), note);
+    }
+
+    /**
+     * Was das Zitat an der Angabe verneint; leer, wenn nichts. Verlängerung, Ausnahme und Kategorie werden wie in
+     * der Regex-Stufe am Teilsatz ihres Begriffs geprüft und gelten, sobald der Begriff einmal unverneint dasteht.
+     * Steht der Begriff nicht im Zitat, zählt jede Verneinung: Im Zweifel bleibt die Angabe unbestätigt. Setzt das
+     * Dokument die abweichende Frist selbst, prüft der Aufrufer die Verneinung dort („nicht …, sondern bis zum …“).
+     */
+    static Optional<String> negation(ExtractedField field, String quote) {
+        if (!NEGATABLE.contains(field.key())) {
+            return Optional.empty();
+        }
+        Optional<Pattern> term = term(field);
+        if (term.isPresent()) {
+            Matcher place = term.get().matcher(quote);
+            boolean named = false;
+            while (place.find()) {
+                if (Negations.at(quote, place.start()) != Negations.Reach.SAME_CLAUSE) {
+                    return Optional.empty();
+                }
+                named = true;
+            }
+            if (named) {
+                return Optional.of(NOTE_NEGATED);
+            }
+        }
+        return IdentifierExtractor.negated(quote) ? Optional.of(NOTE_NEGATION) : Optional.empty();
+    }
+
+    /** Der Begriff, um den es bei der Angabe geht; leer bei einer Kategorie, für die die Regex-Stufe kein Muster hat. */
+    private static Optional<Pattern> term(ExtractedField field) {
+        return switch (field.key()) {
+            case DEADLINE_EXTENSION -> Optional.of(IdentifierExtractor.EXTENSION);
+            case DEADLINE_EXCEPTION -> Optional.of(IdentifierExtractor.EXCEPTION);
+            case ACCOUNT_CATEGORY -> field.value().equals(CATEGORY_PASS_THROUGH)
+                    ? Optional.of(IdentifierExtractor.PASS_THROUGH) : Optional.empty();
+            default -> Optional.empty();
+        };
     }
 
     /** Kennzeichen und Daten müssen im Zitat stehen; Freitext wird nicht verglichen. */

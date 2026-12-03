@@ -491,6 +491,8 @@ public final class AppRuntime implements AutoCloseable {
                 .withImagePlan(ai.imagePlan()).withDeadline(ai.deadline())
                 // Zeile „Quellcode“ (Angelo 28.11.2026): Beschreibung der Diagramme von Natural, COBOL, JCL.
                 .withSourceCode(ai.sourceCode())
+                // Zeile „Texterkennung“ (Angelo 03.12.2026): PDFs ohne Textebene im Text-Reiter; leer: keine.
+                .withRecognition(ai.recognition())
                 // Eigene Sprachausgabe für Podcast und Vorlesen (Angelo 24.11.2026); leer: automatisch.
                 .withSpeech(ai.speech())
                 // Diagnose per KI (Angelo 26.11.2026): Schalter und Modell, vorbelegt mit gpt-oss-120b.
@@ -649,7 +651,7 @@ public final class AppRuntime implements AutoCloseable {
             };
             return new SourceSettingsConfig(config.id(), config.type(), config.title(), config.baseUrl(), filled,
                     config.options(), config.clientCertificate(), config.trustBundle(),
-                    config.showInExplorer(), config.includeInGlobalSearch());
+                    config.showInExplorer(), config.includeInGlobalSearch(), config.legalSource());
         }
 
         /** API-Key des KI-Dienstes für diese Sitzung oder {@code null}; das übergebene Feld wird geleert. */

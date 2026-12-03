@@ -13,6 +13,7 @@ import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.jobs.Jobs;
 import com.aresstack.spaceharvester.application.observe.Listeners;
 import com.aresstack.spaceharvester.application.observe.Subscription;
+import com.aresstack.spaceharvester.document.DocxAnnotator;
 import com.aresstack.spaceharvester.document.ExportDocumentNode;
 import com.aresstack.spaceharvester.document.PdfAnnotator;
 import com.aresstack.spaceharvester.document.PdfExportWriter;
@@ -41,11 +42,12 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
- * Der annotierte Export (Angelo, 03.12.2026): ein Auftrag, der PDFs erst analysiert und dann je PDF eine Kopie mit
- * Kommentaren, Textmarker und Analyseseite schreibt ({@link PdfAnnotator}), für ein einzelnes Dokument oder für alle
- * PDFs einer Mappe samt den PDF-Anlagen ihrer E-Mails. Der Knopf der Extraktion und der Rechtsklick auf eine Mappe
- * starten denselben Auftrag; er läuft im Auftragssystem ({@link JobType#DOCUMENT_ANALYSIS}), lässt sich abbrechen und
- * blockiert die Oberfläche nie.
+ * Der annotierte Export (Angelo, 03.12.2026): ein Auftrag, der Dokumente erst analysiert und dann je Dokument eine
+ * Kopie mit Kommentaren, Textmarker und Analyse schreibt, für ein einzelnes Dokument oder für alle Dokumente einer
+ * Mappe samt den Anlagen ihrer E-Mails. Annotiert werden PDFs ({@link PdfAnnotator}) und Word-Dokumente im Format
+ * {@code .docx} ({@link DocxAnnotator}); ein altes {@code .doc} wird als nicht unterstützt gemeldet. Der Knopf der
+ * Extraktion und der Rechtsklick auf eine Mappe starten denselben Auftrag; er läuft im Auftragssystem
+ * ({@link JobType#DOCUMENT_ANALYSIS}), lässt sich abbrechen und blockiert die Oberfläche nie.
  *
  * <p>Jeder Lauf schreibt in einen eigenen Ordner und steht in {@link #runs()}; jede Änderung geht an die Beobachter
  * (ADR 0027), damit die Oberfläche dort, wo der Export bestellt wurde, zeigt, dass er läuft oder fertig ist. Läufe
@@ -60,8 +62,12 @@ public final class AnnotatedExports {
     /** Die Zusammenfassung eines Laufs über eine Mappe; ohne Umlaut, damit jedes Dateisystem den Namen nimmt. */
     public static final String OVERVIEW = "Zusammenfassung.pdf";
     static final String CANCELLED = "Abgebrochen";
-    static final String NOTHING_FOUND = "Die Analyse hat in diesem PDF nichts gefunden.";
-    static final String NOT_A_PDF = "Kein PDF.";
+    static final String NOTHING_FOUND = "Die Analyse hat in diesem Dokument nichts gefunden.";
+    /** Hinweis zu einem alten Word-Dokument (Wortlaut: UX-Manager, 03.12.2026). */
+    static final String OLD_WORD = "Altes Word-Format (.doc). Bitte als .docx speichern.";
+    static final String UNKNOWN_FORMAT = "Weder PDF noch Word-Dokument.";
+    /** Zeile der Übersicht, wenn die Mappe nichts enthält, was der Export prüft. */
+    static final String NOTHING_THERE = "In der Mappe liegt kein PDF und kein Word-Dokument.";
 
     private static final DateTimeFormatter FOLDER_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", Locale.ROOT);
     private static final DateTimeFormatter SHOWN_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", Locale.ROOT);
@@ -73,27 +79,29 @@ public final class AnnotatedExports {
         RUNNING, DONE, CANCELLED, FAILED
     }
 
-    /** Was aus einem PDF geworden ist. */
+    /** Was aus einem Dokument geworden ist. */
     public enum Outcome {
         /** Die annotierte Kopie liegt vor. */
         ANNOTATED,
         /** Analysiert, aber nichts gefunden: bei einer Mappe ohne Kopie, bei einem einzelnen Dokument mit Kopie. */
         NOTHING_FOUND,
-        /** Das PDF hat keinen Text; erst die Texterkennung. */
+        /** Das Dokument hat keinen Text; ein PDF braucht erst die Texterkennung. */
         NO_TEXT,
-        /** Das PDF ist geschützt und wird nicht verändert. */
+        /** Das Dokument ist geschützt und wird nicht verändert. */
         PROTECTED,
+        /** Ein altes Word-Dokument ({@code .doc}): gemeldet, nicht annotiert. */
+        UNSUPPORTED,
         /** Nicht lesbar oder die Analyse ist fehlgeschlagen. */
         FAILED
     }
 
     /**
-     * Ein PDF eines Laufs.
+     * Ein Dokument eines Laufs.
      *
      * @param path     Ort unter der bestellten Mappe für die Anzeige, etwa {@code Unterordner/Vermerk.pdf}
      * @param outcome  was daraus geworden ist
      * @param file     die annotierte Kopie; {@code null} ohne
-     * @param facts    Angaben im PDF, {@code -1} unbekannt (Lauf einer früheren Sitzung)
+     * @param facts    Angaben im Dokument, {@code -1} unbekannt (Lauf einer früheren Sitzung)
      * @param keywords hervorgehobene Schlagwort-Stellen, {@code -1} unbekannt
      * @param reason   Satz für den Benutzer, wenn es keine Kopie gibt oder nichts gefunden wurde; sonst leer
      */
@@ -109,7 +117,7 @@ public final class AnnotatedExports {
      * @param single  ob genau ein Dokument bestellt wurde (sonst eine Mappe)
      * @param started Beginn
      * @param state   Stand
-     * @param entries die PDFs in der Reihenfolge, in der sie fertig wurden
+     * @param entries die Dokumente in der Reihenfolge, in der sie fertig wurden
      * @param message Grund bei {@link State#FAILED} oder {@link State#CANCELLED}, sonst leer
      */
     public record Run(String id, String title, Path folder, boolean single, Instant started, State state,
@@ -119,7 +127,7 @@ public final class AnnotatedExports {
             entries = List.copyOf(entries);
         }
 
-        /** Wie viele PDFs dieses Ergebnis haben. */
+        /** Wie viele Dokumente dieses Ergebnis haben. */
         public int count(Outcome outcome) {
             return (int) entries.stream().filter(entry -> entry.outcome() == outcome).count();
         }
@@ -136,18 +144,18 @@ public final class AnnotatedExports {
         }
     }
 
-    /** Liefert die PDFs eines Laufs; die App liest sie aus der E-Akte. Läuft im Auftrag, nie auf dem Swing-Thread. */
+    /** Liefert die Dokumente eines Laufs; die App liest sie aus der E-Akte. Läuft im Auftrag, nie auf dem Swing-Thread. */
     public interface Documents {
 
-        /** Ruft {@code visitor} für jedes PDF, im selben Thread; kehrt zurück, wenn alle geliefert sind. */
+        /** Ruft {@code visitor} für jedes Dokument, im selben Thread; kehrt zurück, wenn alle geliefert sind. */
         void walk(Visitor visitor) throws Exception;
     }
 
-    /** Nimmt die PDFs eines Laufs entgegen. */
+    /** Nimmt die Dokumente eines Laufs entgegen. */
     public interface Visitor {
 
         /**
-         * Ein PDF mit seinem Inhalt.
+         * Ein Dokument mit seinem Inhalt: ein PDF oder ein Word-Dokument.
          *
          * @param path Ort unter der bestellten Mappe, Teile mit {@code /} getrennt; der letzte ist der Dateiname
          */
@@ -164,7 +172,8 @@ public final class AnnotatedExports {
     private final String owner;
     private final DeadlineAnalysisService analyses;
     private final Clock clock;
-    private final PdfAnnotator annotator = new PdfAnnotator();
+    private static final PdfAnnotator PDF_ANNOTATOR = new PdfAnnotator();
+    private static final DocxAnnotator WORD_ANNOTATOR = new DocxAnnotator();
     private final List<Live> runs = new ArrayList<>();
     private final Listeners<Consumer<Run>> listeners = new Listeners<>("Annotierte Exporte");
 
@@ -214,7 +223,7 @@ public final class AnnotatedExports {
      * @param root      Ordner aller Exporte; der Lauf bekommt darin seinen eigenen ({@link Run#folder()})
      * @param single    ob genau ein Dokument bestellt ist: Dann entsteht auch ohne Fund eine Kopie mit Analyseseite
      *                  und keine Übersicht
-     * @param documents liefert die PDFs
+     * @param documents liefert die Dokumente
      */
     public Run start(String origin, String title, Path root, boolean single, Documents documents) {
         Objects.requireNonNull(root, "root");
@@ -325,7 +334,7 @@ public final class AnnotatedExports {
         List<Path> copies;
         try (Stream<Path> files = Files.walk(folder)) {
             copies = files.filter(Files::isRegularFile)
-                    .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf"))
+                    .filter(file -> Format.writes(file.getFileName().toString()))
                     .filter(file -> !file.equals(folder.resolve(OVERVIEW))).sorted().toList();
         }
         boolean overview = Files.isRegularFile(folder.resolve(OVERVIEW));
@@ -411,45 +420,70 @@ public final class AnnotatedExports {
         }
     }
 
-    /** Ein PDF: prüfen, analysieren, annotieren, schreiben. Wirft nur bei Abbruch. */
+    /** Ein Format, das der Export annotiert: prüfen und annotieren mit dem Werkzeug des Formats. */
+    private enum Format {
+        PDF(".pdf") {
+            @Override
+            Optional<PdfAnnotator.Result> refusal(byte[] bytes) throws IOException {
+                return PdfAnnotator.refusal(bytes);
+            }
+
+            @Override
+            PdfAnnotator.Result annotate(byte[] bytes, PdfAnnotator.Request request) throws IOException {
+                return PDF_ANNOTATOR.annotate(bytes, request);
+            }
+        },
+        WORD(".docx") {
+            @Override
+            Optional<PdfAnnotator.Result> refusal(byte[] bytes) throws IOException {
+                return DocxAnnotator.refusal(bytes);
+            }
+
+            @Override
+            PdfAnnotator.Result annotate(byte[] bytes, PdfAnnotator.Request request) throws IOException {
+                return WORD_ANNOTATOR.annotate(bytes, request);
+            }
+        };
+
+        /** Endung der annotierten Kopie. */
+        private final String extension;
+
+        Format(String extension) {
+            this.extension = extension;
+        }
+
+        /** Ob eine Datei dieses Namens eine Kopie des Exports sein kann. */
+        static boolean writes(String name) {
+            String lower = name.toLowerCase(Locale.ROOT);
+            return Stream.of(values()).anyMatch(format -> lower.endsWith(format.extension));
+        }
+
+        /** Leer, wenn sich das Dokument annotieren lässt; sonst das Ergebnis mit dem Grund. */
+        abstract Optional<PdfAnnotator.Result> refusal(byte[] bytes) throws IOException;
+
+        abstract PdfAnnotator.Result annotate(byte[] bytes, PdfAnnotator.Request request) throws IOException;
+    }
+
+    /**
+     * Ein Dokument: am Inhalt erkennen, was es ist, dann prüfen, analysieren, annotieren, schreiben. Ein altes
+     * Word-Dokument ({@code .doc}) wird gemeldet und nicht übergangen. Wirft nur bei Abbruch.
+     */
     private Entry one(JobContext context, Live live, DocumentRef document, String path,
-                      DocumentContent.Content content) {
+                      DocumentContent.Content given) {
         try {
+            // Texterkennung (Angelo 03.12.2026): Gibt es zum PDF eine erkannte Kopie aus dem Text-Reiter, wird sie
+            // annotiert; die Analyse liest denselben Stand, so passen Text und Fundstellen zusammen.
+            DocumentContent.Content content = analyses.recognized(given);
             byte[] bytes = content.bytes();
-            if (!isPdf(bytes)) {
-                return new Entry(path, Outcome.FAILED, null, 0, 0, NOT_A_PDF);
+            if (isPdf(bytes)) {
+                return annotated(context, live, document, path, content, Format.PDF);
             }
-            context.phase("annotate", "PDF prüfen");
-            Optional<PdfAnnotator.Result> refusal = PdfAnnotator.refusal(bytes);
-            if (refusal.isPresent()) {
-                return refused(path, refusal.get());
-            }
-            DeadlineAnalysisService.Analyzed analyzed = analyses.analyzeWithin(context, document, content);
-            DocumentAnalysis analysis = analyzed.analysis();
-            context.checkpoint();
-            context.phase("annotate", "PDF annotieren");
-            PdfAnnotator.Result result = annotator.annotate(bytes,
-                    AnnotationPlan.of(content.title(), analysis, analyzed.text()));
-            if (!result.annotated()) {
-                return refused(path, result);
-            }
-            int facts = result.placed() + result.unplaced();
-            int keywords = result.keywords() + result.negated();
-            if (facts + keywords == 0 && !live.single) {
-                return new Entry(path, Outcome.NOTHING_FOUND, null, 0, 0, NOTHING_FOUND);
-            }
-            Path target = target(live.folder, path);
-            Files.createDirectories(target.getParent());
-            Path part = Files.createTempFile(target.getParent(), ".annotiert", ".teil");
-            try {
-                Files.write(part, result.pdf());
-                Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(part);
-            }
-            // Ein einzeln bestelltes PDF ohne Fund bekommt seine Kopie mit der Analyseseite, heißt aber nicht annotiert.
-            return facts + keywords == 0 ? new Entry(path, Outcome.NOTHING_FOUND, target, 0, 0, NOTHING_FOUND)
-                    : new Entry(path, Outcome.ANNOTATED, target, facts, keywords, "");
+            return switch (DocxAnnotator.kind(bytes)) {
+                // Auch ein verschlüsseltes Word-Dokument geht an das Werkzeug: Es sagt, warum es nichts ändert.
+                case DOCX, PROTECTED -> annotated(context, live, document, path, content, Format.WORD);
+                case OLD_WORD -> new Entry(path, Outcome.UNSUPPORTED, null, 0, 0, OLD_WORD);
+                case OTHER -> new Entry(path, Outcome.FAILED, null, 0, 0, UNKNOWN_FORMAT);
+            };
         } catch (CancellationException | JobCancelledException e) {
             throw e;
         } catch (JobFailedException e) {
@@ -457,6 +491,42 @@ public final class AnnotatedExports {
         } catch (IOException | RuntimeException e) {
             return new Entry(path, Outcome.FAILED, null, 0, 0, reason(e));
         }
+    }
+
+    private Entry annotated(JobContext context, Live live, DocumentRef document, String path,
+                            DocumentContent.Content content, Format format) throws IOException {
+        byte[] bytes = content.bytes();
+        context.phase("annotate", "Dokument prüfen");
+        Optional<PdfAnnotator.Result> refusal = format.refusal(bytes);
+        if (refusal.isPresent()) {
+            return refused(path, refusal.get());
+        }
+        DeadlineAnalysisService.Analyzed analyzed = analyses.analyzeWithin(context, document, content);
+        DocumentAnalysis analysis = analyzed.analysis();
+        context.checkpoint();
+        context.phase("annotate", "Dokument annotieren");
+        PdfAnnotator.Result result = format.annotate(bytes,
+                AnnotationPlan.of(content.title(), analysis, analyzed.text()));
+        if (!result.annotated()) {
+            return refused(path, result);
+        }
+        int facts = result.placed() + result.unplaced();
+        int keywords = result.keywords() + result.negated();
+        if (facts + keywords == 0 && !live.single) {
+            return new Entry(path, Outcome.NOTHING_FOUND, null, 0, 0, NOTHING_FOUND);
+        }
+        Path target = target(live.folder, path, format.extension);
+        Files.createDirectories(target.getParent());
+        Path part = Files.createTempFile(target.getParent(), ".annotiert", ".teil");
+        try {
+            Files.write(part, result.pdf());
+            Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(part);
+        }
+        // Ein einzeln bestelltes Dokument ohne Fund bekommt seine Kopie mit der Analyse, heißt aber nicht annotiert.
+        return facts + keywords == 0 ? new Entry(path, Outcome.NOTHING_FOUND, target, 0, 0, NOTHING_FOUND)
+                : new Entry(path, Outcome.ANNOTATED, target, facts, keywords, "");
     }
 
     private static Entry refused(String path, PdfAnnotator.Result result) {
@@ -476,8 +546,11 @@ public final class AnnotatedExports {
         return true;
     }
 
-    /** Die Datei der Kopie unter {@code folder}: derselbe Ort wie in der Mappe, der Name mit {@link #SUFFIX}. */
-    static Path target(Path folder, String path) {
+    /**
+     * Die Datei der Kopie unter {@code folder}: derselbe Ort wie in der Mappe, der Name mit {@link #SUFFIX} und der
+     * Endung des Formats.
+     */
+    static Path target(Path folder, String path, String extension) {
         String[] parts = path.split("/");
         Path directory = folder;
         for (int i = 0; i < parts.length - 1; i++) {
@@ -486,10 +559,11 @@ public final class AnnotatedExports {
             }
         }
         String name = safe(parts[parts.length - 1]);
-        String base = name.toLowerCase(Locale.ROOT).endsWith(".pdf") ? name.substring(0, name.length() - 4) : name;
-        Path target = directory.resolve(base + SUFFIX + ".pdf");
+        String base = name.toLowerCase(Locale.ROOT).endsWith(extension)
+                ? name.substring(0, name.length() - extension.length()) : name;
+        Path target = directory.resolve(base + SUFFIX + extension);
         for (int number = 2; Files.exists(target); number++) {
-            target = directory.resolve(base + SUFFIX + " " + number + ".pdf");
+            target = directory.resolve(base + SUFFIX + " " + number + extension);
         }
         return target;
     }
@@ -525,14 +599,15 @@ public final class AnnotatedExports {
         text.append(PdfAnnotator.NOTICE).append("\n\n");
         text.append("Stand: ").append(SHOWN_TIME.format(LocalDateTime.ofInstant(run.started(),
                 ZoneId.systemDefault()))).append(" · ").append(run.entries().size())
-                .append(run.entries().size() == 1 ? " PDF geprüft" : " PDFs geprüft").append("\n\n");
+                .append(run.entries().size() == 1 ? " Dokument geprüft" : " Dokumente geprüft").append("\n\n");
         text.append("- Annotiert: ").append(run.count(Outcome.ANNOTATED)).append('\n');
         text.append("- Ohne Fund: ").append(run.count(Outcome.NOTHING_FOUND)).append('\n');
         text.append("- Ohne Text (erst Texterkennung): ").append(run.count(Outcome.NO_TEXT)).append('\n');
         text.append("- Geschützt: ").append(run.count(Outcome.PROTECTED)).append('\n');
+        text.append("- Nicht unterstützt: ").append(run.count(Outcome.UNSUPPORTED)).append('\n');
         text.append("- Fehlgeschlagen: ").append(run.count(Outcome.FAILED)).append("\n\n");
         if (run.entries().isEmpty()) {
-            text.append("In der Mappe liegt kein PDF.\n");
+            text.append(NOTHING_THERE).append('\n');
             return text.toString();
         }
         text.append("| Dokument | Ergebnis | Angaben | Schlagworte | Hinweis |\n| --- | --- | --- | --- | --- |\n");
@@ -545,13 +620,14 @@ public final class AnnotatedExports {
         return text.toString();
     }
 
-    /** Das Ergebnis eines PDF als Wort, wie Übersicht und Oberfläche es schreiben. */
+    /** Das Ergebnis eines Dokuments als Wort, wie Übersicht und Oberfläche es schreiben. */
     public static String word(Outcome outcome) {
         return switch (outcome) {
             case ANNOTATED -> "annotiert";
             case NOTHING_FOUND -> "ohne Fund";
             case NO_TEXT -> "ohne Text";
             case PROTECTED -> "geschützt";
+            case UNSUPPORTED -> "nicht unterstützt";
             case FAILED -> "fehlgeschlagen";
         };
     }

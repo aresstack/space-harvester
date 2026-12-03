@@ -57,13 +57,13 @@ public final class PdfAnnotator {
     public static final String NOTICE = "Experimentell, nicht fachlich geprüft. Die Angaben sind maschinell erzeugte "
             + "Vorarbeit und ersetzen keine Prüfung.";
     static final String FACTS_TITLE = "Festgestellte Angaben";
-    static final String UNPLACED_TITLE = "Angaben ohne Textstelle im PDF";
+    static final String UNPLACED_TITLE = "Angaben ohne Textstelle im Dokument";
     static final String OPEN_TITLE = "Offene Punkte zur Prüfung";
     static final String KEYWORDS_TITLE = "Schlagworte";
     static final String HINTS_TITLE = "Hinweise";
     /** Angelo, 03.12.2026: für gescannte PDFs nur die Meldung, zuerst die Texterkennung laufen zu lassen. */
     static final String NO_TEXT = "Dieses PDF enthält keinen Text, vermutlich ein Scan. Es wurde nicht annotiert. "
-            + "Bitte zuerst eine Texterkennung (OCR) laufen lassen.";
+            + "Bitte zuerst im Text-Reiter die Texterkennung (OCR) starten.";
     static final String PASSWORD = "Das PDF ist mit einem Passwort geschützt und wird nicht verändert.";
     static final String ENCRYPTED = "Das PDF ist geschützt und wird nicht verändert.";
     static final String SIGNED = "Das Original ist signiert. Diese Arbeitskopie trägt Kommentare; die Signatur gilt "
@@ -71,8 +71,9 @@ public final class PdfAnnotator {
     static final String SUBJECT_FACT = "Extraktion";
     static final String SUBJECT_KEYWORD = "Schlagwort";
     static final String NEGATED_SUFFIX = " (hier verneint)";
-    /** Unter einer Angabe, deren Auszug mehrfach im PDF steht, ohne dass feststeht, welche Stelle gemeint ist. */
-    static final String AMBIGUOUS = "Der Auszug steht mehrfach im PDF. Welche Stelle gemeint ist, ist nicht eindeutig.";
+    /** Unter einer Angabe, deren Auszug mehrfach im Dokument steht, ohne dass feststeht, welche Stelle gemeint ist. */
+    static final String AMBIGUOUS = "Der Auszug steht mehrfach im Dokument. Welche Stelle gemeint ist, ist nicht "
+            + "eindeutig.";
     /** Legende unter „Festgestellte Angaben“: die drei Farben der Unterstreichung. */
     static final String LEGEND_EXPLICIT = "ausdrücklich im Text";
     static final String LEGEND_DERIVED = "abgeleitet";
@@ -158,6 +159,20 @@ public final class PdfAnnotator {
 
         boolean known() {
             return index > 0;
+        }
+
+        /**
+         * Die gemeinte unter den Stellen, an denen der Auszug im Dokument steht ({@code spots} in Lesereihenfolge);
+         * {@code null}, wenn er fehlt oder mehrfach steht und sich nicht sicher sagen lässt, welche Stelle die
+         * Analyse meint. Steht er mehrfach, gilt die Nummer der Analyse nur, wenn das Dokument ihn genauso oft führt
+         * wie der Text, den die Analyse gelesen hat. Geraten wird nie: Eine Unterstreichung an der falschen Stelle
+         * (etwa an einer verneinten Wiederholung) wäre ein falscher Beleg.
+         */
+        <T> T pick(List<T> spots) {
+            if (spots.size() == 1) {
+                return spots.get(0);
+            }
+            return known() && total == spots.size() ? spots.get(index - 1) : null;
         }
     }
 
@@ -357,7 +372,7 @@ public final class PdfAnnotator {
         Map<String, List<Spot>> spots = new HashMap<>();
         for (Fact fact : waiting) {
             List<Spot> found = spots.computeIfAbsent(fact.excerpt(), excerpt -> spots(texts, excerpt));
-            Spot spot = chosen(fact, found);
+            Spot spot = fact.occurrence().pick(found);
             if (spot == null) {
                 unplaced.add(fact);
                 if (!found.isEmpty()) {
@@ -436,23 +451,6 @@ public final class PdfAnnotator {
             }
         }
         return all;
-    }
-
-    /**
-     * Die Stelle, an der die Angabe steht; {@code null}, wenn der Auszug fehlt oder mehrfach steht und sich nicht
-     * sicher sagen lässt, welche Stelle die Analyse meint. Steht er mehrfach, gilt die Nummer der Analyse nur, wenn das
-     * PDF ihn genauso oft führt wie der Text, den die Analyse gelesen hat. Geraten wird nie: Eine Unterstreichung an
-     * der falschen Stelle (etwa an einer verneinten Wiederholung) wäre ein falscher Beleg.
-     */
-    private static Spot chosen(Fact fact, List<Spot> spots) {
-        if (spots.size() == 1) {
-            return spots.get(0);
-        }
-        Occurrence wanted = fact.occurrence();
-        if (wanted.known() && wanted.total() == spots.size()) {
-            return spots.get(wanted.index() - 1);
-        }
-        return null;
     }
 
     /** Eine Unterstreichung oder Textmarkierung mit Kommentar über {@code quads}. */

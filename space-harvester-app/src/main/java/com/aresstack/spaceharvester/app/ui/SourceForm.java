@@ -800,7 +800,8 @@ final class SourceForm {
             draft = draft.withOptions(selectedOptions);
         }
         if (editing != null) {
-            draft = draft.withUsage(editing.draft().showInExplorer(), editing.draft().includeInGlobalSearch());
+            draft = draft.withUsage(editing.draft().showInExplorer(), editing.draft().includeInGlobalSearch())
+                    .withLegalSource(editing.draft().legalSource());
         } else {
             // Neue Quelle: ob sie zur globalen Suche gehört, gibt ihr Typ vor (F37-11, Angelo 26.11.).
             draft = draft.withUsage(draft.showInExplorer(), selectedDefaults().includeInGlobalSearch());

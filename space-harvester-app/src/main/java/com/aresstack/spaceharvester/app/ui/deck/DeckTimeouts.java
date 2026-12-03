@@ -5,6 +5,7 @@ import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.deck.betaview.http.HttpBetaViewServer;
 import com.aresstack.spaceharvester.deck.files.sharepoint.windows.NetUseLogin;
 import com.aresstack.spaceharvester.deck.files.windows.MappedDriveReconnect;
+import com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer;
 
 import java.time.Duration;
 import java.util.Map;
@@ -36,7 +37,11 @@ public final class DeckTimeouts {
         NETWORK_DRIVE("network-drive-seconds", "Netzlaufwerk wiederherstellen über „net use“ (Sekunden)",
                 "So lange darf das Wiederherstellen eines getrennten Netzlaufwerks im Bereich Dateien je Schritt "
                         + "dauern (gespeicherten Pfad lesen, neu verbinden)",
-                MappedDriveReconnect.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400);
+                MappedDriveReconnect.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400),
+        SQLLAB("sqllab-seconds", "SQL-Lab-Antwort (Sekunden)",
+                "So lange wartet SQL Lab höchstens auf Verbindung und Antwort des Superset-Servers; so lange darf "
+                        + "auch eine Abfrage laufen, die der Server sofort ausführt",
+                SupersetSqlLabServer.DEFAULT_TIMEOUT.toSeconds(), 1, 86_400);
 
         private final String key;
         private final String label;
