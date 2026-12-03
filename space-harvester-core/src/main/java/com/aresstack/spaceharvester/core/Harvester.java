@@ -316,6 +316,8 @@ public final class Harvester implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(Harvester.class.getName());
     /** Gleichzeitige Abrufe, mit denen die Schlagwortsuche gefundene Seiten in den Cache lädt. */
     private static final int SEARCH_FILL_PARALLEL = 4;
+    /** So viele Seitenköpfe liest der Stand des Rechtswissens je Abfrage. */
+    private static final int LEGAL_GENERATION_BATCH = 500;
 
     private final List<AutoCloseable> resources;
     private final AccessContext caller;
@@ -1439,13 +1441,16 @@ public final class Harvester implements AutoCloseable {
                     new com.aresstack.spaceharvester.application.deadlines.ExtractionValidator(
                             com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor::parts),
                     withdrawn::mayProcess,
-                    // Paket 4a: Regelauswertung hinter den drei Stufen. Rechtsquellen markieren kommt mit 4b1, die
-                    // dauerhafte Ablage mit 4c; bis dahin „keine Rechtsquellen“ und Arbeitsspeicher.
+                    // Paket 4a: Regelauswertung hinter den drei Stufen; 4b1: Suche in den als Rechtsquelle
+                    // markierten Wissensquellen über die vorhandene Stichwortsuche, ohne eigenen Index. Die dauerhafte
+                    // Ablage kommt mit 4c, bis dahin Arbeitsspeicher.
                     new com.aresstack.spaceharvester.application.deadlines.DeadlineRuleEvaluator(
                             new com.aresstack.spaceharvester.application.deadlines.PublicDeadlineRules()),
                     new com.aresstack.spaceharvester.application.deadlines.InMemoryDeadlineReviewStore(),
-                    com.aresstack.spaceharvester.application.deadlines.LegalKnowledgeRepository.NONE::state,
-                    () -> "", clock);
+                    new com.aresstack.spaceharvester.application.deadlines.SearchLegalKnowledge(keywordSearch,
+                            () -> AccessContext.technicalClient(OWNER), this::legalSourceIds,
+                            sourceId -> cache.pageCount(sourceId) > 0),
+                    () -> legalKnowledgeGeneration(cache), clock);
             // Texterkennung (Angelo 03.12.2026): sitzt im Textbereich; die Analyse liest die erkannte Kopie, wenn es
             // eine gibt, und vermerkt das.
             this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(
@@ -2321,6 +2326,45 @@ public final class Harvester implements AutoCloseable {
      */
     public com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService documentAnalyses() {
         return documentAnalyses;
+    }
+
+    /** Die aktiven Quellen, die der Benutzer als Rechtsquelle markiert hat (ADR 0035 §5). */
+    private java.util.Set<String> legalSourceIds() {
+        java.util.Set<String> ids = new java.util.TreeSet<>();
+        catalog.legalSources().forEach(source -> ids.add(source.id()));
+        return ids;
+    }
+
+    /**
+     * Stand des Rechtswissens (ADR 0035 §6): je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite.
+     * Ändert sich eine Seite bei gleicher Seitenzahl, ändert sich der Stand, und ein Abschluss heißt veraltet.
+     */
+    private String legalKnowledgeGeneration(LucenePageCache cache) {
+        StringBuilder generation = new StringBuilder();
+        for (String id : legalSourceIds()) {
+            java.security.MessageDigest digest;
+            try {
+                digest = java.security.MessageDigest.getInstance("SHA-256");
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+            String after = null;
+            while (true) {
+                List<com.aresstack.spaceharvester.persistence.lucene.CachedPageHeader> batch =
+                        cache.sourcePages(id, after, LEGAL_GENERATION_BATCH);
+                for (com.aresstack.spaceharvester.persistence.lucene.CachedPageHeader page : batch) {
+                    digest.update((page.header().key().pageId() + '\n' + page.rawSha256() + '\n')
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                if (batch.size() < LEGAL_GENERATION_BATCH) {
+                    break;
+                }
+                after = batch.getLast().header().key().pageId();
+            }
+            generation.append(generation.isEmpty() ? "" : ";").append(id).append(':').append(cache.pageCount(id))
+                    .append(':').append(java.util.HexFormat.of().formatHex(digest.digest()));
+        }
+        return generation.toString();
     }
 
     /**

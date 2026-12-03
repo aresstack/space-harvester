@@ -89,20 +89,20 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
                                    BiPredicate<String, String> mayProcess) {
         this(jobs, owner, texts, regex, ai, validator, mayProcess,
                 new DeadlineRuleEvaluator(new PublicDeadlineRules()), new InMemoryDeadlineReviewStore(),
-                LegalKnowledgeRepository.NONE::state, () -> "", Clock.systemDefaultZone());
+                LegalKnowledgeRepository.NONE, () -> "", Clock.systemDefaultZone());
     }
 
     /**
      * @param evaluator           die Regelauswertung je Sachverhalt hinter den drei Stufen
      * @param store               Ablage für Benutzerangaben, Abschlüsse und Prüfergebnisse
-     * @param knowledge           Zustand des Rechtswissens
+     * @param knowledge           die Rechtsquellen: Zustand und Suche
      * @param knowledgeGeneration Stand des Rechtswissens
      * @param clock               Zeitpunkt von Angaben und Abschlüssen
      */
     public DeadlineAnalysisService(Jobs jobs, String owner, DocumentText texts, ExtractionStage regex,
                                    ExtractionStage ai, ExtractionStage validator,
                                    BiPredicate<String, String> mayProcess, DeadlineRuleEvaluator evaluator,
-                                   DeadlineReviewStore store, Supplier<LegalKnowledgeRepository.State> knowledge,
+                                   DeadlineReviewStore store, LegalKnowledgeRepository knowledge,
                                    Supplier<String> knowledgeGeneration, Clock clock) {
         this.reviews = new DeadlineReviews(new DeadlineReviewer(evaluator), store, results::result, knowledge,
                 knowledgeGeneration, clock);

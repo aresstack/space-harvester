@@ -256,6 +256,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `Harvester.DEFAULT_MAX_TEXT_FILE_BYTES` | `200L * 1024 * 1024` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `Harvester.DEFAULT_SEARCH_RUN_MAX_AGE` | `Duration.ofDays(30)` | Vorgabe | Cache-Aufbewahrung | einstellbar |
 | `Harvester.SEARCH_FILL_PARALLEL` | `4` | fest | Parallelität | einstellbar |
+| `Harvester.LEGAL_GENERATION_BATCH` | `500` | fest | Stapel-/Seitengröße | im Code belassen |
 | `Holdings.MAX_PAGES_PER_MESSAGE` | `1000` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
 | `ImageSettings.DEFAULT_MAX_PER_RUN` | `500` | Vorgabe | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
 | `JobEvent.MAX_DETAIL_CHARS` | `16_000` | fest | Invariante/Darstellung | im Code belassen |

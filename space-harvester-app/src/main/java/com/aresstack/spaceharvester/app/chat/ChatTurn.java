@@ -1277,14 +1277,9 @@ public final class ChatTurn {
                     nothingYet = received.length() == 0;
                     // Auch Leerzeichen oder Zeilenumbrüche allein sind keine Antwort (Codex #1949).
                     roundEmpty = received.substring(roundStart).isBlank();
-                    if (roundEmpty && error.kind() == AiChatException.Kind.EMPTY && !emptyReminded) {
-                        received.setLength(roundStart);
-                        held.setLength(0);
-                    }
                 }
-                if (error.kind() == AiChatException.Kind.EMPTY && roundEmpty
-                        && afterEmptyAnswer(messages, round, error)) {
-                    return;
+                if (error.kind() == AiChatException.Kind.EMPTY && roundEmpty) {
+                    emptyAnswer(round, error);
                 }
                 if (contextExceeded(error)) {
                     // Zu lang ist zu lang – mit Werkzeugen hat das nichts zu tun; das Modell nicht als werkzeuglos merken.
@@ -1366,39 +1361,18 @@ public final class ChatTurn {
     }
 
     /**
-     * Eine Runde endete ohne Antworttext und ohne {@code tool_calls}, nur mit Gedanken (Angelo 01.12.2026: gpt-oss-120b
-     * dachte „Use anhang_lesen …“, der Dienst meldete danach {@code finish_reason=STOP} ohne Aufruf; im selben Chat
-     * scheiterte dann jede Nachfrage gleich). Der Turn bittet das Modell einmal je Turn offen um Antwort oder Aufruf über
-     * die Schnittstelle; erst danach gilt die leere Antwort als Fehler. Aufrufe aus den Gedanken führt er nie aus: Dort
-     * stehen auch verworfene Erwägungen, etwa ein Löschen, das das Modell gerade nicht will (Codex #1949).
-     *
-     * @return ob der Turn weiterläuft
+     * Eine Runde endete ohne Antworttext und ohne {@code tool_calls}, nur mit Gedanken. Bei gpt-oss-120b über vLLM ist
+     * belegt (Angelo 03.12.2026, Meldung mit Tokenzahlen): Der Dienst meldete 94 erzeugte Token, angekommen waren 134
+     * Zeichen Gedanken (rund 30 Token), die mit „Let's open the file.“ endeten. Den Rest hat der Dienst erzeugt, aber
+     * nicht ausgeliefert. Im vLLM-Quelltext vor 0.15 verwirft der Stream für gpt-oss (Harmony) etwa einen Aufruf, dessen
+     * Token samt {@code <|call|>} in einem Stück kommen. Eine Erinnerungsrunde (#1949) half dagegen nicht, sie
+     * wiederholte nur dieselben Gedanken in der Blase; der Turn endet deshalb gleich mit der Meldung des Dienstes.
+     * Aufrufe aus den Gedanken führt er nie aus (Codex #1949).
      */
-    private boolean afterEmptyAnswer(List<AiChat.Message> messages, int round, AiChatException error) {
-        // Mit der Meldung des Dienstes (Tokenzahlen gegenüber Angekommenem), damit die Zeile allein zeigt, ob der
-        // Dienst mehr erzeugt hat, als ankam.
-        ChatTools.diagnosis.accept("Chat: Antwort ohne Text und ohne Werkzeugaufruf (Runde " + (round + 1)
-                + (emptyReminded ? ", schon erinnert)" : ", erinnere einmal)") + ": " + error.getMessage());
-        if (emptyReminded) {
-            return false;
-        }
-        emptyReminded = true;
-        List<AiChat.Message> next = new ArrayList<>(messages);
-        next.add(AiChat.Message.user(EMPTY_REMINDER));
-        spawn("chat-turn-round", () -> round(next, round + 1));
-        return true;
+    private void emptyAnswer(int round, AiChatException error) {
+        ChatTools.diagnosis.accept("Chat: Antwort ohne Text und ohne Werkzeugaufruf (Runde " + (round + 1) + "): "
+                + error.getMessage());
     }
-
-    /** Ob der Turn das Modell schon einmal um Antwort gebeten hat, nachdem eine Runde leer endete. */
-    private volatile boolean emptyReminded;
-
-    /**
-     * Hinweis an das Modell, wenn seine letzte Runde weder Text noch einen Werkzeugaufruf enthielt; geht einmal je Turn
-     * an das Modell, nie in die Blase oder den Verlauf.
-     */
-    static final String EMPTY_REMINDER = "[Hinweis des Clients] Deine letzte Nachricht enthielt weder Antworttext noch "
-            + "einen Werkzeugaufruf; angekommen ist nichts. Rufe benötigte Werkzeuge über die Werkzeugschnittstelle auf "
-            + "oder antworte jetzt direkt auf Deutsch.";
 
     /** Ob der Turn das Modell schon einmal an die Werkzeugschnittstelle erinnert hat. */
     private volatile boolean channelReminded;

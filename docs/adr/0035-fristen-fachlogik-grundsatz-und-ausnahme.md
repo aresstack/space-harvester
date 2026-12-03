@@ -117,6 +117,18 @@ Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus
   dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).
 - **Prüfsatz.** `IdentifierExtractorTest` enthält erfundene Erlasse in Briefform, je Befund des Reviews einen Fall.
 
+**Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
+bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
+`IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:
+- **Verlängerung, Ausnahme, Kategorie.** Geprüft wird am Teilsatz des Begriffs. Die Angabe gilt, sobald der Begriff
+  einmal unverneint im Zitat steht; sonst bleibt sie mit der Bemerkung „Zitat verneint die Angabe“ unbestätigt. Hat die
+  Regex-Stufe für eine Kategorie kein Muster oder steht der Begriff nicht im Zitat, zählt jede Verneinung im Zitat
+  („Zitat enthält eine Verneinung, bitte prüfen“). Eine Fristaussage darf verneint sein, sie wird nicht geprüft.
+- **Genehmigung.** Wie in der Regex-Stufe bestätigt ein Genehmigungswort in einem Zitat mit Verneinung nichts. Setzt
+  das Dokument die abweichende Frist selbst, gilt die Angabe „genehmigt“ einer Ausnahme auch ohne Genehmigungswort
+  als belegt, nach derselben Regel wie in der Regex-Stufe.
+- Verworfen wird weiter nur, was nirgends im Text steht. Eine verneinte Angabe bleibt sichtbar und unbestätigt.
+
 **`TextGrounding`** (neutrales Paket `application.text`, dorthin ziehen auch `TextSpan` und `GroundedText`; kein
 drittes `TextSpan`). Aus `StatementValidator` herausgelöst ohne Verhaltensänderung (ground, squash, Wortfenster,
 Ablehnungsgründe); `StatementValidator` behält seine Prüfungen und Fehlertexte.
@@ -292,3 +304,26 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
   Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).
+
+## Nachtrag 03.12.2026: Rechtsquelle markieren, Treffer in die Auswertung (Paket 4b1)
+
+- **Markierung**: `SourceSettingsConfig.legalSource`, in der Datei `legal-source: true` (Standard aus, dann keine
+  Zeile). In Einstellungen › Wissensquellen als Zeile „Rechtsquelle Ja/Nein“ wie „Im Wissensbaum anzeigen“ und „In
+  globale Suche einbeziehen“. Rechtsquellen bleiben normale Wissensquellen ohne eigenen Index.
+- **Suche**: `DeadlineReviews` fragt je Sachverhalt `SearchLegalKnowledge` (vorhandene Stichwortsuche, nur markierte
+  Quellen) mit den normalisierten Kennzeichen (Bewirtschafternummer, Objektkonto, Buchungsstelle, Haushaltsstelle) und
+  dem Buch, höchstens fünf Treffer. Ohne Kennzeichen wird nicht gesucht. Grenze: Die Stichwortsuche verknüpft Wörter
+  mit ODER; gesucht wird darum nur die zusammengeschriebene Ziffernfolge. Eine Rechtsquelle, die das Kennzeichen mit
+  Leerzeichen schreibt („9099 0000 11“), wird so nicht gefunden; einzelne Ziffernblöcke als Suchwörter brächten fast
+  jedes Dokument als Treffer. Der Evaluator sucht nie selbst; die Treffer
+  kommen über `Request.legalHits`.
+- **Treffer**: immer ein offener Kandidat (`rechtsquelle:<Quelle>/<Dokument>`, alle drei Merkmale offen), nie ein
+  Beleg. In der Liste „Was fehlt“: „Die Rechtsquelle „…“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine
+  Ausnahme regelt.“ Solange er offen ist, geht kein Abschluss; erledigen lässt er sich erst mit dem bestätigten
+  Steckbrief aus 4b2.
+- **Vollständigkeit**: `LegalKnowledgeRepository.find` sagt, ob die Suche alle markierten Quellen ganz durchsucht hat.
+  Laden Quellen noch, antworten sie nicht oder sind ihre Seiten nicht durchsuchbar, steht beim Sachverhalt „Die Suche
+  in den Rechtsquellen ist nicht vollständig …“, und es geht kein Abschluss; ein leeres Ergebnis heißt dann nicht
+  „nichts gefunden“.
+- **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
+  Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.
