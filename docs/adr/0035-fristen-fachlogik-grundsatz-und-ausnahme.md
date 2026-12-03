@@ -157,9 +157,12 @@ genehmigt meist in der Ich-Form. `ApprovalWording.namesGrant` liest deshalb nebe
 „zustimme“ und „einwillige“, dazu „bin ich … einverstanden“ und „erkläre ich mich … einverstanden“, jeweils auch in
 der Wir-Form, sowie „keine Bedenken“, „keine Einwände“ und „keine Einwendungen“. Beide Stufen nutzen dieselbe Stelle:
 Die Regex-Stufe setzt damit `GRANTED`, die Validierung bestätigt damit eine „genehmigt“-Angabe der KI.
-- **Keine Entscheidung** ist die Grundform hinter einem Möglichkeitswort („kann ich nicht zustimmen“, „können wir
-  genehmigen“) und der Nebensatz einer Bedingung oder Frage („sofern ich zustimme“, „ob ich zustimme“, „sofern
-  keine Bedenken bestehen“).
+- **Keine Entscheidung** ist die Grundform hinter einem Hilfsverb der Möglichkeit, Annahme, Zukunft oder Absicht
+  („kann ich nicht zustimmen“, „können wir genehmigen“, „würden wir genehmigen“, „werden wir genehmigen“), der
+  Nebensatz einer Bedingung oder Frage, auch mit Wörtern vor dem Subjekt („sofern ich zustimme“, „sofern auch ich
+  zustimme“, „ob ich zustimme“, „sofern keine Bedenken bestehen“), und die Erklärung, um die der Satz den Empfänger
+  erst bittet („Bitte bestätigen Sie, dass keine Bedenken bestehen“). Erklärt der Aussteller es selbst („Ich teile
+  mit, dass keine Bedenken bestehen“), bleibt es eine Zustimmung.
 - **Unverändert:** Die Verneinung prüft der Aufrufer („stimme ich nicht zu“ ist keine Genehmigung). Steht im selben
   Satz ein Antragswort („Ihrem Antrag … stimme ich zu“), bleibt die Regex-Stufe wie beim Genehmigungswort bei „bitte
   prüfen“.

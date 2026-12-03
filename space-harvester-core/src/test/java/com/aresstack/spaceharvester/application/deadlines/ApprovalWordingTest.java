@@ -60,9 +60,24 @@ class ApprovalWordingTest {
         assertThat(ApprovalWording.namesGrant("Die Verlängerung können wir genehmigen."))
                 .as("Wir-Form hinter einem Möglichkeitswort ist die Grundform").isFalse();
         assertThat(ApprovalWording.namesGrant("Wir können die Verlängerung genehmigen.")).isFalse();
+        assertThat(ApprovalWording.namesGrant("Eine Verlängerung der Frist würden wir genehmigen."))
+                .as("Annahme").isFalse();
+        assertThat(ApprovalWording.namesGrant("Eine Verlängerung der Frist werden wir genehmigen."))
+                .as("Zukunft").isFalse();
+        assertThat(ApprovalWording.namesGrant("Eine Verlängerung der Frist möchten wir bewilligen."))
+                .as("Absicht").isFalse();
+        assertThat(ApprovalWording.namesGrant("Es ist offen, dass wir genehmigen können."))
+                .as("das Hilfsverb steht im Nebensatz dahinter").isFalse();
+        assertThat(ApprovalWording.namesGrant("Die Verlängerung der Frist genehmigen wir."))
+                .as("ohne Hilfsverb entscheidet die Wir-Form").isTrue();
         assertThat(ApprovalWording.namesGrant("Ich prüfe, ob ich der Verlängerung zustimme.")).as("Frage").isFalse();
         assertThat(ApprovalWording.namesGrant("Die Frist endet, sofern ich keine Ausnahme bewillige."))
                 .as("Bedingung").isFalse();
+        assertThat(ApprovalWording.namesGrant("Die Verlängerung gilt nur, sofern auch ich zustimme."))
+                .as("Bedingung mit einem Wort vor dem Subjekt").isFalse();
+        assertThat(ApprovalWording.namesGrant("Die Verlängerung gilt nur, wenn zuvor ich einwillige.")).isFalse();
+        assertThat(ApprovalWording.namesGrant("Wenn die Unterlagen vorliegen, genehmige ich die Verlängerung."))
+                .as("die Bedingung steht in einem anderen Teilsatz").isTrue();
         assertThat(ApprovalWording.namesGrant("Ich stimme mit Ihnen überein und bitte, die Verlängerung zu prüfen."))
                 .as("„zu“ gehört zur Grundform, nicht zu „stimme“").isFalse();
         assertThat(ApprovalWording.namesGrant("Bitte teilen Sie mit, ob Sie mit der Verlängerung einverstanden sind."))
@@ -86,6 +101,19 @@ class ApprovalWordingTest {
                 .as("Bedingung").isFalse();
         assertThat(ApprovalWording.namesGrant("Bitte teilen Sie mit, ob gegen die Verlängerung keine Bedenken"
                 + " bestehen.")).as("Frage").isFalse();
+    }
+
+    @Test
+    void aRequestedDeclarationOfNoObjectionIsNoGrant() {
+        assertThat(ApprovalWording.namesGrant("Bitte bestätigen Sie, dass gegen die Verlängerung der Frist keine"
+                + " Bedenken bestehen.")).as("die Erklärung wird erst erbeten").isFalse();
+        assertThat(ApprovalWording.namesGrant("Ich bitte um Bestätigung, dass keine Bedenken bestehen.")).isFalse();
+        assertThat(ApprovalWording.namesGrant("Um Bestätigung, dass gegen die Verlängerung keine Einwände bestehen,"
+                + " wird gebeten.")).as("die Bitte steht dahinter").isFalse();
+        assertThat(ApprovalWording.namesGrant("Ich teile mit, dass gegen die Verlängerung der Frist keine Bedenken"
+                + " bestehen.")).as("der Aussteller erklärt es selbst").isTrue();
+        assertThat(ApprovalWording.namesGrant("Gegen die Verlängerung habe ich keine Bedenken und bitte, die Frist"
+                + " einzuhalten.")).as("die Bitte gilt etwas anderem").isTrue();
     }
 
     @Test

@@ -62,6 +62,17 @@ class ExtractionValidatorTest {
     }
 
     @Test
+    void aQuoteThatOnlyAssumesOrAsksForConsentConfirmsNoGrant() {
+        assertThat(check("Eine Verlängerung der Frist würden wir genehmigen.", DEADLINE_EXTENSION, "Verlängerung",
+                Qualifier.GRANTED).note()).as("Annahme").isEqualTo("Zitat nennt keine Genehmigung");
+        assertThat(check("Die Verlängerung der Frist gilt nur, sofern auch ich zustimme.", DEADLINE_EXTENSION,
+                "Verlängerung", Qualifier.GRANTED).note()).as("Bedingung").isEqualTo("Zitat nennt keine Genehmigung");
+        assertThat(check("Bitte bestätigen Sie, dass gegen die Verlängerung der Frist keine Bedenken bestehen.",
+                DEADLINE_EXTENSION, "Verlängerung", Qualifier.GRANTED).note()).as("erbetene Erklärung")
+                .isEqualTo("Zitat nennt keine Genehmigung");
+    }
+
+    @Test
     void aNegationInAnotherClauseKeepsTheStatementButNotTheGrant() {
         String quote = "Die Verlängerung wird genehmigt, soweit das Konto nicht überzogen wird.";
 
