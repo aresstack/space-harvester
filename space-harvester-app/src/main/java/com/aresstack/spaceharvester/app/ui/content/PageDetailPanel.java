@@ -149,6 +149,11 @@ public final class PageDetailPanel extends JPanel {
     private static final String AREA_TEXT_CARD = "area-text";
     /** Technik-Reiter ohne Seite: dieselben drei Unterreiter, unter „Analyse“ nur die Beziehungen der Auswahl. */
     private static final String WIDE_ADVANCED_CARD = "wide-advanced";
+    /** Ein Artefakt als Reiter (ADR 0053 §2): je Ansicht oben eine Karte aus {@link ArtifactPage}. */
+    private static final String ARTIFACT_CARD = "artifact";
+    private static final String ARTIFACT_READ_CARD = "artifact-read";
+    private static final String ARTIFACT_ATTACHMENTS_CARD = "artifact-attachments";
+    private static final String ARTIFACT_INFO_CARD = "artifact-info";
     static final String EMPTY_PAGE = "Wähle links im Explorer eine Seite aus, um ihren Inhalt zu lesen.";
     /** Die übrigen Reiter der Quellenseite bleiben leer, bis sie Quelleninhalte zeigen; kein Hinweistext. */
     static final String EMPTY_SOURCE = " ";
@@ -172,6 +177,8 @@ public final class PageDetailPanel extends JPanel {
     private final JPanel exportBarSlot = new JPanel(new BorderLayout());
     private final TabFoot exportFoot = new TabFoot(exportBarSlot, null);
     private final ChatPanel chat;
+    /** Die Karten eines Artefakt-Reiters (ADR 0053 §2). */
+    private final ArtifactPage artifactPage;
     private final StandingTab standing;
     /**
      * „Analysen“ ohne Seite (Wissensquellen-Kopf, Quelle, Space, Ordner): Unterreiter „Begriffe“ (dieselbe Darstellung
@@ -766,6 +773,10 @@ public final class PageDetailPanel extends JPanel {
         localArtifacts.onExport(this::exportPodcast);
         export.extra(localArtifacts.component());
         this.chat = new ChatPanel(context);
+        this.artifactPage = new ArtifactPage(chat.artifactStore(), text -> context.events().publish(
+                new com.aresstack.spaceharvester.app.event.StatusMessageEvent(text, STATUS_MS,
+                        com.aresstack.spaceharvester.app.event.Severity.INFO)), context::exportDirectory);
+        artifactPage.onTitle(this.title::setText);
         footTools.setOpaque(false);
         this.standing = new StandingTab(context::runtime);
         this.analysisView = new AnalysisView(context, true);
@@ -1258,6 +1269,9 @@ public final class PageDetailPanel extends JPanel {
         deck.add(sourceChanges, SOURCE_TEXT_CARD);
         deck.add(areaView, AREA_CARD);
         deck.add(areaPodcast, AREA_TEXT_CARD);
+        deck.add(artifactPage.reading(), ARTIFACT_READ_CARD);
+        deck.add(artifactPage.attachments(), ARTIFACT_ATTACHMENTS_CARD);
+        deck.add(artifactPage.info(), ARTIFACT_INFO_CARD);
         add(deck, BorderLayout.CENTER);
         clear();
     }
@@ -1292,6 +1306,8 @@ public final class PageDetailPanel extends JPanel {
     /** Wie {@link #clear()}, ohne den Verlauf zu berühren: für den Wechsel auf eine Quellenseite. */
     private void clearState() {
         request++;
+        artifactPage.clear();
+        artifactShown(false);
         sourceId = null;
         pageId = null;
         page = null;
@@ -1481,7 +1497,11 @@ public final class PageDetailPanel extends JPanel {
             page = READING.equals(selected) ? area ? AREA_CARD : SOURCE_CARD
                     : READ.equals(selected) ? area ? AREA_TEXT_CARD : SOURCE_TEXT_CARD : EMPTY;
         }
-        boolean wideAdvancedShown = ADVANCED.equals(selected) && wide;
+        if (ARTIFACT_CARD.equals(page)) {
+            page = READING.equals(selected) ? ARTIFACT_READ_CARD : ATTACHMENTS.equals(selected)
+                    ? ARTIFACT_ATTACHMENTS_CARD : ADVANCED.equals(selected) ? ARTIFACT_INFO_CARD : EMPTY;
+        }
+        boolean wideAdvancedShown = ADVANCED.equals(selected) && wide && !ARTIFACT_CARD.equals(pageCard);
         cards.show(deck, EXPORT.equals(selected) ? EXPORT_CARD : wideAdvancedShown ? WIDE_ADVANCED_CARD : page);
         analysesCards.show(analyses, wide ? STAND_CARD : PAGE.equals(pageCard) ? ANALYSES_PAGE : ANALYSES_NONE);
         showRelations();
@@ -1568,6 +1588,78 @@ public final class PageDetailPanel extends JPanel {
         pageCard = SOURCE_CARD;
         showDeck();
     }
+
+    /**
+     * Ein Artefakt als Reiter (ADR 0053 §2): dieselbe Symbolleiste wie bei der Seite, Leseansicht, Anhänge und Info
+     * aus {@link ArtifactPage}; die Überschrift ist sein Titel. Ein angepinnter Reiter wird dabei nicht überschrieben.
+     */
+    void showArtifact(String projectId, String artifactId) {
+        if (!showsArtifact(projectId, artifactId)) {
+            leavePinnedTab();
+        }
+        com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact =
+                chat.artifactStore().readInProject(projectId, artifactId);
+        String id = artifact != null ? artifact.id() : artifactId.strip().toUpperCase(java.util.Locale.ROOT);
+        remember(Place.artifact(projectId, id, artifact == null ? id : artifact.title()));
+        clearState();
+        clearedTab = null;
+        artifactPage.show(projectId, id);
+        title.setText(artifact == null ? id : artifact.title());
+        empty.setText(EMPTY_SOURCE);
+        artifactShown(true);
+        pageCard = ARTIFACT_CARD;
+        String selected = tabs.selected();
+        if (selected == null || READ.equals(selected) || EXPORT.equals(selected)) {
+            tabs.select(READING);
+        }
+        showDeck();
+        artifactOpened.accept(current());
+    }
+
+    /** Ob gerade genau dieses Artefakt vorn steht. */
+    boolean showsArtifact(String projectId, String artifactId) {
+        return ARTIFACT_CARD.equals(pageCard) && artifactPage.shows(projectId, artifactId);
+    }
+
+    /** Das Artefakt vorn, als Ort; leer ohne. */
+    java.util.Optional<Place> shownArtifact() {
+        Place place = ARTIFACT_CARD.equals(pageCard) ? current() : null;
+        return java.util.Optional.ofNullable(place != null && place.artifact() ? place : null);
+    }
+
+    /** Ob das Artefakt vorn im Ordner {@code owner} liegt (der des offenen Chats, für die KI). */
+    boolean showsArtifactOf(java.nio.file.Path owner) {
+        return ARTIFACT_CARD.equals(pageCard) && artifactPage.ownedBy(owner);
+    }
+
+    /** Die Podcast-Ansicht gibt es für Artefakte noch nicht (ADR 0053, Schritt 2): ihr Knopf ist gesperrt. */
+    private void artifactShown(boolean shown) {
+        if (tabs.names().contains(READ)) {
+            tabs.button(READ).setEnabled(!shown);
+        }
+    }
+
+    /** Wer erfährt, dass ein Artefakt vorn geöffnet wurde (Bereichsanzeige). */
+    void onArtifactOpened(java.util.function.Consumer<Place> listener) {
+        artifactOpened = java.util.Objects.requireNonNull(listener, "listener");
+    }
+
+    /** Wer erfährt, dass das Artefakt vorn gelöscht wurde (sein Reiter schließt sich). */
+    void onArtifactGone(Runnable listener) {
+        artifactPage.onGone(java.util.Objects.requireNonNull(listener, "listener"));
+    }
+
+    /** Wer ein Artefakt öffnet, etwa einen Anhang: Projekt, Kennung. */
+    void onOpenArtifact(java.util.function.BiConsumer<String, String> listener) {
+        artifactPage.onOpen(listener);
+    }
+
+    /** Für Tests: die Karten des Artefakts. */
+    ArtifactPage artifactPage() {
+        return artifactPage;
+    }
+
+    private java.util.function.Consumer<Place> artifactOpened = place -> { };
 
     /** Ob gerade genau dieser Ordner (samt Favoriten und Unterordner-Stellung) gezeigt wird. */
     boolean showsFolder(ExportPanel.Selection.Collection folder) {
@@ -3824,6 +3916,7 @@ public final class PageDetailPanel extends JPanel {
             subpagesShown();
         }
         JComponent shown = EXPORT.equals(selected) ? exportFoot
+                : ARTIFACT_CARD.equals(pageCard) ? READING.equals(selected) ? artifactPage.footBar() : null
                 : ADVANCED.equals(selected) && wide ? wideAdvancedFoot
                 : ADVANCED.equals(selected) && PAGE.equals(pageCard) ? advancedFoot
                 : READING.equals(selected) && originalFileViewer != null ? originalFileViewer.footer()
@@ -4554,6 +4647,12 @@ public final class PageDetailPanel extends JPanel {
      */
     public record Place(String sourceId, String spaceKey, String pageId, String title) {
 
+        /**
+         * Die Quelle eines Artefakt-Orts (ADR 0053 §1): keine Wissensquelle heißt so. Am Artefakt-Ort steht das
+         * Projekt in {@code spaceKey} und die Kennung des Artefakts in {@code pageId}.
+         */
+        public static final String ARTIFACTS = "\u0000artefakt";
+
         static Place page(String sourceId, String pageId) {
             return new Place(sourceId, null, pageId, null);
         }
@@ -4562,8 +4661,24 @@ public final class PageDetailPanel extends JPanel {
             return new Place(sourceId, spaceKey, null, title);
         }
 
+        /** Ein Artefakt des Projekts {@code projectId} (ADR 0053 §1). */
+        static Place artifact(String projectId, String artifactId, String title) {
+            return new Place(ARTIFACTS, projectId, artifactId, title);
+        }
+
+        /** Eine Seite einer Wissensquelle; ein Artefakt ist keine. */
         public boolean page() {
-            return pageId != null;
+            return pageId != null && !artifact();
+        }
+
+        /** Ein Artefakt eines Projekts. */
+        public boolean artifact() {
+            return ARTIFACTS.equals(sourceId);
+        }
+
+        /** Das Projekt eines Artefakt-Orts, sonst {@code null}. */
+        public String projectId() {
+            return artifact() ? spaceKey : null;
         }
 
         /** Derselbe Ort, der Titel zählt nicht. */
@@ -4575,6 +4690,9 @@ public final class PageDetailPanel extends JPanel {
 
     /** Was die Mitte gerade zeigt: die Seite, die Quellenseite oder nichts. */
     private Place current() {
+        if (ARTIFACT_CARD.equals(pageCard) && artifactPage.artifactId() != null) {
+            return Place.artifact(artifactPage.projectId(), artifactPage.artifactId(), title.getText());
+        }
         if (sourceId != null && pageId != null) {
             // Mit dem gezeigten Titel, damit der Verlauf (Zurück gedrückt halten) Namen zeigt.
             return new Place(sourceId, null, pageId, title.getText());
@@ -4708,7 +4826,9 @@ public final class PageDetailPanel extends JPanel {
         }
         navigating = true;
         try {
-            if (next.page()) {
+            if (next.artifact()) {
+                showArtifact(next.projectId(), next.pageId());
+            } else if (next.page()) {
                 load(next.sourceId(), next.pageId(), false);
             } else {
                 showSource(next.sourceId(), next.spaceKey(), next.title());
@@ -4748,7 +4868,11 @@ public final class PageDetailPanel extends JPanel {
     void restoreHistoryPlace(Place place) {
         navigating = true;
         try {
-            if (place.page() && !showsPage(place.sourceId(), place.pageId())) {
+            if (place.artifact()) {
+                if (!showsArtifact(place.projectId(), place.pageId())) {
+                    showArtifact(place.projectId(), place.pageId());
+                }
+            } else if (place.page() && !showsPage(place.sourceId(), place.pageId())) {
                 load(place.sourceId(), place.pageId(), false);
             } else if (!place.page() && !showsLevel(place.sourceId(), place.spaceKey())) {
                 showSource(place.sourceId(), place.spaceKey(), place.title());
@@ -4843,7 +4967,9 @@ public final class PageDetailPanel extends JPanel {
             clearQuietly();
             return;
         }
-        if (!place.page()) {
+        if (place.artifact()) {
+            showArtifact(place.projectId(), place.pageId());
+        } else if (!place.page()) {
             showSource(place.sourceId(), place.spaceKey(), place.title());
         } else if (state.loaded() == null) {
             load(place.sourceId(), place.pageId(), false);
@@ -4902,7 +5028,8 @@ public final class PageDetailPanel extends JPanel {
         java.util.List<String> names = new java.util.ArrayList<>();
         for (Place place : places) {
             String name = place.title() == null || place.title().isBlank() ? null : place.title().strip();
-            names.add(name != null ? name : place.page() ? "Seite " + place.pageId()
+            names.add(name != null ? name : place.artifact() ? "Artefakt " + place.pageId()
+                    : place.page() ? "Seite " + place.pageId()
                     : place.spaceKey() != null ? place.spaceKey() : place.sourceId());
         }
         return names;

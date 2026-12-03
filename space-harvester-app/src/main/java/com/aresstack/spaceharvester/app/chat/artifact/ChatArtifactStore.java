@@ -119,6 +119,22 @@ public final class ChatArtifactStore {
         }
     }
 
+    /** Vorsilbe der Kennung, unter der ein Projekt ohne geladenen Chat liest und schreibt ({@link #projectChat}). */
+    static final String PROJECT_CHAT = "\u0000projekt:";
+
+    /**
+     * Eine Chat-Kennung für ein Projekt ohne geladenen Chat (ADR 0053 §1): Ein Artefakt-Reiter liest und schreibt
+     * damit im Ordner des Projekts, auch wenn der offene Chat zu einem anderen Projekt gehört. Mit {@code null} als
+     * Ordner an jede Methode mit {@code (folder, chatId)} zu geben; ein Chat mit dieser Kennung wird nie gespeichert.
+     */
+    public String projectChat(String projectId) {
+        String id = projectId == null || projectId.isEmpty()
+                ? com.aresstack.spaceharvester.app.project.Project.DEFAULT_ID : projectId;
+        String chatId = PROJECT_CHAT + id;
+        chatProject(chatId, id);
+        return chatId;
+    }
+
     /**
      * Der Ordner, in dem die Artefakte des Chats liegen: immer der seines Projekts, auch im Standardprojekt (ADR 0047);
      * der Ordner des Chats nur, solange kein Projektordner bekannt ist. {@code null} ohne Datenordner.
@@ -129,7 +145,7 @@ public final class ChatArtifactStore {
     }
 
     /** Das Projekt des Chats; ohne eines das Standardprojekt. */
-    private String projectOf(Path folder, String chatId) {
+    public String projectOf(Path folder, String chatId) {
         String projectId = chatId == null ? null : projectOf.get(chatId);
         if (projectId == null && chatId != null) {
             com.aresstack.spaceharvester.app.chat.ChatRecord record = chats.load(folder, chatId);
