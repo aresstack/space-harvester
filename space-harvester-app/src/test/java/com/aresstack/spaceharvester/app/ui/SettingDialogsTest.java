@@ -416,7 +416,7 @@ class SettingDialogsTest {
         AiSettingsPanel[] panel = new AiSettingsPanel[1];
         SwingUtilities.invokeAndWait(() -> {
             panel[0] = new AiSettingsPanel(context);
-            assertThat(panel[0].releaseBoxes()).hasSize(1);
+            assertThat(panel[0].releaseBoxes()).as("die Quelle und die E-Akte").hasSize(2);
             assertThat(panel[0].releaseBoxes().get(0).getText()).as("Anzeigename der Quelle").isEqualTo("Firmenwiki");
             assertThat(panel[0].releaseBoxes().get(0).isSelected()).isFalse();
             assertThat(panel[0].draft().externalProcessingSources()).isEmpty();
@@ -440,6 +440,21 @@ class SettingDialogsTest {
             AiSettingsPanel untouched = new AiSettingsPanel(context);
             assertThat(untouched.releaseBoxes().get(0).isSelected()).as("aus der Datei").isTrue();
             assertThat(untouched.changed()).isFalse();
+        });
+    }
+
+    @Test
+    void theEakteHasItsOwnReleaseLineOffByDefault() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AiSettingsPanel panel = new AiSettingsPanel(context);
+            javax.swing.JCheckBox eakte = panel.releaseBoxes().get(panel.releaseBoxes().size() - 1);
+            assertThat(eakte.getText()).isEqualTo(AiSettingsPanel.EAKTE_TITLE);
+            assertThat(eakte.isSelected()).as("Standard aus, wie bisher").isFalse();
+            eakte.doClick();
+            assertThat(panel.draft().externalProcessingSources()).as("dieselbe Liste in der Datei")
+                    .containsExactly("eakte");
+            assertThat(AiSettingsPanel.releasedText(context.settings(), List.of("eakte")))
+                    .isEqualTo("1 von 2 Quellen: E-Akte");
         });
     }
 

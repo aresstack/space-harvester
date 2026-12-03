@@ -83,6 +83,52 @@ unbemerkt. Kein Umbenennen, kein neuer Chat-Port; wird später vereinheitlicht, 
 3. **Validierung** (`ExtractionValidator`): Zitat über `TextGrounding` im Abschnitt des Sachverhalts (größeres
    Fenster), sonst verworfen oder `verified=false`; Zusammenführung über `FieldMerge`.
 
+**Nachtrag 03.12.2026, Regex-Stufe in Version 2** (Review der Extraktion an einem Erlass in Briefform, Freigabe
+Angelos vom 03.12.2026 „Alles bauen, Pakete 1 bis 4“). Die Stufe besteht aus `IdentifierExtractor` (Felder und Sätze),
+`DecreeLayout` (Kopf, Betreff, Bezüge, Sachverhalte), `AccountNumbers` (Kennzeichen), `FlowText` und `Negations`:
+- **Lesetext.** Gelesen wird der Text ohne Silbentrennung am Zeilenende („Unter-“, neue Zeile, „abschnitt 5“).
+  Fundstellen und die Grenzen der Sachverhalte gelten weiter im Originaltext.
+- **Brief.** Mit einer Anrede am Anfang des Dokuments reicht der Kopf bis zur Anrede. Betreff und Bezug laufen über
+  mehrere Zeilen und beginnen nie einen Sachverhalt, auch wenn ein Kennzeichen oder ein Buch darin steht. Ein Betreff
+  ohne Beschriftung ist der Absatz direkt vor dem Bezug (abgeleitet), ein Datum darf allein in seiner Zeile stehen. Der
+  Text nach der Anrede ist ein Sachverhalt, solange keine Überschrift und kein anderes Konto einen neuen beginnt. Ohne
+  Anrede gilt die bisherige Trennung. Eine Überschrift ist nie die Fortsetzungszeile eines Satzes.
+- **Kennzeichen.** Eine Nummer darf über das Zeilenende laufen, wenn sie erst damit ihre bekannte Stellenzahl
+  erreicht (Bemerkung am Feld). Aufzählungen („Buchungsstelle A und B“) ergeben je Nummer ein Feld in eigener Gruppe
+  `weitere-n` statt eines Widerspruchs. Abgeleitet mit Bemerkung: die Kontonummer hinter „Vorschusskonto“ oder
+  „Verwahrungskonto“ (achtstellig Objektkonto, zehnstellig Buchungsstelle) und die Nummer in Klammern hinter
+  „Abschnitt n“ und „Unterabschnitt n“. Abschnitt und Unterabschnitt auch aus dem Satz, der das Buch nennt.
+- **Verneinung** am Teilsatz statt an der Zeile: „nicht um durchlaufende Gelder“ ist keine Angabe; eine Verneinung in
+  einem anderen Teilsatz unterdrückt die Angabe nicht, steht aber als Bemerkung am Feld. „nicht …, sondern …“ ist
+  keine verneinte Frist. Ein Komma trennt Teilsätze nur, wo ein Nebensatz beginnt oder endet oder eine Verneinung
+  folgt; in einer Aufzählung („nicht um Vorschüsse, durchlaufende Gelder oder Sicherheiten“) reicht die Verneinung
+  über das Komma. Im Zweifel gilt ein Begriff als verneint.
+- **Frist-, Ausnahme- und Geltungssätze.** Ein Fristsatz braucht neben dem Signal ein Modalverb, einen
+  „zu“-Infinitiv oder ein Regelverb in der Gegenwart („erfolgt“). Signale sind auch „so schnell wie möglich“ und „im
+  Haushaltsjahr seiner Entstehung“; „innerhalb“ nur mit Zeiteinheit. Neu ohne KI: `frist.ausnahme` („ausgenommen“,
+  „Ausnahme“, „abweichend von“) und `dokument.geltung-ende` („gilt bis“, „befristet bis“). Setzt das Dokument selbst
+  verbindlich eine abweichende Frist („abweichend von Nr. 6 … spätestens bis zum …“), trägt die Ausnahme den Qualifier
+  `GRANTED`; ob der Aussteller zuständig ist, prüft weiter der Evaluator. Verbindlich setzt nur ein Satz, der eine
+  Frist regelt (Modalverb, „zu“-Infinitiv oder Regelverb in der Gegenwart); ein Bericht („wurden … ausgeglichen“) setzt
+  nichts. Ein Möglichkeitswort (kann, darf, soll) setzt nichts, auch nicht vor einem Genehmigungswort („kann genehmigt
+  werden“). „gilt nicht bis zum …“ nennt kein Ende der Geltung.
+- **Dokumentart.** Ein Text ohne Anrede, Geschäftszeichen, DOK-Kennung, Betreff und Bezug, aber mit Inhaltsverzeichnis
+  oder Glossar am Anfang oder mit vielen Überschriften ohne ein einziges Konto, ist kein Einzelfall. Die Stufe bildet
+  dann keine Sachverhalte und liefert `dokument.einordnung` = `rechtsquelle` (abgeleitet, Grund in der Bemerkung).
+- **Prüfsatz.** `IdentifierExtractorTest` enthält erfundene Erlasse in Briefform, je Befund des Reviews einen Fall.
+
+**Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
+bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
+`IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:
+- **Verlängerung, Ausnahme, Kategorie.** Geprüft wird am Teilsatz des Begriffs. Die Angabe gilt, sobald der Begriff
+  einmal unverneint im Zitat steht; sonst bleibt sie mit der Bemerkung „Zitat verneint die Angabe“ unbestätigt. Hat die
+  Regex-Stufe für eine Kategorie kein Muster oder steht der Begriff nicht im Zitat, zählt jede Verneinung im Zitat
+  („Zitat enthält eine Verneinung, bitte prüfen“). Eine Fristaussage darf verneint sein, sie wird nicht geprüft.
+- **Genehmigung.** Wie in der Regex-Stufe bestätigt ein Genehmigungswort in einem Zitat mit Verneinung nichts. Setzt
+  das Dokument die abweichende Frist selbst, gilt die Angabe „genehmigt“ einer Ausnahme auch ohne Genehmigungswort
+  als belegt, nach derselben Regel wie in der Regex-Stufe.
+- Verworfen wird weiter nur, was nirgends im Text steht. Eine verneinte Angabe bleibt sichtbar und unbestätigt.
+
 **`TextGrounding`** (neutrales Paket `application.text`, dorthin ziehen auch `TextSpan` und `GroundedText`; kein
 drittes `TextSpan`). Aus `StatementValidator` herausgelöst ohne Verhaltensänderung (ground, squash, Wortfenster,
 Ablehnungsgründe); `StatementValidator` behält seine Prüfungen und Fehlertexte.
@@ -215,7 +261,82 @@ wurden, nicht unter den Aufträgen.
 - **Stand je Dokument**: Auch der Lauf über eine Mappe liest jedes Dokument wie die Analyse eines einzelnen (Mappe,
   dann Inhalt); die Kennung trägt das ETag von unmittelbar vor dem Lesen, nicht das der Auflistung der Mappe.
 - **E-Akte** (`EakteBrowser`, `EakteExports`, `EakteExportsView`): Knopf rechtsbündig in der Leiste mit der Lupe,
-  Rechtsklick im Baum (Mappe: alle PDFs samt Untermappen und PDF-Anlagen der E-Mails; E-Mail: ihre PDF-Anlagen;
-  E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text mit Stand je Lauf,
-  Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
-- **Offen**: Word-Dokumente mit Kommentaren (eigener Schritt).
+  Rechtsklick im Baum (Mappe: alle PDFs und Word-Dokumente samt Untermappen und Anlagen der E-Mails; E-Mail: ihre
+  Anlagen dieser Art; E-Mails selbst werden nicht analysiert), Sicht „Exporte“ neben Vorschau, Extraktion und Text
+  mit Stand je Lauf, Ergebnis je Dokument, Öffnen, Speichern unter, Ordner öffnen und Abbrechen.
+- **Word-Dokumente** (`document-export`, `DocxAnnotator`; Angelo, 03.12.2026: „In einem Word-Dokument könnte man zum
+  Beispiel auch Kommentare machen“): dieselbe Bedienung, derselbe Auftrag, die Kopie bleibt ein `.docx`. Jede belegte
+  Angabe bekommt einen Word-Kommentar „Bezeichnung: Wert (Stand)“ genau über ihrer Textstelle und ist in der Farbe
+  ihres Stands unterstrichen; Schlagworte sind hervorgehoben (gelb, verneinte hellgrau); die Analyse steht am Ende auf
+  einer neuen Seite und springt per Textmarke zur Stelle. Eine Stelle mitten in einem Lauf teilt den Lauf, seine
+  Formatierung bleibt; eine Unterstreichung oder Hervorhebung, die das Original schon hat, wird nicht ersetzt; die
+  Kopie trägt keine Änderungsmarken. Gelesen wird der Fließtext samt Tabellen und Inhaltssteuerelementen, nicht Kopf-
+  und Fußzeilen, Fußnoten und Textfelder. Die Wahl unter mehreren gleichen Auszügen und die Texte kommen aus derselben
+  Quelle wie beim PDF.
+- **Was es ist, sagt der Inhalt**: PDF, `.docx`, mit Kennwort verschlüsseltes Word-Dokument oder altes `.doc` erkennt
+  der Auftrag am Inhalt, nicht am Namen. Ein verschlüsseltes Dokument wird nicht verändert. Ein altes `.doc` wird
+  nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
+  speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
+  Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
+
+## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
+
+Grundlage: Review der Extraktion (Befunde A1 bis A6, D3) und das Urteil des Architekten zu Paket 4. Nur Core; die
+Oberfläche des Prüfpfads ist Paket 4d.
+
+- **Verdrahtung**: `DeadlineAnalysisService` ruft nach den drei Stufen im selben Auftrag `DOCUMENT_ANALYSIS`
+  (Phase „Regeln prüfen“) `DeadlineReviews.refresh`. Kein neuer Auftragstyp, keine neuen Felder am Auftrag.
+- **Eine Stelle**: `DeadlineReviewer` ruft je Sachverhalt einmal `DeadlineRuleEvaluator` mit den belegten Fakten, den
+  bestätigten Benutzerangaben und dem Abschluss und baut daraus `DeadlineReview` (Einordnung, was für das Dokument
+  fehlt, je Sachverhalt Prüfergebnis, alle Kandidaten und die Liste `WhatIsMissing`). Deterministisch, ohne
+  Seiteneffekte; gesucht und gespeichert wird dort nichts.
+- **Liste „Was fehlt“** (`WhatIsMissing`): Eintrag mit Art (Angabe fehlt, Unterlage fehlt, Nachweis fehlt, Widerspruch,
+  KI nicht gelaufen, Rechtsquellen leer), Satz, Fundstelle und genau einer Abhilfe (Eingabe, Unterlage, Freigabe,
+  Einrichten, Stelle prüfen); erledigte Einträge mit Herkunft („Angabe von dir“, „liegt vor: …“). Die Sätze sind ein
+  Vorschlag nach den Textregeln des UX-Managers und werden dort festgelegt.
+- **D3**: `DeadlineRuleEvaluator.Result.candidates` enthält alle Ausnahmen, belegte und offene; neben einer
+  nachgewiesenen Ausnahme fällt keine weg. A6 ohne eigene Erkennung: Eine Fristsetzung durch einen anderen Aussteller
+  als das BMF bleibt ein offener Kandidat („Wirksam ist sie nur mit dessen Genehmigung“).
+- **Benutzerangaben** (`UserInput`, Herkunft `ExtractionOrigin.USER`): Entstehungsjahr und Buch je Sachverhalt,
+  Einordnung je Dokument. Schlüssel (Ablage, Dokument, Sachverhalt, Angabe) ohne ETag; eine neue Analyse verwirft sie
+  nicht, zu einer anderen Fassung stehen sie als „zu bestätigen“ und zählen nicht. Das Entstehungsjahr kommt nie aus dem
+  Erlassdatum.
+- **Kennung des Sachverhalts** (`MatterKeys`): aus den normalisierten Kennzeichen (Bewirtschafternummer mit Objektkonto,
+  sonst Buchungsstelle, sonst Haushaltsstelle). Befund am Code: `AnalysisSection.matterId` zählt die Sachverhalte der
+  Reihe nach (`sachverhalt-1` …) und übersteht eine geänderte Zerlegung nicht; nur ohne belegtes Kennzeichen wird sie
+  mit Vorsatz `pos:` verwendet.
+- **Abschluss**: `DeadlineReviews.close` nur, wenn für Dokument und Sachverhalt nichts mehr offen ist; gilt nur für
+  Dokumentstand, Katalogversion und Wissensstand. Ein abweichender Abschluss bleibt gespeichert und heißt veraltet.
+- **Speicher-Port** `DeadlineReviewStore` mit `InMemoryDeadlineReviewStore`; die dauerhafte Ablage folgt mit 4c.
+- **Rechtswissen**: bis 4b1 ist keine Quelle als Rechtsquelle markierbar; der Harvester gibt `NOT_CONFIGURED`, die
+  Liste nennt das, und eine Standardfrist bleibt vorläufig.
+- **Annotierter Export**: bleibt in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
+  Ableitung). Der Export ist heute schon sichtbar; mit der Liste stünden darin Punkte, die erst mit 4b1 (Rechtsquelle
+  markieren) und 4d (Angaben eingeben) erledigt werden können, und Kandidaten aus einer Extraktion ohne Verneinung am
+  Satz. Der Umbau auf die Liste kommt als eigener PR mit 4d, wenn 4b1 und B6/B7/B14 auf develop sind.
+- **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
+  Ausnahmeklasse.
+- **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).
+
+## Nachtrag 03.12.2026: Rechtsquelle markieren, Treffer in die Auswertung (Paket 4b1)
+
+- **Markierung**: `SourceSettingsConfig.legalSource`, in der Datei `legal-source: true` (Standard aus, dann keine
+  Zeile). In Einstellungen › Wissensquellen als Zeile „Rechtsquelle Ja/Nein“ wie „Im Wissensbaum anzeigen“ und „In
+  globale Suche einbeziehen“. Rechtsquellen bleiben normale Wissensquellen ohne eigenen Index.
+- **Suche**: `DeadlineReviews` fragt je Sachverhalt `SearchLegalKnowledge` (vorhandene Stichwortsuche, nur markierte
+  Quellen) mit den normalisierten Kennzeichen (Bewirtschafternummer, Objektkonto, Buchungsstelle, Haushaltsstelle) und
+  dem Buch, höchstens fünf Treffer. Ohne Kennzeichen wird nicht gesucht. Grenze: Die Stichwortsuche verknüpft Wörter
+  mit ODER; gesucht wird darum nur die zusammengeschriebene Ziffernfolge. Eine Rechtsquelle, die das Kennzeichen mit
+  Leerzeichen schreibt („9099 0000 11“), wird so nicht gefunden; einzelne Ziffernblöcke als Suchwörter brächten fast
+  jedes Dokument als Treffer. Der Evaluator sucht nie selbst; die Treffer
+  kommen über `Request.legalHits`.
+- **Treffer**: immer ein offener Kandidat (`rechtsquelle:<Quelle>/<Dokument>`, alle drei Merkmale offen), nie ein
+  Beleg. In der Liste „Was fehlt“: „Die Rechtsquelle „…“ nennt Kennzeichen dieses Sachverhalts. Prüfe, ob sie eine
+  Ausnahme regelt.“ Solange er offen ist, geht kein Abschluss; erledigen lässt er sich erst mit dem bestätigten
+  Steckbrief aus 4b2.
+- **Vollständigkeit**: `LegalKnowledgeRepository.find` sagt, ob die Suche alle markierten Quellen ganz durchsucht hat.
+  Laden Quellen noch, antworten sie nicht oder sind ihre Seiten nicht durchsuchbar, steht beim Sachverhalt „Die Suche
+  in den Rechtsquellen ist nicht vollständig …“, und es geht kein Abschluss; ein leeres Ergebnis heißt dann nicht
+  „nichts gefunden“.
+- **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
+  Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.

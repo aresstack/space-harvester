@@ -35,13 +35,27 @@ import java.util.regex.Pattern;
  * @param color                       eigene Kennfarbe der Quelle in der Trefferliste ({@code #RRGGBB}) oder
  *                                    {@code null} für die automatische Farbe ihrer Art; ohne eigene Farbe steht keine
  *                                    Zeile {@code color} in der Datei
+ * @param legalSource                 ob die Quelle als Rechtsquelle markiert ist (Zeile {@code legal-source: true});
+ *                                    Standard aus, dann steht keine Zeile in der Datei
  */
 public record SourceDraft(String id, String type, String title, String baseUrl, String directory, String include,
                           SourceSettingsConfig.AuthType authType, String username, String secretVariable,
                           SourceSettingsConfig.CertificateStoreType certificateType, String certificatePath,
                           String certificatePasswordVariable, String certificateAlias, String thumbprint,
                           String trustBundle, Map<String, String> extraOptions, boolean baseUrlType,
-                          boolean showInExplorer, boolean includeInGlobalSearch, String color) {
+                          boolean showInExplorer, boolean includeInGlobalSearch, String color, boolean legalSource) {
+
+    /** Keine Rechtsquelle. */
+    public SourceDraft(String id, String type, String title, String baseUrl, String directory, String include,
+                       SourceSettingsConfig.AuthType authType, String username, String secretVariable,
+                       SourceSettingsConfig.CertificateStoreType certificateType, String certificatePath,
+                       String certificatePasswordVariable, String certificateAlias, String thumbprint,
+                       String trustBundle, Map<String, String> extraOptions, boolean baseUrlType,
+                       boolean showInExplorer, boolean includeInGlobalSearch, String color) {
+        this(id, type, title, baseUrl, directory, include, authType, username, secretVariable, certificateType,
+                certificatePath, certificatePasswordVariable, certificateAlias, thumbprint, trustBundle, extraOptions,
+                baseUrlType, showInExplorer, includeInGlobalSearch, color, false);
+    }
 
     public SourceDraft(String id, String type, String title, String baseUrl, String directory, String include,
                        SourceSettingsConfig.AuthType authType, String username, String secretVariable,
@@ -67,20 +81,27 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     public SourceDraft withOptions(Map<String, String> options) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, options, baseUrlType, showInExplorer, includeInGlobalSearch, color);
+                trustBundle, options, baseUrlType, showInExplorer, includeInGlobalSearch, color, legalSource);
     }
 
     /** Derselbe Entwurf mit anderem Anzeigenamen; ID, Typ und Ziel bleiben. */
     public SourceDraft withTitle(String title) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color);
+                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color, legalSource);
     }
 
     public SourceDraft withUsage(boolean explorer, boolean globalSearch) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, extraOptions, baseUrlType, explorer, globalSearch, color);
+                trustBundle, extraOptions, baseUrlType, explorer, globalSearch, color, legalSource);
+    }
+
+    /** Derselbe Entwurf als Rechtsquelle markiert oder nicht (ADR 0035 §5). */
+    public SourceDraft withLegalSource(boolean legal) {
+        return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
+                certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
+                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color, legal);
     }
 
     /**
@@ -90,7 +111,7 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     public SourceDraft withColor(String color) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, secretVariable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color);
+                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color, legalSource);
     }
 
     /** Ob der Text eine Kennfarbe ist, wie sie in der Datei steht ({@code #RRGGBB}). */
@@ -99,6 +120,8 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     }
 
     public static final String CONFLUENCE = "confluence";
+    /** Schlüssel der Markierung als Rechtsquelle in der Datei. */
+    public static final String LEGAL_SOURCE = "legal-source";
     public static final String BSCW = "bscw";
     public static final String FILES = "files";
 
@@ -108,7 +131,7 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     private static final Pattern COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(:[^}]*)?}");
     private static final Set<String> KNOWN = Set.of("id", "type", "title", "baseurl", "auth", "clientcertificate",
-            "trustbundle", "options", "showinexplorer", "includeinglobalsearch", "color");
+            "trustbundle", "options", "showinexplorer", "includeinglobalsearch", "color", "legalsource");
     private static final Set<String> KNOWN_AUTH = Set.of("type", "username", "password", "token");
     private static final Set<String> KNOWN_CERTIFICATE = Set.of("enabled", "type", "path", "alias", "password",
             "thumbprint");
@@ -248,7 +271,8 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
                 certificatePasswordVariable, text(certificate, "alias"), text(certificate, "thumbprint"),
                 text(raw, "trust-bundle"), options, confluence || bscw || text(raw, "base-url") != null,
                 usageFlag(raw, "show-in-explorer"), usageFlag(raw, "include-in-global-search"),
-                validColor(text(raw, "color")) ? text(raw, "color") : null);
+                validColor(text(raw, "color")) ? text(raw, "color") : null,
+                "true".equalsIgnoreCase(String.valueOf(AppSettingsLoader.get(raw, LEGAL_SOURCE))));
         return new Editable(draft, plaintext);
     }
 
@@ -319,7 +343,7 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
     public SourceDraft withSecretVariable(String variable) {
         return new SourceDraft(id, type, title, baseUrl, directory, include, authType, username, variable,
                 certificateType, certificatePath, certificatePasswordVariable, certificateAlias, thumbprint,
-                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color);
+                trustBundle, extraOptions, baseUrlType, showInExplorer, includeInGlobalSearch, color, legalSource);
     }
 
     /** Vorschlag für die Umgebungsvariable des Geheimnisses, z. B. {@code WIKI_TOKEN} für die Quelle {@code wiki}. */
@@ -406,6 +430,9 @@ public record SourceDraft(String id, String type, String title, String baseUrl, 
         }
         if (!includeInGlobalSearch) {
             yaml.append(in).append("include-in-global-search: false\n");
+        }
+        if (legalSource) {
+            yaml.append(in).append(LEGAL_SOURCE).append(": true\n");
         }
         if (validColor(color)) {
             yaml.append(in).append("color: ").append(scalar(color)).append('\n');

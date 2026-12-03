@@ -78,7 +78,7 @@ Erhebung vom 26.11.2026, Stand develop `ef691aee`, und Entscheidungen F38-4, F39
 | Speicher und Pakete (Desktop-`FileSystemAssetStore.DEFAULT_MAX_TOTAL_BYTES`, `ZipExportPackageReader`, `ImportController.MAX_PACKAGE_BYTES`, `LocalFilesSourceAdapter.MAX_FILE_MEGABYTES`, `BscwSourceAdapter`) | 20 GiB, 256 MiB, 4 GiB, 64 MB, Tiefe 50 | größere Dateien und tiefere Ordner werden nicht geerntet oder importiert | Speicherbudget einstellbar, Bestandsgrenzen beseitigen |
 | KI-Textbudgets (Podcast, Zusammenfassungen, Fristen 12.000 Zeichen; früher auch Chat 24.000 Zeichen) | fest | Material wird vor dem Modellaufruf gekürzt | aus der Tokenlänge des Modells ableiten. **Chat erledigt:** Kontextblock der Suche (früher `ChatKnowledge.MAX_CONTEXT_CHARS` 24.000), ganze Seiten und Anhänge (früher `MAX_PAGE_CHARS` 12.000), Trefferauszüge (früher 3.000 je Treffer) und die Seite eines Unteragenten (früher `ChatTurn.SUB_AGENT_CHARS`) folgen dem Platz in der Anfrage (`ChatRoom`); ein gekürzter Anhang ist als gekürzt markiert. Die Zahl der Suchauszüge je Frage (früher fest `ChatKnowledge.MAX_SOURCES` 8) ist **einstellbar** im Menü am Dreieck der Chat-Leiste („Suchauszüge je Frage“, `chat.web.excerpts`, vorbelegt 8); „Suchqualität messen“ nimmt denselben Wert |
 | Modellname in der MVS-Diagnose (`MvsDiagnosisTools`) | `gpt-oss-120b` | die Diagnose lief nur mit diesem Modell | **einstellbar** (Angelo 26.11.2026): Zeile „Diagnose“ unter Einstellungen › KI-Dienst › Modelle mit Schalter „Diagnose per KI“ (`ai.diagnosis-enabled`, Standard an) und Modell (`ai.diagnosis-model`, vorbelegt `gpt-oss-120b`, Anbieter-Präfix wie `openai/` egal) |
-| Lesemengen der Chat-Werkzeuge (früher `ChatTools.READ_CHARS`, `ChatTools.PAGE_SIZE`, `ChatTurn.OPEN_PAGE_CHARS`, `DeckChatTools.TEXT_CHARS`, `VIEW_CHARS`, `VIEW_BLOCK_CHARS`, `SYSTEM_VIEW_CHARS`, `SYSTEM_BLOCK_CHARS`) | 12.000 Zeichen je Lesen / 100 Einträge je Blatt / 24.000 Zeichen offene Seite / 12.000 / 30.000 / 4.000 / 8.000 / 2.000 Zeichen | lange Seiten und Texte kamen nur in festen Stücken, auch wenn das Modell viel mehr Platz hatte | **aus dem Modell abgeleitet** (`ChatRoom`): jedes Ergebnis bringt so viel mit, wie in der laufenden Anfrage noch Platz hat (Kontextlänge abzüglich Ausgabelimit, Nachrichten und Werkzeugbeschreibungen; Aufrufe einer Runde teilen sich den Platz). Der Rest kommt mit Versatz (`versatz`, `ab`); die Liste hat statt Blättern den Versatz `ab`. Die Kontextlänge kommt aus Einstellungen › KI-Dienst › „Kontextlänge“ (für jeden Dienst sichtbar), sonst aus dem Modellkatalog des Dienstes (`context_length`, beim ersten Senden einmal je Laufzeit gefragt); ist keine bekannt, gibt es keine Grenze |
+| Lesemengen der Chat-Werkzeuge (früher `ChatTools.READ_CHARS`, `ChatTools.PAGE_SIZE`, `ChatTurn.OPEN_PAGE_CHARS`, `DeckChatTools.TEXT_CHARS`, `VIEW_CHARS`, `VIEW_BLOCK_CHARS`, `SYSTEM_VIEW_CHARS`, `SYSTEM_BLOCK_CHARS`) | 12.000 Zeichen je Lesen / 100 Einträge je Blatt / 24.000 Zeichen offene Seite / 12.000 / 30.000 / 4.000 / 8.000 / 2.000 Zeichen | lange Seiten und Texte kamen nur in festen Stücken, auch wenn das Modell viel mehr Platz hatte | **aus dem Modell abgeleitet** (`ChatRoom`): jedes Ergebnis bringt so viel mit, wie in der laufenden Anfrage noch Platz hat (Kontextlänge abzüglich Ausgabelimit, Nachrichten und Werkzeugbeschreibungen; Aufrufe einer Runde teilen sich den Platz). Der Rest kommt mit Versatz (`versatz`, `ab`); die Liste hat statt Blättern den Versatz `ab`. Die Kontextlänge kommt aus Einstellungen › KI-Dienst › „Kontextlänge“ (für jeden Dienst sichtbar), sonst aus dem Modellkatalog des Dienstes (`context_length`, beim ersten Senden einmal je Laufzeit gefragt); ist keine bekannt, gibt es keine Grenze. **Nachgemessen (Angelo 03.12.2026, HTTP 400 bei 156.761 Tokens):** Meldet der Dienst die echte Tokenzahl (`usage.prompt_tokens` oder die Zahl in seiner Ablehnung), rechnet der Turn ab da mit ihr (`TokenGauge`). Sprengt eine Anfrage trotzdem die Kontextlänge, bricht der Chat nicht ab, sondern lagert aus (`ContextOverflow`): frühere Werkzeugergebnisse, ältere Nachrichten (lesbar mit `nachricht_lesen`), die offene Seite und zuletzt die Frage gehen nur noch als Verweis mit, nie gekürzt; die Antwort trägt einen Hinweis mit der nötigen Kontextlänge. Nennt die Ablehnung eine kleinere Kontextlänge als eingestellt, gilt deren Wert für den Rest der Frage |
 | Fristen im Command Deck außerhalb des Terminals (früher `FtpChatTools.TIMEOUT_SECONDS`, `EakteDocumentContent.TIMEOUT_SECONDS`, `HttpBetaViewServer.TIMEOUT`, `NetUseLogin.TIMEOUT_SECONDS`; neu: Netzlaufwerk wiederherstellen) | 120 / 120 / 60 / 60 / 60 s | langsame Hosts brachen ab | **einstellbar**: `DeckTimeouts` in `app-state.json` (`deck.timeouts.*`), Einstellungen › Mainframe › „Fristen im Command Deck“. Die Fristen des Terminals (Makros, Anmeldung, OpenTerm) bleiben bis zu einer Entscheidung |
 | Fristen je Anfrage einzelner KI-Aufgaben (früher `RemoteAi.SUMMARY_TIMEOUT`, `LABEL_TIMEOUT`, `EXPANSION_TIMEOUT`) | 5 min / 60 s / 90 s | große Modelle oder langsame Dienste brachen ab | **einstellbar**: `ai.summary-timeout`, `ai.label-timeout`, `ai.expansion-timeout` (`AiServiceSettings.Timeouts`), Einstellungen › KI-Dienst › Modelle › „Fristen je Anfrage“ |
 | Netz-Fristen der Quellen (früher `DelegatedConfluenceHttp.TIMEOUT`, `RoutedWebDavHttp.REQUEST_TIMEOUT`, `SourceDiagnostics.PROBE_TIMEOUT`) | 10 s / 90 s / 15 s | langsame Netze oder Proxys brachen Token-Prüfung, BSCW-Abrufe und Verbindungsprüfung ab | **einstellbar**: `network.timeouts.delegated-check`, `webdav-request`, `probe` (`SourceTimeouts`), für alle Quellen wie die Proxy-Frist |
@@ -118,6 +118,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 
 | Konstante | Wert | Stand | Kategorie (vorläufig) | Behandlung |
 |---|---|---|---|---|
+| `AccountNumbers.NUMBERING_MAX_DIGITS` | `2` | fest; Mustersuche der Fristen: eine ein- oder zweistellige Zahl mit Punkt am Zeilenanfang hinter einer Beschriftung gilt als Nummerierung („1. Vorschussbuch“), nicht als Kennzeichen | Technische Invariante | im Code belassen |
 | `AcronymProcessor.MAX_ACRONYMS` | `500` | fest | Bestandsgrenze | beseitigen |
 | `AcronymProcessor.MAX_OCCURRENCES` | `5000` | fest | Bestandsgrenze | beseitigen |
 | `AcronymResolution.BATCH` | `20` | fest | Stapel-/Seitengröße | einstellbar |
@@ -138,6 +139,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_DEADLINE_MAX_TOKENS` | `8192` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_EMBEDDING_BATCH` | `32` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
+| `AiServiceSettings.DEFAULT_RECOGNITION_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
 | `AiServiceSettings.DEFAULT_SOURCE_CODE_MAX_TOKENS` | `DEFAULT_CHAT_MAX_TOKENS` | Vorgabe (wie Text-Modell) | Modellkontext | aus Modellfähigkeit ableiten |
 | `FlowLabels.Layout.DEFAULT` | `140` / `600` / `44` Zeichen | Vorgabe | Lesbarkeit der Diagrammknoten | Einstellungen › Diagramme |
 | `AiServiceSettings.DEFAULT_IMAGE_MAX_TOKENS` | `16384` | Vorgabe | Modellkontext | aus Modellfähigkeit ableiten |
@@ -199,6 +201,8 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ConnectionProbe.MAX_HEADER_BYTES` | `16 * 1024` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
 | `ContentListing.DEFAULT_MAX_RESPONSE_BYTES` | `32L * 1024 * 1024` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `ContentListing.MAX_LIMIT` | `PageSearch.MAX_LIMIT` | fest | Stapel-/Seitengröße | einstellbar |
+| `DecreeLayout.FIRST_PAGE_CHARS` | `4000` | fest; Mustersuche der Fristen: Die Anrede eines Briefs und das Inhaltsverzeichnis einer Vorschrift werden nur am Anfang des Dokuments gesucht. Steht die Anrede später, endet der Kopf wie bei einem Text ohne Anrede am ersten Sachverhalt; abgeschnitten wird nichts | Technische Invariante | im Code belassen |
+| `DecreeLayout.HEADING_MAX_CHARS` | `100` | fest; Mustersuche der Fristen: eine längere Zeile gilt als Text und beginnt keinen Sachverhalt (dieselbe Zahl stand vorher ohne Namen im Code) | Technische Invariante | im Code belassen |
 | `DelegatedConfluenceHttp.MAX_BYTES` | `1024 * 1024` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `DiagramComposer.ATTEMPTS` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `DiagramComposer.MAX_ELEMENTS` | `5` | fest | Modellkontext | aus Modellfähigkeit ableiten |
@@ -252,6 +256,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `Harvester.DEFAULT_MAX_TEXT_FILE_BYTES` | `200L * 1024 * 1024` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `Harvester.DEFAULT_SEARCH_RUN_MAX_AGE` | `Duration.ofDays(30)` | Vorgabe | Cache-Aufbewahrung | einstellbar |
 | `Harvester.SEARCH_FILL_PARALLEL` | `4` | fest | Parallelität | einstellbar |
+| `Harvester.LEGAL_GENERATION_BATCH` | `500` | fest | Stapel-/Seitengröße | im Code belassen |
 | `Holdings.MAX_PAGES_PER_MESSAGE` | `1000` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
 | `ImageSettings.DEFAULT_MAX_PER_RUN` | `500` | Vorgabe | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
 | `JobEvent.MAX_DETAIL_CHARS` | `16_000` | fest | Invariante/Darstellung | im Code belassen |
@@ -711,6 +716,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `MarkdownExportWriter.MAX_LEVEL` | `6` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
 | `PdfExportWriter.MAX_PAGES` | `20_000` | fest | Bestandsgrenze | beseitigen |
 | `PdfSlidesWriter.MAX_PAGE_HEIGHT` | `1400f` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
+| `PdfTextLayer.MAX_LINES_PER_BLOCK` | `400` | fest | Invariante/Darstellung | im Code belassen |
 
 ### `mainframe-languages`
 

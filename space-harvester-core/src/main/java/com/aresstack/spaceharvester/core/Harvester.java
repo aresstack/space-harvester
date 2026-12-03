@@ -316,6 +316,8 @@ public final class Harvester implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(Harvester.class.getName());
     /** Gleichzeitige Abrufe, mit denen die Schlagwortsuche gefundene Seiten in den Cache lädt. */
     private static final int SEARCH_FILL_PARALLEL = 4;
+    /** So viele Seitenköpfe liest der Stand des Rechtswissens je Abfrage. */
+    private static final int LEGAL_GENERATION_BATCH = 500;
 
     private final List<AutoCloseable> resources;
     private final AccessContext caller;
@@ -404,6 +406,8 @@ public final class Harvester implements AutoCloseable {
     private final com.aresstack.spaceharvester.application.quality.SearchQualityRuns searchQuality;
     private final Simplifications simplifications;
     private final com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService documentAnalyses;
+    /** Texterkennung für PDFs ohne Textebene (Zeile „Texterkennung“, Angelo 03.12.2026). */
+    private final com.aresstack.spaceharvester.application.recognition.TextRecognition textRecognition;
     private final com.aresstack.spaceharvester.application.deadlines.AnnotatedExports annotatedExports;
     private final StatementChecks statementChecks;
     private final StatementAnalysis statementAnalysis;
@@ -1436,7 +1440,22 @@ public final class Harvester implements AutoCloseable {
                             }),
                     new com.aresstack.spaceharvester.application.deadlines.ExtractionValidator(
                             com.aresstack.spaceharvester.application.deadlines.IdentifierExtractor::parts),
-                    withdrawn::mayProcess);
+                    withdrawn::mayProcess,
+                    // Paket 4a: Regelauswertung hinter den drei Stufen; 4b1: Suche in den als Rechtsquelle
+                    // markierten Wissensquellen über die vorhandene Stichwortsuche, ohne eigenen Index. Die dauerhafte
+                    // Ablage kommt mit 4c, bis dahin Arbeitsspeicher.
+                    new com.aresstack.spaceharvester.application.deadlines.DeadlineRuleEvaluator(
+                            new com.aresstack.spaceharvester.application.deadlines.PublicDeadlineRules()),
+                    new com.aresstack.spaceharvester.application.deadlines.InMemoryDeadlineReviewStore(),
+                    new com.aresstack.spaceharvester.application.deadlines.SearchLegalKnowledge(keywordSearch,
+                            () -> AccessContext.technicalClient(OWNER), this::legalSourceIds,
+                            sourceId -> cache.pageCount(sourceId) > 0),
+                    () -> legalKnowledgeGeneration(cache), clock);
+            // Texterkennung (Angelo 03.12.2026): sitzt im Textbereich; die Analyse liest die erkannte Kopie, wenn es
+            // eine gibt, und vermerkt das.
+            this.textRecognition = new com.aresstack.spaceharvester.application.recognition.TextRecognition(
+                    builder.dataDirectory.resolve("recognized-pdfs"), this::recognitionReader, Clock.systemUTC());
+            this.documentAnalyses.recognition(this.textRecognition::apply);
             // Annotierter Export (Angelo 03.12.2026): analysieren und die Angaben ins PDF schreiben, als ein Auftrag.
             this.annotatedExports = new com.aresstack.spaceharvester.application.deadlines.AnnotatedExports(jobs,
                     OWNER, documentAnalyses, clock);
@@ -1932,6 +1951,20 @@ public final class Harvester implements AutoCloseable {
                 ai::mayProcessExternally).withPageReleases(pageReleased);
     }
 
+    /** Ablagen, die mit diesem Wechsel ihre KI-Freigabe verlieren. */
+    static Set<String> lostReleases(ConfigurationChange change) {
+        AiServiceSettings before = change.previous().ai();
+        AiServiceSettings after = change.next().ai();
+        if (before == null) {
+            return Set.of();
+        }
+        Set<String> lost = new java.util.HashSet<>(before.externalProcessingSources());
+        if (after != null) {
+            lost.removeAll(after.externalProcessingSources());
+        }
+        return Set.copyOf(lost);
+    }
+
     /**
      * Bereitet einen Wechsel der Konfiguration vor (ADR 0015): baut Embedding-Modell, Reranker und Zeitplan neu, wo
      * sich etwas geändert hat, und tauscht erst beim Aktivieren. Regeln je Quelle (Aktualität, Frist, Betriebsart)
@@ -2002,6 +2035,11 @@ public final class Harvester implements AutoCloseable {
             }
             // Erst nach dem Tausch: Ab hier fragt jede Berechnung, auch eine schon eingereihte, die neue Freigabe.
             releases.commit();
+            // Dokumentanalysen (etwa der E-Akte) hängen an keiner Seite: Verliert ihre Ablage die Freigabe, fallen ihre
+            // Ergebnisse hier weg (ADR 0028; Angelo 13.11.2026: Entfernen löscht die Ergebnisse).
+            for (String origin : lostReleases(change)) {
+                documentAnalyses.withdraw(origin);
+            }
         };
     }
 
@@ -2288,6 +2326,85 @@ public final class Harvester implements AutoCloseable {
      */
     public com.aresstack.spaceharvester.application.deadlines.DeadlineAnalysisService documentAnalyses() {
         return documentAnalyses;
+    }
+
+    /** Die aktiven Quellen, die der Benutzer als Rechtsquelle markiert hat (ADR 0035 §5). */
+    private java.util.Set<String> legalSourceIds() {
+        java.util.Set<String> ids = new java.util.TreeSet<>();
+        catalog.legalSources().forEach(source -> ids.add(source.id()));
+        return ids;
+    }
+
+    /**
+     * Stand des Rechtswissens (ADR 0035 §6): je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite.
+     * Ändert sich eine Seite bei gleicher Seitenzahl, ändert sich der Stand, und ein Abschluss heißt veraltet.
+     */
+    private String legalKnowledgeGeneration(LucenePageCache cache) {
+        StringBuilder generation = new StringBuilder();
+        for (String id : legalSourceIds()) {
+            java.security.MessageDigest digest;
+            try {
+                digest = java.security.MessageDigest.getInstance("SHA-256");
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+            String after = null;
+            while (true) {
+                List<com.aresstack.spaceharvester.persistence.lucene.CachedPageHeader> batch =
+                        cache.sourcePages(id, after, LEGAL_GENERATION_BATCH);
+                for (com.aresstack.spaceharvester.persistence.lucene.CachedPageHeader page : batch) {
+                    digest.update((page.header().key().pageId() + '\n' + page.rawSha256() + '\n')
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                if (batch.size() < LEGAL_GENERATION_BATCH) {
+                    break;
+                }
+                after = batch.getLast().header().key().pageId();
+            }
+            generation.append(generation.isEmpty() ? "" : ";").append(id).append(':').append(cache.pageCount(id))
+                    .append(':').append(java.util.HexFormat.of().formatHex(digest.digest()));
+        }
+        return generation.toString();
+    }
+
+    /**
+     * Die Texterkennung für PDFs ohne Textebene: erkannte Kopien je SHA-256 des Originals, Erkennen mit dem Modell der
+     * Zeile „Texterkennung“. Nur auf Klick und nur für Dokumente mit KI-Freigabe ({@link #aiRelease()}).
+     */
+    public com.aresstack.spaceharvester.application.recognition.TextRecognition textRecognition() {
+        return textRecognition;
+    }
+
+    /** Das Modell der Zeile „Texterkennung“, gestreamt, mit Wiederholung ohne Ende bei vorübergehenden Fehlern. */
+    private com.aresstack.spaceharvester.application.recognition.TextRecognition.PageReader recognitionReader() {
+        AiServiceSettings configured = currentAi.get();
+        if (configured == null || !configured.recognitionConfigured()) {
+            return null;
+        }
+        AiServiceSettings ai = configured.recognition();
+        RemoteAi remote;
+        try {
+            remote = RemoteAi.of(ai, catalog, trustBundles, userAgent);
+        } catch (IllegalArgumentException notConfigured) {
+            return null; // etwa ein nicht eingerichtetes trust-bundle
+        }
+        String model = ai.visionModel();
+        String prompt = com.aresstack.spaceharvester.application.recognition.TextRecognition.prompt(model);
+        return new com.aresstack.spaceharvester.application.recognition.TextRecognition.PageReader() {
+            @Override
+            public String model() {
+                return model;
+            }
+
+            @Override
+            public String read(byte[] png, java.util.function.BooleanSupplier cancelled) {
+                // KI-Fehler nie abbrechen (Angelo 30.11.2026): vorübergehende Fehler unbegrenzt mit wachsendem Abstand.
+                return com.aresstack.spaceharvester.ai.ModelRetry.call(Integer.MAX_VALUE,
+                        com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis,
+                        com.aresstack.spaceharvester.ai.ModelRetry.logging(cancelled),
+                        () -> remote.describeImage(png, "image/png", prompt));
+            }
+        };
     }
 
     /**

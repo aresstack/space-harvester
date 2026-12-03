@@ -22,6 +22,11 @@ public record AiModel(String id, String displayName, Set<String> categories, int
     public static final String CHAT = "chat";
     /** Kategorie der Modelle mit Bildeingabe, wie {@code ModelCategory.VISION} im Enterprise AI Client (ADR 0021). */
     public static final String VISION = "vision";
+    /**
+     * Kategorie der Modelle, die Text aus Bildern lesen (Bild rein, Text raus), wie {@code ModelCategory.DOCUMENT_OCR}
+     * im Enterprise AI Client; dazu gehören Erkennungsmodelle wie Granite-Docling und Vision-Modelle.
+     */
+    public static final String DOCUMENT_OCR = "documentOcr";
     /** Kategorie der Sprachausgabe, wie {@code ModelCategory.TTS} im Enterprise AI Client (Podcast). */
     public static final String TTS = "tts";
 

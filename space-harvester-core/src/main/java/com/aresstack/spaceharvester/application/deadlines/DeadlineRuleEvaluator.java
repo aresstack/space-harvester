@@ -6,6 +6,7 @@ import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.Exc
 import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.ExceptionEvidence;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.Proof;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.ProvisionalReason;
+import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.RuleRef;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.StandardConfirmed;
 import com.aresstack.spaceharvester.application.deadlines.DeadlineAssessment.StandardProvisional;
 import com.aresstack.spaceharvester.application.extraction.AnalysisSection;
@@ -76,10 +77,20 @@ public final class DeadlineRuleEvaluator {
      * @param knowledgeGeneration Stand des Rechtswissens
      * @param closure             Abschluss der Ausnahmenprüfung durch den Benutzer, sonst leer
      * @param issuer              belegter Aussteller des Dokuments ({@link #issuer(DocumentAnalysis)}), sonst leer
+     * @param legalHits           Treffer der Suche in den Rechtsquellen zu diesem Sachverhalt (Paket 4b1); der Dienst
+     *                            sucht, nie der Evaluator. Ein Volltext-Treffer ist immer ein offener Kandidat
      */
     public record Request(DocumentRef document, AnalysisSection matter, Optional<Integer> originYear,
                           LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
-                          Optional<ExceptionCheckClosure> closure, Optional<String> issuer) {
+                          Optional<ExceptionCheckClosure> closure, Optional<String> issuer,
+                          List<LegalKnowledgeRepository.LegalHit> legalHits) {
+
+        /** Ohne Treffer aus Rechtsquellen. */
+        public Request(DocumentRef document, AnalysisSection matter, Optional<Integer> originYear,
+                       LegalKnowledgeRepository.State knowledge, String knowledgeGeneration,
+                       Optional<ExceptionCheckClosure> closure, Optional<String> issuer) {
+            this(document, matter, originYear, knowledge, knowledgeGeneration, closure, issuer, List.of());
+        }
 
         /** Ohne belegten Aussteller: Eine Einzelgenehmigung bleibt dann offen. */
         public Request(DocumentRef document, AnalysisSection matter, Optional<Integer> originYear,
@@ -96,6 +107,7 @@ public final class DeadlineRuleEvaluator {
             knowledgeGeneration = knowledgeGeneration == null ? "" : knowledgeGeneration;
             closure = closure == null ? Optional.empty() : closure;
             issuer = issuer == null ? Optional.empty() : issuer.filter(i -> !i.isBlank());
+            legalHits = legalHits == null ? List.of() : List.copyOf(legalHits);
         }
     }
 
@@ -105,14 +117,23 @@ public final class DeadlineRuleEvaluator {
      * @param assessment leer, wenn keine Grundregel bestimmbar ist (etwa Kontoart fehlt oder widerspricht sich)
      * @param missing    fehlende Merkmale (Schlüssel)
      * @param conflicts  widersprüchliche Merkmale oder Ausnahmen
+     * @param candidates alle Ausnahmen, auf die das Dokument hindeutet, belegte und offene (D3): Auch neben einer
+     *                   nachgewiesenen Ausnahme fällt keine weg
      */
     public record Result(String matterId, Optional<DeadlineAssessment> assessment, List<String> missing,
-                         List<String> conflicts) {
+                         List<String> conflicts, List<ExceptionEvidence> candidates) {
 
         public Result {
             assessment = assessment == null ? Optional.empty() : assessment;
             missing = List.copyOf(missing);
             conflicts = List.copyOf(conflicts);
+            candidates = candidates == null ? List.of() : List.copyOf(candidates);
+        }
+
+        /** Ohne Kandidaten (keine Grundregel bestimmbar). */
+        public Result(String matterId, Optional<DeadlineAssessment> assessment, List<String> missing,
+                      List<String> conflicts) {
+            this(matterId, assessment, missing, conflicts, List.of());
         }
     }
 
@@ -148,6 +169,7 @@ public final class DeadlineRuleEvaluator {
         List<ExtractedField> requested = individual(matter, Qualifier.REQUESTED);
 
         List<ExceptionEvidence> candidates = new ArrayList<>();
+        List<ExceptionEvidence> all = new ArrayList<>();
         List<DeviationConfirmed> deviations = new ArrayList<>();
         for (DeadlineRule rule : catalog.rules()) {
             if (rule.kind() != DeadlineRule.Kind.EXCEPTION || !rule.book().equals(book)
@@ -159,6 +181,7 @@ public final class DeadlineRuleEvaluator {
             if (evidence == null) {
                 continue;
             }
+            all.add(evidence);
             if (evidence.proven()) {
                 deviations.add(new DeviationConfirmed(request.document(), matter.matterId(), rule.ref(),
                         deadline(rule, request.originYear(), granted), standard.get().ref(), evidence));
@@ -166,8 +189,14 @@ public final class DeadlineRuleEvaluator {
                 candidates.add(evidence);
             }
         }
+        for (LegalKnowledgeRepository.LegalHit hit : request.legalHits()) {
+            // Ein Volltext-Treffer belegt nichts: alle drei Merkmale offen (Urteil Paket 4b1).
+            ExceptionEvidence evidence = hitEvidence(hit);
+            all.add(evidence);
+            candidates.add(evidence);
+        }
         if (deviations.size() == 1) {
-            return new Result(matter.matterId(), Optional.of(deviations.getFirst()), missing, conflicts);
+            return new Result(matter.matterId(), Optional.of(deviations.getFirst()), missing, conflicts, all);
         }
         if (deviations.size() > 1) {
             deviations.forEach(d -> conflicts.add("ausnahme:" + d.rule().id()));
@@ -190,7 +219,12 @@ public final class DeadlineRuleEvaluator {
                 request.closure().orElseThrow())
                 : new StandardProvisional(request.document(), matter.matterId(), standard.get().ref(), deadline,
                 reasons, candidates);
-        return new Result(matter.matterId(), Optional.of(assessment), missing, conflicts);
+        return new Result(matter.matterId(), Optional.of(assessment), missing, conflicts, all);
+    }
+
+    /** Version des Regelkatalogs, gegen den geprüft wird; ein Abschluss gilt nur für sie. */
+    public String catalogVersion() {
+        return catalog.version();
     }
 
     /** Ob der Abschluss genau zu diesem Dokumentstand, Sachverhalt, Katalog und Wissensstand gehört. */
@@ -235,6 +269,24 @@ public final class DeadlineRuleEvaluator {
                 + "; danach nur mit Nachweis einer neuen Ausnahme"));
         return new ExceptionEvidence(rule.ref(), Proof.PROVEN, effectiveness(rule, originYear, today), Proof.PROVEN,
                 evidence);
+    }
+
+    /** Vorsatz der Kennung eines Kandidaten aus einer Rechtsquelle. */
+    public static final String LEGAL_HIT = "rechtsquelle:";
+
+    /** Ein Treffer in den Rechtsquellen als offener Kandidat: Titel als Rechtsgrundlage, Auszug und Herkunft. */
+    static ExceptionEvidence hitEvidence(LegalKnowledgeRepository.LegalHit hit) {
+        List<String> evidence = new ArrayList<>();
+        if (!hit.excerpt().isBlank()) {
+            evidence.add(hit.excerpt());
+        }
+        if (!hit.provenance().isBlank()) {
+            evidence.add(hit.provenance());
+        }
+        String basis = !hit.legalBasis().isBlank() ? hit.legalBasis() : hit.title().isBlank() ? hit.documentId()
+                : hit.title();
+        return new ExceptionEvidence(new RuleRef(LEGAL_HIT + hit.sourceId() + "/" + hit.documentId(), hit.version(),
+                basis), Proof.OPEN, Proof.OPEN, Proof.OPEN, evidence);
     }
 
     /** Leer, wenn das BMF selbst genehmigt; sonst der Grund, warum die Rechtswirkung offen bleibt. */

@@ -99,6 +99,102 @@ class DeadlineAnalysisServiceTest {
     }
 
     @Test
+    void aWithdrawnReleaseDropsTheResultsOfThatStoreOnly() {
+        DeadlineAnalysisService service = service(true);
+        service.content(content(DECREE));
+        service.startAnalysis(DOC);
+        assertThat(field(service.result(DOC), DEADLINE_EXTENSION, ExtractionOrigin.AI)).isPresent();
+        List<DocumentRef> changes = new CopyOnWriteArrayList<>();
+        service.observe(changes::add);
+
+        service.withdraw("andere-ablage");
+        assertThat(service.result(DOC).state()).as("andere Ablage: bleibt").isEqualTo(AnalysisState.COMPLETED);
+
+        service.withdraw(DOC.origin());
+        assertThat(service.result(DOC).state()).as("KI-Anteil weg, neu nur per Klick")
+                .isEqualTo(AnalysisState.NOT_ANALYZED);
+        assertThat(service.reviews().review(DOC).matters()).isEmpty();
+        assertThat(changes).contains(DOC);
+    }
+
+    @Test
+    void anAiAnswerArrivingAfterTheWithdrawalDoesNotRestoreTheResults() {
+        java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean(true);
+        DeadlineAnalysisService service = service(released::get);
+        service.content(content(DECREE));
+        java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean();
+        model.onCall = () -> {
+            if (once.compareAndSet(false, true)) {
+                released.set(false);
+                service.withdraw(DOC.origin());
+            }
+        };
+
+        service.startAnalysis(DOC);
+
+        DocumentAnalysis result = service.result(DOC);
+        assertThat(field(result, DEADLINE_EXTENSION, ExtractionOrigin.AI)).as("KI-Anteil bleibt weg").isEmpty();
+        assertThat(field(result, MANAGER_NUMBER, ExtractionOrigin.REGEX)).as("Mustersuche bleibt").isPresent();
+        assertThat(result.notes()).extracting(AnalysisNote::code).containsExactly(AnalysisNote.Code.AI_NOT_RELEASED);
+    }
+
+    @Test
+    void textFromTheRecognitionIsNoted() {
+        DeadlineAnalysisService service = service(false);
+        service.content(content("Bild ohne Text"));
+        // Die Texterkennung liefert statt des Originals die erkannte Kopie (Angelo 03.12.2026).
+        service.recognition(read -> new DocumentContent.Content(read.title(), read.mediaType(),
+                DECREE.getBytes(StandardCharsets.UTF_8), true));
+
+        service.startAnalysis(DOC);
+
+        DocumentAnalysis result = service.result(DOC);
+        assertThat(field(result, MANAGER_NUMBER, ExtractionOrigin.REGEX)).as("liest den erkannten Text").isPresent();
+        assertThat(result.notes()).extracting(AnalysisNote::code)
+                .containsExactly(AnalysisNote.Code.TEXT_RECOGNIZED, AnalysisNote.Code.AI_NOT_RELEASED);
+        assertThat(result.notes().get(0).text()).contains("Texterkennung").contains("am Original prüfen");
+    }
+
+    @Test
+    void theSameJobChecksTheRulesAndListsWhatIsMissing() {
+        DeadlineAnalysisService service = service(false);
+        service.content(content(DECREE));
+
+        service.startAnalysis(DOC);
+
+        DeadlineReview review = service.reviews().review(DOC);
+        assertThat(review.missing().open()).extracting(WhatIsMissing.Entry::kind)
+                .containsExactly(WhatIsMissing.Kind.AI_NOT_RUN, WhatIsMissing.Kind.LEGAL_SOURCES_EMPTY);
+        assertThat(review.matters()).isNotEmpty();
+    }
+
+    @Test
+    void aFailingRuleCheckLeavesTheAnalysisCompleted() {
+        AiFactExtractor ai = new AiFactExtractor(model, ModelRetry.Listener.LOG_ONLY, 1000,
+                IdentifierExtractor::parts, () -> 2);
+        DeadlineAnalysisService service = new DeadlineAnalysisService(jobs, "tester", new PlainText(),
+                new IdentifierExtractor(SENTENCES), ai, new ExtractionValidator(IdentifierExtractor::parts),
+                (origin, id) -> false, new DeadlineRuleEvaluator(new PublicDeadlineRules()),
+                new InMemoryDeadlineReviewStore(), new LegalKnowledgeRepository() {
+                    @Override
+                    public State state() {
+                        throw new IllegalStateException("Rechtswissen nicht lesbar");
+                    }
+
+                    @Override
+                    public List<LegalHit> search(LegalQuery query, int limit) {
+                        return List.of();
+                    }
+                }, () -> "", Clock.systemUTC());
+        service.content(content(DECREE));
+
+        service.startAnalysis(DOC);
+
+        assertThat(service.result(DOC).state()).isEqualTo(AnalysisState.COMPLETED);
+        assertThat(jobs.listAll(JobType.DOCUMENT_ANALYSIS).get(0).state()).isEqualTo(JobState.COMPLETED);
+    }
+
+    @Test
     void anUnreadableDocumentFailsWithItsReason() {
         DeadlineAnalysisService service = service(true);
         service.content(new DocumentContent() {
@@ -140,10 +236,14 @@ class DeadlineAnalysisServiceTest {
     }
 
     private DeadlineAnalysisService service(boolean released) {
+        return service(() -> released);
+    }
+
+    private DeadlineAnalysisService service(java.util.function.BooleanSupplier released) {
         AiFactExtractor ai = new AiFactExtractor(model, ModelRetry.Listener.LOG_ONLY, 1000,
                 IdentifierExtractor::parts, () -> 2);
         return new DeadlineAnalysisService(jobs, "tester", new PlainText(), new IdentifierExtractor(SENTENCES), ai,
-                new ExtractionValidator(IdentifierExtractor::parts), (origin, id) -> released);
+                new ExtractionValidator(IdentifierExtractor::parts), (origin, id) -> released.getAsBoolean());
     }
 
     private static DocumentContent content(String text) {
@@ -169,6 +269,8 @@ class DeadlineAnalysisServiceTest {
     private static final class FakeModel implements StepModel {
 
         final AtomicInteger calls = new AtomicInteger();
+        /** Läuft bei jedem Aufruf vor der Antwort, etwa ein Entzug der Freigabe, während die KI liest. */
+        volatile Runnable onCall = () -> { };
 
         @Override
         public String version() {
@@ -183,6 +285,7 @@ class DeadlineAnalysisServiceTest {
         @Override
         public String complete(String instructions, String input) {
             calls.incrementAndGet();
+            onCall.run();
             if (input.contains("2. Vorschussbuch")) {
                 return """
                         {"facts":[{"key":"frist.verlaengerung","value":"bis 30.06.2028",

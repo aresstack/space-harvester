@@ -202,6 +202,7 @@ final class AppColorTokens {
         put(t, "app.CosmicClockPanel.horizonGrad", 0xFF03050CL);
         put(t, "app.MermaidViewerDialog.overlayButton", 0xD2FFFFFFL);
         put(t, "app.MermaidViewerPanel.viewerButton", 0xD2FFFFFFL);
+        put(t, "app.ThoughtLine.comet", 0xFFFFFFFFL);
         return Collections.unmodifiableMap(t);
     }
 

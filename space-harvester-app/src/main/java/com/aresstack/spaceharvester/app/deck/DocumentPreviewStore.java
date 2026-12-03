@@ -26,6 +26,8 @@ public final class DocumentPreviewStore implements DocumentStore {
 
     private final java.util.function.Supplier<DocumentText> text;
     private final java.util.function.LongSupplier maxFileBytes;
+    /** Die erkannte Kopie eines PDFs ohne Textebene ({@link DocumentTexts#recognized}). */
+    private final java.util.function.BiFunction<String, byte[], Optional<byte[]>> recognized;
 
     /** Mit den Grenzen der Quellen ({@code space-harvester.assets.extraction.*}, {@link DocumentTexts}). */
     public DocumentPreviewStore() {
@@ -37,8 +39,14 @@ public final class DocumentPreviewStore implements DocumentStore {
     }
 
     DocumentPreviewStore(java.util.function.Supplier<DocumentText> text, java.util.function.LongSupplier maxFileBytes) {
+        this(text, maxFileBytes, DocumentTexts::recognized);
+    }
+
+    DocumentPreviewStore(java.util.function.Supplier<DocumentText> text, java.util.function.LongSupplier maxFileBytes,
+                         java.util.function.BiFunction<String, byte[], Optional<byte[]>> recognized) {
         this.text = text;
         this.maxFileBytes = maxFileBytes;
+        this.recognized = recognized;
     }
 
     /** Ob die Datei eine Vorschau als Dokument bekommt. */
@@ -75,7 +83,9 @@ public final class DocumentPreviewStore implements DocumentStore {
         try {
             DocumentText tika = text.get();
             Optional<String> type = tika.detect(name, bytes);
-            DocumentText.Extracted extracted = tika.extract(name, type.orElse(null), bytes);
+            // Texterkennung (Angelo 03.12.2026): Zu einem PDF ohne Textebene liest der Text-Reiter die erkannte Kopie.
+            byte[] readable = recognized.apply(name, bytes).orElse(bytes);
+            DocumentText.Extracted extracted = tika.extract(name, type.orElse(null), readable);
             String content = extracted.text().replace("\r\n", "\n").replace('\r', '\n');
             if (extracted.truncated()) {
                 content += "\n\n… (gekürzt)";

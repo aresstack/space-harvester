@@ -16,10 +16,22 @@ import java.util.Map;
  * @param clientCertificate TLS-Client-Zertifikat (mTLS); {@code null} heißt ohne
  * @param trustBundle Name eines Spring-SSL-Bundles mit den vertrauenswürdigen Server-/Proxy-CAs oder {@code null}
  *                    für das Vertrauen der JVM
+ * @param legalSource ob der Benutzer die Quelle als Rechtsquelle markiert hat (ADR 0035 §5, Paket 4b1): Die
+ *                    Fristprüfung sucht dort nach Ausnahmen. Eine Rechtsquelle bleibt eine normale Wissensquelle ohne
+ *                    eigenen Index; Standard aus
  */
 public record SourceSettingsConfig(String id, String type, String title, URI baseUrl, Auth auth,
                                    Map<String, String> options, ClientCertificate clientCertificate,
-                                   String trustBundle, boolean showInExplorer, boolean includeInGlobalSearch) {
+                                   String trustBundle, boolean showInExplorer, boolean includeInGlobalSearch,
+                                   boolean legalSource) {
+
+    /** Keine Rechtsquelle. */
+    public SourceSettingsConfig(String id, String type, String title, URI baseUrl, Auth auth,
+                                Map<String, String> options, ClientCertificate clientCertificate, String trustBundle,
+                                boolean showInExplorer, boolean includeInGlobalSearch) {
+        this(id, type, title, baseUrl, auth, options, clientCertificate, trustBundle, showInExplorer,
+                includeInGlobalSearch, false);
+    }
 
     /** Preserve the default usage of existing sources. */
     public SourceSettingsConfig(String id, String type, String title, URI baseUrl, Auth auth,
@@ -37,7 +49,7 @@ public record SourceSettingsConfig(String id, String type, String title, URI bas
     /** Dieselbe Quelle mit anderem Anzeigenamen; ID, Ziel und Anmeldung bleiben. */
     public SourceSettingsConfig withTitle(String title) {
         return new SourceSettingsConfig(id, type, title, baseUrl, auth, options, clientCertificate, trustBundle,
-                showInExplorer, includeInGlobalSearch);
+                showInExplorer, includeInGlobalSearch, legalSource);
     }
 
     /** Quelle ohne Client-Zertifikat, mit dem Vertrauen der JVM. */
