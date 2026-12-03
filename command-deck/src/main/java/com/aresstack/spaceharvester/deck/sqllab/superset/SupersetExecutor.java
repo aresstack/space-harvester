@@ -97,7 +97,12 @@ final class SupersetExecutor implements SqlExecutor {
         String resultsKey;
         try {
             if (accept(run)) {
-                stopNow(run);
+                try {
+                    stopNow(run);
+                } catch (IOException notArrived) {
+                    // Der nachgeschickte Abbruch kam nicht an: Die Abfrage läuft beim Server weiter, also weiter
+                    // verfolgen, bis sie endet, statt sie als abgebrochen auszugeben.
+                }
             }
             resultsKey = awaitEnd(queryId, watch);
         } finally {
@@ -118,7 +123,8 @@ final class SupersetExecutor implements SqlExecutor {
     @Override
     public void stop(SqlRun run) throws IOException {
         synchronized (accepted) {
-            if (!accepted.contains(run.id())) {
+            // Synchron ausgeführte Abfragen nimmt der Server nie gesondert an; sie bricht er sofort ab.
+            if (run.async() && !accepted.contains(run.id())) {
                 // Der Server kennt die Abfrage noch nicht, ein Abbruch ginge ins Leere: Er geht nach der Annahme hinaus.
                 stopBeforeAccepted.add(run.id());
                 return;
