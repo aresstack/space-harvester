@@ -350,7 +350,8 @@ final class ArtifactPage {
                 open.setFocusPainted(false);
                 open.setFont(Comic.regular(13f));
                 open.setForeground(Comic.BLUE);
-                open.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+                com.aresstack.spaceharvester.app.ui.controls.Cursors.set(open,
+                        java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
                 open.setToolTipText("„" + graphic.title() + "“ als Reiter öffnen");
                 String project = projectId;
                 open.addActionListener(event -> opener.accept(project, graphic.id()));
@@ -400,7 +401,8 @@ final class ArtifactPage {
             link.setMargin(new Insets(0, 0, 0, 0));
             link.setBorder(BorderFactory.createEmptyBorder());
             link.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
-            link.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            com.aresstack.spaceharvester.app.ui.controls.Cursors.set(link,
+                    java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
             link.addActionListener(event -> chatOpener.accept(chatId));
             return link;
         }
