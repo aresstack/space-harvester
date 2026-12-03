@@ -531,6 +531,21 @@ class IdentifierExtractorTest {
     }
 
     @Test
+    void aNegationBehindTheAccountWordSeparatesOneBeforeItDoesNot() {
+        assertThat(matterIds(extract(letter("""
+                für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Für das Vorschusskonto 0755 1235 gilt dies nicht.
+                """)))).as("nachgestellt: der Satz sagt etwas über ein anderes Konto")
+                .containsExactly("sachverhalt-1", "sachverhalt-2");
+        assertThat(matterIds(extract(letter("""
+                für das Vorschusskonto 0755 1234 sind die Beträge spätestens bis zum 31.03.2027 auszugleichen.
+
+                Dies gilt nicht für das Vorschusskonto 0755 1235.
+                """)))).as("vorangestellt: das Konto ist nur ausgenommen").containsExactly("sachverhalt-1");
+    }
+
+    @Test
     void tenDigitNumbersBehindAccountWordsNeverSeparate() {
         DocumentAnalysis result = extract(letter("""
                 für das Verwahrkonto 9099 0000 55 gilt die Frist bis zum 31.03.2027.

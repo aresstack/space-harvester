@@ -137,10 +137,14 @@ Kennung. Die abgeleitete Lesung ist dabei nur ein Beleg für ein weiteres Konto,
   bleiben ein Widerspruch), bei einer verneinten Nennung und bei einer Nummer, die vorher irgendwo im Dokument hinter
   einer Beschriftung stand. Die ist ein Rückverweis; steht sie in einem Sachverhalt mit anderem Konto, bleibt der
   Widerspruch sichtbar und hält in der Liste „Was fehlt“ den Abschluss offen.
-- **Verneint ist die Nennung,** wenn die Verneinung in ihrem Teilsatz vor ihr steht („Dies gilt nicht für das
-  Vorschusskonto …“). Eine Verneinung dahinter gehört zur Aussage über das Konto und lässt die Nennung gelten: „Für
-  das Vorschusskonto … dürfen die Beträge nicht über das Ende des Haushaltsjahres hinaus bestehen“ nennt ein
-  weiteres Konto samt seiner Frist.
+- **Verneinte Nennung: vorangestellt trennt nicht, nachgestellt trennt** (Urteil des Architekten vom 03.12.2026 zu
+  einem Befund der Durchsicht von PR 2008). Steht die Verneinung in ihrem Teilsatz vor der Nennung („Dies gilt nicht
+  für das Vorschusskonto 0755 1235“), ist das Konto nur ausgenommen und beginnt keinen Sachverhalt. Steht sie
+  dahinter („Für das Vorschusskonto 0755 1235 gilt dies nicht“, „Für das Vorschusskonto 0755 1235 dürfen die Beträge
+  nicht über das Ende des Haushaltsjahres hinaus bestehen“), nennt der Satz ein anderes Konto und sagt etwas über
+  dieses Konto aus; es beginnt einen Sachverhalt. Grund: Eine zu viel gezogene Grenze sieht der Benutzer (eigener
+  Sachverhalt, erscheint im Prüfpfad), eine fehlende schreibt die folgenden Angaben still dem falschen Konto zu. Im
+  Zweifel wird deshalb getrennt, solange das Kontowort nie stärker wirkt als die Beschriftung.
 - **Nie stärker als die Beschriftung.** Eine abgeleitete Lesung trennt nie stärker als die beschriftete desselben
   Kennzeichens. Buchungsstellen sind keine Grenze, also trennt auch die zehnstellige Nummer hinter einem Kontowort
   nicht. Ob Buchungsstellen Grenzen sein sollen, wäre eine eigene Frage für beide Formen.

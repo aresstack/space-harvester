@@ -370,7 +370,9 @@ final class DecreeLayout {
     /**
      * Ob die Nennung an dieser Stelle verneint ist: Die Verneinung steht in ihrem Teilsatz vor ihr („nicht für das
      * Vorschusskonto …“). Eine Verneinung dahinter gehört zur Aussage über das Konto („Für das Vorschusskonto …
-     * dürfen die Beträge nicht über … hinaus bestehen“) und lässt die Nennung gelten. Gelesen wird ihr Absatz.
+     * gilt dies nicht“, „… dürfen die Beträge nicht über … hinaus bestehen“) und lässt die Nennung gelten: Eine zu
+     * viel gezogene Grenze ist sichtbar, eine fehlende schreibt Angaben still dem falschen Konto zu. Gelesen wird
+     * ihr Absatz.
      */
     private boolean negated(int offset) {
         int first = lineAt(offset);
