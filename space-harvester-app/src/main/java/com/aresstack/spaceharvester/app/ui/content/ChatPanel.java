@@ -2788,7 +2788,8 @@ public final class ChatPanel extends JPanel {
         // Dieselbe Pille wie die Zitate und der Knopf „Zitieren“, mit Büroklammer (Angelo 30.11.2026)
         com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
                 new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.attachmentChip",
-                        virtual.isPresent() ? ComposerIcons.link() : ComposerIcons.paperclip(),
+                        virtual.isPresent() ? new com.aresstack.spaceharvester.app.ui.controls.LinkIcon()
+                                : ComposerIcons.paperclip(),
                         file.getFileName().toString(), virtual.map(item -> VIRTUAL + " (" + item.origin() + "): "
                         + item.id()).orElse(file.toString()), "Anhang entfernen");
         mountChip(chip, chip.removeButton(), () -> {
