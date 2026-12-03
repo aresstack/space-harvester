@@ -2394,6 +2394,8 @@ public final class Harvester implements AutoCloseable {
         String model = ai.visionModel();
         String prompt = com.aresstack.spaceharvester.application.recognition.TextRecognition.prompt(model);
         return new com.aresstack.spaceharvester.application.recognition.TextRecognition.PageReader() {
+            private int context = -1;
+
             @Override
             public String model() {
                 return model;
@@ -2405,7 +2407,22 @@ public final class Harvester implements AutoCloseable {
                 return com.aresstack.spaceharvester.ai.ModelRetry.call(Integer.MAX_VALUE,
                         com.aresstack.spaceharvester.ai.ModelRetry.defaultBackoffMillis,
                         com.aresstack.spaceharvester.ai.ModelRetry.logging(cancelled),
-                        () -> remote.describeImage(png, "image/png", prompt));
+                        () -> remote.describeImage(png, "image/png", prompt,
+                                com.aresstack.spaceharvester.application.recognition.TextRecognition.outputLimit(
+                                        ai.visionMaxTokens(), context(), png)));
+            }
+
+            /** Kontextlänge des Modells laut Katalog des Dienstes ({@code context_length}), einmal je Erkennung. */
+            private int context() {
+                if (context < 0) {
+                    try {
+                        context = remote.models().stream().filter(entry -> entry.id().equals(model))
+                                .mapToInt(com.aresstack.spaceharvester.ai.AiModel::contextTokens).findFirst().orElse(0);
+                    } catch (RuntimeException unknown) {
+                        context = 0; // Katalog nicht lesbar: eingestelltes Limit, der Dienst nennt den Rest notfalls
+                    }
+                }
+                return context;
             }
         };
     }

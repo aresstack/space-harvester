@@ -791,6 +791,14 @@ public final class RemoteAi {
      * Bildbeschreibung des Enterprise AI Client.
      */
     public String describeImage(byte[] image, String mediaType, String instruction) {
+        return describeImage(image, mediaType, instruction, null);
+    }
+
+    /**
+     * Wie {@link #describeImage(byte[], String, String)} mit eigenem Ausgabelimit für diese Anfrage ({@code null}: das
+     * eingestellte), etwa das, was nach dem Seitenbild im Kontext des Modells bleibt (Texterkennung).
+     */
+    public String describeImage(byte[] image, String mediaType, String instruction, Integer maxTokens) {
         if (instruction != null) {
             if (!settings.vision()) {
                 throw new AiServiceException(AiServiceException.Reason.NOT_CONFIGURED,
@@ -800,7 +808,8 @@ public final class RemoteAi {
             try {
                 return visionAnswer(streamed(adapter, new ChatRequest(List.of(ChatMessage.userWithImages(instruction,
                         List.of(new com.aresstack.enterpriseai.astu.chat.ChatImage(mediaType, image)))),
-                        visionOptions())), settings.contextTokens(), settings.visionMaxTokens());
+                        maxTokens == null ? visionOptions() : visionOptions().toBuilder().maxTokens(maxTokens).build())),
+                        settings.contextTokens(), maxTokens == null ? settings.visionMaxTokens() : maxTokens);
             } catch (ChatCompletionException e) {
                 throw chatFailure(e);
             }

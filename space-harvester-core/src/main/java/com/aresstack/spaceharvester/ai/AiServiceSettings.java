@@ -1366,7 +1366,10 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
      * Die Einstellungen der Texterkennung als Bild-Anfrage (Zeile „Texterkennung“): Vision-Modell = {@code
      * recognition-model}, Tokenlänge = {@code recognition-max-tokens} (Standard {@value #DEFAULT_RECOGNITION_MAX_TOKENS}),
      * Nachdenken = {@code recognition-thinking} (Standard aus). Ohne eigenes Modell kein Vision-Modell: Die
-     * Texterkennung fällt nie still auf das Vision-Modell der Bildbeschreibung zurück.
+     * Texterkennung fällt nie still auf das Vision-Modell der Bildbeschreibung zurück. Immer über
+     * {@code /chat/completions}, auch wenn „Responses-Schnittstelle verwenden“ an ist: Die Clients der
+     * Erkennungsmodelle (docling für Granite-Docling, mineru-vl-utils für MinerU) rufen genau diese Schnittstelle; das
+     * Häkchen gilt den Werkzeugaufrufen von gpt-oss.
      */
     public AiServiceSettings recognition() {
         String model = recognitionConfigured() ? recognitionUse.model().strip() : null;
@@ -1378,7 +1381,7 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
                 externalProcessingSources, rerankModel, model, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, tokens, imageModel, imageMaxTokens,
                 thinking, imageThinking, summaryUse, podcastUse, summaryPlanUse, imagePlanUse, deadlineUse, speech,
-                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, responsesApi);
+                diagnosis, timeouts, sourceCodeUse, embeddingBatch, recognitionUse, false);
     }
 
     /**
