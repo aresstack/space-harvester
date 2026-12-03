@@ -8,6 +8,8 @@ import com.aresstack.spaceharvester.application.extraction.DocumentAnalysis;
 import com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider;
 import com.aresstack.spaceharvester.application.extraction.DocumentContent;
 import com.aresstack.spaceharvester.application.extraction.DocumentRef;
+import com.aresstack.spaceharvester.application.extraction.ExtractionOrigin;
+import com.aresstack.spaceharvester.application.extraction.Processor;
 import com.aresstack.spaceharvester.application.extraction.FieldMerge;
 import com.aresstack.spaceharvester.application.extraction.InMemoryDocumentAnalyses;
 import com.aresstack.spaceharvester.application.jobs.JobCancelledException;
@@ -24,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -43,7 +46,8 @@ import java.util.function.Supplier;
  *       {@link AnalysisNote.Code#AI_NOT_RELEASED} bzw. {@link AnalysisNote.Code#AI_UNAVAILABLE},</li>
  *   <li>Validierung ({@link ExtractionValidator}) der KI-Angaben.</li>
  * </ol>
- * Ergebnisse liegen nur im Speicher ({@link InMemoryDocumentAnalyses}) und gehen per Beobachter hinaus (ADR 0027).
+ * Ergebnisse liegen im Speicher ({@link InMemoryDocumentAnalyses}), fertige zusätzlich dauerhaft
+ * ({@link DocumentAnalysisArchive}, Paket 4c), und gehen per Beobachter hinaus (ADR 0027).
  * Ein Fehler der KI macht das Ergebnis nur teilweise; scheitert das Lesen, bleibt das bisherige Ergebnis mit Grund.
  * Die Stufen wenden keine Regeln an. Hinter ihnen prüft {@link DeadlineReviews} im selben Auftrag je Sachverhalt mit
  * {@link DeadlineRuleEvaluator} und legt das Prüfergebnis samt Liste „Was fehlt“ ab (ADR 0035, Nachtrag Paket 4a).
@@ -59,7 +63,8 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
 
     static final String RECOGNIZED_NOTE = "Der Text stammt aus der Texterkennung, nicht aus dem Dokument selbst. "
             + "Lesefehler sind möglich, bitte Kennzeichen und Daten am Original prüfen.";
-    static final String AFTER_RESTART = "Nach dem Neustart nicht fortgesetzt: Analyseergebnisse liegen nur im Speicher";
+    static final String AFTER_RESTART = "Nach dem Neustart nicht fortgesetzt; fertige Ergebnisse bleiben gespeichert";
+    static final String OUTDATED = "Gespeichertes Ergebnis einer früheren Version (%s); bitte neu analysieren.";
     private static final System.Logger LOG = System.getLogger(DeadlineAnalysisService.class.getName());
 
     private final Jobs jobs;
@@ -71,6 +76,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     private final BiPredicate<String, String> mayProcess;
     private final InMemoryDocumentAnalyses results = new InMemoryDocumentAnalyses();
     private final DeadlineReviews reviews;
+    private final DocumentAnalysisArchive archive;
     private final Set<DocumentRef> running = ConcurrentHashMap.newKeySet();
     private volatile DocumentContent content = DocumentContent.NONE;
     private volatile UnaryOperator<DocumentContent.Content> recognition = UnaryOperator.identity();
@@ -89,7 +95,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
                                    BiPredicate<String, String> mayProcess) {
         this(jobs, owner, texts, regex, ai, validator, mayProcess,
                 new DeadlineRuleEvaluator(new PublicDeadlineRules()), new InMemoryDeadlineReviewStore(),
-                LegalKnowledgeRepository.NONE, () -> "", Clock.systemDefaultZone());
+                LegalKnowledgeRepository.NONE, () -> "", Clock.systemDefaultZone(), DocumentAnalysisArchive.NONE);
     }
 
     /**
@@ -98,13 +104,16 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
      * @param knowledge           die Rechtsquellen: Zustand und Suche
      * @param knowledgeGeneration Stand des Rechtswissens
      * @param clock               Zeitpunkt von Angaben und Abschlüssen
+     * @param archive             dauerhafte Ablage fertiger Ergebnisse (Paket 4c)
      */
     public DeadlineAnalysisService(Jobs jobs, String owner, DocumentText texts, ExtractionStage regex,
                                    ExtractionStage ai, ExtractionStage validator,
                                    BiPredicate<String, String> mayProcess, DeadlineRuleEvaluator evaluator,
                                    DeadlineReviewStore store, LegalKnowledgeRepository knowledge,
-                                   Supplier<String> knowledgeGeneration, Clock clock) {
-        this.reviews = new DeadlineReviews(new DeadlineReviewer(evaluator), store, results::result, knowledge,
+                                   Supplier<String> knowledgeGeneration, Clock clock,
+                                   DocumentAnalysisArchive archive) {
+        this.archive = Objects.requireNonNull(archive, "archive");
+        this.reviews = new DeadlineReviews(new DeadlineReviewer(evaluator), store, document -> result(document), knowledge,
                 knowledgeGeneration, clock);
         this.jobs = Objects.requireNonNull(jobs, "jobs");
         this.owner = Objects.requireNonNull(owner, "owner");
@@ -146,7 +155,39 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
 
     @Override
     public DocumentAnalysis result(DocumentRef document) {
-        return results.result(document);
+        DocumentAnalysis known = results.result(document);
+        if (known.state() != AnalysisState.NOT_ANALYZED) {
+            return known;
+        }
+        // Paket 4c: ein gespeichertes Ergebnis nach dem Neustart, veraltete Stufen als veraltet gekennzeichnet.
+        return archive.load(document).flatMap(this::restored).map(results::record).orElse(known);
+    }
+
+    /**
+     * Ein gespeichertes Ergebnis, wie es wieder gezeigt wird: Angaben der KI nur, solange das Dokument freigegeben ist
+     * (ADR 0028), sonst gar nicht; eine Stufe in anderer Version als heute macht es veraltet.
+     */
+    private Optional<DocumentAnalysis> restored(DocumentAnalysis stored) {
+        DocumentRef document = stored.document();
+        boolean aiFields = stored.sections().stream().flatMap(s -> s.fields().stream())
+                .anyMatch(f -> f.origin() == ExtractionOrigin.AI);
+        if (aiFields && !mayProcess.test(document.origin(), document.id())) {
+            return Optional.empty();
+        }
+        List<String> changed = new ArrayList<>();
+        for (Processor before : stored.processors()) {
+            for (ExtractionStage stage : List.of(regex, ai, validator)) {
+                Processor now = stage.processor();
+                if (now.id().equals(before.id()) && !now.version().equals(before.version())) {
+                    changed.add(before.toString());
+                }
+            }
+        }
+        if (changed.isEmpty()) {
+            return Optional.of(stored);
+        }
+        return Optional.of(withState(stored, AnalysisState.COMPLETED, List.of(new AnalysisNote(
+                AnalysisNote.Code.OUTDATED, OUTDATED.formatted(String.join(", ", changed))))));
     }
 
     @Override
@@ -285,6 +326,7 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
             }
         }
         DocumentAnalysis completed = results.record(withState(facts, AnalysisState.COMPLETED, notes));
+        archive.save(completed);
         context.checkpoint();
         // ADR 0035, Nachtrag Paket 4a: je Sachverhalt die Regelauswertung, im selben Auftrag.
         context.phase("deadline-rules", "Regeln prüfen");

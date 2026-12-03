@@ -327,3 +327,22 @@ Oberfläche des Prüfpfads ist Paket 4d.
   „nichts gefunden“.
 - **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
   Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.
+
+## Nachtrag 03.12.2026: dauerhafte Ablage der Fristprüfung (Paket 4c)
+
+- **Ort**: `StoredDeadlineReviews` in der vorhandenen Anreicherungsablage (`EnrichmentStore`), kein PostgreSQL.
+  Schlüssel `fristpruefung:<Ablage>` und Kennung des Dokuments; die Einträge berühren keine Seite einer Wissensquelle.
+- **Inhalt**: `deadline-inputs` (Benutzerangaben und Abschlüsse, ohne ETag) und `deadline-analysis` (fertiges
+  Analyseergebnis, Revision = ETag; eine neue Fassung ersetzt die alte).
+- **Prüfergebnis**: wird nicht zurückgelesen, sondern aus Analyse, Angaben und Abschluss neu berechnet. Es ist
+  deterministisch, und Prüfergebnisse erzeugt nur der Evaluator (ArchUnit). Damit gilt nach dem Neustart dasselbe
+  Ergebnis wie vorher.
+- **Verfall**: Ein anderes ETag ist ein anderes Dokument (Angaben „zu bestätigen“, Abschluss veraltet). Katalogversion
+  und Wissensstand machen einen Abschluss veraltet. Eine Stufe in anderer Version als die gespeicherte macht das
+  Ergebnis veraltet: Hinweis `OUTDATED` und Eintrag „Bitte analysiere das Dokument neu“, nie still weitergeführt.
+- **KI-Freigabe** (ADR 0028): Ein gespeichertes Ergebnis mit Angaben der KI wird nur gezeigt, solange das Dokument
+  freigegeben ist.
+- **Format**: JSON-Baum mit Schema-Angabe (`deadline-inputs/v1`, `deadline-analysis/v1`), nie gebundene Records.
+  Unbekannte Felder werden überlesen, eine unlesbare Angabe fällt allein weg, ein unlesbarer Eintrag gilt als nicht
+  vorhanden (#1737). Inhalte der Dokumente kommen nie ins Log, nur Ablage und Ausnahmeklasse.
+- **Nicht enthalten**: Steckbriefe (Paket 4b2).
