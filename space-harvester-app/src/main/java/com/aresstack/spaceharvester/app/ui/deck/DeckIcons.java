@@ -126,4 +126,21 @@ final class DeckIcons {
             }
         };
     }
+
+    /** OpenMetadata: eine Tabelle (Kopfzeile, eine Spalte) mit einem Etikett für die fachliche Beschreibung. */
+    static StrokeIcon openMetadata() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g2) {
+                g2.drawRect(1, 2, 11, 10);
+                g2.drawLine(1, 5, 12, 5);
+                g2.drawLine(5, 5, 5, 12);
+                g2.drawLine(9, 9, 13, 9);
+                g2.drawLine(13, 9, 15, 11);
+                g2.drawLine(15, 11, 13, 13);
+                g2.drawLine(13, 13, 9, 13);
+                g2.drawLine(9, 13, 9, 9);
+            }
+        };
+    }
 }

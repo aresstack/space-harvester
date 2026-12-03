@@ -256,22 +256,7 @@ final class SsoHttp {
 
     /** Host, Pfad und nur die Namen der Parameter, nie ihre Werte (dort stehen SAML-Daten und Codes). */
     static String safe(URI uri) {
-        if (uri == null) {
-            return "?";
-        }
-        StringBuilder text = new StringBuilder();
-        text.append(uri.getScheme()).append("://").append(uri.getRawAuthority())
-                .append(uri.getRawPath() == null ? "" : uri.getRawPath());
-        String query = uri.getRawQuery();
-        if (query != null && !query.isEmpty()) {
-            List<String> names = new ArrayList<>();
-            for (String part : query.split("&")) {
-                int eq = part.indexOf('=');
-                names.add(eq < 0 ? part : part.substring(0, eq));
-            }
-            text.append(" [Parameter: ").append(String.join(", ", names)).append(']');
-        }
-        return text.toString();
+        return com.aresstack.spaceharvester.deck.http.HttpTargets.safe(uri);
     }
 
     static String host(URI uri) {

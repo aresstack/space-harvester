@@ -636,6 +636,11 @@ public final class ChangeLog implements AutoCloseable {
                         }
                         try {
                             return runtime.material().text(new PageKey(page.sourceId(), page.pageId()));
+                        } catch (com.aresstack.spaceharvester.application.assets.DocumentTextException e) {
+                            if (e.reason() == com.aresstack.spaceharvester.application.assets.DocumentTextException.Reason.BUSY) {
+                                throw e;
+                            }
+                            return Optional.empty();
                         } catch (RuntimeException e) {
                             return Optional.empty();
                         }
@@ -931,6 +936,11 @@ public final class ChangeLog implements AutoCloseable {
                     }
                     try {
                         return runtime.material().text(page.page());
+                    } catch (com.aresstack.spaceharvester.application.assets.DocumentTextException e) {
+                        if (e.reason() == com.aresstack.spaceharvester.application.assets.DocumentTextException.Reason.BUSY) {
+                            throw e;
+                        }
+                        return Optional.empty();
                     } catch (RuntimeException e) {
                         return Optional.empty();
                     }

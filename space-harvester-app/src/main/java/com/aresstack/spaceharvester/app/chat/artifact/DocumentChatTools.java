@@ -320,15 +320,27 @@ public final class DocumentChatTools {
         }
     }
 
-    /** Eine Antwort, die eine Änderung an einem Artefakt als erledigt meldet („habe … angepasst“). */
+    /** Ein Satz, der eine Änderung als erledigt meldet („habe … angepasst“, „wurde … ergänzt“). */
     private static final java.util.regex.Pattern CLAIM = java.util.regex.Pattern.compile(
             "\\b(habe|hab|wurde|wurden|ist jetzt|sind jetzt)\\b[^.!?\\n]{0,160}\\b(erstellt|angelegt|geändert|angepasst|"
                     + "eingebunden|ersetzt|eingefügt|gelöscht|entfernt|aktualisiert|überarbeitet|ergänzt|umbenannt|"
                     + "verschoben|gefüllt)\\b", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
 
+    /** Wovon eine Änderungsmeldung handeln muss, damit sie das Schreiben betrifft: ein Artefakt des Chats. */
+    private static final java.util.regex.Pattern ARTIFACT = java.util.regex.Pattern.compile(
+            "\\b(Dokument\\w*|Abschnitt\\w*|Grafik\\w*|Kapitel\\w*|Gliederung\\w*|Überschrift\\w*|Artefakt\\w*|"
+                    + "Flyer\\w*|Brief\\w*|Konzept\\w*|Bericht\\w*|Schaubild\\w*|Diagramm\\w*|Skizze\\w*|[DG]\\d+|a\\d+|e\\d+)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+
     /**
      * Ob {@code answer} eine Änderung an einem Dokument oder einer Grafik meldet, obwohl dieser Zug nichts geschrieben
      * hat (Angelo 27.11.2026: „habe den Abschnitt angepasst“ ohne einen Aufruf).
+     *
+     * <p>Nur eine Meldung über ein Artefakt zählt: eine in der ersten Person („habe … angepasst“) oder ein Satz, der
+     * ein Dokument, einen Abschnitt, eine Grafik oder eine ihrer Kennungen nennt. Ein Satz über die Fachwelt („Die
+     * Stammsätze wurden um die Dispo-Sätze ergänzt“) ist keine Behauptung, geschrieben zu haben: Angelo 03.12.2026
+     * fragte mit eingeschaltetem „Schreiben“ nach dem HKR; jede Erklärung mit „wurden … aktualisiert“ wurde bis
+     * dahin zurückgezogen, und das Modell sollte eine Änderung ausführen, die niemand verlangt hatte.
      */
     public boolean claimsWithoutWriting(String answer) {
         synchronized (touched) {
@@ -336,7 +348,33 @@ public final class DocumentChatTools {
                 return false;
             }
         }
-        return answer != null && CLAIM.matcher(answer).find();
+        if (answer == null) {
+            return false;
+        }
+        java.util.regex.Matcher claim = CLAIM.matcher(answer);
+        while (claim.find()) {
+            String opener = claim.group(1).toLowerCase(java.util.Locale.ROOT);
+            if (opener.startsWith("hab")) {
+                return true;
+            }
+            if (ARTIFACT.matcher(sentenceAround(answer, claim.start(), claim.end())).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Der Satz (bis Punkt, Ausrufe-, Fragezeichen oder Zeilenende) um den Bereich {@code start}–{@code end}. */
+    private static String sentenceAround(String text, int start, int end) {
+        int from = start;
+        while (from > 0 && ".!?\n".indexOf(text.charAt(from - 1)) < 0) {
+            from--;
+        }
+        int to = end;
+        while (to < text.length() && ".!?\n".indexOf(text.charAt(to)) < 0) {
+            to++;
+        }
+        return text.substring(from, to);
     }
 
     /** {@code base} samt den Schreibwerkzeugen. */

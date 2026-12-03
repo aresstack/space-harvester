@@ -386,8 +386,10 @@ public final class MainWindow implements AppContext.Navigator {
                         // Abgerissene Dokumente so oft ab dem letzten Byte fortsetzen wie jobs.retry.max-attempts.
                         () -> context.settings() == null ? 0 : context.settings().jobLimits().retry().maxAttempts()));
         // SQL Lab (ADR 0051): Proxy und TLS-Vertrauen der App. Die Anmeldeverfahren stehen in dieser Liste, das erste
-        // ist die Vorgabe; ihre Zeilen im Formular „Neue Verbindung“ in sqlLabLoginFields. Der API-Schlüssel kommt
-        // bei jedem Verbinden frisch aus KeePass (docs/SUPERSET_LOGIN.md).
+        // ist die Vorgabe; ihre Zeilen im Formular „Neue Verbindung“ in sqlLabLoginFields. Zugänge kommen bei jedem
+        // Verbinden frisch aus KeePass; die Anmeldung über Keycloak geht per HTTP, ohne Browser, ihr Protokoll ohne
+        // Werte ins Log (docs/SUPERSET_LOGIN.md).
+        org.slf4j.Logger sqlLabLoginLog = org.slf4j.LoggerFactory.getLogger("command-deck.sqllab.login");
         commandDeck.sqlLab(new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer(
                 com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
                         com.aresstack.spaceharvester.app.ui.deck.SqlLabWorkspace::proxyWanted),
@@ -398,9 +400,25 @@ public final class MainWindow implements AppContext.Navigator {
                                 com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN,
                                 com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN_LABEL,
                                 new com.aresstack.spaceharvester.deck.sqllab.superset.auth.BearerTokenAuthentication(
-                                        com.aresstack.spaceharvester.app.ui.deck.KeePassApiKeys.of(deckAccounts))))));
+                                        com.aresstack.spaceharvester.app.ui.deck.KeePassApiKeys.of(deckAccounts))),
+                        new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin(
+                                com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField.LOGIN,
+                                com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField.LOGIN_LABEL,
+                                new com.aresstack.spaceharvester.deck.sqllab.superset.auth
+                                        .KeycloakSessionAuthentication(
+                                        com.aresstack.spaceharvester.app.ui.deck.KeePassKeycloakAccounts
+                                                .of(deckAccounts), sqlLabLoginLog::info)))));
+        // OpenMetadata (ADR 0052): Proxy und TLS-Vertrauen der App, nur lesend. Gebaut ist nur „Ohne Anmeldung“; ein
+        // Verfahren kommt als weiterer OpenMetadataLogin in diese Liste, sobald feststeht, was der Server verlangt.
+        commandDeck.openMetadata(new com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.OpenMetadataWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.OPENMETADATA),
+                java.util.List.of(com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataLogin.none())));
         commandDeck.sqlLabLoginFields(java.util.List.of(
-                new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts)));
+                new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts),
+                new com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField(deckAccounts)));
         // ADR 0035: Dokumentanalyse der E-Akte aus dem laufenden Core, nach jedem (Neu-)Start neu angeschlossen.
         Runnable documentAnalyses = () -> {
             AppRuntime running = context.runtime();
@@ -461,6 +479,10 @@ public final class MainWindow implements AppContext.Navigator {
         content = new ContentView(context);
         activities = new ActivitiesView(context);
         searchView = new SearchView(context);
+        // Ein gelöschtes Artefakt überspringen Zurück und Vor (ADR 0053 §2).
+        history.skip(location -> location instanceof WorkspaceLocation.Document document
+                && document.place().artifact() && content.artifactStore().readInProject(
+                document.place().projectId(), document.place().pageId()) == null);
         content.useWorkspaceHistory(history, place -> {
             if (current == AppContext.Section.CONTENT) {
                 history.visit(new WorkspaceLocation.Document(place));
@@ -510,14 +532,17 @@ public final class MainWindow implements AppContext.Navigator {
             show(AppContext.Section.CONTENT);
             content.openArtifact(id);
         }, content::exportArtifact);
+        // Mittelklick und „In neuem Reiter öffnen“ in der Liste: ein angepinnter Reiter (ADR 0053 §2).
+        explorer.artifactsInNewTab(id -> {
+            show(AppContext.Section.CONTENT);
+            content.openArtifactInNewTab(id);
+        });
         // Die Mitte folgt der Wippe links; ein Verweis im Chat schaltet auf „Artefakte“, ein Reiter der Seitenansicht
         // oder eine geöffnete Seite zurück auf „Wissensquellen“. Was die KI ändert, zählt der Chip an der Wippe.
         explorer.onArtifactsShown(content::showArtifacts);
-        content.onArtifactsWanted(() -> {
-            show(AppContext.Section.CONTENT);
-            explorer.showArtifacts(true);
-        });
-        content.onPageWanted(() -> explorer.showArtifacts(false));
+        // ADR 0053 §2: Artefakte sind Reiter der Leseansicht; die Wippe links schaltet nur noch die Seitenleiste.
+        content.onArtifactsWanted(() -> show(AppContext.Section.CONTENT));
+        content.onArtifactsListWanted(() -> explorer.showArtifacts(true));
         content.onUnseenArtifacts(explorer::unseenArtifacts);
         searchView.onSubmit(() -> show(AppContext.Section.SEARCH));
         // Angelo 02.12.2026: Mit der Seiten-Pille geht die Trefferliste der Suche an den Chat, solange sie vorne ist.

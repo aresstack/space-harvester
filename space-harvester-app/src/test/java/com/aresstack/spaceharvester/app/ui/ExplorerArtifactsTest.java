@@ -84,6 +84,7 @@ class ExplorerArtifactsTest {
             assertThat(explorer.artifactsShown()).isTrue();
             ArtifactList list = explorer.artifactList();
             assertThat(list.shownIds()).containsExactly(book.id(), flow.id(), notes.id());
+            shootMenu(explorer.component(), list.menu(list.list().getModel().getElementAt(2)));
 
             // Unten „Nach Art gruppieren“: Dokumente, Grafiken, Bücher; gemerkt für die ganze App.
             assertThat(explorer.groupByKindButton().isVisible()).isTrue();
@@ -98,7 +99,9 @@ class ExplorerArtifactsTest {
             ((javax.swing.JMenuItem) list.menu(list.list().getSelectedValue()).getComponent(0)).doClick();
             assertThat(opened).containsExactly(flow.id());
             // „Ausgeben ▸“: bei der Grafik nur SVG
-            javax.swing.JMenu output = (javax.swing.JMenu) list.menu(list.list().getSelectedValue()).getComponent(1);
+            javax.swing.JMenu output = java.util.Arrays.stream(list.menu(list.list().getSelectedValue()).getComponents())
+                    .filter(javax.swing.JMenu.class::isInstance).map(javax.swing.JMenu.class::cast).findFirst()
+                    .orElseThrow();
             assertThat(output.getItemCount()).isEqualTo(1);
             output.getItem(0).doClick();
             assertThat(exported).containsExactly(flow.id() + ":null");
@@ -217,5 +220,46 @@ class ExplorerArtifactsTest {
         long earlier = java.time.ZonedDateTime.of(2026, 11, 23, 9, 0, 0, 0, zone).toInstant().toEpochMilli();
         assertThat(ArtifactList.when(noon, zone, today)).isEqualTo("14:02");
         assertThat(ArtifactList.when(earlier, zone, today)).isEqualTo("23.11.");
+    }
+
+    /** Mit SCREENSHOTS_DIR: die Seitenleiste und daneben das Kontextmenü eines Eintrags als Bild für den UX-Strang. */
+    private static void shootMenu(javax.swing.JComponent side, javax.swing.JPopupMenu menu) {
+        String directory = System.getenv("SCREENSHOTS_DIR");
+        if (directory == null || directory.isBlank()) {
+            return;
+        }
+        side.setSize(320, 420);
+        layout(side);
+        layout(side);
+        java.awt.Dimension size = menu.getPreferredSize();
+        menu.setSize(size);
+        layout(menu);
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(320 + 24 + size.width + 16, 420,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        g.setColor(Comic.SURFACE);
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        side.printAll(g);
+        java.awt.Graphics2D at = (java.awt.Graphics2D) g.create(320 + 24, 120, size.width, size.height);
+        menu.printAll(at);
+        at.dispose();
+        g.dispose();
+        try {
+            Files.createDirectories(Path.of(directory));
+            javax.imageio.ImageIO.write(image, "png", Path.of(directory, "artefakt-liste-kontextmenue.png").toFile());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static void layout(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                layout(child);
+            }
+        }
     }
 }

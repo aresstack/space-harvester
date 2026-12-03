@@ -169,12 +169,16 @@ final class UpdateSummarizer {
                 .thenComparing(ReportedPage::pageId));
         Map<PageKey, String> aliases = ThematicSummarizer.aliases(readable.stream()
                 .map(page -> new PageKey(page.sourceId(), page.pageId())).toList());
-        List<ThematicSummarizer.Material> materials = new ArrayList<>(readable.size());
-        for (ReportedPage page : readable) {
-            materials.add(material(page, aliases.get(new PageKey(page.sourceId(), page.pageId())), path, text,
-                    spaceNames));
-        }
-        return new ThematicSummarizer(model, runner, planner, PROMPTS).summarize(materials,
+        ThematicSummarizer summarizer = new ThematicSummarizer(model, runner, planner, PROMPTS);
+        // Die Pfade vorab hier, nacheinander: Die Rechteprüfung dahinter (Visibility) merkt sich ihre Antworten in einer
+        // Map, die nicht für gleichzeitige Zugriffe gebaut ist. Nur das Lesen der Texte läuft gleichzeitig.
+        Map<ReportedPage, List<String>> paths = new java.util.IdentityHashMap<>();
+        readable.forEach(page -> paths.put(page, path.apply(page)));
+        // Lesen in Schritten mit Fortschritt, gleichzeitig (bei Dateiquellen je Datei eine Textextraktion).
+        List<ThematicSummarizer.Material> materials = summarizer.read(readable,
+                page -> material(page, aliases.get(new PageKey(page.sourceId(), page.pageId())), paths::get, text,
+                        spaceNames), context);
+        return summarizer.summarize(materials,
                 frame(update, spaces, spaceNames, withheld), frame(update, Map.of(), spaceNames, withheld), withheld,
                 context);
     }
