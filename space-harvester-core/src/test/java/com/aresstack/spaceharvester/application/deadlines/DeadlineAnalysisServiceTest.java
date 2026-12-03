@@ -118,8 +118,16 @@ class DeadlineAnalysisServiceTest {
         DeadlineAnalysisService service = new DeadlineAnalysisService(jobs, "tester", new PlainText(),
                 new IdentifierExtractor(SENTENCES), ai, new ExtractionValidator(IdentifierExtractor::parts),
                 (origin, id) -> false, new DeadlineRuleEvaluator(new PublicDeadlineRules()),
-                new InMemoryDeadlineReviewStore(), () -> {
-                    throw new IllegalStateException("Rechtswissen nicht lesbar");
+                new InMemoryDeadlineReviewStore(), new LegalKnowledgeRepository() {
+                    @Override
+                    public State state() {
+                        throw new IllegalStateException("Rechtswissen nicht lesbar");
+                    }
+
+                    @Override
+                    public List<LegalHit> search(LegalQuery query, int limit) {
+                        return List.of();
+                    }
                 }, () -> "", Clock.systemUTC());
         service.content(content(DECREE));
 
