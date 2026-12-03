@@ -50,6 +50,11 @@ public record LocalOriginalReference(String originalSha256, String originalMedia
         return payload != null && FORMAT.equals(payload.nativeFormat());
     }
 
+    /** Wie {@link #recognizes(NativePayload)} am Stand ohne Payload ({@link SnapshotRepository#findStored}). */
+    public static boolean recognizes(SnapshotRepository.StoredState stored) {
+        return stored != null && FORMAT.equals(stored.nativeFormat());
+    }
+
     @Override
     public String toString() {
         return "LocalOriginalReference[status=" + status + ", previewChars=" + preview.length() + "]";

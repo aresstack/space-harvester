@@ -5,12 +5,15 @@ import com.aresstack.spaceharvester.application.enrichment.PageTextProjector;
 import com.aresstack.spaceharvester.application.snapshot.PageHeader;
 import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import com.aresstack.spaceharvester.application.snapshot.PageSnapshot;
+import com.aresstack.spaceharvester.application.snapshot.SnapshotRepository;
 import com.aresstack.spaceharvester.application.sources.PageMetadata;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
@@ -55,14 +58,30 @@ public final class PageTextIndexing {
      * @return ob die Seite neu indiziert wurde
      */
     public boolean index(PageSnapshot snapshot, PageMetadata current) {
+        return indexed(snapshot, current) == Indexed.WRITTEN;
+    }
+
+    /** Was {@link #indexed} mit einer Seite getan hat. */
+    private enum Indexed {
+        /** Neu in den Index geschrieben. */
+        WRITTEN,
+        /** Der Index führt schon diesen Stand. */
+        UNCHANGED,
+        /** Die Payload hat keinen Lesetext; die Seite steht nicht im Index. */
+        WITHOUT_TEXT,
+        /** Gescheitert; ein späterer Aufruf versucht es wieder. */
+        FAILED
+    }
+
+    private Indexed indexed(PageSnapshot snapshot, PageMetadata current) {
         try {
             if (localSections != null && localSections.supports(snapshot)) {
-                return localSections.index(snapshot, current, index);
+                return localSections.index(snapshot, current, index) ? Indexed.WRITTEN : Indexed.UNCHANGED;
             }
             Optional<PageText> text = projection(snapshot);
             if (text.isEmpty()) {
                 index.remove(snapshot.key());
-                return false;
+                return Indexed.WITHOUT_TEXT;
             }
             // Titel und Space gehören zum Stand des Eintrags: ändern sie sich, wird neu indiziert.
             String input = entryState(text.get().inputSha256(), current);
@@ -72,18 +91,18 @@ public final class PageTextIndexing {
                     && (mediaType == null || mediaType.isEmpty()
                     || index.mediaType(snapshot.key()).filter(mediaType::equals).isPresent())
                     && index.headingsKnown(snapshot.key())) {
-                return false;
+                return Indexed.UNCHANGED;
             }
             index.put(new PageTextIndex.Entry(snapshot.key(), current.partitionKey(), current.title(),
                     text.get().text(), input, mediaType, 0,
                     text.get().sections().stream()
                             .map(section -> new PageTextIndex.Heading(section.heading(), section.start())).toList()));
-            return true;
+            return Indexed.WRITTEN;
         } catch (RuntimeException e) {
             // Ohne Meldung: sie könnte Text der Seite enthalten.
             LOG.log(System.Logger.Level.WARNING, "Volltextindex einer Seite in {0} nicht aktualisiert ({1})",
                     snapshot.key().sourceId(), e.getClass().getName());
-            return false;
+            return Indexed.FAILED;
         }
     }
 
@@ -102,29 +121,73 @@ public final class PageTextIndexing {
      * oder einem neu aufgebauten Index, wird sie aus dem Cache nachindiziert. Maßgeblich ist die Version der
      * abgelegten Payload: Kopfdaten können neuer sein (Katalogabgleich ohne Inhaltsabruf, ADR 0014).
      *
+     * <p>Die Payload liest nur das Nachindizieren (Angelo 03.12.2026: Die Suche hält nicht alles im Speicher). Die
+     * Suche fragt hier je Treffer und Stapel; bis dahin las jede Frage den ganzen Snapshot, bei einer abgelegten Datei
+     * das ganze Original, nur für seine Versionsnummer. Führt der Index die Seite, genügt {@code stored}; eine Payload
+     * ohne Lesetext merkt sich {@link #withoutText}, damit sie nicht bei jeder Frage neu gelesen wird.
+     *
+     * @param stored    Stand des gespeicherten Snapshots ohne Payload ({@link SnapshotRepository#findStored})
+     * @param snapshots der gespeicherte Snapshot mit Payload, nur zum Nachindizieren gelesen
      * @return die Version der Payload im Cache, leer, wenn die Seite dort fehlt oder ihre Version unbekannt ist
      */
     public Optional<String> cachedVersion(PageKey key, Function<PageKey, Optional<PageHeader>> headers,
+                                          Function<PageKey, Optional<SnapshotRepository.StoredState>> stored,
                                           Function<PageKey, Optional<PageSnapshot>> snapshots) {
         Optional<PageHeader> header = headers.apply(key);
         if (header.isEmpty()) {
             return Optional.empty();
         }
-        Optional<PageSnapshot> snapshot;
         try {
-            snapshot = snapshots.apply(key);
+            Optional<SnapshotRepository.StoredState> state = stored.apply(key);
+            if (state.isEmpty()) {
+                return Optional.empty();
+            }
+            if (index.inputSha256(key).isPresent() || knownWithoutText(key, state.get())) {
+                return Optional.ofNullable(state.get().revision());
+            }
+            Optional<PageSnapshot> snapshot = snapshots.apply(key);
             if (snapshot.isEmpty()) {
                 return Optional.empty();
             }
-            if (index.inputSha256(key).isEmpty() && index(snapshot.get(), header.get().metadata())) {
+            Indexed outcome = indexed(snapshot.get(), header.get().metadata());
+            if (outcome == Indexed.WRITTEN) {
                 flush();
+            } else if (outcome == Indexed.WITHOUT_TEXT) {
+                rememberWithoutText(key, snapshot.get().payload().rawSha256());
             }
+            return Optional.ofNullable(snapshot.get().revision());
         } catch (RuntimeException e) {
             LOG.log(System.Logger.Level.WARNING, "Volltextindex einer Seite in {0} nicht prüfbar ({1})",
                     key.sourceId(), e.getClass().getName());
             return Optional.empty();
         }
-        return Optional.ofNullable(snapshot.get().revision());
+    }
+
+    /** So viele Seiten ohne Lesetext merkt sich {@link #withoutText}; die ältesten fallen heraus. */
+    static final int REMEMBERED_WITHOUT_TEXT = 4096;
+
+    /**
+     * Seiten, deren abgelegte Payload keinen Lesetext hat (etwa ein Bild oder ein Archiv), mit dem Hash dieser
+     * Payload: Der Volltextindex führt sie nie, und ohne dieses Merken läse {@link #cachedVersion} ihre Payload bei
+     * jeder Frage wieder ganz. Nur Schlüssel und Hash, begrenzt auf {@link #REMEMBERED_WITHOUT_TEXT} Einträge.
+     */
+    private final Map<PageKey, String> withoutText = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<PageKey, String> eldest) {
+            return size() > REMEMBERED_WITHOUT_TEXT;
+        }
+    };
+
+    private boolean knownWithoutText(PageKey key, SnapshotRepository.StoredState state) {
+        synchronized (withoutText) {
+            return state.rawSha256().equals(withoutText.get(key));
+        }
+    }
+
+    private void rememberWithoutText(PageKey key, String rawSha256) {
+        synchronized (withoutText) {
+            withoutText.put(key, rawSha256);
+        }
     }
 
     /** Entfernt eine Seite, die es im Cache nicht mehr gibt. */

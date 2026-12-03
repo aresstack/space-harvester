@@ -149,12 +149,15 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
                 if (!localPreparation.prepare(page.get(), processorId, deadline)) {
                     pending++;
                 }
-            } else {
-                if (page.isPresent() && failedCurrentEmbedding(page.get())) {
+            } else if (page.isPresent()) {
+                // Der Stand des Embeddings einmal je Seite: Jede Abfrage liest die Ergebnisse der Seite und rechnet
+                // ihren Lesetext aus der Payload neu, vorher zweimal je Treffer.
+                Embedded embedded = embedded(page.get());
+                if (embedded == Embedded.FAILED) {
                     // Nicht neu rechnen, aber die Suche bleibt unvollständig: Die Seite hat keine Vektoren.
                     pending++;
-                } else {
-                    page.filter(this::withoutCurrentEmbedding).ifPresent(snapshot -> unique.put(key, snapshot));
+                } else if (embedded == Embedded.MISSING) {
+                    unique.put(key, page.get());
                 }
             }
         }
@@ -271,24 +274,32 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
         return true;
     }
 
-    /** Nur ein aktuelles, gelungenes Embedding gilt als vorbereitet; ein gescheitertes wird neu versucht. */
-    /** Ob das Embedding der aktuellen Fassung gescheitert ist (Codex #1924: zählt als ausstehend, nicht als fertig). */
-    private boolean failedCurrentEmbedding(PageSnapshot snapshot) {
-        return enrichments.view(snapshot).stream()
-                .anyMatch(view -> processorId.equals(view.enrichment().processorId())
-                        && view.freshness() == Enrichment.Freshness.CURRENT
-                        && view.enrichment().status() == Enrichment.Status.FAILED);
+    /** Der Stand des Embeddings zur aktuellen Fassung einer Seite. */
+    private enum Embedded {
+        /** Aktuell und gelungen: nichts zu tun. */
+        CURRENT,
+        /**
+         * Aktuell, aber gescheitert (Codex #1924: zählt als ausstehend, nicht als fertig). Die Suche rechnet es nicht
+         * neu (Angelo 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde, weil jede Suche sie neu
+         * rechnete); neu versucht wird es im Hintergrundauftrag mit gemeinsamem Backoff oder auf Klick (↻).
+         */
+        FAILED,
+        /** Kein Embedding zur aktuellen Fassung. */
+        MISSING
     }
 
-    /**
-     * Ob die Seite noch kein Embedding zu ihrer aktuellen Fassung hat. Ein gescheitertes zählt als vorhanden (Angelo
-     * 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde, weil jede Suche sie neu rechnete); neu
-     * versucht wird es im Hintergrundauftrag mit gemeinsamem Backoff oder auf Klick (↻).
-     */
-    private boolean withoutCurrentEmbedding(PageSnapshot snapshot) {
-        return enrichments.view(snapshot).stream()
-                .noneMatch(view -> processorId.equals(view.enrichment().processorId())
-                        && view.freshness() == Enrichment.Freshness.CURRENT);
+    private Embedded embedded(PageSnapshot snapshot) {
+        Embedded found = Embedded.MISSING;
+        for (Enrichments.View view : enrichments.view(snapshot)) {
+            if (processorId.equals(view.enrichment().processorId())
+                    && view.freshness() == Enrichment.Freshness.CURRENT) {
+                if (view.enrichment().status() == Enrichment.Status.FAILED) {
+                    return Embedded.FAILED;
+                }
+                found = Embedded.CURRENT;
+            }
+        }
+        return found;
     }
 
     /**

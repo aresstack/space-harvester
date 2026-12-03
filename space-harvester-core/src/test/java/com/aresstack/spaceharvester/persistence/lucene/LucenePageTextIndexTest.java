@@ -406,6 +406,51 @@ class LucenePageTextIndexTest {
         }
     }
 
+    /**
+     * Eine Seite mit vielen großen Dokumenten (Abschnitte einer Akte) steht vor den übrigen Treffern: Die Suche liest
+     * den Text nur für das Dokument, das der Treffer seiner Seite wird, nicht für jedes weitere Dokument derselben
+     * Seite und nicht in jeder Runde von vorn. Vorher kostete diese eine Suche ein Vielfaches des Textes aller
+     * Abschnitte an Arbeitsspeicher.
+     */
+    @Test
+    void aPageWithManyLargeDocumentsCostsTheSearchOnlyTheTextOfItsOneHit() {
+        int parts = 120;
+        int otherPages = 4;
+        String text = "Rufbereitschaft regeln. ".repeat(4_000);
+        long textBytes = text.length() * (long) Character.BYTES;
+        PageKey file = new PageKey("wiki", "akte");
+        try (LucenePageTextIndex index = LucenePageTextIndex.open(dir)) {
+            index.put(entry("wiki", "akte", "DEV", "Akte", "Deckblatt"));
+            for (int i = 0; i < parts; i++) {
+                index.putAttachment(part(file, "a1", "sha256:x:" + i, 0, text, "in" + i));
+            }
+            for (int i = 0; i < otherPages; i++) {
+                index.put(entry("wiki", "p" + i, "DEV", "Seite " + i,
+                        "Füllwort ".repeat(200) + "Rufbereitschaft " + "Füllwort ".repeat(200)));
+            }
+            index.flush();
+            int limit = otherPages + 1;
+            // Einmal vorab, damit die Messung nicht das erste Öffnen des Index zählt.
+            index.search("rufbereitschaft", Set.of("wiki"), SearchSpaces.all(), limit);
+
+            long before = allocated();
+            var matches = index.search("rufbereitschaft", Set.of("wiki"), SearchSpaces.all(), limit);
+            long used = allocated() - before;
+
+            assertThat(matches).extracting(PageTextIndex.Match::pageId)
+                    .containsExactlyInAnyOrder("akte", "p0", "p1", "p2", "p3");
+            assertThat(matches.get(0).pageId()).as("die Akte steht vorn, ihre Abschnitte verdrängen die übrigen Seiten")
+                    .isEqualTo("akte");
+            assertThat(used).as("%d Byte für die Suche, %d Byte Text je Abschnitt, %d Abschnitte", used, textBytes,
+                    parts).isLessThan(textBytes * parts / 4);
+        }
+    }
+
+    private static long allocated() {
+        return ((com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean())
+                .getCurrentThreadAllocatedBytes();
+    }
+
     private static PageTextIndex.AttachmentEntry part(PageKey page, String attachmentId, String partId, int section,
                                                       String text, String input) {
         return new PageTextIndex.AttachmentEntry(page, "DEV", attachmentId, "akte.zip", text, input, partId,

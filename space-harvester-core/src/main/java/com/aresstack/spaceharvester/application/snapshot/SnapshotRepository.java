@@ -37,6 +37,32 @@ public interface SnapshotRepository {
     Optional<PageHeader> findHeader(PageKey key);
 
     /**
+     * Version und Format des zuletzt gespeicherten Snapshots, ohne seine Payload zu lesen; leer, wenn für die Seite
+     * keiner gespeichert ist. Für alles, was nur wissen muss, welcher Stand im Cache liegt (etwa die Suche je Treffer):
+     * {@link #find} liest die ganze Payload in den Speicher, bei einer abgelegten Datei das ganze Original.
+     */
+    default Optional<StoredState> findStored(PageKey key) {
+        return find(key).map(snapshot -> new StoredState(snapshot.revision(), snapshot.payload().nativeFormat(),
+                snapshot.payload().rawSha256()));
+    }
+
+    /**
+     * Der Stand eines gespeicherten Snapshots ohne Payload.
+     *
+     * @param revision     Version der gespeicherten Payload ({@link PageSnapshot#revision()}) oder {@code null}, wenn
+     *                     die Quelle keine nennt
+     * @param nativeFormat Format der gespeicherten Payload ({@link NativePayload#nativeFormat()})
+     * @param rawSha256    Hash der gespeicherten Payload ({@link NativePayload#rawSha256()})
+     */
+    record StoredState(String revision, String nativeFormat, String rawSha256) {
+
+        public StoredState {
+            java.util.Objects.requireNonNull(nativeFormat, "nativeFormat");
+            java.util.Objects.requireNonNull(rawSha256, "rawSha256");
+        }
+    }
+
+    /**
      * Entfernt eine Seite mit Snapshot und Kopfdaten. Nur aufrufen, wenn ein bestätigt vollständiger Abgleich (#16)
      * die Seite vermisst <em>und</em> eine Einzelabfrage bestätigt, dass es sie in der Quelle nicht (mehr) gibt oder
      * sie nicht sichtbar ist. Eine in einen anderen Space verschobene Seite ist keine entfernte Seite: der Schlüssel

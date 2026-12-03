@@ -774,11 +774,14 @@ public final class Harvester implements AutoCloseable {
             AtomicReference<DocumentEnrichments> sectionTexts = new AtomicReference<>();
             this.pageReleaseService = new PageReleaseService(pageReleases, holdings, access, cache::findHeader,
                     key -> {
-                        Optional<PageSnapshot> snapshot = cache.find(key);
-                        if (snapshot.isPresent() && com.aresstack.spaceharvester.application.snapshot.LocalOriginalReference
-                                .recognizes(snapshot.get().payload())) {
+                        // Die Payload nur für lokale Originale (ein kleiner Verweis); sonst genügt ihr Format. Vorher
+                        // las die Liste der Freigaben je Seite den ganzen Snapshot samt Payload.
+                        if (cache.findStored(key).filter(com.aresstack.spaceharvester.application.snapshot
+                                .LocalOriginalReference::recognizes).isPresent()) {
+                            Optional<PageSnapshot> snapshot = cache.find(key);
                             DocumentEnrichments sections = sectionTexts.get();
-                            return sections != null && sections.hasCurrentLocalAnalysis(snapshot.get(), "embedding");
+                            return snapshot.isPresent() && sections != null
+                                    && sections.hasCurrentLocalAnalysis(snapshot.get(), "embedding");
                         }
                         return enrichmentStore.find(key).stream().anyMatch(found -> "embedding".equals(found.processorId())
                                 && found.status() == Enrichment.Status.OK);
@@ -976,7 +979,7 @@ public final class Harvester implements AutoCloseable {
             this.acquisition = scheduler;
             this.pageLoads = new com.aresstack.spaceharvester.application.background.PageLoads(backgroundJobs,
                     scheduler, AccessContext.technicalClient(OWNER),
-                    key -> texts.cachedVersion(key, cache::findHeader, cache::find).isPresent(),
+                    key -> texts.cachedVersion(key, cache::findHeader, cache::findStored, cache::find).isPresent(),
                     key -> cache.findHeader(key).map(header -> header.metadata().partitionKey()));
             // K4: Fachbegriffe nach der Anreicherung als Hintergrundauftrag, nur mit terms.glossary.automatic.
             TermSettings automaticTerms = builder.terms;
@@ -988,7 +991,8 @@ public final class Harvester implements AutoCloseable {
             boolean prefetchFollows = manager != null && !builder.prefetchSearchHitsFixed;
             if (builder.prefetchSearchHits || prefetchFollows) {
                 // ADR 0013: gefundene Seiten mit den Rechten des Aufrufers in den Cache laden, dann dort suchen.
-                prefetch = new SearchHitPrefetch(key -> texts.cachedVersion(key, cache::findHeader, cache::find),
+                prefetch = new SearchHitPrefetch(
+                        key -> texts.cachedVersion(key, cache::findHeader, cache::findStored, cache::find),
                         key -> cache.findHeader(key).map(PageHeader::metadata), scheduler,
                         SearchHitPrefetch.DEFAULT_WAIT, builder.searchWait);
                 // Fundstelle 13: Was nach der Rückkehr der Suche weiterlädt, steht als „Suchtreffer laden“ in der Liste.

@@ -27,6 +27,8 @@ public final class SpaceHarvesterApp {
         // Vor jeder Meldung: java.util.logging und System.Logger durch Logback, das Terminal still, bis die Einstellung
         // „Terminal-Ausgabe“ gelesen ist; die Protokolldatei bekommt alles.
         ConsoleLogging.install();
+        // Java gibt nicht mehr gebrauchten Arbeitsspeicher im Leerlauf an das Betriebssystem zurück.
+        com.aresstack.spaceharvester.app.runtime.IdleHeapRelease.install();
         // Ungefangene Ausnahmen in die Protokolldatei; stirbt der Thread der Swing-Zeitgeber, sofort neu starten.
         com.aresstack.spaceharvester.app.ui.SwingTimerGuard.install();
         // Das JDK liest die Freigabe von BASIC im HTTPS-Tunnel nur beim ersten Verbindungsaufbau; eine später (nach

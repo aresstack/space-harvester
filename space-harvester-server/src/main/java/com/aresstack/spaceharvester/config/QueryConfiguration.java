@@ -340,7 +340,8 @@ class QueryConfiguration {
         if (available == null || indexing == null) {
             return SearchHitPrefetch.disabled();
         }
-        return new SearchHitPrefetch(key -> indexing.cachedVersion(key, available::findHeader, available::find),
+        return new SearchHitPrefetch(key -> indexing.cachedVersion(key, available::findHeader, available::findStored,
+                available::find),
                 key -> available.findHeader(key).map(PageHeader::metadata), scheduler, SearchHitPrefetch.DEFAULT_WAIT,
                 Duration.ZERO);
     }
