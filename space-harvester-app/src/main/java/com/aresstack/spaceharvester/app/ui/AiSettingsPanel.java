@@ -1414,7 +1414,7 @@ final class AiSettingsPanel {
     /** Kennung der E-Akte in {@code ai.external-processing-sources}. */
     static final String EAKTE_RELEASE = com.aresstack.spaceharvester.app.ui.deck.EakteWorkspace.ORIGIN;
     /** Anzeigename der E-Akte bei den Freigaben. */
-    static final String EAKTE_TITLE = "E-Akte";
+    static final String EAKTE_TITLE = com.aresstack.spaceharvester.app.ui.deck.EakteWorkspace.TITLE;
 
     /**
      * Zeigt das Häkchen einer Quelle bei den Freigaben und setzt den Fokus darauf, etwa aus dem Prüfpfad heraus

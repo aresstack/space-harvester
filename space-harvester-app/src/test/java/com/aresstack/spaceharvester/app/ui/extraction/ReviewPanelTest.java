@@ -102,10 +102,10 @@ class ReviewPanelTest {
             List<String> texts = texts(view.reviewPanel().rows());
             assertThat(review.matters()).hasSize(1);
             for (WhatIsMissing.Entry entry : review.matters().getFirst().missing().open()) {
-                assertThat(texts).contains(entry.sentence());
+                assertThat(texts).contains(entry.full());
             }
             for (WhatIsMissing.Entry entry : review.missing().open()) {
-                assertThat(texts).contains(entry.sentence());
+                assertThat(texts).contains(entry.full());
             }
             // Die Zahl entspricht den Zeilen unter „Was fehlt“
             int rows = review.matters().getFirst().missing().open().size();
@@ -261,6 +261,8 @@ class ReviewPanelTest {
 
     @Test
     void releaseLinkOpensTheReleaseOfTheWholeStoreAndSetsNothing() throws Exception {
+        // Den Namen der Ablage nennt die Fristprüfung; die App schließt ihn mit der E-Akte an.
+        core.sourceNames(origin -> "E-Akte");
         analysis.set(analysis(List.of(new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED,
                 "Das Dokument ist nicht für die KI freigegeben; nur die Mustersuche ist gelaufen."))));
         List<DocumentRef> opened = new ArrayList<>();
@@ -273,11 +275,6 @@ class ReviewPanelTest {
             @Override
             public void release(DocumentRef document) {
                 opened.add(document);
-            }
-
-            @Override
-            public String releaseTitle(DocumentRef document) {
-                return "E-Akte";
             }
         };
         SwingUtilities.invokeAndWait(() -> {

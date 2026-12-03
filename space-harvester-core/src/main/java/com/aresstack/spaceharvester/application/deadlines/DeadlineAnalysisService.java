@@ -162,6 +162,8 @@ public final class DeadlineAnalysisService implements DocumentAnalysisProvider {
     /** Schließt die Ablage an, aus der Dokumente gelesen werden (die App: E-Akte); {@code null} trennt sie. */
     public void content(DocumentContent content) {
         this.content = content == null ? DocumentContent.NONE : content;
+        DocumentContent connected = this.content;
+        reviews.sourceNames(connected::name);
     }
 
     /**

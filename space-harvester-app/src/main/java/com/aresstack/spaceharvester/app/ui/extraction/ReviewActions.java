@@ -28,11 +28,6 @@ public interface ReviewActions {
     default void release(DocumentRef document) {
     }
 
-    /** Name der Quelle des Dokuments bei den KI-Freigaben, etwa „E-Akte“. */
-    default String releaseTitle(DocumentRef document) {
-        return document.origin();
-    }
-
     /**
      * Ob sich das einrichten lässt, worauf der Eintrag zeigt.
      *

@@ -64,12 +64,6 @@ final class AppReviewActions implements ReviewActions {
     }
 
     @Override
-    public String releaseTitle(DocumentRef document) {
-        return AiSettingsPanel.EAKTE_RELEASE.equals(document.origin()) ? AiSettingsPanel.EAKTE_TITLE
-                : document.origin();
-    }
-
-    @Override
     public void release(DocumentRef document) {
         show.accept(AppContext.Section.SETTINGS);
         settings.get().select(SettingsView.AI);
