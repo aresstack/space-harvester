@@ -202,6 +202,26 @@ class SupersetExecutorTest {
         assertThat(fake.count("GET", "/api/v1/sqllab/results/")).isZero();
     }
 
+    /**
+     * Die Oberfläche zeigt „läuft“, bevor der Server das Ausführen beantwortet hat; ein Klick auf Abbrechen kann den
+     * Server also vor der Abfrage erreichen. Er kennt sie dann noch nicht: Nach der Annahme geht der Abbruch noch
+     * einmal hinaus, sonst liefe sie ohne Ende weiter.
+     */
+    @Test
+    void aStopThatArrivesBeforeTheQueryIsAcceptedIsSentAgainAfterwards() throws Exception {
+        SqlRun run = SqlRun.in(TestSuperset.FLEET, null, "fahrten", "SELECT * FROM artikel", LIMIT);
+        fake.statesBeforeSuccess(Integer.MAX_VALUE);
+        executor.stop(run);
+        assertThat(fake.count("POST", STOP)).isEqualTo(1);
+
+        assertThatThrownBy(() -> executor.execute(run, progress::add))
+                .isInstanceOfSatisfying(SqlLabException.class,
+                        e -> assertThat(e.reason()).isEqualTo(SqlLabException.Reason.STOPPED));
+
+        assertThat(fake.count("POST", STOP)).isEqualTo(2);
+        assertThat(fake.count("GET", "/api/v1/sqllab/results/")).isZero();
+    }
+
     @Test
     void endsWaitingWhenTheThreadIsInterrupted() throws Exception {
         SqlLabConnection interrupted = TestSuperset.connect(fake, time -> {
