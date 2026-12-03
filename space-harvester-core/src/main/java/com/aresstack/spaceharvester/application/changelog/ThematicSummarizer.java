@@ -209,8 +209,7 @@ final class ThematicSummarizer {
                     lane.discovered(step.size() - 1L);
                     List<Material> materials = new ArrayList<>(step.size());
                     for (P page : step) {
-                        lane.checkpoint();
-                        materials.add(build.apply(page));
+                        materials.add(readOne(page, build, lane));
                         lane.processed(1);
                     }
                     return materials;
@@ -218,6 +217,29 @@ final class ThematicSummarizer {
         List<Material> materials = new ArrayList<>(pages.size());
         read.forEach(materials::addAll);
         return materials;
+    }
+
+    /**
+     * Das Material einer Seite. Sind alle Plätze der Textextraktion belegt, stellt sich die Seite erneut an: Die
+     * Extraktion wartet dabei selbst auf einen freien Platz, dazwischen gelten Abbruch und Laufzeitgrenze des Auftrags
+     * ({@link JobContext#checkpoint}). So geht keine Seite ohne Inhalt ein, nur weil gerade andere Dokumente gelesen
+     * werden, und kein Leseschritt bleibt nach einem Abbruch stehen.
+     */
+    private static <P> Material readOne(P page, Function<P, Material> build, JobContext lane) {
+        while (true) {
+            lane.checkpoint();
+            try {
+                return build.apply(page);
+            } catch (com.aresstack.spaceharvester.application.assets.DocumentTextException e) {
+                if (e.reason() != com.aresstack.spaceharvester.application.assets.DocumentTextException.Reason.BUSY) {
+                    throw e;
+                }
+                if (Thread.currentThread().isInterrupted()) {
+                    // Das Warten auf einen Platz wurde unterbrochen: der Auftrag endet, statt erneut anzustehen.
+                    throw new JobCancelledException(lane.jobId());
+                }
+            }
+        }
     }
 
     /**

@@ -175,6 +175,11 @@ class AreaSummaryTest {
             Clock.fixed(NOW, ZoneOffset.UTC), new SummaryMaterial() {
                 @Override
                 public Optional<String> text(PageKey page) {
+                    if (busyOnce.remove(page.pageId())) {
+                        throw new com.aresstack.spaceharvester.application.assets.DocumentTextException(
+                                com.aresstack.spaceharvester.application.assets.DocumentTextException.Reason.BUSY,
+                                "Zu viele Extraktionen", null);
+                    }
                     return Optional.ofNullable(texts.get(page.pageId()));
                 }
 
@@ -183,6 +188,8 @@ class AreaSummaryTest {
                     return Optional.of("Entwicklung");
                 }
             })).areas(holdings);
+    /** Seiten, deren erste Textextraktion keinen freien Platz bekommt. */
+    private final Set<String> busyOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @AfterEach
     void close() {
@@ -337,6 +344,19 @@ class AreaSummaryTest {
         JobStatus done = jobs.status(id[0]);
         assertThat(done.progress().processed()).isEqualTo(done.progress().discovered());
         assertThat(log.areaSummary(CALLER, SPACE)).isPresent();
+    }
+
+    /** Ist die Textextraktion gerade belegt, stellt sich die Seite erneut an und geht mit Inhalt ein. */
+    @Test
+    void aBusyExtractionQueuesThePageAgainInsteadOfDroppingItsContent() {
+        devSpace();
+        busyOnce.add("4");
+
+        log.summarizeArea(CALLER, SPACE, false);
+        runHeld();
+
+        assertThat(busyOnce).isEmpty();
+        assertThat(String.join("\n", inputs)).contains("Inhalt von Seite 4");
     }
 
     /**

@@ -36,19 +36,17 @@ public final class SnapshotSummaryMaterial implements SummaryMaterial {
         if (snapshot.isEmpty()) {
             return Optional.empty();
         }
-        while (true) {
-            try {
-                return projector.project(snapshot.get()).map(PageText::text);
-            } catch (DocumentTextException e) {
-                // Alle Plätze der Textextraktion belegt (Dateiquellen, mehrere Leseschritte zugleich): erneut anstellen,
-                // die Extraktion wartet selbst auf einen freien Platz. Nie die Seite ohne Inhalt weitergeben, nur weil
-                // gerade andere Dokumente gelesen werden. Abgebrochen (Unterbrechung): kein Auszug.
-                if (e.reason() != DocumentTextException.Reason.BUSY || Thread.currentThread().isInterrupted()) {
-                    return Optional.empty();
-                }
-            } catch (RuntimeException e) {
-                return Optional.empty();
+        try {
+            return projector.project(snapshot.get()).map(PageText::text);
+        } catch (DocumentTextException e) {
+            // Alle Plätze der Textextraktion belegt: nicht ohne Inhalt weitergeben, der Aufrufer stellt die Seite
+            // erneut an und prüft dazwischen Abbruch und Laufzeitgrenze seines Auftrags (ThematicSummarizer#read).
+            if (e.reason() == DocumentTextException.Reason.BUSY) {
+                throw e;
             }
+            return Optional.empty();
+        } catch (RuntimeException e) {
+            return Optional.empty();
         }
     }
 
