@@ -10,7 +10,6 @@ import org.apache.poi.ooxml.POIXMLException;
 import org.apache.poi.poifs.crypt.Decryptor;
 import org.apache.poi.poifs.filesystem.FileMagic;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
-import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
 import org.apache.poi.xwpf.usermodel.UnderlinePatterns;
 import org.apache.poi.xwpf.usermodel.XWPFComment;
@@ -18,9 +17,6 @@ import org.apache.poi.xwpf.usermodel.XWPFComments;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
-import org.apache.poi.xwpf.usermodel.XWPFTable;
-import org.apache.poi.xwpf.usermodel.XWPFTableCell;
-import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 import org.apache.xmlbeans.XmlCursor;
 import org.apache.xmlbeans.XmlObject;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTHyperlink;
@@ -61,8 +57,9 @@ import java.util.TreeMap;
  * einer neuen Seite die Analyse mit den festgestellten Angaben samt Sprung zur Stelle, den Angaben ohne Textstelle,
  * den offenen Punkten und den Schlagworten. Auftrag und Ergebnis sind die des PDF ({@link Request}, {@link Result}).
  *
- * <p>Gelesen wird der Fließtext samt Tabellen, in Lesereihenfolge; Kopf- und Fußzeilen, Fußnoten und Textfelder
- * bleiben unberührt. Eine Textstelle mitten in einem Lauf teilt den Lauf, seine Formatierung bleibt. Ein Dokument ohne
+ * <p>Gelesen wird der Fließtext samt Tabellen und Inhaltssteuerelementen, in Lesereihenfolge; Kopf- und Fußzeilen,
+ * Fußnoten und Textfelder bleiben unberührt. Eine Textstelle mitten in einem Lauf teilt den Lauf, auch einen mit
+ * Tabulatoren oder Zeilenumbrüchen; seine Formatierung bleibt. Ein Dokument ohne
  * Text und ein mit Kennwort geschütztes werden nicht verändert; das Ergebnis sagt, warum. Alte {@code .doc}-Dateien
  * kann diese Klasse nicht lesen.</p>
  */
@@ -86,6 +83,9 @@ public final class DocxAnnotator {
     /** Elemente eines Absatzes, in denen Läufe liegen; gelöschter Text ({@code w:del}) zählt nicht. */
     private static final Set<String> RUN_CONTAINERS = Set.of("hyperlink", "smartTag", "ins", "fldSimple", "customXml",
             "sdt", "sdtContent");
+    /** Elemente des Fließtexts, in denen Absätze liegen: Tabellen und Inhaltssteuerelemente samt ihren Teilen. */
+    private static final Set<String> BLOCK_CONTAINERS = Set.of("tbl", "tr", "tc", "sdt", "sdtContent", "customXml");
+    private static final QName PROPERTIES = new QName(W, "rPr");
     private static final String BULLET = "• ";
     private static final String LINK_COLOR = "1F5FAF";
     private static final String MUTED_COLOR = "6B6B6B";
@@ -288,29 +288,34 @@ public final class DocxAnnotator {
 
     // --- Text des Dokuments ---------------------------------------------------------------------------------------
 
-    /** Die Absätze des Fließtexts in Lesereihenfolge, auch die in Tabellen. */
+    /** Die Absätze des Fließtexts in Lesereihenfolge, auch die in Tabellen und in Inhaltssteuerelementen. */
     private static List<CTP> paragraphs(XWPFDocument document) {
         List<CTP> all = new ArrayList<>();
-        collect(document.getBodyElements(), all);
+        collectParagraphs(document.getDocument().getBody(), all);
         return all;
     }
 
-    private static void collect(List<IBodyElement> elements, List<CTP> all) {
-        for (IBodyElement element : elements) {
-            if (element instanceof XWPFParagraph paragraph) {
-                all.add(paragraph.getCTP());
-            } else if (element instanceof XWPFTable table) {
-                for (XWPFTableRow row : table.getRows()) {
-                    for (XWPFTableCell cell : row.getTableCells()) {
-                        collect(cell.getBodyElements(), all);
-                    }
-                }
+    private static void collectParagraphs(XmlObject parent, List<CTP> all) {
+        try (XmlCursor cursor = parent.newCursor()) {
+            if (!cursor.toFirstChild()) {
+                return;
             }
+            do {
+                QName name = cursor.getName();
+                if (name == null || !W.equals(name.getNamespaceURI())) {
+                    continue;
+                }
+                if ("p".equals(name.getLocalPart()) && cursor.getObject() instanceof CTP paragraph) {
+                    all.add(paragraph);
+                } else if (BLOCK_CONTAINERS.contains(name.getLocalPart())) {
+                    collectParagraphs(cursor.getObject(), all);
+                }
+            } while (cursor.toNextSibling());
         }
     }
 
     /** Ein Lauf mit seinem Text und seiner Lage im Text des Absatzes. */
-    private record Piece(XmlObject run, int start, int end, boolean simple) {
+    private record Piece(XmlObject run, int start, int end) {
     }
 
     private static String text(CTP paragraph) {
@@ -326,7 +331,7 @@ public final class DocxAnnotator {
         int at = 0;
         for (XmlObject run : runs(paragraph)) {
             String text = text(run);
-            pieces.add(new Piece(run, at, at + text.length(), simple(run)));
+            pieces.add(new Piece(run, at, at + text.length()));
             at += text.length();
         }
         return pieces;
@@ -359,7 +364,7 @@ public final class DocxAnnotator {
         }
     }
 
-    /** Der Text eines Laufs: sein Text, Tabulatoren und Zeilenumbrüche als je ein Zeichen. */
+    /** Der Text eines Laufs: seine Textstücke, Tabulatoren und Zeilenumbrüche als je ein Zeichen. */
     private static String text(XmlObject run) {
         StringBuilder text = new StringBuilder();
         try (XmlCursor cursor = run.newCursor()) {
@@ -367,45 +372,33 @@ public final class DocxAnnotator {
                 return "";
             }
             do {
-                QName name = cursor.getName();
-                if (name == null || !W.equals(name.getNamespaceURI())) {
-                    continue;
-                }
-                switch (name.getLocalPart()) {
-                    case "t" -> text.append(cursor.getTextValue());
-                    case "tab" -> text.append('\t');
-                    case "br", "cr" -> text.append('\n');
-                    case "noBreakHyphen" -> text.append('-');
-                    default -> { }
-                }
+                text.append(text(cursor));
             } while (cursor.toNextSibling());
         }
         return text.toString();
     }
 
-    /** Ob der Lauf außer seiner Formatierung nur ein Textstück trägt und sich deshalb teilen lässt. */
-    private static boolean simple(XmlObject run) {
-        int texts = 0;
-        try (XmlCursor cursor = run.newCursor()) {
-            if (!cursor.toFirstChild()) {
-                return false;
-            }
-            do {
-                QName name = cursor.getName();
-                String local = name == null ? "" : name.getLocalPart();
-                if ("t".equals(local)) {
-                    texts++;
-                } else if (!"rPr".equals(local)) {
-                    return false;
-                }
-            } while (cursor.toNextSibling());
+    /** Was das Kind eines Laufs, auf dem {@code child} steht, zum Text beiträgt; leer für alles ohne Text. */
+    private static String text(XmlCursor child) {
+        QName name = child.getName();
+        if (name == null || !W.equals(name.getNamespaceURI())) {
+            return "";
         }
-        return texts == 1;
+        return switch (name.getLocalPart()) {
+            case "t" -> child.getTextValue();
+            case "tab" -> "\t";
+            case "br", "cr" -> "\n";
+            case "noBreakHyphen" -> "-";
+            default -> "";
+        };
     }
 
-    /** Teilt einen einfachen Lauf nach {@code at} Zeichen: Der Lauf behält den Anfang, eine Kopie dahinter den Rest. */
+    /**
+     * Teilt einen Lauf nach {@code at} Zeichen: Der Lauf behält den Anfang, eine Kopie mit derselben Formatierung
+     * dahinter den Rest. Auch ein Lauf mit mehreren Textstücken, Tabulatoren oder Zeilenumbrüchen wird geteilt; was
+     * keinen Text trägt (ein Bild, eine Fußnote, ein Feldzeichen), bleibt genau einmal erhalten.
+     */
     private static void split(XmlObject run, int at) {
-        String text = text(run);
         XmlObject tail;
         try (XmlCursor from = run.newCursor(); XmlCursor behind = run.newCursor()) {
             behind.toEndToken();
@@ -414,16 +407,40 @@ public final class DocxAnnotator {
             behind.toPrevSibling();
             tail = behind.getObject();
         }
-        setText(run, text.substring(0, at));
-        setText(tail, text.substring(at));
+        keep(run, at, true);
+        keep(tail, at, false);
     }
 
-    private static void setText(XmlObject run, String text) {
+    /**
+     * Lässt dem Lauf nur seine Kinder vor ({@code head}) oder hinter der Stelle {@code split}; ein Textstück auf der
+     * Stelle behält seinen Teil. Die Formatierung bleibt immer, ein Kind ohne Text genau an der Stelle bleibt vorn.
+     */
+    private static void keep(XmlObject run, int split, boolean head) {
+        List<XmlObject> dropped = new ArrayList<>();
         try (XmlCursor cursor = run.newCursor()) {
-            if (cursor.toChild(new QName(W, "t"))) {
-                cursor.setTextValue(text);
-                // Leerzeichen am Rand eines geteilten Laufs gingen sonst verloren.
-                cursor.setAttributeText(SPACE, "preserve");
+            if (!cursor.toFirstChild()) {
+                return;
+            }
+            int at = 0;
+            do {
+                if (PROPERTIES.equals(cursor.getName())) {
+                    continue;
+                }
+                String text = text(cursor);
+                int end = at + text.length();
+                if (at < split && split < end) {
+                    cursor.setTextValue(head ? text.substring(0, split - at) : text.substring(split - at));
+                    // Leerzeichen am Rand eines geteilten Textstücks gingen sonst verloren.
+                    cursor.setAttributeText(SPACE, "preserve");
+                } else if (head != (text.isEmpty() ? at <= split : end <= split)) {
+                    dropped.add(cursor.getObject());
+                }
+                at = end;
+            } while (cursor.toNextSibling());
+        }
+        for (XmlObject child : dropped) {
+            try (XmlCursor cursor = child.newCursor()) {
+                cursor.removeXml();
             }
         }
     }
@@ -449,7 +466,7 @@ public final class DocxAnnotator {
             return index;
         }
 
-        /** Sorgt dafür, dass bei {@code offset} eine Laufgrenze liegt, wenn der Lauf dort sich teilen lässt. */
+        /** Sorgt dafür, dass bei {@code offset} eine Laufgrenze liegt. */
         void cut(int offset) {
             if (offset <= 0 || offset >= length) {
                 return;
@@ -458,9 +475,7 @@ public final class DocxAnnotator {
             int local = offset - starts[index];
             for (Piece piece : pieces(paragraphs.get(index))) {
                 if (piece.start() < local && local < piece.end()) {
-                    if (piece.simple()) {
-                        split(piece.run(), local - piece.start());
-                    }
+                    split(piece.run(), local - piece.start());
                     return;
                 }
             }

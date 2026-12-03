@@ -246,6 +246,72 @@ class DocxAnnotatorTest {
         }
     }
 
+    @Test
+    void aRunWithTabsAndLineBreaksIsSplitSoThatOnlyThePlaceIsMarked() throws IOException {
+        byte[] complex;
+        try (XWPFDocument document = new XWPFDocument()) {
+            XWPFRun run = document.createParagraph().createRun();
+            run.setItalic(true);
+            run.setText("Nummer:");
+            run.addTab();
+            run.setText("4711 0815 gilt.");
+            run.addBreak();
+            run.setText("Es sind durchlaufende Gelder,");
+            run.addBreak();
+            run.setText("fuer das zweite Konto keine durchlaufenden Gelder.");
+            complex = bytes(document);
+        }
+        String before;
+        try (XWPFDocument document = open(complex)) {
+            before = document.getParagraphs().get(0).getText();
+        }
+
+        PdfAnnotator.Result result = new DocxAnnotator().annotate(complex, new PdfAnnotator.Request("Vermerk",
+                List.of(new PdfAnnotator.Fact("Bewirtschafternummer", "47110815", "ausdrücklich", "4711 0815",
+                        PdfAnnotator.Tone.EXPLICIT, "")), KEYWORDS, List.of(), List.of()));
+
+        assertThat(result.placed()).isEqualTo(1);
+        assertThat(result.keywords()).isEqualTo(1);
+        assertThat(result.negated()).isEqualTo(1);
+        try (XWPFDocument document = open(result.pdf())) {
+            XWPFParagraph paragraph = document.getParagraphs().get(0);
+            assertThat(paragraph.getText()).as("Text, Tabulator und Umbrüche bleiben").isEqualTo(before);
+            assertThat(commented(document, document.getComments()[0].getId())).isEqualTo("4711 0815");
+            assertThat(runWith(document, "4711 0815").getUnderline()).isEqualTo(UnderlinePatterns.SINGLE);
+            assertThat(paragraph.getRuns()).filteredOn(run -> !run.text().isEmpty()).hasSize(7)
+                    .as("jedes Stück behält die Formatierung des Laufs")
+                    .allSatisfy(run -> assertThat(run.isItalic()).isTrue());
+            assertThat(paragraph.getRuns()).filteredOn(run -> run.getUnderline() == UnderlinePatterns.SINGLE)
+                    .as("nur die Stelle ist unterstrichen").hasSize(1);
+            assertThat(runWith(document, "durchlaufende Gelder").getTextHighlightColor())
+                    .isEqualTo(STHighlightColor.YELLOW);
+            assertThat(runWith(document, "durchlaufenden Gelder").getTextHighlightColor())
+                    .as("die verneinte Stelle im selben Lauf bekommt ihre eigene Farbe")
+                    .isEqualTo(STHighlightColor.LIGHT_GRAY);
+            assertThat(paragraph.getRuns()).filteredOn(run -> run.getTextHighlightColor() != STHighlightColor.NONE)
+                    .hasSize(2);
+        }
+    }
+
+    @Test
+    void textInsideAContentControlIsReadAndAnnotated() throws IOException {
+        byte[] controlled;
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.getDocument().getBody().addNewSdt().addNewSdtContent().addNewP().addNewR().addNewT()
+                    .setStringValue("Die Bewirtschafternummer lautet 4711 0815 seit dem Umzug.");
+            controlled = bytes(document);
+        }
+
+        assertThat(DocxAnnotator.refusal(controlled)).as("das Dokument hat Text").isEmpty();
+        PdfAnnotator.Result result = new DocxAnnotator().annotate(controlled, request());
+
+        assertThat(result.placed()).isEqualTo(1);
+        try (XWPFDocument document = open(result.pdf())) {
+            assertThat(document.getComments()).singleElement().satisfies(comment ->
+                    assertThat(commented(document, comment.getId())).isEqualTo("4711 0815"));
+        }
+    }
+
     /** Ein OLE2-Behälter mit genau einem Eintrag: so sieht ein verschlüsseltes .docx aus, so ein altes .doc. */
     private static byte[] container(String entry) throws IOException {
         try (POIFSFileSystem container = new POIFSFileSystem()) {
