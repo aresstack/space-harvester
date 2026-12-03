@@ -1174,6 +1174,23 @@ class ConfigFileEditorTest {
     }
 
     @Test
+    void theResponsesInterfaceIsACheckboxThatOnlyStandsInTheFileWhenSwitchedOn() throws Exception {
+        Path file = home.resolve("app.yml");
+        Files.writeString(file, "space-harvester:\n  sources: []\n");
+        AiDraft off = new AiDraft("https://ki.firma.de/v1", "gpt-oss-120b", null, null, null, java.util.List.of());
+        AiDraft ai = off.withResponsesApi(true);
+
+        editor.save(file, editor.withAi(file, new ConfigFileEditor.Draft(Files.readString(file), null), ai));
+
+        assertThat(Files.readString(file)).contains("responses-api: true");
+        AppSettings settings = loader.load(file);
+        assertThat(settings.ai().responsesApi()).isTrue();
+        assertThat(AiDraft.of(settings.ai())).isEqualTo(ai);
+        assertThat(off.yaml("")).doesNotContain("responses-api");
+        assertThat(off.withResponsesApi(false)).isEqualTo(off);
+    }
+
+    @Test
     void theTokenLengthOfVisionAndImageGenerationGoIntoTheAiBlock() throws Exception {
         Path file = home.resolve("app.yml");
         Files.writeString(file, "space-harvester:\n  sources: []\n");
