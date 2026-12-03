@@ -1674,11 +1674,11 @@ public final class SearchView implements View {
             if (PinnedHits.TITLES.equals(found.getKey())) {
                 // Titeltreffer stehen fett ganz vorn in der Liste (Angelo, 03.12.2026), nicht in einem Kasten.
                 Hit selected = selectedHit();
-                int shift = model.titleShift();
+                List<Hit> done = model.head(batchStart);
                 model.titles(found.getValue());
-                // Vorn eingefügte Zeilen verschieben die Grenze des laufenden Stapels mit.
+                // Vorn eingefügte oder nach vorn geholte Zeilen verschieben die Grenze des laufenden Stapels mit.
                 if (batchStart > 0) {
-                    batchStart += model.titleShift() - shift;
+                    batchStart = model.endOf(done);
                 }
                 select(selected);
             } else {
@@ -3541,8 +3541,7 @@ public final class SearchView implements View {
         run.setEnabled(false);
         feedback.clear();
         starting("Weitere Treffer werden geladen …");
-        int from = model.rows.size();
-        int shift = model.titleShift();
+        List<Hit> done = model.head(model.rows.size());
         String core = keywordSearchId;
         searching = Background.start(() -> runtime.workspace().keywordSearchIn(core, q, cursor, LIMIT, observer(id)),
                 results -> {
@@ -3554,8 +3553,9 @@ public final class SearchView implements View {
             overlay.setBusy(false);
             run.setEnabled(true);
             shownCursor = cursor;
-            // Kamen inzwischen Titeltreffer vorn hinzu, liegt die Grenze des Stapels entsprechend weiter hinten.
-            int boundary = from + model.titleShift() - shift;
+            // Die Grenze des Stapels hängt an den fertigen Zeilen, nicht an einer Zahl: Titeltreffer können
+            // inzwischen Zeilen vorn eingefügt oder vorläufige nach vorn geholt haben.
+            int boundary = model.endOf(done);
             batchStart = boundary;
             // Die vorläufigen Funde dieses Stapels weichen dem fertigen Stapel in der Rangfolge des Core.
             model.truncate(boundary);
@@ -3665,8 +3665,7 @@ public final class SearchView implements View {
         refreshing = true;
         int id = request;
         String cursor = shownCursor;
-        int start = batchStart;
-        int shift = model.titleShift();
+        List<Hit> fixed = model.head(batchStart);
         // Fundstelle 23: dieselbe Suche, darum bietet Neusortieren nur Funde an, die sie noch nicht angeboten hat.
         String core = keywordSearchId;
         Background.run(() -> runtime.workspace().keywordSearchIn(core, q, cursor, LIMIT, null), results -> {
@@ -3675,7 +3674,7 @@ public final class SearchView implements View {
                 return;
             }
             Hit selected = selectedHit();
-            model.reorder(start + model.titleShift() - shift, hits(results));
+            model.reorder(model.endOf(fixed), hits(results));
             select(selected);
             show(q, results);
             if (progressId == null && !cancelled) {
@@ -4417,11 +4416,6 @@ public final class SearchView implements View {
          * und fett. Kennt die Suche dieselbe Seite, steht ihre Zeile (mit Auszug) dort.
          */
         private List<Hit> titles = List.of();
-        /**
-         * Wie viele Zeilen {@link #titles(List)} bisher insgesamt vorn eingefügt (oder weggenommen) hat; wer sich eine
-         * Zeilennummer merkt, verschiebt sie um den Unterschied.
-         */
-        private int titleShift;
 
         void set(List<Hit> hits) {
             rows = new ArrayList<>(hits);
@@ -4431,7 +4425,6 @@ public final class SearchView implements View {
 
         /** Setzt die Titeltreffer; sie stehen ab jetzt vorn in der Liste. */
         void titles(List<Hit> hits) {
-            int before = rows.size();
             List<Hit> previous = titles;
             titles = List.copyOf(hits);
             if (!previous.isEmpty()) {
@@ -4439,7 +4432,6 @@ public final class SearchView implements View {
                 rows.removeIf(row -> previous.contains(row) && indexIn(titles, row) < 0);
             }
             pinTitles();
-            titleShift += rows.size() - before;
             fireTableDataChanged();
         }
 
@@ -4447,8 +4439,21 @@ public final class SearchView implements View {
             return titles;
         }
 
-        int titleShift() {
-            return titleShift;
+        /** Die ersten {@code count} Zeilen, um später ihre Grenze mit {@link #endOf(List)} wiederzufinden. */
+        List<Hit> head(int count) {
+            return List.copyOf(rows.subList(0, Math.max(0, Math.min(count, rows.size()))));
+        }
+
+        /**
+         * Wo die mit {@link #head(int)} gemerkten Zeilen jetzt enden: hinter der letzten von ihnen, die Titeltreffer
+         * vorn eingeschlossen. Ohne gemerkte Zeilen 0.
+         */
+        int endOf(List<Hit> head) {
+            int end = 0;
+            for (Hit hit : head) {
+                end = Math.max(end, indexOf(hit) + 1);
+            }
+            return end;
         }
 
         /** Ob die Zeile {@code row} ein Titeltreffer ist. */
