@@ -224,10 +224,50 @@ wurden, nicht unter den Aufträgen.
   ihres Stands unterstrichen; Schlagworte sind hervorgehoben (gelb, verneinte hellgrau); die Analyse steht am Ende auf
   einer neuen Seite und springt per Textmarke zur Stelle. Eine Stelle mitten in einem Lauf teilt den Lauf, seine
   Formatierung bleibt; eine Unterstreichung oder Hervorhebung, die das Original schon hat, wird nicht ersetzt; die
-  Kopie trägt keine Änderungsmarken. Gelesen wird der Fließtext samt Tabellen, nicht Kopf- und Fußzeilen, Fußnoten
-  und Textfelder. Die Wahl unter mehreren gleichen Auszügen und die Texte kommen aus derselben Quelle wie beim PDF.
+  Kopie trägt keine Änderungsmarken. Gelesen wird der Fließtext samt Tabellen und Inhaltssteuerelementen, nicht Kopf-
+  und Fußzeilen, Fußnoten und Textfelder. Die Wahl unter mehreren gleichen Auszügen und die Texte kommen aus derselben
+  Quelle wie beim PDF.
 - **Was es ist, sagt der Inhalt**: PDF, `.docx`, mit Kennwort verschlüsseltes Word-Dokument oder altes `.doc` erkennt
   der Auftrag am Inhalt, nicht am Namen. Ein verschlüsseltes Dokument wird nicht verändert. Ein altes `.doc` wird
   nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
   speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
   Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
+
+## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
+
+Grundlage: Review der Extraktion (Befunde A1 bis A6, D3) und das Urteil des Architekten zu Paket 4. Nur Core; die
+Oberfläche des Prüfpfads ist Paket 4d.
+
+- **Verdrahtung**: `DeadlineAnalysisService` ruft nach den drei Stufen im selben Auftrag `DOCUMENT_ANALYSIS`
+  (Phase „Regeln prüfen“) `DeadlineReviews.refresh`. Kein neuer Auftragstyp, keine neuen Felder am Auftrag.
+- **Eine Stelle**: `DeadlineReviewer` ruft je Sachverhalt einmal `DeadlineRuleEvaluator` mit den belegten Fakten, den
+  bestätigten Benutzerangaben und dem Abschluss und baut daraus `DeadlineReview` (Einordnung, was für das Dokument
+  fehlt, je Sachverhalt Prüfergebnis, alle Kandidaten und die Liste `WhatIsMissing`). Deterministisch, ohne
+  Seiteneffekte; gesucht und gespeichert wird dort nichts.
+- **Liste „Was fehlt“** (`WhatIsMissing`): Eintrag mit Art (Angabe fehlt, Unterlage fehlt, Nachweis fehlt, Widerspruch,
+  KI nicht gelaufen, Rechtsquellen leer), Satz, Fundstelle und genau einer Abhilfe (Eingabe, Unterlage, Freigabe,
+  Einrichten, Stelle prüfen); erledigte Einträge mit Herkunft („Angabe von dir“, „liegt vor: …“). Die Sätze sind ein
+  Vorschlag nach den Textregeln des UX-Managers und werden dort festgelegt.
+- **D3**: `DeadlineRuleEvaluator.Result.candidates` enthält alle Ausnahmen, belegte und offene; neben einer
+  nachgewiesenen Ausnahme fällt keine weg. A6 ohne eigene Erkennung: Eine Fristsetzung durch einen anderen Aussteller
+  als das BMF bleibt ein offener Kandidat („Wirksam ist sie nur mit dessen Genehmigung“).
+- **Benutzerangaben** (`UserInput`, Herkunft `ExtractionOrigin.USER`): Entstehungsjahr und Buch je Sachverhalt,
+  Einordnung je Dokument. Schlüssel (Ablage, Dokument, Sachverhalt, Angabe) ohne ETag; eine neue Analyse verwirft sie
+  nicht, zu einer anderen Fassung stehen sie als „zu bestätigen“ und zählen nicht. Das Entstehungsjahr kommt nie aus dem
+  Erlassdatum.
+- **Kennung des Sachverhalts** (`MatterKeys`): aus den normalisierten Kennzeichen (Bewirtschafternummer mit Objektkonto,
+  sonst Buchungsstelle, sonst Haushaltsstelle). Befund am Code: `AnalysisSection.matterId` zählt die Sachverhalte der
+  Reihe nach (`sachverhalt-1` …) und übersteht eine geänderte Zerlegung nicht; nur ohne belegtes Kennzeichen wird sie
+  mit Vorsatz `pos:` verwendet.
+- **Abschluss**: `DeadlineReviews.close` nur, wenn für Dokument und Sachverhalt nichts mehr offen ist; gilt nur für
+  Dokumentstand, Katalogversion und Wissensstand. Ein abweichender Abschluss bleibt gespeichert und heißt veraltet.
+- **Speicher-Port** `DeadlineReviewStore` mit `InMemoryDeadlineReviewStore`; die dauerhafte Ablage folgt mit 4c.
+- **Rechtswissen**: bis 4b1 ist keine Quelle als Rechtsquelle markierbar; der Harvester gibt `NOT_CONFIGURED`, die
+  Liste nennt das, und eine Standardfrist bleibt vorläufig.
+- **Annotierter Export**: bleibt in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
+  Ableitung). Der Export ist heute schon sichtbar; mit der Liste stünden darin Punkte, die erst mit 4b1 (Rechtsquelle
+  markieren) und 4d (Angaben eingeben) erledigt werden können, und Kandidaten aus einer Extraktion ohne Verneinung am
+  Satz. Der Umbau auf die Liste kommt als eigener PR mit 4d, wenn 4b1 und B6/B7/B14 auf develop sind.
+- **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
+  Ausnahmeklasse.
+- **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).
