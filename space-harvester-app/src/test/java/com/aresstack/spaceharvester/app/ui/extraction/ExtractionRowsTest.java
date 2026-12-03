@@ -23,4 +23,16 @@ class ExtractionRowsTest {
         assertThat(ExtractionRows.value(field("9099 0000 42"))).isEqualTo("9099 0000 42");
         assertThat(ExtractionRows.value(field(""))).isEqualTo(ExtractionRows.NOT_FOUND_VALUE);
     }
+
+    @Test
+    void storedKeysShowAsTheWordForPeopleAsInTheAnnotatedExport() {
+        ExtractedField book = new ExtractedField("konto.buch", "Buch", "verwahrung", "Verwahrungsbuch",
+                FieldStatus.EXPLICIT, ExtractionOrigin.REGEX, null, true, SourceReference.NONE, null, "", "");
+        ExtractedField category = new ExtractedField("konto.kategorie", "Kategorie", "durchlaufende-gelder",
+                "durchlaufende Gelder", FieldStatus.EXPLICIT, ExtractionOrigin.REGEX, null, true,
+                SourceReference.NONE, null, "", "");
+
+        assertThat(ExtractionRows.value(book)).isEqualTo("Verwahrung");
+        assertThat(ExtractionRows.value(category)).isEqualTo("durchlaufende Gelder");
+    }
 }

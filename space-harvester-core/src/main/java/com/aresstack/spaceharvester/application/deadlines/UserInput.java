@@ -108,7 +108,7 @@ public record UserInput(String origin, String documentId, String matterKey, Fiel
     public String shownValue() {
         return switch (field) {
             case ORIGIN_YEAR -> value;
-            case BOOK -> DeadlineFieldKeys.BOOK_ADVANCE.equals(value) ? "Vorschuss" : "Verwahrung";
+            case BOOK -> ShownValues.book(value);
             case CLASSIFICATION -> SINGLE_CASE.equals(value) ? "Einzelfall" : "Rechtsquelle";
         };
     }

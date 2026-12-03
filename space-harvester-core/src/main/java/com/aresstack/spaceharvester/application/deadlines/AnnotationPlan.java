@@ -60,7 +60,7 @@ public final class AnnotationPlan {
                 if (field.status() == FieldStatus.NOT_FOUND) {
                     continue;
                 }
-                facts.add(new PdfAnnotator.Fact(label(section, field), field.value(), word(field.status()),
+                facts.add(new PdfAnnotator.Fact(label(section, field), ShownValues.of(field), word(field.status()),
                         field.source().excerpt(), tone(field.status()), field.note(),
                         occurrence(text, field.source(), spots)));
             }

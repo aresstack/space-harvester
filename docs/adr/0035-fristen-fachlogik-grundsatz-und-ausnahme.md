@@ -352,6 +352,18 @@ wurden, nicht unter den Aufträgen.
   beim Öffnen. Ein Hinweis der Analyse, der schon als offener Punkt dasteht (`DeadlineReviewer.listed`), erscheint
   nicht noch einmal unter den Hinweisen. Scheitert die Prüfung, scheitert der Export dieses Dokuments mit dem Grund;
   eine Kopie ohne die offenen Punkte wäre irreführend.
+- **Befund und Aufforderung** (UX-Manager, 03.12.2026): Ein Eintrag der Liste hat zwei Teile, den Befund als
+  sachlichen Satz ohne Anrede (`WhatIsMissing.Entry.sentence`) und, wo der Benutzer etwas tun soll, die Aufforderung
+  als eigenen Satz (`request`, etwa „Lege die Genehmigung ab.“). Extraktionsansicht und Chat zeigen beide
+  (`full()`), der annotierte Export nur den Befund: Die Kopie geht an jemanden, dem die Anrede nicht gilt. Es bleibt
+  eine Quelle der Sätze.
+- **Der Satz zur KI-Freigabe nennt die Ablage** („Die E-Akte ist für die KI nicht freigegeben.“): Freigegeben wird die
+  ganze Ablage, nicht das Dokument. Den Namen liefert die angeschlossene Ablage (`DocumentContent.name`), die
+  Fristprüfung setzt ihn in den Satz; Ansicht und Export zeigen so denselben. Ohne Namen bleibt der Satz „für dieses
+  Dokument“.
+- **Anzeigewerte** (`ShownValues`): Buch, Kategorie und Datum stehen in Ansicht, Export und den Sätzen der
+  Fristprüfung mit dem Wort für Menschen („Verwahrung“, „durchlaufende Gelder“, TT.MM.JJJJ), nie mit der
+  gespeicherten Kennung. Der Name einer Kategorie kommt aus dem Regelkatalog (`PublicDeadlineRules.categoryName`).
 
 ## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
 

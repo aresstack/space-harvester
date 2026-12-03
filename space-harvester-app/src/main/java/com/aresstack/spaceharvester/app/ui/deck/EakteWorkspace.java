@@ -42,6 +42,8 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
     public static final String ENTRY_KEY = EakteConnectForm.ENTRY_KEY;
     /** Herkunft der E-Akte-Dokumente und zugleich ihre Quelle bei der KI-Freigabe (ADR 0035, Abschnitt 2). */
     public static final String ORIGIN = EakteBrowser.ORIGIN;
+    /** Name der E-Akte zur Anzeige, etwa bei den KI-Freigaben und im Satz zur fehlenden Freigabe. */
+    public static final String TITLE = EakteBrowser.SIDE_KIND;
 
     private final StatusLabel statusInfo = new StatusLabel();
     private final EakteSessions sessions;

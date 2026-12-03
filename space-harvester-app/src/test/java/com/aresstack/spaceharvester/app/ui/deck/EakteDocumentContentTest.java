@@ -146,6 +146,13 @@ class EakteDocumentContentTest {
     }
 
     @Test
+    void theStoreNamesItselfForSentencesAboutTheWholeStore() {
+        DocumentContent content = new EakteDocumentContent(sessions);
+        assertThat(content.name(EakteBrowser.ORIGIN)).isEqualTo("E-Akte");
+        assertThat(content.name("andere-ablage")).isEmpty();
+    }
+
+    @Test
     void theFolderOfADocumentEndsWithASlash() {
         assertThat(EakteDocumentContent.parent("/fsc/webdav/Ablage/Logbuch%202026.txt")).isEqualTo("/fsc/webdav/Ablage/");
         assertThat(EakteDocumentContent.parent("/datei.txt")).isEqualTo("/");

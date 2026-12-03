@@ -381,6 +381,8 @@ class AnnotatedExportsTest {
 
     @Test
     void theOpenPointsOfTheAnalysisPageAreTheListOfTheReview() throws IOException {
+        // Die angeschlossene Ablage nennt ihren Namen; der Satz zur Freigabe sagt ihn, in Ansicht und Export gleich.
+        analyses.reviews().sourceNames(origin -> "E-Akte");
         exports.start("eakte", "Vermerk Nordkai.pdf", root, true,
                 visitor -> deliver(visitor, "Vermerk Nordkai.pdf", pdf(DECREE)));
 
@@ -394,9 +396,12 @@ class AnnotatedExportsTest {
         review.missing().open().forEach(open -> assertThat(page).contains(open.sentence()));
         review.matters().forEach(matter -> matter.missing().open().forEach(open -> assertThat(page)
                 .contains(matter.heading() + AnnotationPlan.MATTER_JOIN + open.sentence())));
-        assertThat(page).contains(DeadlineReviewer.AI_NOT_RELEASED)
+        assertThat(page).contains(DeadlineReviewer.AI_SOURCE_NOT_RELEASED.formatted("E-Akte"))
                 .as("was als offener Punkt dasteht, steht nicht noch einmal unter den Hinweisen")
                 .doesNotContain("nur die Mustersuche ist gelaufen");
+        assertThat(page).as("Angaben stehen mit dem Wort für Menschen da, nicht mit der gespeicherten Kennung")
+                .contains("Buch: Verwahrung").contains("Kategorie: durchlaufende Gelder")
+                .doesNotContain("Buch: verwahrung").doesNotContain("durchlaufende-gelder");
         // Für die Abnahme (nur mit SCREENSHOTS_DIR): die Kopie mit der Analyseseite als Datei.
         String shots = System.getenv("SCREENSHOTS_DIR");
         if (shots != null && !shots.isBlank()) {
@@ -416,8 +421,9 @@ class AnnotatedExportsTest {
                 List.of());
         WhatIsMissing.Entry notRun = WhatIsMissing.Entry.open(WhatIsMissing.Kind.AI_NOT_RUN, "Die KI lief nicht.",
                 SourceReference.NONE, WhatIsMissing.Remedy.RELEASE, AnalysisNote.Code.AI_NOT_RELEASED.name());
-        WhatIsMissing.Entry year = WhatIsMissing.Entry.open(WhatIsMissing.Kind.INFORMATION_MISSING,
-                "Das Entstehungsjahr fehlt.", SourceReference.NONE, WhatIsMissing.Remedy.INPUT, "");
+        WhatIsMissing.Entry year = WhatIsMissing.Entry.open(WhatIsMissing.Kind.CONFLICT,
+                "Der Text nennt Vorschuss und Verwahrung.", "Wähle das Buch.", SourceReference.NONE,
+                WhatIsMissing.Remedy.INPUT, "");
         DeadlineReview review = new DeadlineReview(document,
                 new DeadlineReview.Classification(UserInput.SINGLE_CASE, false, ""),
                 new WhatIsMissing(List.of(notRun), List.of()),
@@ -426,7 +432,8 @@ class AnnotatedExportsTest {
 
         PdfAnnotator.Request plan = AnnotationPlan.of("Vermerk.pdf", analysis, "", review);
 
-        assertThat(plan.open()).containsExactly("Die KI lief nicht.", "Konto 1: Das Entstehungsjahr fehlt.");
+        assertThat(plan.open()).as("nur der Befund, nie die Aufforderung an den Benutzer")
+                .containsExactly("Die KI lief nicht.", "Konto 1: Der Text nennt Vorschuss und Verwahrung.");
         assertThat(plan.hints()).as("der Hinweis zur Freigabe steht schon bei den offenen Punkten")
                 .containsExactly("Text aus der Erkennung");
         assertThat(AnnotationPlan.of("Vermerk.pdf", analysis, "", DeadlineReview.none(document)).open())

@@ -300,14 +300,8 @@ public final class AiFactExtractor implements ExtractionStage {
     static Optional<String> category(String raw) {
         String wanted = fold(raw);
         return CATEGORIES.entrySet().stream()
-                .filter(e -> fold(e.getKey()).equals(wanted) || fold(meaning(e.getValue())).equals(wanted))
+                .filter(e -> fold(e.getKey()).equals(wanted) || fold(PublicDeadlineRules.nameOf(e.getValue())).equals(wanted))
                 .map(Map.Entry::getKey).findFirst();
-    }
-
-    /** Die Bedeutung ohne den Verweis auf die Fundstelle in Klammern. */
-    private static String meaning(String description) {
-        int cut = description.indexOf(" (");
-        return cut < 0 ? description : description.substring(0, cut);
     }
 
     private static String fold(String value) {
