@@ -460,9 +460,10 @@ public final class BetaViewChatTools implements ChatToolset {
         head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
                 .append(" der Ergebnisseite.\n");
         head.append(pageText(condensed.pageText())).append('\n');
+        boolean incomplete = largestNumber(condensed.pageText()) > condensed.rows();
         if (!condensed.pageText().isEmpty()) {
             long named = largestNumber(condensed.pageText());
-            if (named > condensed.rows()) {
+            if (incomplete) {
                 head.append("NICHT GANZ GELESEN: Die Seite nennt ").append(named).append(", gelesen sind ")
                         .append(condensed.rows()).append(". Die Gruppen unten sind darum nicht alle Typen dieses "
                                 + "Ausschnitts, und er gilt noch nicht als abgesucht. Suche jetzt die Teile einzeln, "
@@ -500,10 +501,12 @@ public final class BetaViewChatTools implements ChatToolset {
                             + "Spalten, deren Wert sich nicht in jeder Zeile unterscheidet)";
                     case CHOSEN -> "";
                 }).append(": ").append(condensed.groups().size()).append(condensed.groups().size() == 1 ? " Gruppe"
-                        : " Gruppen").append(". Beispiel ist je Gruppe die neueste Generation, zum Lesen mit ")
-                .append(READ).append(". Jeden Typ, der noch nicht in der Typenliste „").append(TYPE_LIST)
-                .append("“ steht, trägst du dort mit ").append(DocumentChatTools.CREATE).append(" bzw. ")
-                .append(DocumentChatTools.INSERT).append(" ein.\n");
+                        : " Gruppen").append(incomplete
+                        ? ". Unvollständig: Beispiele zum Lesen und Eintragen in die Typenliste liefern erst die "
+                        + "ganz gelesenen Teile oben.\n"
+                        : ". Beispiel ist je Gruppe die neueste Generation, zum Lesen mit " + READ + ". Jeden Typ, der "
+                        + "noch nicht in der Typenliste „" + TYPE_LIST + "“ steht, trägst du dort mit "
+                        + DocumentChatTools.CREATE + " bzw. " + DocumentChatTools.INSERT + " ein.\n");
         List<String> lines = new ArrayList<>();
         for (BetaViewResearch.Group group : condensed.groups()) {
             StringBuilder line = new StringBuilder(String.join(" | ", group.key())).append(" · ").append(group.count())
@@ -515,7 +518,10 @@ public final class BetaViewChatTools implements ChatToolset {
             if (!group.jobNames().isEmpty()) {
                 line.append(" · Jobname ").append(String.join(", ", group.jobNames()));
             }
-            line.append(" · Beispiel: ").append(group.exampleHit().isEmpty() ? "(keins lesbar)" : group.exampleHit());
+            if (!incomplete) {
+                line.append(" · Beispiel: ").append(group.exampleHit().isEmpty() ? "(keins lesbar)"
+                        : group.exampleHit());
+            }
             lines.add(line.toString());
         }
         return rows(head.toString(), lines, from, "Gruppe");
