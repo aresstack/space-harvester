@@ -96,8 +96,11 @@ public final class BetaViewChatTools implements ChatToolset {
                 "Bevor du in BetaView suchst (Listentypen erkunden, Listen finden, vergleichen), rufe " + OVERVIEW
                         + " auf: Er nennt Filter, Zeiträume und das Vorgehen, dem du dann folgst. Nenne in der "
                         + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.",
-                "Gibt es im Chat das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), beantworte "
-                        + "Fragen nach Tagesablauf, Jobs und Empfängern daraus, ohne in BetaView zu suchen.");
+                "Gibt es im Chat das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), lies es zuerst. "
+                        + "Fragen nach Tagesablauf, Jobs und Empfängern beantwortest du allein daraus, ohne in BetaView "
+                        + "zu suchen, und vollständig in derselben Antwort. Für Fragen zu einem Typ (etwa zwei "
+                        + "Generationen vergleichen) suchst du mit seinen Filterwerten aus der Typenliste und "
+                        + "zeilen=true.");
     }
 
     /** Das ausführliche Vorgehen aus ADR 0054, als Teil der Ausgabe von {@value #OVERVIEW}. */
