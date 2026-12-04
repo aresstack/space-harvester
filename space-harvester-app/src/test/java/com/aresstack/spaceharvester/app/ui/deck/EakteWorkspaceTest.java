@@ -760,6 +760,17 @@ class EakteWorkspaceTest {
         await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(attachment)),
                 "der Reiter der Anlage zeigt wieder die Anlage");
         // Eine Anlage, die es nicht mehr gibt, und eine Adresse ohne Eintrag: Danach zählt ein eigener Klick wieder.
+        // Ein anderer Reiter vorn, bevor die gesuchte Anlage gefunden ist: Die Suche gilt nicht mehr.
+        SwingUtilities.invokeAndWait(() -> {
+            tabs.openPinned(mailHref + EakteBrowser.PART + 7, "Noch eine Anlage");
+            assertThat(browser.pendingTab()).isNotNull();
+            tabs.bringToFront(pinned);
+            assertThat(browser.pendingTab()).as("der Wechsel beendet die Suche").isNull();
+            tabs.close(tabs.tabs().stream().filter(tab -> tab.key.endsWith(EakteBrowser.PART + 7)).findFirst()
+                    .orElseThrow());
+        });
+        await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(attachment)),
+                "die Anlage bleibt vorn");
         SwingUtilities.invokeAndWait(() -> tabs.openPinned(mailHref + EakteBrowser.PART + 9, "Verschwundene Anlage"));
         await(() -> onEdt(() -> browser.pendingTab() == null), "die fehlende Anlage gibt den Weg frei");
         SwingUtilities.invokeAndWait(() -> tabs.openPinned(mailHref + "-gibt-es-nicht", "Verschwunden"));

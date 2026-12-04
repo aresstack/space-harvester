@@ -931,6 +931,7 @@ final class EakteBrowser extends JPanel {
      * im Baum (neu gelesen), sucht ihn der Weg der Favoriten.
      */
     private void showTab(String key, String title, String view) {
+        pendingTab = null; // ein anderer Reiter kommt nach vorn: ein noch gesuchter gilt nicht mehr
         tabSwitching = true;
         try {
             if (view != null && viewToggle.names().contains(view) && !view.equals(viewToggle.selected())) {
@@ -953,6 +954,7 @@ final class EakteBrowser extends JPanel {
 
     /** Ein leerer Reiter vorn oder keiner: keine Auswahl im Baum, die leere Seite. */
     private void emptyTab() {
+        pendingTab = null;
         tabSwitching = true;
         try {
             previewDelay.stop();

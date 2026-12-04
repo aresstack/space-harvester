@@ -2455,6 +2455,10 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     /** Der gezeigte Reiter, in dem die Lupe sucht. */
     private JComponent shownView() {
+        JComponent artifact = artifactRow == null ? null : artifactRow.shownArtifact();
+        if (artifact != null) {
+            return artifact; // ein Artefakt-Reiter vorn: die Lupe sucht in ihm (ADR 0056 §6)
+        }
         if (code.shown() && centerSplit != null && centerSplit.getTopComponent() == caseArea) {
             return code.editor();
         }
@@ -2467,6 +2471,11 @@ public final class ProvingGroundWorkspace extends JPanel {
             }
         }
         return views;
+    }
+
+    /** Worin die Lupe gerade sucht (für Tests). */
+    JComponent searchRoot() {
+        return shownView();
     }
 
     /** Der gezeigte Reiter (für Tests). */

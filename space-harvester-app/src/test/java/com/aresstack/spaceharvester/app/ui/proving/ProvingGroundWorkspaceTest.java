@@ -69,12 +69,16 @@ class ProvingGroundWorkspaceTest {
                     .as("ohne Artefakt-Reiter kein fester Reiter").isFalse();
             place.open(note.id());
             assertThat(visibleIn(steps, workspace.get())).as("das Artefakt verdeckt die Schritte").isFalse();
+            javax.swing.JComponent searched = workspace.get().searchRoot();
+            assertThat(searched).as("die Lupe sucht im Artefakt")
+                    .isSameAs(workspace.get().artifactRow().shownArtifact());
             assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get())).isTrue();
             tree.setSelectionRow(1);
             tree.setSelectionRow(2);
             assertThat(visibleIn(steps, workspace.get())).as("die Wahl im Baum zeigt die Schritte").isTrue();
             assertThat(workspace.get().artifactRow().home().isSelected()).isTrue();
             assertThat(place.focus()).as("das Artefakt steht nicht mehr vorn").isNull();
+            assertThat(workspace.get().searchRoot()).isNotSameAs(searched);
             assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get()))
                     .as("der Artefakt-Reiter bleibt offen, also auch die Zeile").isTrue();
         });

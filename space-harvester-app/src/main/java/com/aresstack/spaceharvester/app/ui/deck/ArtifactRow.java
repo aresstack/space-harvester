@@ -83,6 +83,11 @@ public final class ArtifactRow implements DeckBars.HeadTabs {
         }
     }
 
+    /** Die Ansicht des vorderen Artefakts; {@code null}, solange die eigene Fläche vorn ist (Suche mit der Lupe). */
+    public javax.swing.JComponent shownArtifact() {
+        return tabs == null || tabs.front() == null || tabs.pane() == null ? null : tabs.pane().component();
+    }
+
     /** Der feste Reiter der eigenen Fläche (für Tests). */
     public javax.swing.AbstractButton home() {
         return home;
