@@ -3209,9 +3209,9 @@ public final class SearchView implements View {
         KeywordSearch.Query spaceQuery = q;
         int pending = ++pageScopeRequest;
         starting("Unterseiten werden ermittelt …");
-        Background.run(() -> pagesOf(runtime, pageScopes), pages -> {
+        Background.run(() -> pagesOf(runtime, pageScopes), area -> {
             if (pending == pageScopeRequest) {
-                run(runtime, spaceQuery.within(pages), text);
+                run(runtime, area.query(spaceQuery, runtime), text);
             }
         }, error -> {
             if (pending == pageScopeRequest) {
@@ -3224,17 +3224,47 @@ public final class SearchView implements View {
     /** Zählt das Ermitteln der Unterseiten; ein überholtes verfällt. */
     private int pageScopeRequest;
 
-    /** Die gewählten Seiten samt ihrer Nachfahren aus dem Bestand. */
-    private static com.aresstack.spaceharvester.application.snapshot.PageSet pagesOf(AppRuntime runtime,
-                                                                                     List<Explorer.Scope> pageScopes) {
+    /**
+     * Ein Bereich aus Seiten des Baums: die gewählten Seiten samt ihrer Nachfahren aus dem Bestand und die Wurzeln, die
+     * der Bestand nicht vollständig kennt.
+     *
+     * @param pages die bekannten Seiten
+     * @param live  die Wurzeln, deren Teilbaum der Katalog nicht lückenlos führt; leer, wenn er alles kennt
+     */
+    record PageArea(com.aresstack.spaceharvester.application.snapshot.PageSet pages,
+                    List<com.aresstack.spaceharvester.application.holdings.Selection.Root> live) {
+
+        /**
+         * Die Anfrage über diesen Bereich: Kennt der Katalog alles, genau seine Seiten; sonst seine Seiten und, über
+         * die gemeinsame Navigation wie der Baum ({@link com.aresstack.spaceharvester.app.chat.LiveArea}), alles
+         * unter den übrigen Wurzeln. Ein SharePoint-Ordner kommt nur über die Navigation in den Baum; ohne Inventur
+         * kennt der Katalog ihn nicht, und die Suche fand dort nie etwas (Angelo 04.12.2026).
+         */
+        KeywordSearch.Query query(KeywordSearch.Query query, AppRuntime runtime) {
+            if (live.isEmpty()) {
+                return query.within(pages);
+            }
+            return query.bounded(pages, new com.aresstack.spaceharvester.app.chat.LiveArea(
+                    com.aresstack.spaceharvester.app.chat.LiveArea.of(runtime.workspace()), live));
+        }
+    }
+
+    /** Die gewählten Seiten samt ihrer Nachfahren aus dem Bestand, dazu die Wurzeln, die er nicht ganz kennt. */
+    static PageArea pagesOf(AppRuntime runtime, List<Explorer.Scope> pageScopes) {
         Map<String, Set<String>> pages = new LinkedHashMap<>();
+        List<com.aresstack.spaceharvester.application.holdings.Selection.Root> live = new ArrayList<>();
         for (Explorer.Scope scope : pageScopes) {
             Set<String> ids = pages.computeIfAbsent(scope.sourceId(), id -> new LinkedHashSet<>());
             ids.add(scope.pageId());
-            ids.addAll(runtime.workspace().descendants(scope.sourceId(), scope.spaceKey(), scope.pageId()).pages()
-                    .pagesOf(scope.sourceId()));
+            com.aresstack.spaceharvester.application.holdings.PageSelection below = runtime.workspace()
+                    .descendants(scope.sourceId(), scope.spaceKey(), scope.pageId());
+            ids.addAll(below.pages().pagesOf(scope.sourceId()));
+            if (!below.complete()) {
+                live.add(com.aresstack.spaceharvester.application.holdings.Selection.Root.subtree(scope.sourceId(),
+                        scope.spaceKey(), scope.pageId()));
+            }
         }
-        return com.aresstack.spaceharvester.application.snapshot.PageSet.of(pages);
+        return new PageArea(com.aresstack.spaceharvester.application.snapshot.PageSet.of(pages), List.copyOf(live));
     }
 
     /** Startet die gebaute Anfrage: Schlagwortsuche oder semantisch. */

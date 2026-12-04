@@ -2572,7 +2572,9 @@ public final class Workspace {
     public JobStatus catchUp(String sourceId, String spaceKey) {
         access.require(caller, ResourceScope.space(sourceId, spaceKey), AccessKind.SYNC);
         harvester.spaceKeys().requireExisting(sourceId, spaceKey);
-        JobStatus status = harvester.syncs().catchUp(sourceId, spaceKey, Harvester.OWNER, null);
+        // Ohne bestätigte Generation eine Inventur, sonst gälte der Bestand als inventarisiert (Angelo 04.12.2026).
+        JobStatus status = harvester.syncs().catchUp(sourceId, spaceKey, Harvester.OWNER, null, SyncMode.SYNC_CACHE,
+                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, null, true);
         activities.remember(status.id());
         return status;
     }
@@ -2592,7 +2594,7 @@ public final class Workspace {
         access.require(caller, ResourceScope.space(sourceId, spaceKey), AccessKind.SYNC);
         harvester.spaceKeys().requireExisting(sourceId, spaceKey);
         JobStatus status = harvester.syncs().catchUp(sourceId, spaceKey, Harvester.OWNER, null, mode,
-                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, group);
+                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, group, true);
         activities.remember(status.id());
         return status;
     }
