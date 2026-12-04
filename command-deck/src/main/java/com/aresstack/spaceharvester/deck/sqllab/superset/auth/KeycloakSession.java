@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.deck.sqllab.superset.auth;
 
 import com.aresstack.spaceharvester.deck.access.ServerCredentials;
+import com.aresstack.spaceharvester.deck.http.HttpTargets;
 import com.aresstack.spaceharvester.deck.http.SessionCookies;
 import com.aresstack.spaceharvester.deck.keycloak.KeycloakFormLogin;
 import com.aresstack.spaceharvester.deck.keycloak.KeycloakLoginException;
@@ -18,6 +19,9 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
@@ -31,6 +35,10 @@ import java.util.function.Consumer;
  * JSON), geht {@link #renew()} den Anmeldeweg einmal neu: Gilt die Anmeldung bei Keycloak noch, gelingt das ohne
  * Kennwort, sonst werden Benutzer und Kennwort frisch gelesen und einmal gesendet. Scheitert das, meldet sich die
  * Sitzung nicht noch einmal von selbst an. Das Ausführen von SQL wiederholt der Adapter nie von selbst.
+ *
+ * <p>Wo die Anwendung liegt, sagt der Server selbst: Keycloak leitet zu ihrer Rückkehradresse
+ * ({@code <Anwendung>/oauth-authorized/<Anbieter>}), und davor liegt ihre REST-API. Eingetippt sein darf deshalb
+ * auch die Adresse einer Seite der Oberfläche (etwa {@code …/sqllab/}, aus der Adresszeile des Browsers).
  */
 final class KeycloakSession implements SupersetAuthentication.Session {
 
@@ -39,15 +47,31 @@ final class KeycloakSession implements SupersetAuthentication.Session {
             "Der Server nimmt die Sitzung nicht an", "die Sitzung gilt dort nicht",
             "vermutlich eine Anmeldeseite; die Sitzung gilt dort nicht");
 
+    /** Unter dieser Adresse leitet Superset zum Anmeldedienst eines OAuth-Anbieters weiter. */
+    private static final String LOGIN_PATH = "/login/";
+    /** Dorthin leitet der Anmeldedienst zurück; Superset nennt ihm diese Adresse selbst. */
+    private static final String RETURN_PATH = "/oauth-authorized/";
+    private static final String ME_PATH = "/api/v1/me/";
+    private static final String LOGIN_MARK = "login";
+    private static final String USER_AGENT = "User-Agent";
+
+    /** Was an der Adresse der Anwendung hängt: die Aufrufe der Sitzung selbst und ihr CSRF-Token. */
+    private record Bound(URI server, String referer, CurrentUserApi users, CsrfToken csrf) {
+    }
+
     private final HttpClient client;
-    private final URI server;
-    private final URI entry;
-    private final String referer;
+    /** Die eingetippte Adresse: Unter ihr kennt die Quelle der Zugangsdaten die Verbindung. */
+    private final URI typed;
+    private final String provider;
     private final LoginCredentialsSource source;
     private final SessionCookies cookies;
     private final Consumer<String> trace;
-    private final CurrentUserApi users;
-    private final CsrfToken csrf;
+    private volatile Bound bound;
+    /**
+     * Die Anmeldeadressen, in dieser Reihenfolge versucht, bis eine zum Anmeldedienst führt: unter der
+     * eingetippten Adresse und unter jedem Pfad darüber. Nach der ersten Anmeldung nur noch die der Anwendung.
+     */
+    private volatile List<URI> entries;
     /**
      * Angemeldet wird nacheinander: Lehnt der Server mehrere Anfragen zugleich ab, meldet die erste neu an, und die
      * folgenden finden die Sitzung schon vor. Reihenfolge der Sperren: erst die des {@link CsrfToken}, dann diese.
@@ -57,18 +81,60 @@ final class KeycloakSession implements SupersetAuthentication.Session {
     /** Eine Erneuerung ist gescheitert: Die Sitzung sendet das Kennwort nicht noch einmal von selbst. */
     private volatile boolean exhausted;
 
-    KeycloakSession(HttpClient client, URI server, URI entry, LoginCredentialsSource source, SessionCookies cookies,
-                    Consumer<String> trace) {
+    KeycloakSession(HttpClient client, URI server, String provider, LoginCredentialsSource source,
+                    SessionCookies cookies, Consumer<String> trace) {
         this.client = client;
-        this.server = server;
-        this.entry = entry;
-        this.referer = server + "/";
+        this.typed = server;
+        this.provider = provider;
         this.source = source;
         this.cookies = cookies;
         this.trace = trace;
-        ApiClient api = new ConnectionRequests(client, server);
-        this.users = new CurrentUserApi(api);
-        this.csrf = new CsrfToken(new SecurityApi(api), this::renewLogin, this::refused);
+        this.bound = bind(server);
+        this.entries = entries(server, provider);
+    }
+
+    private Bound bind(URI server) {
+        // Anmeldung und REST-API treten wie ein Browser mit derselben Kennung auf.
+        ApiClient api = new ConnectionRequests(client, server, KeycloakFormLogin.USER_AGENT);
+        return new Bound(server, server + "/", new CurrentUserApi(api),
+                new CsrfToken(new SecurityApi(api), this::renewLogin, this::refused));
+    }
+
+    /** Die Anmeldeadresse unter {@code server} und unter jedem Pfad darüber, bis zur Wurzel des Rechners. */
+    static List<URI> entries(URI server, String provider) {
+        String text = server.toString().replaceAll("/+$", "");
+        String path = server.getRawPath() == null ? "" : server.getRawPath().replaceAll("/+$", "");
+        String origin = text.substring(0, text.length() - path.length());
+        List<URI> entries = new ArrayList<>();
+        for (String base = path; ; base = base.substring(0, base.lastIndexOf('/'))) {
+            entries.add(URI.create(origin + base + LOGIN_PATH + provider));
+            if (base.isEmpty()) {
+                return entries;
+            }
+        }
+    }
+
+    /**
+     * Die Adresse der Anwendung, wie der Server sie nennt: was vor der Rückkehradresse steht, zu der Keycloak
+     * geleitet hat; sonst was vor der Anmeldeadresse steht, die zu Keycloak geführt hat.
+     */
+    private URI application(KeycloakFormLogin.Outcome outcome, URI entry) {
+        String landed = outcome.landed().getRawPath() == null ? "" : outcome.landed().getRawPath();
+        String back = RETURN_PATH + provider;
+        if (landed.endsWith(back)) {
+            String address = outcome.landed().toString();
+            int query = address.indexOf('?');
+            String page = query < 0 ? address : address.substring(0, query);
+            return URI.create(page.substring(0, page.length() - back.length()));
+        }
+        String address = entry.toString();
+        return URI.create(address.substring(0, address.length() - (LOGIN_PATH + provider).length()));
+    }
+
+    /** Die Adresse der Anwendung: die eingetippte, bis die Anmeldung sie vom Server erfahren hat. */
+    @Override
+    public URI server(URI typedAddress) {
+        return bound.server();
     }
 
     /**
@@ -86,32 +152,28 @@ final class KeycloakSession implements SupersetAuthentication.Session {
             if (closed) {
                 throw new IllegalStateException("Die Verbindung ist getrennt");
             }
-            step.accept("Rufe die Anmeldung von " + server.getHost() + " auf");
-            KeycloakFormLogin.Outcome outcome;
-            try {
-                outcome = new KeycloakFormLogin(client, client.connectTimeout().orElse(null), trace)
-                        .signIn(entry, page -> {
-                            if (unattended && !source.mayRenew(server)) {
-                                throw new KeycloakLoginException("Die letzte Anmeldung mit diesem Zugang wurde "
-                                        + "abgelehnt; das Kennwort wird nicht von selbst erneut gesendet");
-                            }
-                            step.accept("Sende Benutzer und Kennwort an " + page.getHost());
-                            return credentials();
-                        });
-            } catch (KeycloakLoginRefusedException refused) {
-                source.rejected(server, refused.getMessage());
-                throw new SqlLabException(Reason.LOGIN_REQUIRED, DOING + ": " + refused.getMessage(), refused);
-            } catch (KeycloakLoginException strange) {
-                throw new SqlLabException(Reason.LOGIN_REQUIRED, DOING + ": " + strange.getMessage(), strange);
-            } catch (KeycloakTransportException silent) {
-                throw SessionFailures.network(DOING + ", Rechner " + silent.host(), silent.getCause());
-            } catch (IOException failed) {
-                throw SessionFailures.network(DOING, failed);
+            step.accept("Rufe die Anmeldung von " + typed.getHost() + " auf");
+            KeycloakFormLogin.Outcome outcome = null;
+            URI entry = null;
+            for (URI candidate : entries) {
+                entry = candidate;
+                outcome = walk(candidate, step, unattended);
+                if (!outcome.identityService().isEmpty()) {
+                    break;
+                }
+            }
+            if (!outcome.identityService().isEmpty()) {
+                URI application = application(outcome, entry);
+                if (!application.equals(bound.server())) {
+                    trace.accept("Adresse der Anwendung laut Server: " + HttpTargets.safe(application));
+                    bound = bind(application);
+                }
+                entries = List.of(URI.create(application + LOGIN_PATH + provider));
             }
             step.accept("Prüfe die Anmeldung am Server");
-            String user = verify(outcome);
+            String user = verify(outcome, entry);
             if (outcome.credentialsSent()) {
-                source.accepted(server);
+                source.accepted(typed);
             }
             return user;
         } finally {
@@ -119,10 +181,35 @@ final class KeycloakSession implements SupersetAuthentication.Session {
         }
     }
 
+    /** Geht den Anmeldeweg ab einer Anmeldeadresse; Fehler des Wegs werden zu Meldungen der Verbindung. */
+    private KeycloakFormLogin.Outcome walk(URI entry, Consumer<String> step, boolean unattended)
+            throws IOException {
+        try {
+            return new KeycloakFormLogin(client, client.connectTimeout().orElse(null), trace)
+                    .signIn(entry, page -> {
+                        if (unattended && !source.mayRenew(typed)) {
+                            throw new KeycloakLoginException("Die letzte Anmeldung mit diesem Zugang wurde "
+                                    + "abgelehnt; das Kennwort wird nicht von selbst erneut gesendet");
+                        }
+                        step.accept("Sende Benutzer und Kennwort an " + page.getHost());
+                        return credentials();
+                    });
+        } catch (KeycloakLoginRefusedException refused) {
+            source.rejected(typed, refused.getMessage());
+            throw new SqlLabException(Reason.LOGIN_REQUIRED, DOING + ": " + refused.getMessage(), refused);
+        } catch (KeycloakLoginException strange) {
+            throw new SqlLabException(Reason.LOGIN_REQUIRED, DOING + ": " + strange.getMessage(), strange);
+        } catch (KeycloakTransportException silent) {
+            throw SessionFailures.network(DOING + ", Rechner " + silent.host(), silent.getCause());
+        } catch (IOException failed) {
+            throw SessionFailures.network(DOING, failed);
+        }
+    }
+
     /** Liest die Zugangsdaten; die Quelle nennt ihren Grund selbst (kein Eintrag, anderer Server), nie das Kennwort. */
     private ServerCredentials credentials() throws KeycloakLoginException {
         try {
-            return source.credentials(server);
+            return source.credentials(typed);
         } catch (IOException unavailable) {
             KeycloakLoginException reason = new KeycloakLoginException(unavailable.getMessage());
             reason.initCause(unavailable);
@@ -131,31 +218,45 @@ final class KeycloakSession implements SupersetAuthentication.Session {
     }
 
     /** Der Verbindungstest: ein geschützter lesender Aufruf der REST-API mit der Sitzung. */
-    private String verify(KeycloakFormLogin.Outcome outcome) throws IOException {
+    private String verify(KeycloakFormLogin.Outcome outcome, URI entry) throws IOException {
         ApiV1MeGet200Response answer;
         try {
-            answer = users.apiV1MeGet();
+            answer = bound.users().apiV1MeGet();
         } catch (ApiException failed) {
-            throw SessionFailures.refused("Anmeldung prüfen", failed, WORDING, reason -> notSignedIn(reason, outcome));
+            throw SessionFailures.refused("Anmeldung prüfen", failed, WORDING,
+                    reason -> notSignedIn(reason, outcome, entry));
         }
-        return SignedInUser.name(answer, reason -> notSignedIn(reason, outcome),
+        return SignedInUser.name(answer, reason -> notSignedIn(reason, outcome, entry),
                 "Anmeldung prüfen: Der Server behandelt die Anfrage als anonym");
     }
 
     /** Der Server kennt nach dem Anmeldeweg keinen angemeldeten Benutzer: sagen, wie weit der Weg kam. */
-    private SqlLabException notSignedIn(String reason, KeycloakFormLogin.Outcome outcome) {
+    private SqlLabException notSignedIn(String reason, KeycloakFormLogin.Outcome outcome, URI entry) {
         String how;
         if (outcome.identityService().isEmpty()) {
             how = "Der Server hat unter " + entry.getRawPath() + " nicht zu einem Anmeldedienst weitergeleitet (HTTP "
                     + outcome.status() + "). Meldet dieser Server seine Benutzer über Keycloak an, und heißt der "
                     + "Anbieter dort so?";
         } else {
-            how = "Der Anmeldedienst " + outcome.identityService() + " hat "
-                    + (outcome.credentialsSent() ? "Benutzer und Kennwort angenommen" : "ohne Kennwort zurückgeleitet")
-                    + ", aber der Server hat danach keine Sitzung angelegt (Antwort auf die Rückkehr: HTTP "
-                    + outcome.status() + "). Darf dieser Benutzer Superset benutzen?";
+            String next = outcome.next() == null || outcome.next().getRawPath() == null ? ""
+                    : outcome.next().getRawPath();
+            String answer = "Antwort auf die Rückkehr: HTTP " + outcome.status()
+                    + (outcome.next() == null ? "" : ", weiter zu " + (next.isEmpty() ? "/" : next));
+            String service = "Der Anmeldedienst " + outcome.identityService() + " hat "
+                    + (outcome.credentialsSent() ? "Benutzer und Kennwort angenommen" : "ohne Kennwort zurückgeleitet");
+            // Superset leitet nach einer gelungenen Anmeldung zu seiner Startseite, sonst zurück zur Anmeldeseite.
+            boolean adopted = outcome.next() != null && !next.toLowerCase(Locale.ROOT).contains(LOGIN_MARK);
+            how = adopted
+                    ? service + ", und der Server hat die Anmeldung übernommen (" + answer + "). Seine REST-API unter "
+                    + path(bound.server()) + ME_PATH + " erkennt die Sitzung aber nicht."
+                    : service + ", aber der Server hat danach keine Sitzung angelegt (" + answer
+                    + "). Darf dieser Benutzer Superset benutzen?";
         }
         return new SqlLabException(Reason.LOGIN_REQUIRED, reason + ". " + how);
+    }
+
+    private static String path(URI server) {
+        return server.getRawPath() == null ? "" : server.getRawPath();
     }
 
     @Override
@@ -163,7 +264,9 @@ final class KeycloakSession implements SupersetAuthentication.Session {
         if (closed) {
             throw new IllegalStateException("Die Verbindung ist getrennt");
         }
-        csrf.apply(request, method, referer);
+        Bound now = bound;
+        request.setHeader(USER_AGENT, KeycloakFormLogin.USER_AGENT);
+        now.csrf().apply(request, method, now.referer());
     }
 
     @Override
@@ -172,7 +275,7 @@ final class KeycloakSession implements SupersetAuthentication.Session {
             return SupersetAuthentication.Verdict.LOGIN_REQUIRED;
         }
         if (SessionReplies.csrfRefused(reply)) {
-            csrf.markRefused();
+            bound.csrf().markRefused();
             return SupersetAuthentication.Verdict.LOGIN_REQUIRED;
         }
         return SupersetAuthentication.Verdict.ACCEPTED;
@@ -180,8 +283,9 @@ final class KeycloakSession implements SupersetAuthentication.Session {
 
     @Override
     public boolean renew() {
-        if (csrf.takeRefused()) {
-            return csrf.renew();
+        Bound now = bound;
+        if (now.csrf().takeRefused()) {
+            return now.csrf().renew();
         }
         return renewLogin();
     }
@@ -200,7 +304,7 @@ final class KeycloakSession implements SupersetAuthentication.Session {
                 return true;
             }
             // Zur neuen Sitzung gehört ein neues CSRF-Token.
-            csrf.forget();
+            bound.csrf().forget();
             try {
                 signIn(step -> { }, true);
                 return true;
@@ -215,7 +319,7 @@ final class KeycloakSession implements SupersetAuthentication.Session {
 
     private boolean signedIn() {
         try {
-            ApiV1MeGet200Response answer = users.apiV1MeGet();
+            ApiV1MeGet200Response answer = bound.users().apiV1MeGet();
             return answer != null && answer.getResult() != null
                     && !Boolean.TRUE.equals(answer.getResult().getIsAnonymous());
         } catch (ApiException | RuntimeException notNow) {
@@ -227,13 +331,13 @@ final class KeycloakSession implements SupersetAuthentication.Session {
     @Override
     public void close() {
         closed = true;
-        csrf.forget();
+        bound.csrf().forget();
         cookies.clear();
     }
 
     /** Ob die Sitzung noch ein CSRF-Token hält (Tests). */
     boolean holdsCsrf() {
-        return csrf.held();
+        return bound.csrf().held();
     }
 
     private IOException refused(String doing, ApiException failed) {

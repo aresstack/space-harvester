@@ -11,9 +11,10 @@ import java.util.function.Supplier;
 
 /**
  * Benutzer und Kennwort für die Anmeldung an einem Superset-Server über Keycloak, aus KeePass
- * ({@link KeePassServerEntries}): ein Eintrag mit Benutzername und Kennwort, dessen URL-Feld den Superset-Server
- * nennt. Er wird erst gelesen, wenn der Anmeldedienst nach Benutzer und Kennwort fragt, und nie gemerkt; gemerkt
- * wird nur der Titel des Eintrags.
+ * ({@link KeePassServerEntries}): ein Eintrag mit Benutzername und Kennwort. Es ist der Zugang der zentralen
+ * Anmeldung, derselbe für jeden Server dahinter; sein URL-Feld wird deshalb nicht geprüft, und ein vorhandener
+ * Eintrag genügt für alle Server. Er wird erst gelesen, wenn der Anmeldedienst nach Benutzer und Kennwort fragt,
+ * und nie gemerkt; gemerkt wird nur der Titel des Eintrags.
  *
  * <p>Lehnt der Anmeldedienst die Zugangsdaten ab, merkt sich das der gemeinsame {@link LoginGuard} am Eintrag: Sie
  * werden dann nirgends von selbst erneut gesendet (Schutz vor der Kontosperre). Jede Verbindung behält den Eintrag,
@@ -33,8 +34,7 @@ public final class KeePassKeycloakAccounts implements LoginCredentialsSource {
      */
     KeePassKeycloakAccounts(ServerAccounts accounts, Supplier<String> chosen, LoginGuard guard) {
         this.entries = new KeePassServerEntries(accounts, chosen, guard,
-                "Kein KeePass-Eintrag mit Benutzer und Kennwort gewählt",
-                "Benutzer und Kennwort werden nur für den Server verwendet, den der Eintrag nennt");
+                "Kein KeePass-Eintrag mit Benutzer und Kennwort gewählt");
     }
 
     /** Die Quelle der App: der im Verbindungsformular gewählte Eintrag und der gemeinsame Wächter. */

@@ -23,8 +23,6 @@ public final class KeycloakSessionAuthentication implements SupersetAuthenticati
 
     /** Wie der OAuth-Anbieter in der Konfiguration von Superset üblicherweise heißt, wenn er Keycloak ist. */
     public static final String DEFAULT_PROVIDER = "keycloak";
-    /** Unter dieser Adresse leitet Superset zum Anmeldedienst eines OAuth-Anbieters weiter. */
-    private static final String LOGIN_PATH = "/login/";
 
     private final LoginCredentialsSource source;
     private final String provider;
@@ -69,9 +67,8 @@ public final class KeycloakSessionAuthentication implements SupersetAuthenticati
                 .filter(SessionCookies.class::isInstance).map(SessionCookies.class::cast)
                 .orElseThrow(() -> new IllegalStateException(
                         "Der HTTP-Client der Verbindung wurde nicht über configure() eingestellt"));
-        URI entry = URI.create(server.toString().replaceAll("/+$", "") + LOGIN_PATH + provider);
-        KeycloakSession session = new KeycloakSession(client, server, entry, source.forConnection(server), cookies,
-                trace);
+        KeycloakSession session = new KeycloakSession(client, server, provider, source.forConnection(server),
+                cookies, trace);
         try {
             String user = session.signIn(step);
             step.accept(user.isEmpty() ? "Angemeldet" : "Angemeldet als " + user);

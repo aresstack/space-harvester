@@ -20,6 +20,9 @@ import java.util.function.Supplier;
  * Systems wählt, schickt dessen Kennwort nicht los. Lehnt die Gegenseite den Zugang ab, merkt sich das der
  * gemeinsame {@link LoginGuard} am Eintrag, wie bei den anderen Bereichen. Jede Verbindung behält den Eintrag, mit
  * dem sie verbunden wurde ({@link #forConnection}).
+ *
+ * <p>Ein Zugang der zentralen Anmeldung (ein Benutzer und ein Kennwort für viele Server) ist an keinen Rechner
+ * gebunden: Sein Eintrag gilt für jeden Server, sein URL-Feld spielt keine Rolle.
  */
 final class KeePassServerEntries {
 
@@ -28,6 +31,8 @@ final class KeePassServerEntries {
     private final LoginGuard guard;
     private final String missing;
     private final String addressNeeded;
+    /** Ob ein Eintrag nur für den Rechner gilt, den sein URL-Feld nennt. */
+    private final boolean boundToServer;
     /** Der Eintrag, den ein Server zuletzt angenommen hat; gilt, wenn der gewählte einem anderen gehört. */
     private final Map<String, String> acceptedFor = new ConcurrentHashMap<>();
 
@@ -45,6 +50,21 @@ final class KeePassServerEntries {
         this.guard = Objects.requireNonNull(guard, "guard");
         this.missing = missing;
         this.addressNeeded = addressNeeded;
+        this.boundToServer = true;
+    }
+
+    /**
+     * Zugänge der zentralen Anmeldung: Ein Eintrag gilt für jeden Server, sein URL-Feld wird nicht geprüft.
+     *
+     * @param missing die Meldung, wenn kein Eintrag gewählt ist
+     */
+    KeePassServerEntries(ServerAccounts accounts, Supplier<String> chosen, LoginGuard guard, String missing) {
+        this.accounts = Objects.requireNonNull(accounts, "accounts");
+        this.chosen = Objects.requireNonNull(chosen, "chosen");
+        this.guard = Objects.requireNonNull(guard, "guard");
+        this.missing = missing;
+        this.addressNeeded = "";
+        this.boundToServer = false;
     }
 
     /**
@@ -118,6 +138,9 @@ final class KeePassServerEntries {
             read = accounts.credentials(entry);
         } catch (Exception unreadable) {
             throw new IOException("KeePass-Eintrag „" + entry + "“ nicht lesbar: " + reason(unreadable), unreadable);
+        }
+        if (!boundToServer) {
+            return read;
         }
         try {
             String host = read.account().host();

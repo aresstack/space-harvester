@@ -54,21 +54,28 @@ class KeePassKeycloakAccountsTest {
     }
 
     @Test
-    void anEntryOfAnotherHostIsNotUsed() {
-        vault.put(ENTRY, "tn3270://grossrechner.example.test:23", USER, "kennwort-des-grossrechners");
+    void oneEntryOfTheSingleSignOnServesEveryServer() throws Exception {
+        // Der Eintrag nennt ein anderes System; Benutzer und Kennwort sind dank zentraler Anmeldung dieselben.
+        vault.put(ENTRY, "https://anderes-system.example.test/start", USER, PASSWORD);
 
-        assertThatThrownBy(() -> accounts.credentials(SERVER)).isInstanceOf(IOException.class)
-                .hasMessageContaining("gehört zu grossrechner.example.test").hasMessageContaining("nicht gesendet")
-                .satisfies(refused -> assertThat(refused.getMessage()).doesNotContain("kennwort-des-grossrechners"));
+        try (ServerCredentials read = accounts.credentials(SERVER);
+             ServerCredentials elsewhere = accounts.credentials(URI.create("https://superset-zwei.example.test"))) {
+            assertThat(read.user()).isEqualTo(USER);
+            assertThat(elsewhere.copyPassword()).containsExactly(PASSWORD.toCharArray());
+        }
     }
 
     @Test
-    void anEntryWithoutAddressOrWithoutUserIsRefusedWithWhatToEnter() {
+    void anEntryWithoutAddressIsUsedToo() throws Exception {
         vault.put(ENTRY, "", USER, PASSWORD);
-        assertThatThrownBy(() -> accounts.credentials(SERVER)).isInstanceOf(IOException.class)
-                .hasMessageContaining("URL-Feld")
-                .satisfies(refused -> assertThat(refused.getMessage()).doesNotContain(PASSWORD));
 
+        try (ServerCredentials read = accounts.credentials(SERVER)) {
+            assertThat(read.user()).isEqualTo(USER);
+        }
+    }
+
+    @Test
+    void anEntryWithoutUserIsRefusedWithWhatToEnter() {
         vault.put(ENTRY, "https://superset.example.test", "", PASSWORD);
         assertThatThrownBy(() -> accounts.credentials(SERVER)).isInstanceOf(IOException.class)
                 .hasMessageContaining("nennt keinen Benutzernamen")
