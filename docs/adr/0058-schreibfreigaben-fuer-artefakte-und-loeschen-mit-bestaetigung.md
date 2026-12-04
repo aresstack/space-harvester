@@ -1,6 +1,6 @@
 # ADR 0058: Schreibfreigaben für Artefakte und Löschen nur mit Bestätigung
 
-- Status: **Angenommen** (04.12.2026). Was nicht Angelos Wortlaut ist, steht in Abschnitt 8 als Entscheidung des
+- Status: **Angenommen und umgesetzt** (04.12.2026, gebauter Stand im Nachtrag am Ende). Was nicht Angelos Wortlaut ist, steht in Abschnitt 8 als Entscheidung des
   Architekten.
 - Quellen:
   - Angelos Nachricht vom 04.12.2026, 14:16 MEZ: „der Normalfall ist, dass er ein Dokument ändert. […] Der Sinn ist ja
@@ -226,3 +226,41 @@ Der Strang zum Zusammenführen baut Abschnitt 5.
   gleichen Titel in `dokument_anlegen`. Der echte Lauf in Schritt 4 prüft genau diesen Fall.
 - Zwei Stränge ändern `DocumentChatTools` gleichzeitig (Wiederverwenden, Zusammenführen, dieser ADR). Die Aufteilung
   steht in den Schritten; wer später kommt, übernimmt develop vor dem PR.
+
+## Nachtrag: gebauter Stand (04.12.2026)
+
+Gebaut und auf develop mit PR 2111. Die zwei Gruppen der Liste und die Meldung von `dokument_anlegen` (Abschnitt 1)
+kamen mit PR 2110, die rote Bestätigung und ihr Anschluss an das Zusammenführen (Abschnitt 5) mit PR 2108. Der Architekt
+hat PR 2111 am Code abgenommen, nicht in der laufenden App. Den echten Lauf mit einem lokalen Modell an erfundenen
+Dokumenten hat der Bau-Strang gemeldet: „Einmal erlauben“ ändert ohne Eintrag, „Abbrechen“ ändert nichts und legt kein
+Ersatzdokument an, „Immer erlauben“ trägt den Chat ein, danach kommt keine Frage mehr, und zwei doppelte Dokumente
+bekamen je eine eigene rote Frage.
+
+- Bausteine:
+  - Am Artefakt: `ChatArtifact.grants` als Liste von `Grant(chatId, Right)`, heute nur `Right.WRITE`;
+    `ChatArtifactStore.grant` und `revoke`. Eine Freigabe ist keine Revision; die offene Info-Karte erfährt sie über
+    die Meldung des Speichers.
+  - Die eine Stelle für die Frage „darf dieser Chat ohne Rückfrage ändern“ ist `DocumentChatTools.own()` (Ersteller
+    oder dauerhaft freigegeben). `refusal()` steht vor jedem ändernden Weg: `edit` (alle Abschnittswerkzeuge und das
+    Einbinden einer Grafik), `changeGraphic` und das Ziel von `dokumente_zusammenfuehren`.
+  - Die Rückfrage: Anschluss `WriteConsent` mit den Antworten `Permission.ONCE`, `ALWAYS`, `NO`; `ChatTurn` wartet
+    ohne Zeitlimit; die Ansicht zeigt die vorhandene gelbe Blase der Websuche ohne „Immer verbieten“.
+  - Löschen: Werkzeug `artefakt_loeschen` über den Anschluss `DeleteConsent`, den auch das Zusammenführen verwendet.
+  - Info-Karte: Zeile „Schreibfreigabe“ in `ArtifactPage`, je Chat mit „Entfernen“.
+- Die Werkzeuge entstehen je Antwort neu. Daran hängt „eine Frage je Artefakt und Antwort“: Gleichzeitige Aufrufe für
+  dasselbe Artefakt warten auf dieselbe Antwort, die nächste Antwort fragt wieder.
+- So gebaut und bei der Abnahme bestätigt, im Text oben nicht ausgeschrieben:
+  - `artefakt_loeschen` gibt es nur, wenn im Chat „Schreiben“ eingeschaltet ist. Ohne „Schreiben“ hat das Modell nur
+    die lesenden Werkzeuge.
+  - Gelöscht wird nur der Stand, den die rote Blase gezeigt hat. Hat inzwischen jemand geschrieben, bleibt das
+    Artefakt, und das Modell soll den Benutzer fragen.
+  - Lässt sich „Immer erlauben“ nicht speichern, gilt die Erlaubnis für die laufende Antwort; die nächste fragt wieder.
+  - Die Blasen nennen die Herkunft: „aus dem Chat „…““, „ohne Ersteller (vor der Freigabe angelegt)“ oder „aus einem
+    Chat, den es nicht mehr gibt“.
+  - Stopp, Wechsel des Chats und Löschen des Chats beenden offene Fragen als nicht erlaubt. Ohne Fläche für die
+    Rückfrage wird nichts Fremdes geändert und nichts gelöscht.
+  - Freigaben für Chats, die es nicht mehr gibt, bleiben in der Datei stehen, die Info-Karte zeigt sie nicht.
+- Bei der Abnahme nachgefordert, ohne Änderung am Verhalten: die Tests der Ansicht aus der Testliste (die drei Knöpfe
+  der gelben Blase mit ihren Antworten, der rote Knopf, Stopp beendet offene Fragen), ein Test für das Zusammenführen in
+  ein fremdes Ziel, die Einzahl in der roten Blase („1 Abschnitt“) und das sichere Abschließen der einen Frage je
+  Artefakt, falls das Eintragen der Freigabe scheitert.
