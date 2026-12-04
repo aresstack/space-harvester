@@ -831,4 +831,111 @@ class NdvWorkspaceTest {
             deck[0].shutdown();
         });
     }
+
+    @Test
+    void sourceTabsFollowTheTabRules() throws Exception {
+        NdvWorkspace[] workspace = new NdvWorkspace[1];
+        SwingUtilities.invokeAndWait(() -> {
+            workspace[0] = new NdvWorkspace(sessions, accounts, editors, Runnable::run);
+            NdvConnectForm form = workspace[0].form();
+            form.show(List.of(HOST));
+            form.server.setSelectedItem(HOST);
+            form.host.setText("");
+            form.port.setText("");
+            form.submit();
+        });
+        flush();
+        NdvBrowser browser = workspace[0].browser(sessions.all().getFirst());
+        SwingUtilities.invokeAndWait(() -> browser.openLibrary("LAGER"));
+        flush();
+        DeckContentTabs tabs = browser.sourceTabs();
+
+        // Ein Objekt nach dem anderen: derselbe wiederverwendbare Reiter.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("LAGER001");
+            browser.openSelected();
+        });
+        flush();
+        assertThat(tabs.tabs()).hasSize(1);
+        assertThat(tabs.front().title).isEqualTo("LAGER001");
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("LAGER002");
+            browser.openSelected();
+        });
+        flush();
+        assertThat(tabs.tabs()).hasSize(1);
+        assertThat(tabs.front().title).isEqualTo("LAGER002");
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGER002.NSP");
+
+        // „In neuem Reiter öffnen“ steht zuletzt im Kontextmenü und macht einen angepinnten Reiter.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("LAGER001");
+            javax.swing.JPopupMenu menu = browser.contextMenu();
+            javax.swing.JMenuItem last = (javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 1);
+            assertThat(last.getText()).isEqualTo(DeckContentTabs.OPEN_IN_NEW_TAB);
+            last.doClick();
+        });
+        flush();
+        assertThat(tabs.tabs()).hasSize(2);
+        assertThat(tabs.front().title).isEqualTo("LAGER001");
+        assertThat(tabs.front().pinned()).isTrue();
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGER001.NSP");
+
+        // Zurück direkt nach dem Öffnen schließt ihn wieder; der Reiter davor zeigt sein Objekt.
+        SwingUtilities.invokeAndWait(browser::navigateBack);
+        flush();
+        assertThat(tabs.tabs()).hasSize(1);
+        assertThat(tabs.front().title).isEqualTo("LAGER002");
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGER002.NSP");
+
+        // Angepinnt wird er nie überschrieben: das nächste Objekt kommt in einen neuen Reiter.
+        DeckContentTabs.Tab pinned = tabs.front();
+        SwingUtilities.invokeAndWait(() -> {
+            pinned.pill.pin().doClick();
+            browser.selectObject("LAGERN01");
+            browser.openSelected();
+        });
+        flush();
+        assertThat(tabs.tabs()).hasSize(2);
+        assertThat(pinned.title).isEqualTo("LAGER002");
+        assertThat(tabs.front().title).isEqualTo("LAGERN01");
+
+        // Ein Klick auf den angepinnten holt sein Objekt zurück, die Bibliothek hat ihre leere Seite im Reiter.
+        SwingUtilities.invokeAndWait(() -> pinned.pill.doClick());
+        flush();
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGER002.NSP");
+
+        // Eine Gruppe zeigt die leere Seite ihrer Bibliothek, also kommt auch deren Reiter nach vorn.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.groupToggle().doClick();
+            NdvLibraryTree tree = browser.tree();
+            javax.swing.tree.TreePath library = tree.libraryPath("LAGER");
+            javax.swing.tree.TreePath group = library.pathByAddingChild(
+                    ((javax.swing.tree.TreeNode) library.getLastPathComponent()).getChildAt(0));
+            assertThat(NdvLibraryTree.item(group)).isInstanceOf(NdvLibraryTree.Group.class);
+            tree.setSelectionPath(group);
+            tree.getActionMap().get("navigation-tree-activate").actionPerformed(null);
+        });
+        flush();
+        assertThat(tabs.front().title).isEqualTo("LAGER");
+        assertThat(pinned.title).isEqualTo("LAGER002");
+        SwingUtilities.invokeAndWait(() -> browser.groupToggle().doClick());
+
+        // Zurück zum angepinnten Objekt aus einer anderen Bibliothek: dessen Bibliothek und Adresse kommen mit.
+        SwingUtilities.invokeAndWait(() -> browser.openLibrary("KASSE"));
+        flush();
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("KASSE001");
+            browser.openSelected();
+        });
+        flush();
+        assertThat(browser.library()).isEqualTo("KASSE");
+        SwingUtilities.invokeAndWait(() -> pinned.pill.doClick());
+        flush();
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGER002.NSP");
+        assertThat(browser.library()).isEqualTo("LAGER");
+        assertThat(browser.pathField().getText()).endsWith("/LAGER/LAGER002.NSP");
+        assertThat(server.writes()).as("Reiter schreiben nichts").isEmpty();
+        flush();
+    }
 }
