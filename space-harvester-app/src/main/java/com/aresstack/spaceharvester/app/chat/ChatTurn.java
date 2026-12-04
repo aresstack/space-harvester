@@ -1718,7 +1718,7 @@ public final class ChatTurn {
                 }
                 // Schaubilder der Werkzeuge stehen unter der Antwort; sie gingen nie durch das Chat-Modell. Zuletzt der
                 // Hinweis, falls Älteres wegen der Kontextlänge nur als Verweis mitging.
-                String below = drainAppendix() + writingFooter() + overflowNotice();
+                String below = drainAppendix() + writingFooter(full) + overflowNotice();
                 if (!below.isEmpty()) {
                     onUi(() -> listener.delta(below));
                 }
@@ -3262,10 +3262,10 @@ public final class ChatTurn {
         return tools == null ? base : tools.attach(base);
     }
 
-    /** Die Zeilen mit den geschriebenen Dokumenten unter der Antwort; leer ohne Schreibumgebung. */
-    private String writingFooter() {
+    /** Die Zeilen mit den geschriebenen Dokumenten unter {@code answer}; leer ohne Schreibumgebung. */
+    private String writingFooter(String answer) {
         var tools = writing;
-        return tools == null ? "" : tools.footer();
+        return tools == null ? "" : tools.footer(answer);
     }
 
     /**

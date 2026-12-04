@@ -811,6 +811,20 @@ public final class ChatArtifactStore {
     public WriteResult edit(Path folder, String chatId, String artifactId, long expectedRevision,
                             ChatArtifact.Origin origin, String note,
                             java.util.function.Function<SectionDocument, SectionDocument.Change> operation) {
+        return edit(folder, chatId, artifactId, expectedRevision, origin, note, List::of, operation);
+    }
+
+    /**
+     * Wie {@link #edit}; die Revision markiert zusätzlich die Abschnitte aus {@code earlier} (gefragt unter dem Schloss,
+     * nach der Operation, damit gleichzeitige Aufrufe einander sehen), die es noch gibt. Die
+     * Werkzeuge geben so alle Abschnitte mit, die dieselbe Antwort schon geschrieben hat: Angelo 04.12.2026 sah nach
+     * einem neu angelegten Dokument nur den zuletzt gefüllten Abschnitt gelb, weil jede Revision nur ihre eigenen
+     * Abschnitte trug. Die eben geänderten stehen vorn (die Ansicht rollt zum ersten).
+     */
+    public WriteResult edit(Path folder, String chatId, String artifactId, long expectedRevision,
+                            ChatArtifact.Origin origin, String note,
+                            java.util.function.Supplier<? extends java.util.Collection<String>> earlier,
+                            java.util.function.Function<SectionDocument, SectionDocument.Change> operation) {
         WriteResult result;
         synchronized (LOCK) {
             ChatArtifact current = read(folder, chatId, artifactId);
@@ -824,9 +838,16 @@ public final class ChatArtifactStore {
             } catch (SectionDocument.SectionException invalid) {
                 return WriteResult.failed(current, invalid.getMessage());
             }
+            List<String> changed = new ArrayList<>(change.touched());
+            for (String id : earlier.get()) {
+                if (!changed.contains(id) && change.document().sections().stream()
+                        .anyMatch(section -> section.id().equals(id))) {
+                    changed.add(id);
+                }
+            }
             ChatArtifact.Revision revision = new ChatArtifact.Revision(current.revision() + 1, current.revision(),
-                    System.currentTimeMillis(), origin, note, change.touched(), change.document(), "");
-            result = store(folder, chatId, current, current.with(revision), change.touched());
+                    System.currentTimeMillis(), origin, note, changed, change.document(), "");
+            result = store(folder, chatId, current, current.with(revision), changed);
         }
         if (result.success()) {
             notify(folder, chatId, result.artifact(), result.changed());

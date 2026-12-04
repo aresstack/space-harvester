@@ -107,8 +107,10 @@ public final class DocumentChatTools {
     private final Consumer<ChatArtifact> changed;
     /** Zeichnet Grafiken mit dem Modell der Bildgenerierung; {@code null}: kein {@value #GRAPHIC_DRAW}. */
     private final com.aresstack.spaceharvester.app.chat.ModelChatTools.Diagrams diagrams;
-    /** Was dieser Turn angelegt oder geändert hat, in der Reihenfolge der ersten Änderung. */
+    /** Was dieser Turn angelegt oder geändert hat, in der Reihenfolge der letzten Änderung. */
     private final Map<String, String> touched = new LinkedHashMap<>();
+    /** Je Dokument die Abschnitte, die dieser Turn geschrieben hat; jede weitere Revision markiert sie mit. */
+    private final Map<String, java.util.Set<String>> written = new java.util.HashMap<>();
 
     /**
      * @param focus   die Kennung des Artefakts, das der Benutzer gerade offen hat, oder {@code null}
@@ -308,16 +310,32 @@ public final class DocumentChatTools {
      * Reiter (ADR 0045, Abschnitt 5); leer, wenn dieser Turn nichts geschrieben hat.
      */
     public String footer() {
+        return footer("");
+    }
+
+    /**
+     * Wie {@link #footer()}, aber jedes Dokument und jede Grafik genau einmal (Angelo 04.12.2026: dasselbe Dokument
+     * stand zweimal unter der Antwort, beide Zeilen aus diesen Verweisen): Gleiche Art und gleicher Titel ergeben eine
+     * Zeile, verlinkt auf das zuletzt geschriebene; was {@code answer} schon verlinkt, steht nicht noch einmal darunter.
+     */
+    public String footer(String answer) {
+        String text = answer == null ? "" : answer;
+        Map<String, String> lines = new LinkedHashMap<>();
         synchronized (touched) {
-            if (touched.isEmpty()) {
-                return "";
-            }
-            StringBuilder out = new StringBuilder("\n\n");
             // Nur Verweise, nie der Inhalt (Angelo 27.11.2026): der Chat bleibt kurz und der Verlauf spart Kontext.
-            touched.forEach((id, title) -> out.append(id.startsWith("G") ? "Grafik: [" : "Dokument: [")
-                    .append(title.replace("]", ")")).append("](").append(LINK_SCHEME).append(id).append(")  \n"));
-            return out.toString().stripTrailing() + "\n";
+            touched.forEach((id, title) -> {
+                String label = (id.startsWith("G") ? "Grafik: [" : "Dokument: [") + title.replace("]", ")") + "]";
+                lines.put(label, id);
+            });
         }
+        StringBuilder out = new StringBuilder();
+        lines.forEach((label, id) -> {
+            String target = "(" + LINK_SCHEME + id + ")";
+            if (!text.contains("](" + LINK_SCHEME + id + ")")) {
+                out.append(label).append(target).append("  \n");
+            }
+        });
+        return out.isEmpty() ? "" : "\n\n" + out.toString().stripTrailing() + "\n";
     }
 
     /** Ob dieser Turn das Dokument mit genau diesem Titel angelegt oder geändert hat. */
@@ -462,6 +480,7 @@ public final class DocumentChatTools {
         }
         report(created);
         List<SectionDocument.Section> sections = created.document().sections();
+        remember(created.id(), sections.stream().map(SectionDocument.Section::id).toList());
         return "Dokument " + created.id() + " „" + created.title() + "“ angelegt" + (sections.isEmpty()
                 ? ", noch leer. Weiter mit abschnitt_einfuegen ohne 'nach'."
                 : " mit " + sections.size() + " Abschnitten. Gliederung:\n" + outline(created.document())
@@ -615,13 +634,21 @@ public final class DocumentChatTools {
     private String edit(JsonNode arguments, String note,
                         Function<SectionDocument, SectionDocument.Change> operation) {
         ChatArtifact artifact = document(arguments);
+        // Die Meldung an das Modell nennt nur, was dieser Aufruf geändert hat; markiert bleibt alles dieser Antwort.
+        // Beides läuft unter dem Schloss des Speichers: Gleichzeitige Aufrufe (parallele Werkzeuge) sehen einander.
+        List<List<String>> own = new java.util.ArrayList<>(1);
         ChatArtifactStore.WriteResult result = store.edit(folder, chatId, artifact.id(), ChatArtifactStore.ANY,
-                ChatArtifact.Origin.AI, note, operation);
+                ChatArtifact.Origin.AI, note, () -> sectionsWritten(artifact.id()), doc -> {
+                    SectionDocument.Change change = operation.apply(doc);
+                    own.add(change.touched());
+                    remember(artifact.id(), change.touched());
+                    return change;
+                });
         if (!result.success()) {
             return "Fehler: " + result.reason();
         }
         report(result.artifact());
-        String ids = String.join(", ", result.changed());
+        String ids = String.join(", ", own.isEmpty() ? result.changed() : own.get(own.size() - 1));
         return "Erledigt: " + note + (ids.isEmpty() ? "" : " (" + ids + ")") + ", " + result.artifact().id()
                 + " jetzt Stand " + result.revision() + ".";
     }
@@ -687,8 +714,22 @@ public final class DocumentChatTools {
         return id == null || id.isBlank() ? null : store.read(folder, chatId, id);
     }
 
+    private List<String> sectionsWritten(String id) {
+        synchronized (written) {
+            return List.copyOf(written.getOrDefault(id, java.util.Set.of()));
+        }
+    }
+
+    private void remember(String id, List<String> sections) {
+        synchronized (written) {
+            written.computeIfAbsent(id, key -> new java.util.LinkedHashSet<>()).addAll(sections);
+        }
+    }
+
     private void report(ChatArtifact artifact) {
         synchronized (touched) {
+            // Ans Ende: Bei gleichem Titel verlinkt die Zeile unter der Antwort das zuletzt geschriebene.
+            touched.remove(artifact.id());
             touched.put(artifact.id(), artifact.title());
         }
         changed.accept(artifact);
