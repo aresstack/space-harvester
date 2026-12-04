@@ -716,21 +716,24 @@ public final class DocumentChatTools {
         java.util.concurrent.CompletableFuture<Permission> asked = permissions.putIfAbsent(key, mine);
         Permission permission;
         if (asked == null) {
+            permission = Permission.NO;
             try {
-                permission = writeConsent.ask(artifact, writeQuestion(artifact));
-            } catch (RuntimeException failed) {
-                permission = null;
-            }
-            permission = permission == null ? Permission.NO : permission;
-            if (permission == Permission.ALWAYS) {
-                ChatArtifactStore.WriteResult granted = store.grant(folder, chatId, artifact.id(), chatId,
-                        ChatArtifact.Right.WRITE);
-                if (!granted.success()) {
-                    // Nicht eingetragen: Für diese Antwort gilt die Erlaubnis trotzdem, die nächste fragt wieder.
-                    permission = Permission.ONCE;
+                Permission chosen = writeConsent.ask(artifact, writeQuestion(artifact));
+                permission = chosen == null ? Permission.NO : chosen;
+                if (permission == Permission.ALWAYS) {
+                    ChatArtifactStore.WriteResult granted = store.grant(folder, chatId, artifact.id(), chatId,
+                            ChatArtifact.Right.WRITE);
+                    if (!granted.success()) {
+                        // Nicht eingetragen: Für diese Antwort gilt die Erlaubnis trotzdem, die nächste fragt wieder.
+                        permission = Permission.ONCE;
+                    }
                 }
+            } catch (RuntimeException failed) {
+                permission = Permission.NO;
+            } finally {
+                // Immer abschließen: Wartende Aufrufe derselben Antwort dürfen nie ohne Ende hängen.
+                mine.complete(permission);
             }
-            mine.complete(permission);
         } else {
             try {
                 permission = asked.get();
@@ -810,6 +813,11 @@ public final class DocumentChatTools {
                 + "Start wiederherstellbar).";
     }
 
+    /** Eine Anzahl mit dem passenden Wort: „1 Abschnitt“, „2 Abschnitte“. */
+    static String count(int number, String one, String many) {
+        return number + " " + (number == 1 ? one : many);
+    }
+
     /**
      * Der Text der roten Blase (ADR 0058 §4): Kennung, Titel, Art, Umfang, letzte Änderung und Ersteller, damit sich
      * Doppelte gleichen Titels unterscheiden lassen; bei einer Grafik die Dokumente, die sie einbinden.
@@ -825,10 +833,10 @@ public final class DocumentChatTools {
             } catch (RuntimeException unreadable) {
                 elements = 0;
             }
-            out.append(elements).append(" Elemente");
+            out.append(count(elements, "Element", "Elemente"));
         } else {
-            out.append(artifact.document().sections().size()).append(" Abschnitte, ")
-                    .append(artifact.document().words()).append(" Wörter");
+            out.append(count(artifact.document().sections().size(), "Abschnitt", "Abschnitte")).append(", ")
+                    .append(count(artifact.document().words(), "Wort", "Wörter"));
         }
         out.append(", zuletzt geändert ").append(CHANGED.format(java.time.Instant.ofEpochMilli(artifact.current().at())
                 .atZone(java.time.ZoneId.systemDefault()))).append(", ").append(origin(artifact))

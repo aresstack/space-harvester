@@ -3703,6 +3703,150 @@ public final class ChatPanel extends JPanel {
         }
     }
 
+    /**
+     * Die Rückfragen einer Antwort im Verlauf (Websuche, „Indexieren“, Schreibfreigabe nach ADR 0058, rote Bestätigung
+     * vor dem Löschen): alle über {@link #showApproval}; nach {@link #end} enden offene Fragen ohne Antwort und neue
+     * gibt es nicht mehr. Nur auf dem EDT.
+     */
+    final class TurnApprovals {
+        private final java.util.function.BooleanSupplier detached;
+
+        TurnApprovals(java.util.function.BooleanSupplier detached) {
+            this.detached = detached;
+        }
+
+        /** Offene Rückfragen der Websuche dieser Antwort (nur EDT). */
+        private final List<java.util.function.Consumer<
+                com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome>> open = new ArrayList<>();
+        /** Nach Stopp oder Verlassen des Chats: keine neuen Rückfragen mehr. */
+        private boolean ended;
+
+        /**
+         * Die Rückfrage-Fläche dieser Antwort: Fragen erscheinen nur im Verlauf ihres Chats. Nach Stopp oder Wechsel
+         * des Chats gibt es keine Fläche mehr (das Werkzeug läuft dann nicht), offene Fragen enden als abgebrochen.
+         */
+        com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle askApproval(String title,
+                String description, boolean offersAlways, boolean offersAlwaysForbid,
+                java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
+            if (ended || detached.getAsBoolean()) {
+                throw new IllegalStateException("Der Chat der Rückfrage ist nicht mehr offen.");
+            }
+            open.add(answer);
+            return showApproval(title, description, offersAlways, offersAlwaysForbid, answer);
+        }
+
+        /**
+         * Die Rückfrage „Indexieren / Nicht jetzt“ der Analyse-Werkzeuge (Angelo 28.11.2026): dieselbe gelbe Blase wie
+         * bei der Websuche, aber nur zwei Knöpfe; endet sie ohne Klick (Stopp, Chat verlassen), kommt {@code null}.
+         */
+        void askConsent(String title, String description, String approve, String reject,
+                        java.util.function.Consumer<Boolean> answer) {
+            ask(title, description, approve, reject, false, answer);
+        }
+
+        /**
+         * Die Rückfrage vor jedem Löschen durch die KI (Angelo 04.12.2026): dieselbe Blase, „Löschen“ rot, keine
+         * gemerkte Antwort; jede Löschung fragt neu.
+         */
+        void confirmDeletion(String title, String description, java.util.function.Consumer<Boolean> answer) {
+            ask(title, description, DELETE_APPROVE, DELETE_REJECT, true, answer);
+        }
+
+        /**
+         * Die Rückfrage vor dem Ändern eines fremden Artefakts (ADR 0058 §3): die gelbe Blase der Websuche mit genau
+         * „Einmal erlauben“, „Immer erlauben“ und „Abbrechen“; kein „Immer verbieten“.
+         */
+        void askWritePermission(String title, String description, java.util.function.Consumer<
+                com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission> answer) {
+            if (ended || detached.getAsBoolean()) {
+                answer.accept(null);
+                return;
+            }
+            com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle[] shown = {null};
+            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> clicked =
+                    new java.util.function.Consumer<>() {
+                        private boolean answered;
+
+                        @Override
+                        public void accept(
+                                com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome outcome) {
+                            if (answered) {
+                                return;
+                            }
+                            answered = true;
+                            open.remove(this);
+                            var permission = switch (outcome) {
+                                case APPROVED -> com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
+                                        .Permission.ONCE;
+                                case APPROVED_ALWAYS -> com.aresstack.spaceharvester.app.chat.artifact
+                                        .DocumentChatTools.Permission.ALWAYS;
+                                case REJECTED -> com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
+                                        .Permission.NO;
+                                default -> null;
+                            };
+                            if (shown[0] != null) {
+                                shown[0].close(permission != null && permission
+                                                != com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
+                                                .Permission.NO,
+                                        permission == null ? CONSENT_ENDED : switch (permission) {
+                                            case ONCE -> APPROVE_ONCE_TEXT;
+                                            case ALWAYS -> APPROVE_ALWAYS_TEXT;
+                                            case NO -> REJECT_TEXT;
+                                        });
+                            }
+                            answer.accept(permission);
+                        }
+                    };
+            open.add(clicked);
+            shown[0] = showApproval(title, description, true, false, clicked);
+        }
+
+        private void ask(String title, String description, String approve, String reject, boolean dangerous,
+                         java.util.function.Consumer<Boolean> answer) {
+            if (ended || detached.getAsBoolean()) {
+                answer.accept(null);
+                return;
+            }
+            com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle[] shown = {null};
+            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> clicked =
+                    new java.util.function.Consumer<>() {
+                        private boolean answered;
+
+                        @Override
+                        public void accept(
+                                com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome outcome) {
+                            if (answered) {
+                                return;
+                            }
+                            answered = true;
+                            open.remove(this);
+                            Boolean index = switch (outcome) {
+                                case APPROVED -> Boolean.TRUE;
+                                case REJECTED -> Boolean.FALSE;
+                                default -> null;
+                            };
+                            if (shown[0] != null) {
+                                shown[0].close(Boolean.TRUE.equals(index), index == null ? CONSENT_ENDED
+                                        : index ? approve : reject);
+                            }
+                            answer.accept(index);
+                        }
+                    };
+            open.add(clicked);
+            shown[0] = showApproval(title, description, false, false, approve, reject, dangerous, clicked);
+        }
+
+        /** Beendet alle offenen Rückfragen als abgebrochen; neue gibt es nicht mehr. Nur auf dem EDT. */
+        void end() {
+            ended = true;
+            List<java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome>>
+                    open = new ArrayList<>(this.open);
+            this.open.clear();
+            open.forEach(answer -> answer.accept(
+                    com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.CANCELLED));
+        }
+    }
+
     /** Nimmt die Ereignisse eines Turns entgegen; nach dem Ende speichert er den Chat, zu dem der Turn gehört. */
     private final class TurnListener implements ChatTurn.Listener {
 
@@ -3739,136 +3883,35 @@ public final class ChatPanel extends JPanel {
         /** Die Wolke „Browser wird gestartet“, bis das erste Browser-Werkzeug fertig ist. */
         private String browserStart;
         private boolean browserSeen;
-        /** Offene Rückfragen der Websuche dieser Antwort (nur EDT). */
-        private final List<java.util.function.Consumer<
-                com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome>> approvals = new ArrayList<>();
-        /** Nach Stopp oder Verlassen des Chats: keine neuen Rückfragen mehr. */
-        private boolean approvalsEnded;
+        /** Die Rückfragen dieser Antwort; nach Stopp oder Verlassen des Chats gibt es keine neuen (ADR 0058 §3). */
+        final TurnApprovals approvals = new TurnApprovals(() -> detached);
 
-        /**
-         * Die Rückfrage-Fläche dieser Antwort: Fragen erscheinen nur im Verlauf ihres Chats. Nach Stopp oder Wechsel
-         * des Chats gibt es keine Fläche mehr (das Werkzeug läuft dann nicht), offene Fragen enden als abgebrochen.
-         */
         com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle askApproval(String title,
                 String description, boolean offersAlways, boolean offersAlwaysForbid,
                 java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
-            if (approvalsEnded || detached) {
-                throw new IllegalStateException("Der Chat der Rückfrage ist nicht mehr offen.");
-            }
-            approvals.add(answer);
-            return showApproval(title, description, offersAlways, offersAlwaysForbid, answer);
+            return approvals.askApproval(title, description, offersAlways, offersAlwaysForbid, answer);
         }
 
-        /**
-         * Die Rückfrage „Indexieren / Nicht jetzt“ der Analyse-Werkzeuge (Angelo 28.11.2026): dieselbe gelbe Blase wie
-         * bei der Websuche, aber nur zwei Knöpfe; endet sie ohne Klick (Stopp, Chat verlassen), kommt {@code null}.
-         */
         @Override
         public void askConsent(String title, String description, String approve, String reject,
                                java.util.function.Consumer<Boolean> answer) {
-            ask(title, description, approve, reject, false, answer);
+            approvals.askConsent(title, description, approve, reject, answer);
         }
 
-        /**
-         * Die Rückfrage vor jedem Löschen durch die KI (Angelo 04.12.2026): dieselbe Blase, „Löschen“ rot, keine
-         * gemerkte Antwort; jede Löschung fragt neu.
-         */
         @Override
         public void confirmDeletion(String title, String description, java.util.function.Consumer<Boolean> answer) {
-            ask(title, description, DELETE_APPROVE, DELETE_REJECT, true, answer);
+            approvals.confirmDeletion(title, description, answer);
         }
 
-        /**
-         * Die Rückfrage vor dem Ändern eines fremden Artefakts (ADR 0058 §3): die gelbe Blase der Websuche mit genau
-         * „Einmal erlauben“, „Immer erlauben“ und „Abbrechen“; kein „Immer verbieten“.
-         */
         @Override
         public void askWritePermission(String title, String description, java.util.function.Consumer<
                 com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission> answer) {
-            if (approvalsEnded || detached) {
-                answer.accept(null);
-                return;
-            }
-            com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle[] shown = {null};
-            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> clicked =
-                    new java.util.function.Consumer<>() {
-                        private boolean answered;
-
-                        @Override
-                        public void accept(com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome outcome) {
-                            if (answered) {
-                                return;
-                            }
-                            answered = true;
-                            approvals.remove(this);
-                            var permission = switch (outcome) {
-                                case APPROVED -> com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
-                                        .Permission.ONCE;
-                                case APPROVED_ALWAYS -> com.aresstack.spaceharvester.app.chat.artifact
-                                        .DocumentChatTools.Permission.ALWAYS;
-                                case REJECTED -> com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
-                                        .Permission.NO;
-                                default -> null;
-                            };
-                            if (shown[0] != null) {
-                                shown[0].close(permission != null && permission
-                                                != com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
-                                                .Permission.NO,
-                                        permission == null ? CONSENT_ENDED : switch (permission) {
-                                            case ONCE -> APPROVE_ONCE_TEXT;
-                                            case ALWAYS -> APPROVE_ALWAYS_TEXT;
-                                            case NO -> REJECT_TEXT;
-                                        });
-                            }
-                            answer.accept(permission);
-                        }
-                    };
-            approvals.add(clicked);
-            shown[0] = showApproval(title, description, true, false, clicked);
-        }
-
-        private void ask(String title, String description, String approve, String reject, boolean dangerous,
-                         java.util.function.Consumer<Boolean> answer) {
-            if (approvalsEnded || detached) {
-                answer.accept(null);
-                return;
-            }
-            com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle[] shown = {null};
-            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> clicked =
-                    new java.util.function.Consumer<>() {
-                        private boolean answered;
-
-                        @Override
-                        public void accept(com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome outcome) {
-                            if (answered) {
-                                return;
-                            }
-                            answered = true;
-                            approvals.remove(this);
-                            Boolean index = switch (outcome) {
-                                case APPROVED -> Boolean.TRUE;
-                                case REJECTED -> Boolean.FALSE;
-                                default -> null;
-                            };
-                            if (shown[0] != null) {
-                                shown[0].close(Boolean.TRUE.equals(index), index == null ? CONSENT_ENDED
-                                        : index ? approve : reject);
-                            }
-                            answer.accept(index);
-                        }
-                    };
-            approvals.add(clicked);
-            shown[0] = showApproval(title, description, false, false, approve, reject, dangerous, clicked);
+            approvals.askWritePermission(title, description, answer);
         }
 
         /** Beendet alle offenen Rückfragen als abgebrochen; neue gibt es nicht mehr. Nur auf dem EDT. */
         void endApprovals() {
-            approvalsEnded = true;
-            List<java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome>>
-                    open = new ArrayList<>(approvals);
-            approvals.clear();
-            open.forEach(answer -> answer.accept(
-                    com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.CANCELLED));
+            approvals.end();
         }
 
         TurnListener(ChatRecord started, Path startedNode, AssistantMarkdownMessage bubble, SourceLinks links) {
