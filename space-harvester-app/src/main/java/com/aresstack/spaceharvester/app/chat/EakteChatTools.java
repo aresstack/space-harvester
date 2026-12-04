@@ -25,6 +25,9 @@ public final class EakteChatTools implements ChatToolset {
             + "Aktenzeichen oder Nummern aus der E-Akte nennst oder übernimmst.";
     static final String SCHEMA = "{\"type\":\"object\",\"properties\":{"
             + "\"ab\":{\"type\":\"integer\",\"description\":\"Zeichen, ab dem die Angaben weitergehen\"}}}";
+    /** Hat der Benutzer seit dem Senden eine andere E-Akte-Verbindung gewählt. */
+    public static final String OTHER_CONNECTION = "Der Benutzer hat inzwischen eine andere E-Akte-Verbindung gewählt; "
+            + "die Frage galt der vorigen. Er soll sie dort neu stellen.";
     static final String NOTHING = "In der E-Akte ist nichts gewählt (keine Verbindung oder keine Auswahl im Baum).";
 
     /** Liest den gewählten Knoten; läuft auf dem EDT. */
