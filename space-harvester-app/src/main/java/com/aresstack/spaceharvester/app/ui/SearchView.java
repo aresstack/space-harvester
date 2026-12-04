@@ -432,14 +432,12 @@ public final class SearchView implements View {
         this.context = context;
         root.setBackground(Comic.SURFACE);
         frame.setBackground(Comic.SURFACE);
-        // Angelo 02.12.2026: Jede Suche in einem eigenen Reiter, die Reiterzeile direkt unter dem Kopf wie in der
-        // Leseansicht.
-        tabs = new SearchTabs<>(this::parked, this::showParked);
-        tabs.onSwitched(this::shownChanged);
+        // Angelo 02.12.2026: Jede Suche in einem eigenen Reiter. Seit ADR 0053 §4 sind es Reiter der Leseansicht
+        // ({@link #tabs(SearchTabHost)}); ohne sie zeigt die Ansicht eine Suche allein.
+        tabs = com.aresstack.spaceharvester.app.ui.content.SearchTabHost.single(this::parked);
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
         top.add(heading, BorderLayout.NORTH);
-        top.add(tabs.component(), BorderLayout.SOUTH);
         frame.add(top, BorderLayout.NORTH);
         frame.add(root, BorderLayout.CENTER);
         // Erst nachdem die Tabelle (und ihr Sortierer) die Änderung verarbeitet hat; sonst läse chatHits() die alte
@@ -1261,7 +1259,7 @@ public final class SearchView implements View {
 
     /**
      * Eine Suche, die der Benutzer selbst startet (Eingabe, „Suchen“, Suchverlauf, Suche aus einer anderen Ansicht):
-     * Angelo 02.12.2026: Sie öffnet sich in einem eigenen Reiter ({@link SearchTabs}); die bisherige bleibt in ihrem
+     * Angelo 02.12.2026: Sie öffnet sich in einem eigenen Reiter ({@link #tabs}); die bisherige bleibt in ihrem
      * Reiter mit ihren Treffern stehen. Dieselbe Suche im selben Bereich noch einmal läuft im selben Reiter.
      */
     private void submitSearch() {
@@ -1270,6 +1268,8 @@ public final class SearchView implements View {
         if ((words || !text.isBlank()) && !sameAsShown(text.trim())) {
             tabs.beforeSearch();
             query.setText(text);
+        } else {
+            tabs.showShown();
         }
         search();
     }
@@ -1961,8 +1961,13 @@ public final class SearchView implements View {
 
     // ------------------------------------------------------------------ Reiter (Angelo 02.12.2026)
 
-    /** Die Reiter der Suche; jede Suche, die der Benutzer startet, bekommt einen eigenen. */
-    final SearchTabs<Parked> tabs;
+    /** Die Reiter der Suche; jede Suche, die der Benutzer startet, bekommt einen eigenen (ADR 0053 §4: der Leseansicht). */
+    private com.aresstack.spaceharvester.app.ui.content.SearchTabHost<Parked> tabs;
+
+    /** Die Reiter, in denen die Suchen stehen: die der Leseansicht ({@code ContentView#searchTabs}). */
+    void tabs(com.aresstack.spaceharvester.app.ui.content.SearchTabHost<Parked> host) {
+        tabs = java.util.Objects.requireNonNull(host, "host");
+    }
     /** Wer erfährt, dass sich die gezeigte Suche oder ihre Treffer geändert haben (der Chat mit der Seiten-Pille). */
     private Runnable shownListener = () -> { };
     /** Statuszusatz einer Suche, die beim Wechsel des Reiters noch lief und darum angehalten wurde. */
