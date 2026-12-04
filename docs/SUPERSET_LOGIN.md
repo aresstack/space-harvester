@@ -31,11 +31,17 @@ selbst und nur mit HTTP-Anfragen. Am Server muss dafür nichts geändert werden.
 
 ## Einrichten
 
-1. In KeePass einen Eintrag anlegen:
-   - **Benutzername** und **Kennwort**: die Anmeldung bei Keycloak
-   - **URL**: die Adresse des Superset-Servers, etwa `https://superset.example.org`
+1. In KeePass genügt ein Eintrag mit **Benutzername** und **Kennwort** der Anmeldung bei Keycloak. Es ist der
+   Zugang der zentralen Anmeldung: Derselbe Eintrag gilt für jeden Server dahinter, sein URL-Feld wird nicht
+   geprüft. Ein eigener Eintrag je Server ist nicht nötig.
 2. Im Verbindungsformular des SQL Lab die Adresse des Servers eintragen, als Anmeldung **Keycloak (Benutzer und
    Kennwort)** und als **KeePass-Eintrag** diesen Eintrag wählen, dann **Verbinden**.
+
+Als Adresse des Servers darf auch die Adresse einer Seite aus dem Browser stehen, etwa
+`https://superset.example.org/sqllab/`. Wo die Anwendung liegt, erfährt die App vom Server selbst: Keycloak leitet
+zu ihrer Rückkehradresse `<Anwendung>/oauth-authorized/keycloak`, und davor liegt die REST-API. Führt die
+Anmeldeadresse unter der eingetippten Adresse nicht zum Anmeldedienst, versucht die App sie unter jedem Pfad
+darüber.
 
 Während des Verbindens steht in der Statuszeile, was geschieht: „Rufe die Anmeldung von … auf“, „Sende Benutzer und
 Kennwort an …“ (mit dem Rechner des Anmeldedienstes), „Prüfe die Anmeldung am Server“, „Angemeldet als …“.
@@ -62,8 +68,9 @@ die App daran, dass Keycloak dieses Formular nach Schritt 3 erneut zeigt.
 
 - Benutzer und Kennwort werden erst aus KeePass gelesen, wenn Keycloak das Formular zeigt, und stehen nur für das
   Senden im Arbeitsspeicher. Gemerkt wird ausschließlich der Titel des KeePass-Eintrags.
-- Der Eintrag muss in seinem URL-Feld den Superset-Server nennen, mit dem verbunden wird. Ein Eintrag ohne URL oder
-  mit der Adresse eines anderen Systems wird abgelehnt, bevor etwas gesendet wird.
+- Das URL-Feld des Eintrags wird nicht geprüft (zentrale Anmeldung, ein Zugang für viele Server). Wohin Benutzer
+  und Kennwort gehen, bestimmt damit die eingetippte Adresse des Servers: an den Anmeldedienst, zu dem er
+  weiterleitet. Dessen Rechner steht während des Verbindens in der Statuszeile.
 - Gesendet werden sie genau einmal je Anmeldung, nur über HTTPS und nur an den Server, der das Formular geliefert hat
   und zu dem Superset weitergeleitet hat. Zielt das Formular auf einen anderen Server, wird nichts gesendet.
 - Lehnt Keycloak sie ab, werden sie nicht noch einmal gesendet, und der gemeinsame Anmeldeschutz des Command Deck
@@ -72,6 +79,7 @@ die App daran, dass Keycloak dieses Formular nach Schritt 3 erneut zeigt.
   (RFC 6265); Cookies stehen nur im Arbeitsspeicher der Verbindung und sind nach dem Trennen verworfen.
 - Im Log (`command-deck.sqllab.login`) steht je Anfrage eine Zeile mit Methode, Rechner, Pfad, den Namen der
   Parameter und dem HTTP-Status. Zugangsdaten, Codes, Cookies und CSRF-Token stehen in keinem Log und keiner Meldung.
+- Anmeldung und REST-API treten mit derselben Kennung (`User-Agent`) auf, wie ein Browser.
 - Läuft die Sitzung bei Superset ab, geht die App den Weg einmal neu. Gilt die Anmeldung bei Keycloak noch, gelingt
   das ohne Kennwort; sonst werden Benutzer und Kennwort frisch gelesen und einmal gesendet. Scheitert das, meldet
   sich die Verbindung nicht noch einmal von selbst an. Eine lesende Anfrage wird danach einmal wiederholt, das
@@ -86,8 +94,8 @@ die App daran, dass Keycloak dieses Formular nach Schritt 3 erneut zeigt.
 | „… verlangt nach Benutzer und Kennwort einen weiteren Schritt …“ | Keycloak will mehr als das Kennwort, etwa ein Einmalkennwort; das kann die App nicht |
 | „… zeigt kein Anmeldeformular von Keycloak“ | Superset leitet zu einem Dienst weiter, der kein Keycloak-Formular zeigt |
 | „Der Server hat unter /login/keycloak nicht zu einem Anmeldedienst weitergeleitet …“ | Der Server meldet nicht über Keycloak an, oder der Anbieter heißt dort anders |
-| „… hat Benutzer und Kennwort angenommen, aber der Server hat danach keine Sitzung angelegt …“ | Keycloak kennt den Benutzer, Superset lässt ihn nicht zu |
-| „Der KeePass-Eintrag … gehört zu …, nicht zu …“ | Falscher Eintrag gewählt oder URL-Feld zeigt auf ein anderes System |
+| „… hat Benutzer und Kennwort angenommen, aber der Server hat danach keine Sitzung angelegt …“ | Keycloak kennt den Benutzer, Superset lässt ihn nicht zu (Superset leitet nach der Rückkehr wieder zur Anmeldeseite) |
+| „… und der Server hat die Anmeldung übernommen …. Seine REST-API unter … erkennt die Sitzung aber nicht.“ | Superset hat angemeldet (Weiterleitung zur Startseite), die REST-API unter der genannten Adresse antwortet aber nicht als angemeldet |
 | „Das Zertifikat des Servers wurde nicht als vertrauenswürdig erkannt“ | Die Zertifizierungsstelle fehlt im TLS-Vertrauen der App |
 
 Meldungen zu einem unerwarteten Weg nennen am Ende die besuchten Stationen („Weg: Rechner/Pfad → HTTP-Status“), ohne
@@ -96,10 +104,10 @@ Parameter.
 ## Stand der Erprobung
 
 Geprüft ist der Weg mit automatischen Tests gegen nachgebaute Server (Superset mit OAuth-Anbieter, Keycloak mit
-Anmeldeformular), nicht gegen einen echten Server. Aus einer echten Umgebung belegt sind die Weiterleitung von
-`/login/keycloak` zur Anmeldeseite, das Formular `kc-form-login` mit seinen Feldnamen, seinen Cookies und seiner
-Zieladresse sowie das Rücksprungziel `/oauth-authorized/keycloak`. Die erfolgreiche Anmeldung bis zur Liste der
-Datenbanken ist dort noch zu zeigen.
+Anmeldeformular). Aus einer echten Umgebung belegt sind die Schritte 1 bis 4: die Weiterleitung zur Anmeldeseite,
+das Formular `kc-form-login`, die Annahme von Benutzer und Kennwort, die Rückkehr mit Code zu
+`/oauth-authorized/keycloak` und die Weiterleitung von Superset zur Startseite. Schritt 5 und die Liste der
+Datenbanken sind dort noch zu zeigen.
 
 ## Wiederverwendung
 

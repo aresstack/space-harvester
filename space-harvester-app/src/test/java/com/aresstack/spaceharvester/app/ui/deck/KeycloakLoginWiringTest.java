@@ -158,16 +158,17 @@ class KeycloakLoginWiringTest {
     }
 
     @Test
-    void anEntryOfAnotherServerIsNotSentToTheIdentityService() throws Exception {
+    void anEntryThatNamesAnotherSystemStillSignsIn() throws Exception {
+        // Zentrale Anmeldung: derselbe Benutzer und dasselbe Kennwort, der Eintrag gehört zu einem anderen System.
         location = "https://anderes-system.example.test";
         submitWithEntry();
 
-        assertThatThrownBy(() -> server.connect(profiles.get(0), step -> { }))
-                .isInstanceOf(SqlLabException.class).hasMessageContaining("gehört zu anderes-system.example.test")
-                .hasMessageContaining("nicht gesendet");
+        try (var connection = server.connect(profiles.get(0), step -> { })) {
+            assertThat(connection.catalog().databases()).isNotEmpty();
+        }
 
-        assertThat(keycloak.passwordPosts()).isZero();
-        assertThat(guard.mayTry(ENTRY)).as("nichts gesendet, nichts abgelehnt").isTrue();
+        assertThat(keycloak.passwordPosts()).isEqualTo(1);
+        assertThat(guard.mayTry(ENTRY)).isTrue();
     }
 
     private void submitWithEntry() throws Exception {

@@ -13,8 +13,8 @@ public final class KeycloakEntryField extends KeePassEntryField {
     public static final String LOGIN = "keycloak";
     /** Name des Verfahrens in der Auswahl. */
     public static final String LOGIN_LABEL = "Keycloak (Benutzer und Kennwort)";
-    static final String HINT = "Benutzername und Kennwort: die Anmeldung bei Keycloak. URL-Feld: die Adresse des "
-            + "Superset-Servers.";
+    static final String HINT = "Benutzername und Kennwort: die Anmeldung bei Keycloak. Derselbe Eintrag gilt für jeden "
+            + "Server mit dieser Anmeldung.";
     static final String MISSING = "KeePass-Eintrag mit Benutzer und Kennwort fehlt";
 
     public KeycloakEntryField(ServerAccounts accounts) {
