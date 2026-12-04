@@ -43,7 +43,7 @@ import javax.swing.SwingUtilities;
  * <p>Der Bereich spricht nur über die Ports des Fachmodells ({@code deck.sqllab}); Superset, seine REST-API und das
  * Anmeldeverfahren kennt er nicht.
  */
-public final class SqlLabWorkspace extends JPanel implements DeckBars.FootTools {
+public final class SqlLabWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     private static final String FORM = "form";
 
@@ -160,7 +160,7 @@ public final class SqlLabWorkspace extends JPanel implements DeckBars.FootTools 
                 () -> close(session));
         pill.addActionListener(e -> select(session));
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         SqlLabView view = new SqlLabView(session);
         view.onStatus(note -> {
@@ -296,5 +296,16 @@ public final class SqlLabWorkspace extends JPanel implements DeckBars.FootTools 
             case DISCONNECTED -> Comic.MUTED;
         };
         return FilesIcons.dot(color);
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }

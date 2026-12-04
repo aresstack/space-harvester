@@ -654,6 +654,51 @@ public final class CommandDeck {
         };
     }
 
+    /** Die Artefakt-Reiter je Bereich (ADR 0056 §2); leer, bis die App den Ort der Artefakte setzt. */
+    private final Map<DeckArea, DeckArtifactTabs> artifactTabs = new EnumMap<>(DeckArea.class);
+
+    /**
+     * Der Ort der Artefakte im Command Deck (ADR 0056 §1): Ein Verweis im Chat öffnet das Artefakt als Reiter in der
+     * Kopfzeile des gezeigten Bereichs, rechts neben den Verbindungen; die Perspektive wechselt nicht. Einmal beim
+     * Aufbau der App, auf dem EDT.
+     *
+     * @param chat   der Chat der App (Artefaktspeicher, erzeugender Chat in der Info-Karte)
+     * @param status die Statuszeile der App
+     * @param output der Ausgabeordner für „Exportieren als …“
+     * @param reveal holt das Deck nach vorn, bevor ein Reiter öffnet (etwa Einstellungen über dem Deck schließen)
+     * @param active ob das Deck gerade zu sehen ist
+     */
+    public com.aresstack.spaceharvester.app.ui.content.ChatPanel.ArtifactHost artifacts(
+            com.aresstack.spaceharvester.app.ui.content.ChatPanel chat, java.util.function.Consumer<String> status,
+            java.util.function.Supplier<java.nio.file.Path> output, Runnable reveal,
+            java.util.function.BooleanSupplier active) {
+        return artifacts(chat.artifactStore(),
+                () -> new com.aresstack.spaceharvester.app.ui.content.ArtifactPane(chat, status, output), status,
+                reveal, active);
+    }
+
+    /** Wie {@link #artifacts(com.aresstack.spaceharvester.app.ui.content.ChatPanel, java.util.function.Consumer,
+     * java.util.function.Supplier, Runnable, java.util.function.BooleanSupplier)}, mit eigener Ansicht (Tests). */
+    com.aresstack.spaceharvester.app.ui.content.ChatPanel.ArtifactHost artifacts(
+            com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore store,
+            java.util.function.Supplier<com.aresstack.spaceharvester.app.ui.content.ArtifactPane> panes,
+            java.util.function.Consumer<String> status, Runnable reveal, java.util.function.BooleanSupplier active) {
+        for (DeckArea each : DeckArea.values()) {
+            if (artifactTabs.containsKey(each) || !(areaView(each) instanceof DeckBars.HeadTabs head)) {
+                continue;
+            }
+            JComponent tools = areaView(each) instanceof DeckBars.FootTools with ? with.footTools() : null;
+            artifactTabs.put(each, new DeckArtifactTabs((JPanel) areaView(each), head, store, panes,
+                    findBars.get(each), tools));
+        }
+        return new DeckArtifacts(store, () -> area, artifactTabs::get, status, reveal, active);
+    }
+
+    /** Die Artefakt-Reiter von {@code which}; {@code null}, solange kein Ort gesetzt ist (für Tests). */
+    DeckArtifactTabs artifactTabs(DeckArea which) {
+        return artifactTabs.get(which);
+    }
+
     /** Die Oberfläche eines Bereichs, wie sie in der Mitte steht. */
     private JComponent areaView(DeckArea shown) {
         return switch (shown) {

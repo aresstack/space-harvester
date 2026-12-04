@@ -34,7 +34,7 @@ import javax.swing.SwingUtilities;
  * automatischen Versuch fragt der Bereich den {@link DeckLogin#guard() LoginGuard} je KeePass-Eintrag; eine Ablehnung
  * sperrt den Eintrag, bis eine Anmeldung klappt.
  */
-public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
+public final class EakteWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     private static final String FORM = "form";
 
@@ -235,7 +235,7 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
         pill.addActionListener(e -> select(session));
         DeckCredentials.menu(pill, this::editCredentials);
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         EakteBrowser browser = new EakteBrowser(session, previews, previewStore, favorites);
         if (analyses != com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE) {
@@ -404,5 +404,16 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
             case DISCONNECTED -> Comic.MUTED;
         };
         return FilesIcons.dot(color);
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }
