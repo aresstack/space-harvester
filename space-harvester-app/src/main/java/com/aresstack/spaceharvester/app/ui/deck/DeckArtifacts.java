@@ -24,7 +24,7 @@ import java.util.function.Supplier;
  *       nicht vorn, meldet die Statuszeile „angelegt“ oder „geändert“, solange das Deck zu sehen ist.</li>
  * </ul>
  */
-final class DeckArtifacts implements ChatPanel.ArtifactHost {
+final class DeckArtifacts implements com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place {
 
     private final ChatArtifactStore store;
     private final Supplier<DeckArea> area;
@@ -45,6 +45,12 @@ final class DeckArtifacts implements ChatPanel.ArtifactHost {
         this.active = active == null ? () -> true : active;
     }
 
+    /** Ob der gezeigte Bereich eine Reiterzeile hat; ohne öffnet der Verweis wie in einer Perspektive ohne Ort. */
+    @Override
+    public boolean available() {
+        return tabsOf.apply(area.get()) != null;
+    }
+
     @Override
     public void chat(Path folder, String chatId) {
         this.folder = folder;
@@ -62,8 +68,12 @@ final class DeckArtifacts implements ChatPanel.ArtifactHost {
         if (artifact == null) {
             return;
         }
+        DeckArtifactTabs tabs = tabsOf.apply(area.get());
+        if (tabs == null) {
+            return;
+        }
         reveal.run();
-        tabsOf.apply(area.get()).open(projectId, artifact.id(), artifact.title());
+        tabs.open(projectId, artifact.id(), artifact.title());
     }
 
     @Override
@@ -82,7 +92,8 @@ final class DeckArtifacts implements ChatPanel.ArtifactHost {
 
     @Override
     public String focus() {
-        DeckArtifactTabs.Tab front = chatId == null ? null : tabsOf.apply(area.get()).front();
+        DeckArtifactTabs tabs = chatId == null ? null : tabsOf.apply(area.get());
+        DeckArtifactTabs.Tab front = tabs == null ? null : tabs.front();
         if (front == null) {
             return null;
         }

@@ -70,4 +70,40 @@ class ArtifactPlacesTest {
                 "open D4");
         assertThat(deck.calls).containsExactly("chat gartenchat", "open D2", "changed D3", "chat umzugschat");
     }
+
+    @Test
+    void aPlaceWithoutRoomLeavesTheLinkToTheReadingView() {
+        Recorder reader = new Recorder("D1");
+        java.util.concurrent.atomic.AtomicBoolean room = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.List<String> deckCalls = new java.util.ArrayList<>();
+        ArtifactPlaces.Place deck = new ArtifactPlaces.Place() {
+            @Override
+            public boolean available() {
+                return room.get();
+            }
+
+            @Override
+            public void chat(Path folder, String chatId) {
+            }
+
+            @Override
+            public void open(String artifactId) {
+                deckCalls.add("open " + artifactId);
+            }
+
+            @Override
+            public String focus() {
+                return "D9";
+            }
+        };
+        ArtifactPlaces places = new ArtifactPlaces(reader, () -> "command-deck");
+        places.place("command-deck", deck);
+        places.open("D1");
+        assertThat(places.focus()).isEqualTo("D1");
+        room.set(true);
+        places.open("D2");
+        assertThat(places.focus()).isEqualTo("D9");
+        assertThat(reader.calls).containsExactly("open D1");
+        assertThat(deckCalls).containsExactly("open D2");
+    }
 }

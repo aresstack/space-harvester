@@ -422,7 +422,9 @@ class EakteWorkspaceTest {
         await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
         SwingUtilities.invokeAndWait(() -> {
             javax.swing.JPopupMenu menu = browser.contextMenu();
-            assertThat(menu.getComponentCount()).as("Export, Trenner, Link kopieren, Im Browser öffnen").isEqualTo(4);
+            assertThat(menu.getComponentCount())
+                    .as("Export, Trenner, Link kopieren, Im Browser öffnen, Trenner, In neuem Reiter öffnen")
+                    .isEqualTo(6);
             javax.swing.JMenuItem item = (javax.swing.JMenuItem) menu.getComponent(0);
             assertThat(item.getText()).isEqualTo(EakteBrowser.ANNOTATE_FOLDER);
             assertThat(item.getToolTipText()).as("welche Arten der Export annotiert")
@@ -615,6 +617,91 @@ class EakteWorkspaceTest {
                 (origin, id) -> false);
         return new com.aresstack.spaceharvester.application.deadlines.AnnotatedExports(jobs, "tester", analyses,
                 java.time.Clock.systemUTC());
+    }
+
+    /**
+     * ADR 0056 §4 (Angelo 04.12.2026, Reiterregeln vom 02.12.2026): Dokumentreiter über dem Dokument. Ein Klick im Baum
+     * nutzt den wiederverwendbaren Reiter, ein angepinnter wird nie überschrieben, ein offener Knoten kommt nach vorn,
+     * die Sicht gilt je Reiter, „Zurück“ schließt einen gerade in neuem Reiter geöffneten, und nur vorn gibt es einen
+     * Viewer.
+     */
+    @Test
+    void documentTabsFollowTheTabRules() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        String document = onEdt(() -> browser.entries().get(4).href());
+        String folder = onEdt(() -> browser.entries().get(3).href());
+        String other = onEdt(() -> browser.entries().get(2).href());
+        DeckContentTabs tabs = onEdt(browser::docTabs);
+        com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle views =
+                (com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle) onEdt(browser::viewToggle);
+
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(document));
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau des Dokuments");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(tabs.front().key).isEqualTo(document);
+            assertThat(tabs.front()).as("ein Klick öffnet im wiederverwendbaren Reiter").isSameAs(tabs.reusable());
+            views.select(EakteBrowser.TEXT);
+            tabs.front().pill.pin().doClick();
+            assertThat(tabs.reusable()).as("angepinnt: der nächste Klick öffnet einen neuen").isNull();
+        });
+        DeckContentTabs.Tab pinned = onEdt(tabs::front);
+
+        SwingUtilities.invokeAndWait(() -> browser.show(folder));
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(tabs.tabs()).hasSize(2);
+            assertThat(pinned.key).as("der angepinnte wird nie überschrieben").isEqualTo(document);
+            assertThat(tabs.front().key).isEqualTo(folder);
+            assertThat(tabs.front()).isSameAs(tabs.reusable());
+            assertThat(browser.shownPreview()).as("die Mappe hat die leere Seite, im Hintergrund kein Viewer")
+                    .isNull();
+            assertThat(browser.viewer()).isNull();
+            views.select(EakteBrowser.PREVIEW);
+            // Ein Knoten, der schon in einem Reiter steht, holt diesen nach vorn.
+            tabs.bringToFront(pinned);
+            assertThat(views.selected()).as("die Sicht gilt je Reiter").isEqualTo(EakteBrowser.TEXT);
+        });
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau wieder da");
+        SwingUtilities.invokeAndWait(() -> {
+            browser.show(folder);
+            assertThat(tabs.tabs()).as("die Mappe stand schon in einem Reiter").hasSize(2);
+            assertThat(tabs.front().key).isEqualTo(folder);
+            assertThat(views.selected()).isEqualTo(EakteBrowser.PREVIEW);
+            tabs.bringToFront(pinned);
+        });
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau des Dokuments");
+
+        // „In neuem Reiter öffnen“: angepinnt vorn; „Zurück“ schließt ihn direkt danach und holt den vorigen zurück.
+        SwingUtilities.invokeAndWait(() -> {
+            tabs.openPinned(other, "Andere Mappe");
+            assertThat(tabs.tabs()).hasSize(3);
+            assertThat(tabs.front().pinned()).isTrue();
+            assertThat(browser.folder()).isEqualTo(other);
+            browser.navigateBack();
+            assertThat(tabs.tabs()).hasSize(2);
+            assertThat(tabs.front()).isSameAs(pinned);
+        });
+        await(() -> onEdt(() -> browser.shownPreview() != null), "zurück beim Dokument");
+        // Nach einem Wechsel schließt „Zurück“ den Reiter nicht mehr.
+        SwingUtilities.invokeAndWait(() -> {
+            tabs.openPinned(other, "Andere Mappe");
+            DeckContentTabs.Tab opened = tabs.front();
+            tabs.bringToFront(pinned);
+            tabs.bringToFront(opened);
+            browser.navigateBack();
+            assertThat(tabs.tabs()).as("kein Schließen mehr nach dem Wechsel").hasSize(3);
+            // Schließen des vorderen Reiters holt den Nachbarn nach vorn; ohne Reiter die leere Seite.
+            for (DeckContentTabs.Tab each : tabs.tabs()) {
+                tabs.close(each);
+            }
+            assertThat(tabs.tabs()).isEmpty();
+            assertThat(browser.shownPreview()).isNull();
+        });
     }
 
     /** Angelo 04.12.2026: Jeder Knoten hat seine eigene Seite; eine Mappe zeigt die leere, nie die alte Vorschau. */
