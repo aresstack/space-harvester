@@ -76,30 +76,52 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         this.responsesWriter = new OpenAiResponsesRequestWriter(config.defaultModel(), config.developerRolePolicy());
     }
 
-    /** Der Body für {@code /chat/completions} oder, mit Responses-Schnittstelle, für {@code /responses}. */
-    private String body(ChatRequest request, boolean stream) {
-        return config.responsesApi() ? responsesWriter.write(request, stream) : writer.write(request, stream);
+    /**
+     * Ob {@code request} über {@code /responses} geht: nur mit {@link OpenAiCompatibleChatConfig#responsesApi()}, und mit
+     * Bildern nur, wenn {@link OpenAiCompatibleChatConfig#responsesApiImages()} gesetzt ist. Ein getesteter Server
+     * (Angelo, 04.12.2026) lehnte {@code input_image} über {@code /responses} mit HTTP 400 ab und wertete dasselbe Bild
+     * über {@code /chat/completions} ({@code image_url}) aus.
+     */
+    private boolean responses(ChatRequest request) {
+        if (!config.responsesApi()) {
+            return false;
+        }
+        if (config.responsesApiImages()) {
+            return true;
+        }
+        for (ChatMessage message : request.messages()) {
+            if (!message.images().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Der Body für {@code /chat/completions} oder für {@code /responses}. */
+    private String body(ChatRequest request, boolean stream, boolean responses) {
+        return responses ? responsesWriter.write(request, stream) : writer.write(request, stream);
     }
 
     /** Eine vollständige Antwort (ohne Streaming) im Format des Endpunkts. */
-    private ChatResponse parseComplete(String json) {
-        return config.responsesApi() ? responsesParser.parseResponse(OpenAiResponseParser.parseObject(json))
+    private ChatResponse parseComplete(String json, boolean responses) {
+        return responses ? responsesParser.parseResponse(OpenAiResponseParser.parseObject(json))
                 : parser.parseCompletion(json);
     }
 
     @Override
     public ChatResponse complete(ChatRequest request) {
-        byte[] body = body(request, false).getBytes(UTF_8);
+        final boolean responses = responses(request);
+        byte[] body = body(request, false, responses).getBytes(UTF_8);
         String token = token();
         HttpURLConnection connection = null;
         try {
-            connection = open("application/json", token);
+            connection = open("application/json", token, responses);
             send(connection, body);
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) {
                 throw OpenAiErrors.forStatus(status, readError(connection), token);
             }
-            ChatResponse response = parseComplete(readAll(connection.getInputStream()));
+            ChatResponse response = parseComplete(readAll(connection.getInputStream()), responses);
             logEnd(request.options().maxTokens(), response);
             return response;
         } catch (ChatCompletionException e) {
@@ -119,9 +141,10 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
             throw new IllegalArgumentException("listener must not be null");
         }
         final StreamTask task = new StreamTask(listener, request.options().maxTokens());
+        final boolean responses = responses(request);
         final byte[] body;
         try {
-            body = body(request, true).getBytes(UTF_8);
+            body = body(request, true, responses).getBytes(UTF_8);
         } catch (ChatCompletionException e) {
             task.fail(e);
             return task;
@@ -130,7 +153,7 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
             executor.execute(new Runnable() {
                 @Override
                 public void run() {
-                    runStream(body, task);
+                    runStream(body, task, responses);
                 }
             });
         } catch (RejectedExecutionException e) {
@@ -139,7 +162,7 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         return task;
     }
 
-    private void runStream(byte[] body, StreamTask task) {
+    private void runStream(byte[] body, StreamTask task, boolean responses) {
         if (task.isCancelRequested()) {
             task.cancelled();
             return;
@@ -149,7 +172,7 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         try {
             token = token();
             // Kein "Accept: text/event-stream": der getestete Server lehnt es ab. Streaming steuert nur der Body.
-            connection = open("*/*", token);
+            connection = open("*/*", token, responses);
             if (!task.attach(connection)) {
                 task.cancelled();
                 return;
@@ -167,12 +190,12 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
             String contentType = connection.getContentType();
             if (contentType != null && contentType.toLowerCase().contains("application/json")) {
                 // Server, die stream=true ignorieren, liefern eine vollständige Antwort am Stück.
-                ChatResponse response = parseComplete(readAll(connection.getInputStream()));
+                ChatResponse response = parseComplete(readAll(connection.getInputStream()), responses);
                 task.delta(response.content());
                 task.complete(response);
                 return;
             }
-            if (config.responsesApi()) {
+            if (responses) {
                 readResponsesEvents(connection.getInputStream(), task);
             } else {
                 readEvents(connection.getInputStream(), task);
@@ -260,6 +283,8 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         BufferedReader reader = new BufferedReader(new InputStreamReader(input, UTF_8));
         StringBuilder text = new StringBuilder();
         ChatResponse completed = null;
+        OpenAiResponsesParser.CallCollector calls = new OpenAiResponsesParser.CallCollector();
+        java.util.Map<String, Integer> types = new java.util.LinkedHashMap<String, Integer>();
         String line;
         while (!task.isCancelRequested() && completed == null && (line = reader.readLine()) != null) {
             String payload = payloadOf(line);
@@ -267,6 +292,10 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
                 continue;
             }
             OpenAiResponsesParser.Event event = responsesParser.parseEvent(payload);
+            String type = event.type == null ? "ohne type" : event.type;
+            Integer seen = types.get(type);
+            types.put(type, seen == null ? 1 : seen + 1);
+            calls.accept(event);
             if (event.reasoning != null && !event.reasoning.isEmpty()) {
                 task.reasoning(event.reasoning);
             }
@@ -279,8 +308,14 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         if (task.isCancelRequested()) {
             task.cancelled();
         } else if (completed != null) {
+            completed = calls.complete(completed);
             if (text.length() == 0 && !completed.content().isEmpty()) {
                 task.delta(completed.content());
+            }
+            if (completed.content().isEmpty() && !completed.message().hasToolCalls()) {
+                // Beleg für eine leere Antwort: welche Ereignisse der Dienst geschickt hat, ohne Inhalte.
+                LOG.info("Responses-Stream ohne Text und ohne Werkzeugaufruf von " + config.endpoint().getPath()
+                        + ", Ereignisse: " + types);
             }
             task.complete(completed);
         } else {
@@ -329,10 +364,11 @@ public final class OpenAiCompatibleChatAdapter implements ChatCompletionPort {
         return line.toString();
     }
 
-    private HttpURLConnection open(String accept, String token) throws IOException {
+    private HttpURLConnection open(String accept, String token, boolean responses) throws IOException {
         // Route, TLS-Vertrauen und User-Agent kommen je Anfrage aus der Konfiguration; nichts davon ist
         // prozessweit gesetzt (kein ProxySelector, keine Standard-SSLSocketFactory).
-        HttpURLConnection connection = RouteConnections.open(config.endpoint(), config.routes(),
+        HttpURLConnection connection = RouteConnections.open(
+                responses ? config.endpoint() : config.chatCompletionsEndpoint(), config.routes(),
                 config.sslSocketFactory(), config.userAgent());
         connection.setRequestMethod("POST");
         connection.setDoOutput(true);

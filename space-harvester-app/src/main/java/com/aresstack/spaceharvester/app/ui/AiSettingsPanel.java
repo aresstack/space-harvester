@@ -257,10 +257,15 @@ final class AiSettingsPanel {
     final javax.swing.JCheckBox diagnosisEnabled = Comic.checkBox(DIAGNOSIS_TEXT);
     static final String RESPONSES_API_LABEL = "Schnittstelle";
     static final String RESPONSES_API_TEXT = "Responses-Schnittstelle verwenden";
-    static final String RESPONSES_API_HINT = "Chat über /responses statt /chat/completions; für gpt-oss auf vLLM, "
-            + "wenn Werkzeugaufrufe nicht ankommen. Ohne Häkchen wie bisher";
+    static final String RESPONSES_API_HINT = "Text und Werkzeuge über /responses statt /chat/completions; nötig für "
+            + "gpt-oss auf vLLM, sonst kommen Werkzeugaufrufe nicht an";
+    static final String RESPONSES_API_IMAGES_TEXT = "Bilder auch über die Responses-Schnittstelle";
+    static final String RESPONSES_API_IMAGES_HINT = "Ohne Häkchen gehen Bilder als image_url an /chat/completions; manche "
+            + "Dienste lehnen Bilder über /responses ab";
     /** Häkchen „Responses-Schnittstelle verwenden“, nur bei OpenAI-kompatiblen Diensten (Standard aus). */
     final javax.swing.JCheckBox responsesApi = Comic.checkBox(RESPONSES_API_TEXT);
+    /** Häkchen „Bilder auch über die Responses-Schnittstelle“ (Standard aus: Bilder über /chat/completions). */
+    final javax.swing.JCheckBox responsesApiImages = Comic.checkBox(RESPONSES_API_IMAGES_TEXT);
     final JTextField diagnosisModel = Comic.field(24);
     final TokenLengthBox diagnosisMaxTokens = new TokenLengthBox(AiServiceSettings.TOKEN_CHOICES,
             AiServiceSettings.DEFAULT_CHAT_MAX_TOKENS, TOKENS_LIKE_CHAT);
@@ -627,6 +632,7 @@ final class AiSettingsPanel {
         rows.add(LOAD_POLL_LABEL, loadPollInterval, LOAD_POLL_HINT);
         rows.add("API-Key", apiKey, " ");
         rows.add(RESPONSES_API_LABEL, responsesApi, RESPONSES_API_HINT);
+        rows.add(" ", responsesApiImages, RESPONSES_API_IMAGES_HINT);
         modelRows.add("Modelle", loadModels, "Fragt die Modelle beim Dienst ab und wählt die Vorzugsmodelle vor; andere über das Auswahlmenü rechts");
         modelRows.add("Text-Modell", modelRow(Comic.fieldWithButton(chatModel, pickChat), chatMaxTokens,
                 stepThinking, "Text-Modell", CHAT_MAX_TOKENS_HELP), null);
@@ -887,7 +893,8 @@ final class AiSettingsPanel {
         // Die Vorbelegung steht sichtbar im Feld (Angelo 26.11.2026: „vorbelegen, GPT OSS“).
         diagnosisModel.setText(current.diagnosisSettings().model());
         diagnosisEnabled.setSelected(current.diagnosisSettings().on());
-        responsesApi.setSelected(Boolean.TRUE.equals(current.responsesApi()));
+        responsesApi.setSelected(!Boolean.FALSE.equals(current.responsesApi()));
+        responsesApiImages.setSelected(Boolean.TRUE.equals(current.responsesApiImages()));
         summaryTimeout.value(current.timeouts().summaryTimeout());
         labelTimeout.value(current.timeouts().labelTimeout());
         expansionTimeout.value(current.timeouts().expansionTimeout());
@@ -995,6 +1002,7 @@ final class AiSettingsPanel {
         rows.visible(entryRow, !ollama && keePassChosen());
         rows.visible(apiKey, !ollama);
         rows.visible(responsesApi, !ollama);
+        rows.visible(responsesApiImages, !ollama);
         // Die Kontextlänge gilt für jeden Dienst: bei Ollama gesendet, sonst nur für die Textmenge des Chats.
         rows.hint(contextTokens, ollama ? CONTEXT_TOKENS_HINT : CONTEXT_TOKENS_REMOTE_HINT);
         rows.visible(loadTimeout, ollama);
@@ -1236,7 +1244,8 @@ final class AiSettingsPanel {
                 new AiDraft.Use(sourceCodeModel.getText(), sourceCodeMaxTokens.text(), sourceCodeThinking.level()),
                 embeddingBatch.getText(),
                 new AiDraft.Use(recognitionModel.getText(), recognitionMaxTokens.text(), recognitionThinking.level()),
-                !ollamaChosen() && responsesApi.isSelected());
+                ollamaChosen() ? null : responsesApi.isSelected(),
+                ollamaChosen() ? null : responsesApiImages.isSelected());
     }
 
     /** Die Frist eines Felds; die Vorgabe oder 0 heißt nichts eingestellt ({@code null}), dann gilt die des Core. */

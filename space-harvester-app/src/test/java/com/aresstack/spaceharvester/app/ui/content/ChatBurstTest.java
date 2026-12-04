@@ -108,6 +108,7 @@ class ChatBurstTest {
                   ai:
                     base-url: http://127.0.0.1:%d/v1
                     chat-model: test-chat
+                    responses-api: false
                     external-processing-sources:
                       - zoo
                   sources:

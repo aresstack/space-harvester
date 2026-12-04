@@ -1054,14 +1054,18 @@ class RemoteAiTest {
     }
 
     @Test
-    void theResponsesInterfaceIsOffUnlessTheFileSwitchesItOn() {
+    void theResponsesInterfaceIsOnForTextAndOffForImagesUnlessTheFileSaysOtherwise() {
+        // Angelo 04.12.2026: die funktionierenden Einstellungen sind Standard.
         java.util.Properties properties = new java.util.Properties();
         properties.setProperty("space-harvester.ai.base-url", "https://ki.example/v1");
 
-        assertThat(AiServiceSettings.fromProperties(properties).responsesApi()).isFalse();
-        properties.setProperty("space-harvester.ai.responses-api", "true");
         assertThat(AiServiceSettings.fromProperties(properties).responsesApi()).isTrue();
-        assertThat(AiServiceSettings.fromProperties(properties).toString()).contains("responsesApi=true");
+        assertThat(AiServiceSettings.fromProperties(properties).responsesApiImages()).isFalse();
+        properties.setProperty("space-harvester.ai.responses-api", "false");
+        properties.setProperty("space-harvester.ai.responses-api-images", "true");
+        assertThat(AiServiceSettings.fromProperties(properties).responsesApi()).isFalse();
+        assertThat(AiServiceSettings.fromProperties(properties).responsesApiImages()).isTrue();
+        assertThat(AiServiceSettings.fromProperties(properties).toString()).contains("responsesApiImages=true");
         properties.setProperty("space-harvester.ai.responses-api", "ja");
         assertThatThrownBy(() -> AiServiceSettings.fromProperties(properties))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("responses-api");

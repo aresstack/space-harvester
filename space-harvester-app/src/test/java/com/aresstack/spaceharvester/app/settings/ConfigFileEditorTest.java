@@ -1174,20 +1174,23 @@ class ConfigFileEditorTest {
     }
 
     @Test
-    void theResponsesInterfaceIsACheckboxThatOnlyStandsInTheFileWhenSwitchedOn() throws Exception {
+    void theResponsesCheckboxesOnlyStandInTheFileWhenTheyDifferFromTheDefault() throws Exception {
+        // Angelo 04.12.2026: Standard ist Text über /responses, Bilder über /chat/completions.
         Path file = home.resolve("app.yml");
         Files.writeString(file, "space-harvester:\n  sources: []\n");
-        AiDraft off = new AiDraft("https://ki.firma.de/v1", "gpt-oss-120b", null, null, null, java.util.List.of());
-        AiDraft ai = off.withResponsesApi(true);
+        AiDraft standard = new AiDraft("https://ki.firma.de/v1", "gpt-oss-120b", null, null, null,
+                java.util.List.of());
+        AiDraft ai = standard.withResponsesApi(false).withResponsesApiImages(true);
 
         editor.save(file, editor.withAi(file, new ConfigFileEditor.Draft(Files.readString(file), null), ai));
 
-        assertThat(Files.readString(file)).contains("responses-api: true");
+        assertThat(Files.readString(file)).contains("responses-api: false", "responses-api-images: true");
         AppSettings settings = loader.load(file);
-        assertThat(settings.ai().responsesApi()).isTrue();
+        assertThat(settings.ai().responsesApi()).isFalse();
+        assertThat(settings.ai().responsesApiImages()).isTrue();
         assertThat(AiDraft.of(settings.ai())).isEqualTo(ai);
-        assertThat(off.yaml("")).doesNotContain("responses-api");
-        assertThat(off.withResponsesApi(false)).isEqualTo(off);
+        assertThat(standard.yaml("")).doesNotContain("responses-api");
+        assertThat(standard.withResponsesApi(true).withResponsesApiImages(false)).isEqualTo(standard);
     }
 
     @Test

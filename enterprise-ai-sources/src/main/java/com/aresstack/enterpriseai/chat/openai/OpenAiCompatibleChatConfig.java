@@ -60,6 +60,7 @@ public final class OpenAiCompatibleChatConfig {
 
     private final URI baseUrl;
     private final URI endpoint;
+    private final URI chatCompletionsEndpoint;
     private final URI modelsEndpoint;
     private final String defaultModel;
     private final TokenSource tokenSource;
@@ -70,10 +71,12 @@ public final class OpenAiCompatibleChatConfig {
     private final SSLSocketFactory sslSocketFactory;
     private final String userAgent;
     private final boolean responsesApi;
+    private final boolean responsesApiImages;
 
     private OpenAiCompatibleChatConfig(Builder builder) {
         this.baseUrl = builder.baseUrl;
         this.endpoint = resolve(builder.baseUrl, builder.responsesApi ? RESPONSES_PATH : CHAT_COMPLETIONS_PATH);
+        this.chatCompletionsEndpoint = resolve(builder.baseUrl, CHAT_COMPLETIONS_PATH);
         this.modelsEndpoint = resolve(builder.baseUrl, MODELS_PATH);
         this.defaultModel = builder.defaultModel;
         this.tokenSource = builder.tokenSource;
@@ -84,6 +87,7 @@ public final class OpenAiCompatibleChatConfig {
         this.sslSocketFactory = builder.sslSocketFactory;
         this.userAgent = builder.userAgent;
         this.responsesApi = builder.responsesApi;
+        this.responsesApiImages = builder.responsesApiImages;
     }
 
     /**
@@ -103,9 +107,23 @@ public final class OpenAiCompatibleChatConfig {
         return endpoint;
     }
 
+    /**
+     * {@code <baseUrl>/chat/completions}, auch mit {@link #responsesApi()}: Anfragen mit Bildern gehen dorthin, solange
+     * {@link #responsesApiImages()} aus ist (ein getesteter Server lehnte {@code input_image} über {@code /responses}
+     * mit HTTP 400 ab).
+     */
+    public URI chatCompletionsEndpoint() {
+        return chatCompletionsEndpoint;
+    }
+
     /** Ob der Chat über die Responses-Schnittstelle ({@code /responses}) statt {@code /chat/completions} geht. */
     public boolean responsesApi() {
         return responsesApi;
+    }
+
+    /** Ob mit {@link #responsesApi()} auch Anfragen mit Bildern an {@code /responses} gehen (Standard: aus). */
+    public boolean responsesApiImages() {
+        return responsesApiImages;
     }
 
     /** {@code <baseUrl>/models}, der Endpunkt des Verbindungstests. */
@@ -156,7 +174,8 @@ public final class OpenAiCompatibleChatConfig {
                 + connectTimeoutMillis + ", readTimeoutMillis=" + readTimeoutMillis
                 + ", developerRolePolicy=" + developerRolePolicy
                 + ", routes=" + (routes == null ? "jvm" : routes) + ", tls=" + (sslSocketFactory == null ? "jvm" : "eigen")
-                + ", userAgent=" + (userAgent == null ? "jvm" : userAgent) + ", responsesApi=" + responsesApi + "]";
+                + ", userAgent=" + (userAgent == null ? "jvm" : userAgent) + ", responsesApi=" + responsesApi
+                + ", responsesApiImages=" + responsesApiImages + "]";
     }
 
     public static final class Builder {
@@ -171,6 +190,7 @@ public final class OpenAiCompatibleChatConfig {
         private SSLSocketFactory sslSocketFactory;
         private String userAgent;
         private boolean responsesApi;
+        private boolean responsesApiImages;
 
         private Builder(URI baseUrl, String defaultModel) {
             if (baseUrl == null || baseUrl.getScheme() == null
@@ -255,6 +275,15 @@ public final class OpenAiCompatibleChatConfig {
          */
         public Builder responsesApi(boolean value) {
             this.responsesApi = value;
+            return this;
+        }
+
+        /**
+         * Mit {@link #responsesApi(boolean)} auch Anfragen mit Bildern an {@code /responses} (Standard: aus, Bilder gehen
+         * dann als {@code image_url} an {@code /chat/completions}).
+         */
+        public Builder responsesApiImages(boolean value) {
+            this.responsesApiImages = value;
             return this;
         }
 
