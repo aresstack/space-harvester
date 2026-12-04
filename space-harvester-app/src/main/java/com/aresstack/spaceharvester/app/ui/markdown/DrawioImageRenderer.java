@@ -4,8 +4,6 @@ import com.aresstack.spaceharvester.application.diagrams.Diagrams;
 
 import java.awt.image.BufferedImage;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
-import java.util.regex.Pattern;
 
 /**
  * draw.io-Diagramme in der Chat-Antwort (Angelo 24.11.2026): dieselbe Bibliothek wie Seiten und Exporte, drawio-java
@@ -14,8 +12,6 @@ import java.util.regex.Pattern;
  * die Blase zeigt dann den Quelltext.
  */
 final class DrawioImageRenderer implements MermaidImageRenderer {
-
-    private static final Pattern XML_PROLOG = Pattern.compile("^\\s*<\\?xml.*?\\?>", Pattern.DOTALL);
 
     private final MermaidImageRenderer svg;
 
@@ -38,20 +34,6 @@ final class DrawioImageRenderer implements MermaidImageRenderer {
      * ist.
      */
     static boolean isDrawioBlock(String language, String code) {
-        String normalized = language == null ? "" : language.strip().toLowerCase(Locale.ROOT);
-        boolean rooted = looksLikeDrawio(code);
-        return switch (normalized) {
-            case "drawio", "draw.io", "mxgraph", "mxfile" -> rooted;
-            case "xml", "" -> rooted;
-            default -> false;
-        };
-    }
-
-    private static boolean looksLikeDrawio(String code) {
-        if (code == null) {
-            return false;
-        }
-        String text = XML_PROLOG.matcher(code).replaceFirst("").strip();
-        return text.startsWith("<mxfile") || text.startsWith("<mxGraphModel");
+        return com.aresstack.spaceharvester.document.DrawioDiagramRenderer.isDrawioFence(language, code);
     }
 }

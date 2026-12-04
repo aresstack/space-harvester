@@ -35,9 +35,9 @@ class DiagramsTest {
 
         assertThat(rendering.problem()).isNull();
         assertThat(new String(rendering.content(), StandardCharsets.UTF_8)).contains("<svg", "Browser");
-        assertThat(Diagrams.withPage(pageless)).contains("<mxfile host=\"65bd71104e\"><diagram ")
+        assertThat(com.aresstack.spaceharvester.document.DrawioDiagramRenderer.withPage(pageless)).contains("<mxfile host=\"65bd71104e\"><diagram ")
                 .endsWith("</diagram></mxfile>");
-        assertThat(Diagrams.withPage(MXFILE)).isSameAs(MXFILE);
+        assertThat(com.aresstack.spaceharvester.document.DrawioDiagramRenderer.withPage(MXFILE)).isSameAs(MXFILE);
     }
 
     @Test

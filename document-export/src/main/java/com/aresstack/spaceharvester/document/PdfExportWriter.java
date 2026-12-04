@@ -532,8 +532,8 @@ public final class PdfExportWriter {
             if (node instanceof FencedCodeBlock) {
                 FencedCodeBlock fenced = (FencedCodeBlock) node;
                 String code = fenced.getContentChars().toString();
-                if (isMermaid(fenced.getInfo().toString())) {
-                    ExportGraphics.Graphic diagram = graphics.mermaid(code);
+                if (ExportGraphics.isDiagramFence(fenced.getInfo().toString(), code)) {
+                    ExportGraphics.Graphic diagram = graphics.fence(fenced.getInfo().toString(), code);
                     if (diagram != null) {
                         figure(diagram, "", frame);
                         return;

@@ -100,6 +100,17 @@ class DocxExportWriterTest {
     }
 
     @Test
+    void aDrawioFenceBecomesAPicture() throws Exception {
+        ExportGraphics graphics = ExportGraphics.rendering();
+        try (XWPFDocument docx = write(new DocxExportWriter(graphics),
+                page("Seite", "Vorher\n\n```drawio\n" + OfflineRenderersTest.PAGELESS_MXFILE + "\n```\n"))) {
+            assertThat(docx.getAllPictures()).hasSize(1);
+            assertThat(docx.getParagraphs()).noneSatisfy(p -> assertThat(p.getText()).contains("mxCell"));
+        }
+        assertThat(graphics.problems()).isEmpty();
+    }
+
+    @Test
     void anchorsBecomeBookmarksAndInternalLinksJumpThere() throws Exception {
         ExportDocumentNode root = new ExportDocumentNode("Space", null, "", null, List.of(
                 new ExportDocumentNode("A", "page-1", "Siehe [B](#page-2).", null, List.of()),

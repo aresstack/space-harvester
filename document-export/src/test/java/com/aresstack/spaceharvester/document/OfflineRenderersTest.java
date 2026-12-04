@@ -29,4 +29,25 @@ class OfflineRenderersTest {
         assertThat(graphics.mermaid("graph LR\n  A --> B")).isNotNull();
         assertThat(graphics.problems()).isEmpty();
     }
+
+    /** draw.io ohne Seite, wie Sprachmodelle es schreiben (Echttest 04.12.2026). */
+    static final String PAGELESS_MXFILE = "<mxfile host=\"x\"><mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>"
+            + "<mxCell id=\"2\" value=\"Browser\" style=\"rounded=1;whiteSpace=wrap;\" vertex=\"1\" parent=\"1\">"
+            + "<mxGeometry x=\"40\" y=\"40\" width=\"120\" height=\"60\" as=\"geometry\"/></mxCell></root>"
+            + "</mxGraphModel></mxfile>";
+
+    @Test
+    void drawioFencesBecomePicturesLikeMermaid() {
+        // Angelo 04.12.2026: draw.io überall gezeichnet, auch in Word und PDF.
+        ExportGraphics graphics = ExportGraphics.rendering();
+
+        assertThat(graphics.fence("drawio", PAGELESS_MXFILE)).isNotNull();
+        assertThat(graphics.fence("xml", "<project/>")).isNull();
+        assertThat(ExportGraphics.isDiagramFence("xml", "<?xml version=\"1.0\"?>\n" + PAGELESS_MXFILE)).isTrue();
+        assertThat(ExportGraphics.isDiagramFence("java", PAGELESS_MXFILE)).isFalse();
+        assertThat(graphics.problems()).isEmpty();
+        assertThat(graphics.fence("drawio", "<mxfile>kaputt")).isNull();
+        assertThat(graphics.problems()).singleElement().asString().startsWith("draw.io-Diagramm: ")
+                .endsWith("als Quelltext übernommen");
+    }
 }
