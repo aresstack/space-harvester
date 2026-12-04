@@ -214,7 +214,8 @@ behoben, die das Modell an dieser Stelle ohnehin liest, nicht durch weitere Rege
   die Beispiele, die noch zu lesen sind („NOCH ZU LESEN“), je Typ mit Job und Uhrzeit. Das ausführliche Vorgehen
   steht im Überblick, die Regeln der Systemnachricht sind kurz.
 - **Zeitraum.** Ohne Angabe gilt `letzte_7_tage`, und die Ausgabe nennt den gesuchten Zeitraum. Eine ungültige
-  Angabe wird mit den gültigen Formen abgelehnt; vorher wurde sie stillschweigend zu 7 oder 60 Tagen. Der Überblick
+  Angabe wird mit den gültigen Formen abgelehnt; vorher wurde sie stillschweigend zu 7 oder 60 Tagen. `letzte_N_tage`,
+  `letzte_N_stunden` und `letzte_N_minuten` gelten für jedes N ab 1. Der Überblick
   nennt das heutige Datum; vorher erfand das Modell Daten.
 - **Ein Typ, viele Generationen.** Trifft eine Suche genau einen Typ, zeigt sie seine Generationen als Zeilen
   (Datum, Uhrzeit, Job, Kennung) statt einer Gruppe mit einem Beispiel, und sie sagt, dass die Trefferliste den
