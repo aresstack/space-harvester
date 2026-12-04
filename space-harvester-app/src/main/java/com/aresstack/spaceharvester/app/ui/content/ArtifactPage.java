@@ -67,6 +67,8 @@ final class ArtifactPage {
     static final String CREATED = "Angelegt";
     static final String CHANGED = "Geändert";
     static final String CHAT = "Erzeugt im Chat";
+    /** Die Summen der Zusammenführung, die den gezeigten Stand ergeben hat (ADR 0057 §6). */
+    static final String MERGED = "Zusammengeführt";
     static final String OPEN_CHAT = "Chat öffnen";
     static final String DOCUMENT = "Dokument";
     static final String GRAPHIC = "Grafik";
@@ -447,6 +449,19 @@ final class ArtifactPage {
             link.addActionListener(event -> chatOpener.accept(chatId));
             return link;
         }
+        if (MERGED.equals(row[0])) {
+            // Die Summen sind ein Satz; er bricht um, statt abgeschnitten zu werden.
+            javax.swing.JTextArea wrapped = new javax.swing.JTextArea(row[1]);
+            wrapped.setLineWrap(true);
+            wrapped.setWrapStyleWord(true);
+            wrapped.setEditable(false);
+            wrapped.setOpaque(false);
+            wrapped.setBorder(BorderFactory.createEmptyBorder());
+            wrapped.setFont(Comic.regular(13f));
+            wrapped.setForeground(Comic.INK);
+            wrapped.setName("artifact.info." + index);
+            return wrapped;
+        }
         JLabel value = new JLabel(row[1]);
         value.setFont(Comic.regular(13f));
         value.setForeground(Comic.INK);
@@ -466,6 +481,10 @@ final class ArtifactPage {
         rows.add(new String[]{CREATED, when(artifact.createdAt())});
         long changed = artifact.revisions().isEmpty() ? artifact.createdAt() : artifact.current().at();
         rows.add(new String[]{CHANGED, when(changed)});
+        String merged = com.aresstack.spaceharvester.app.chat.artifact.DocumentMerge.mergedNote(artifact);
+        if (merged != null && !merged.isBlank()) {
+            rows.add(new String[]{MERGED, merged});
+        }
         String chat = artifact.chatId() == null || artifact.chatId().isBlank() ? null
                 : chatTitle.apply(artifact.chatId());
         if (chat != null && !chat.isBlank()) {
