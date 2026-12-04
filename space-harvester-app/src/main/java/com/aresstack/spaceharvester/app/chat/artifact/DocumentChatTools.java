@@ -107,7 +107,7 @@ public final class DocumentChatTools {
     private final Consumer<ChatArtifact> changed;
     /** Zeichnet Grafiken mit dem Modell der Bildgenerierung; {@code null}: kein {@value #GRAPHIC_DRAW}. */
     private final com.aresstack.spaceharvester.app.chat.ModelChatTools.Diagrams diagrams;
-    /** Was dieser Turn angelegt oder geändert hat, in der Reihenfolge der ersten Änderung. */
+    /** Was dieser Turn angelegt oder geändert hat, in der Reihenfolge der letzten Änderung. */
     private final Map<String, String> touched = new LinkedHashMap<>();
     /** Je Dokument die Abschnitte, die dieser Turn geschrieben hat; jede weitere Revision markiert sie mit. */
     private final Map<String, java.util.Set<String>> written = new java.util.HashMap<>();
@@ -728,6 +728,8 @@ public final class DocumentChatTools {
 
     private void report(ChatArtifact artifact) {
         synchronized (touched) {
+            // Ans Ende: Bei gleichem Titel verlinkt die Zeile unter der Antwort das zuletzt geschriebene.
+            touched.remove(artifact.id());
             touched.put(artifact.id(), artifact.title());
         }
         changed.accept(artifact);
