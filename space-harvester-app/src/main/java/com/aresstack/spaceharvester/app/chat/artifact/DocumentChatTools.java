@@ -105,7 +105,22 @@ public final class DocumentChatTools {
             + "Codeblock ```mermaid mit Mermaid-Quelltext, ```drawio mit draw.io-XML (<mxfile> oder <mxGraphModel>) "
             + "oder ```svg mit einem SVG erscheint sofort als Bild. Verlangt der Benutzer draw.io, liefere draw.io-XML "
             + "in einem ```drawio-Block statt Mermaid oder einer Datei. Behaupte nie, du könntest kein Diagramm zeigen "
-            + "oder draw.io nicht erzeugen.";
+            + "oder draw.io nicht erzeugen. " + DRAWIO_FORM;
+
+    /**
+     * Die Form von draw.io-XML, die drawio-java zeichnet (Echttest 04.12.2026: gemma4:12b erfand ohne Vorlage Elemente
+     * wie {@code <model>} oder ließ die Seite weg und bekam „INVALID_DIAGRAM“). Geht auch mit jeder Fehlermeldung zu
+     * draw.io an das Modell zurück.
+     */
+    public static final String DRAWIO_FORM = "Form für draw.io: <mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" "
+            + "parent=\"0\"/><mxCell id=\"2\" value=\"Browser\" style=\"rounded=1;whiteSpace=wrap;\" vertex=\"1\" "
+            + "parent=\"1\"><mxGeometry x=\"40\" y=\"40\" width=\"120\" height=\"60\" as=\"geometry\"/></mxCell>"
+            + "<mxCell id=\"3\" value=\"Server\" style=\"rounded=1;whiteSpace=wrap;\" vertex=\"1\" parent=\"1\">"
+            + "<mxGeometry x=\"240\" y=\"40\" width=\"120\" height=\"60\" as=\"geometry\"/></mxCell><mxCell id=\"4\" "
+            + "value=\"ruft\" edge=\"1\" source=\"2\" target=\"3\" parent=\"1\"><mxGeometry relative=\"1\" "
+            + "as=\"geometry\"/></mxCell></root></mxGraphModel> – jedes Element ein mxCell mit eindeutiger id, Kästen "
+            + "mit vertex=\"1\" und mxGeometry, Pfeile mit edge=\"1\", source und target; Sonderzeichen in value als "
+            + "&amp; &lt; &gt; &quot;.";
 
     static final String RULES = """
             Schreibumgebung ist eingeschaltet. Längere Texte, die der Benutzer als Dokument haben möchte (Dokument, \
@@ -952,7 +967,8 @@ public final class DocumentChatTools {
             System.getLogger(DocumentChatTools.class.getName()).log(System.Logger.Level.WARNING,
                     "Grafik aus " + (blank(drawio) ? "Mermaid" : "draw.io") + " nicht zeichenbar: " + e.getMessage());
             throw new SvgElements.SvgException((blank(drawio) ? "Mermaid" : "draw.io") + " lässt sich nicht zeichnen: "
-                    + e.getMessage() + ". Berichtige den Quelltext und rufe das Werkzeug erneut auf.");
+                    + e.getMessage() + ". Berichtige den Quelltext und rufe das Werkzeug erneut auf."
+                    + (blank(drawio) ? "" : " " + DRAWIO_FORM));
         }
         return svg;
     }

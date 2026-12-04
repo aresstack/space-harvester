@@ -2085,6 +2085,10 @@ public final class ChatTurn {
                 case SVG -> "SVG";
             }).append(" (beginnt mit „").append(problem.start()).append("“): ").append(problem.reason());
         }
+        if (broken.stream().anyMatch(problem -> problem.kind()
+                == com.aresstack.spaceharvester.app.ui.markdown.MermaidDiagramPanel.Kind.DRAWIO)) {
+            b.append("\n").append(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.DRAWIO_FORM);
+        }
         return b.append("\nSchreibe die Antwort noch einmal vollständig, mit berichtigtem Diagramm im selben Format. ")
                 .append("Erwähne diesen Hinweis nicht.").toString();
     }
