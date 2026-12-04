@@ -280,4 +280,63 @@ class WriteGrantsTest {
         assertThat(deletions).hasSize(2);
         assertThat(store.read(folder, chatId, book)).isNotNull();
     }
+
+    /**
+     * ADR 0058 §5: Zusammenführen in ein fremdes Ziel fragt vor jeder Arbeit; „Abbrechen“ lässt Ziel und Quelle
+     * unverändert, kein Unterauftrag läuft und keine rote Frage kommt.
+     */
+    @Test
+    void mergingIntoAForeignTargetAsksFirstAndCancelChangesNothing() {
+        ChatArtifact target = store.createDocument(folder, OTHER, "Gartenplan", DocumentMergeTest.TARGET,
+                ChatArtifact.Origin.AI);
+        ChatArtifact source = store.createDocument(folder, chatId, "Gartennotizen", DocumentMergeTest.SOURCE,
+                ChatArtifact.Origin.AI);
+        DocumentMergeTest.Fake tasks = new DocumentMergeTest.Fake(2);
+        try {
+            tasks.assignments.add("q1 zu a2\nq2 nach a3\nq3 zu a4");
+            answer = DocumentChatTools.Permission.NO;
+            confirm = true;
+            DocumentChatTools tools = answerTools().subTasks(tasks);
+
+            String reply = call(tools, DocumentChatTools.MERGE,
+                    "{\"ziel\":\"" + target.id() + "\",\"quelle\":\"" + source.id() + "\"}");
+
+            assertThat(reply).startsWith("Nicht geändert").contains("Gartenplan");
+            assertThat(asked).as("die gelbe Frage nennt das Ziel").singleElement().asString()
+                    .contains(target.id(), "Gartenplan", "aus dem Chat „Gartenplanung“");
+            assertThat(tasks.assignCalls).as("vor der Frage keine Arbeit, nach Abbrechen auch nicht").isEmpty();
+            assertThat(deletions).as("keine rote Frage").isEmpty();
+            ChatArtifact targetAfter = store.read(folder, chatId, target.id());
+            ChatArtifact sourceAfter = store.read(folder, chatId, source.id());
+            assertThat(targetAfter.revision()).isEqualTo(target.revision());
+            assertThat(targetAfter.content()).isEqualTo(target.content());
+            assertThat(targetAfter.grants()).isEmpty();
+            assertThat(sourceAfter.revision()).isEqualTo(source.revision());
+            assertThat(sourceAfter.content()).isEqualTo(source.content());
+            assertThat(store.deleted(folder, chatId)).isEmpty();
+        } finally {
+            tasks.pool.shutdownNow();
+        }
+    }
+
+    /** Die rote Blase spricht bei einer Anzahl von 1 in der Einzahl: „1 Abschnitt“, „1 Wort“, „1 Element“. */
+    @Test
+    void theDeletionQuestionUsesTheSingularForOne() {
+        assertThat(DocumentChatTools.count(1, "Abschnitt", "Abschnitte")).isEqualTo("1 Abschnitt");
+        assertThat(DocumentChatTools.count(1, "Wort", "Wörter")).isEqualTo("1 Wort");
+        assertThat(DocumentChatTools.count(0, "Element", "Elemente")).isEqualTo("0 Elemente");
+        assertThat(DocumentChatTools.count(2, "Wort", "Wörter")).isEqualTo("2 Wörter");
+        String note = store.createDocument(folder, chatId, "Notiz", "## Notiz\n\nKurz.", ChatArtifact.Origin.AI).id();
+        String dot = store.createGraphic(folder, chatId, "Punkt",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle id=\"p\" r=\"2\"/></svg>",
+                ChatArtifact.Origin.AI).id();
+        DocumentChatTools tools = answerTools();
+
+        call(tools, DocumentChatTools.REMOVE, "{\"kennung\":\"" + note + "\"}");
+        call(tools, DocumentChatTools.REMOVE, "{\"kennung\":\"" + dot + "\"}");
+
+        assertThat(deletions).hasSize(2);
+        assertThat(deletions.get(0)).contains("(1 Abschnitt, ").doesNotContain("Abschnitte");
+        assertThat(deletions.get(1)).contains("(1 Element, ").doesNotContain("Elemente");
+    }
 }

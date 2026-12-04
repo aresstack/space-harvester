@@ -832,6 +832,120 @@ class ChatPanelTest {
         assertThat(rows[0]).as("die geplatzte Rückfrage steht nicht mehr im Verlauf").isZero();
     }
 
+    /**
+     * ADR 0058 §3: Die gelbe Blase vor dem Ändern eines fremden Artefakts hat genau „Einmal erlauben“, „Immer
+     * erlauben“ und „Abbrechen“; jeder Knopf gibt seine Antwort, die Blase nennt sie danach.
+     */
+    @Test
+    void theWritePermissionQuestionAnswersOnceAlwaysOrNo() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        java.util.List<com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission> answers =
+                new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.List<String> summaries = new java.util.ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            ChatPanel.TurnApprovals approvals = panel.new TurnApprovals(() -> false);
+            for (String click : java.util.List.of(ChatPanel.APPROVE_ONCE_TEXT, ChatPanel.APPROVE_ALWAYS_TEXT,
+                    ChatPanel.REJECT_TEXT)) {
+                approvals.askWritePermission("Bestätigung nötig", "Dieser Chat möchte das Dokument D1 ändern.",
+                        answers::add);
+                java.util.List<javax.swing.JButton> buttons = new java.util.ArrayList<>();
+                collect(panel, buttons);
+                labels.add(buttons.stream().map(javax.swing.JButton::getText).toList().toString());
+                buttons.stream().filter(b -> click.equals(b.getText())).findFirst().orElseThrow().doClick();
+                summaries.add(lastBubble(panel).getResultSummary());
+            }
+        });
+        String three = java.util.List.of(ChatPanel.APPROVE_ONCE_TEXT, ChatPanel.APPROVE_ALWAYS_TEXT,
+                ChatPanel.REJECT_TEXT).toString();
+        assertThat(labels).containsExactly(three, three, three);
+        assertThat(answers).containsExactly(
+                com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission.ONCE,
+                com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission.ALWAYS,
+                com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission.NO);
+        assertThat(summaries).containsExactly(ChatPanel.APPROVE_ONCE_TEXT, ChatPanel.APPROVE_ALWAYS_TEXT,
+                ChatPanel.REJECT_TEXT);
+    }
+
+    /** ADR 0058 §3: Stopp oder Chatwechsel beenden eine offene Schreibfrage ohne Antwort, danach fragt nichts mehr. */
+    @Test
+    void stoppingEndsAnOpenWritePermissionQuestionWithoutAnAnswer() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        java.util.List<com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission> answers =
+                new java.util.ArrayList<>();
+        String[] summary = new String[1];
+        int[] buttonsAfter = new int[1];
+        int[] rowsAfterLate = new int[1];
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            ChatPanel.TurnApprovals approvals = panel.new TurnApprovals(() -> false);
+            approvals.askWritePermission("Bestätigung nötig", "Dieser Chat möchte das Dokument D1 ändern.",
+                    answers::add);
+            approvals.end();
+            summary[0] = lastBubble(panel).getResultSummary();
+            java.util.List<javax.swing.JButton> buttons = new java.util.ArrayList<>();
+            collect(panel, buttons);
+            buttonsAfter[0] = buttons.size();
+            int rowsBefore = approvalRows(panel);
+            approvals.askWritePermission("Bestätigung nötig", "Noch eine Frage nach dem Stopp", answers::add);
+            rowsAfterLate[0] = approvalRows(panel) - rowsBefore;
+        });
+        assertThat(answers).as("ohne Klick keine Antwort, nach dem Stopp keine neue Frage").containsExactly(null, null);
+        assertThat(summary[0]).isEqualTo(ChatPanel.CONSENT_ENDED).isEqualTo("abgebrochen, nicht ausgeführt");
+        assertThat(buttonsAfter[0]).as("die Knöpfe der beendeten Frage sind weg").isZero();
+        assertThat(rowsAfterLate[0]).as("keine neue Blase nach dem Stopp").isZero();
+    }
+
+    /**
+     * Angelo 04.12.2026: Vor jedem Löschen eine rote Blase mit „Löschen“ als rotem Knopf und „Abbrechen“; ohne
+     * „Immer“. Stopp beendet auch sie ohne Antwort.
+     */
+    @Test
+    void theDeletionQuestionHasARedDeleteButtonAndEndsOnStop() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        java.util.List<Boolean> answers = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.awt.Color[] accent = new java.awt.Color[1];
+        boolean[] primary = new boolean[1];
+        String[] summaries = new String[2];
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            ChatPanel.TurnApprovals approvals = panel.new TurnApprovals(() -> false);
+            approvals.confirmDeletion("Löschen bestätigen", "Soll das Dokument D3 gelöscht werden?", answers::add);
+            java.util.List<javax.swing.JButton> buttons = new java.util.ArrayList<>();
+            collect(panel, buttons);
+            buttons.forEach(button -> labels.add(button.getText()));
+            var delete = (com.aresstack.enterpriseai.ui.comic.control.ComposerButton) buttons.get(0);
+            accent[0] = delete.getAccent();
+            primary[0] = delete.isPrimary();
+            delete.doClick();
+            summaries[0] = lastBubble(panel).getResultSummary();
+            approvals.confirmDeletion("Löschen bestätigen", "Soll das Dokument D4 gelöscht werden?", answers::add);
+            approvals.end();
+            summaries[1] = lastBubble(panel).getResultSummary();
+        });
+        assertThat(labels).containsExactly(ChatPanel.DELETE_APPROVE, ChatPanel.DELETE_REJECT)
+                .containsExactly("Löschen", "Abbrechen");
+        assertThat(primary[0]).as("gefüllte Platte").isTrue();
+        assertThat(accent[0]).isEqualTo(com.aresstack.enterpriseai.ui.comic.theme.ResearchUiPalette.DANGER_RED);
+        assertThat(answers).containsExactly(true, null);
+        assertThat(summaries).containsExactly(ChatPanel.DELETE_APPROVE, ChatPanel.CONSENT_ENDED);
+    }
+
+    private static com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel lastBubble(ChatPanel panel) {
+        java.util.List<com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel> bubbles =
+                new java.util.ArrayList<>();
+        collect(panel, com.aresstack.enterpriseai.ui.comic.bubble.AgentActivityBubblePanel.class, bubbles);
+        return bubbles.get(bubbles.size() - 1);
+    }
+
     private static int approvalRows(ChatPanel panel) {
         return (int) panel.transcriptRows().stream().filter(row -> "transcript.approval".equals(row.getName())).count();
     }
