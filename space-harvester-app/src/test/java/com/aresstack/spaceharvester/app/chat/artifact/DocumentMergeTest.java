@@ -69,6 +69,7 @@ class DocumentMergeTest {
         Function<List<AiChat.Message>, String> joiner = messages -> JOINED_SOIL;
         BiPredicate<List<AiChat.Message>, String> fits = (messages, expected) -> true;
         String failure;
+        volatile boolean stopped;
         final ExecutorService pool;
 
         Fake(int agents) {
@@ -88,6 +89,11 @@ class DocumentMergeTest {
         @Override
         public boolean fits(List<AiChat.Message> messages, String expectedAnswer) {
             return fits.test(messages, expectedAnswer);
+        }
+
+        @Override
+        public boolean cancelled() {
+            return stopped;
         }
 
         @Override
@@ -221,6 +227,46 @@ class DocumentMergeTest {
     }
 
     @Test
+    void aListItemMustStandAsAWholeItem() {
+        List<DocumentMerge.Claim> claims = DocumentMerge.claims("- 5 Liter Wasser\n");
+        assertThat(DocumentMerge.missing(claims, "- 15 Liter Wasser")).hasSize(1);
+        assertThat(DocumentMerge.missing(claims, "1. 5 Liter Wasser")).isEmpty();
+    }
+
+    @Test
+    void tablesWithoutOuterPipesAreCheckedCellByCell() {
+        List<DocumentMerge.Claim> claims = DocumentMerge.claims("Beet | Liter\n--- | ---\nMöhren | 4\nBohnen | 6\n");
+        assertThat(claims).extracting(DocumentMerge.Claim::kind).containsOnly(DocumentMerge.ClaimKind.ROW).hasSize(3);
+        assertThat(DocumentMerge.missing(claims, "| Beet | Liter |\n|---|---|\n| Möhren | 4 |\n| Bohnen | 6 |"))
+                .as("mit äußeren Strichen gleichwertig").isEmpty();
+        assertThat(DocumentMerge.missing(claims, "Beet | Liter\n--- | ---\nMöhren | 4\nBohnen | 7"))
+                .extracting(DocumentMerge.Claim::text).containsExactly("|Bohnen|6|");
+    }
+
+    @Test
+    void whitespaceInsideCodeKeepsTwoVersionsApart() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 zu a2");
+        tasks.joiner = messages -> "```\nprint(\"a b\")\n```";
+        DocumentMerge.Result result = merge("# T\n\n## Code\n\n```\nprint(\"a b\")\n```\n",
+                "## Code\n\n```\nprint(\"a  b\")\n```\n", tasks);
+        assertThat(tasks.joinCalls).as("kein Duplikat: Leerraum im Code zählt").isNotEmpty();
+        assertThat(result.lines().get(0).how()).isEqualTo(DocumentMerge.How.STACKED);
+        assertThat(result.document().section("a2").text()).contains("print(\"a  b\")");
+    }
+
+    @Test
+    void aStopAfterTheLastAnswerStillWritesNothing() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 zu a2\nq2 nach a3\nq3 zu a4");
+        tasks.joiner = messages -> {
+            tasks.stopped = true;
+            return JOINED_SOIL;
+        };
+        assertThatThrownBy(() -> merge(TARGET, SOURCE, tasks)).isInstanceOf(DocumentMerge.Aborted.class);
+    }
+
+    @Test
     void aPairThatDoesNotFitIntoOneRequestGetsNoModelCall() {
         Fake tasks = fake(1);
         tasks.assignments.add("q1 zu a2\nq2 nach a3\nq3 zu a4");
@@ -281,6 +327,20 @@ class DocumentMergeTest {
         assertThat(doc.sections().get(0).text()).isEqualTo("Vorwort ohne Überschrift.");
         assertThat(doc.sections()).extracting(SectionDocument.Section::heading)
                 .containsExactly("", "Gartenplan", "Boden", "Aussaat", "Ernte", "Werkzeug");
+    }
+
+    @Test
+    void theTitleLineOfTheSourceJoinsTheTitleOfTheTarget() {
+        // Echtlauf 04.12.2026: Die Titelzeile der Quelle kam als zweite Überschrift ganz nach vorn.
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 vorne\nq2 nach a3");
+        DocumentMerge.Result result = DocumentMerge.merge("Gartenplan", SectionDocument.parse(TARGET),
+                "Gartennotizen", SectionDocument.parse("# Gartennotizen\n\n## Ernte\n\nIm Juli.\n"), tasks,
+                text -> { });
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Gartenplan", "Boden", "Aussaat", "Ernte", "Werkzeug");
+        assertThat(result.lines().get(0).where()).isEqualTo(new DocumentMerge.Placement(DocumentMerge.Kind.JOIN, "a1"));
+        assertThat(result.lines().get(0).how()).isEqualTo(DocumentMerge.How.KEPT);
     }
 
     @Test
