@@ -567,6 +567,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AppSettings.DEFAULT_MAX_TEXT_FILE_BYTES` | `com.aresstack.spaceharvester.core.Harvester.DEFAULT_MAX_TEXT_FILE_BYTES` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `AppSettings.DEFAULT_RETENTION` | `Duration.ofDays(30)` | Vorgabe | Cache-Aufbewahrung | einstellbar |
 | `AppSettings.MAX_PAGE_BYTES_LIMIT` | `Integer.MAX_VALUE - 8` | fest | Invariante/Darstellung | im Code belassen |
+| `AttachmentViewerPanel.DRAWIO_SNIFF_BYTES` | `4096` | fest | Invariante/Darstellung | im Code belassen: nur der Anfang einer XML-Datei, an dem die Ansicht ein draw.io-Diagramm (`<mxfile`/`<mxGraphModel`) erkennt; der Inhalt wird ganz gezeichnet |
 | `AttachmentViewerPanel.MAX_TEXT_CHARS` | `2_000_000` | fest | Bestandsgrenze | beseitigen |
 | `BackButton.MAX_ENTRIES` | `15` | fest | Cache-Aufbewahrung | einstellbar |
 | `BlockMarkerSpacing.MAX_HEADING_LEVEL` | `6` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
