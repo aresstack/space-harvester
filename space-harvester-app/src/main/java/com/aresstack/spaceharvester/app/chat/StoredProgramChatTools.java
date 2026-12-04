@@ -157,6 +157,7 @@ public final class StoredProgramChatTools {
             @Override public String viewIdentity() { return delegate.viewIdentity(); }
             @Override public void modelSelected(String model) { delegate.modelSelected(model); }
             @Override public void cancel() { stopped = true; delegate.cancel(); }
+            @Override public void questionEnded() { delegate.questionEnded(); }
         };
     }
 }

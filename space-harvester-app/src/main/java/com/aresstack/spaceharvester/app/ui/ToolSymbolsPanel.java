@@ -65,7 +65,8 @@ public final class ToolSymbolsPanel {
         this.target = target;
         panel.setOpaque(false);
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        symbols.onChange(() -> SwingUtilities.invokeLater(this::rebuild));
+        // Schwach gehalten: Die Symbole sind app-weit und hielten sonst jedes Fenster fest.
+        symbols.onChange(WeakListeners.of(this, panel -> SwingUtilities.invokeLater(panel::rebuild), symbols::forget));
         rebuild();
     }
 

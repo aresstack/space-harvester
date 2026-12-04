@@ -94,6 +94,11 @@ public final class SystemFunctionsStore {
         observers.add(observer);
     }
 
+    /** Trägt einen Zuhörer von {@link #onChange} wieder aus. */
+    public void forget(Runnable observer) {
+        observers.remove(observer);
+    }
+
     private static List<SystemFunction> load(Path file) {
         if (!Files.isRegularFile(file)) {
             return SystemFunctions.DEFAULTS;

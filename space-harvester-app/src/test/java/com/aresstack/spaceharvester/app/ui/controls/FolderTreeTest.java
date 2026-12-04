@@ -273,6 +273,53 @@ class FolderTreeTest {
         return tree.editorField();
     }
 
+    /**
+     * ADR 0053 §5: Ein Eintrag darf Kinder tragen, wenn die Ablage es erlaubt (ein Dokument mit Anhängen). Ablegen auf
+     * ihn legt hinein, seine Kinder stehen im Baum unter ihm.
+     */
+    @Test
+    void anEntryThatHoldsChildrenTakesADropAndShowsItsChildren() throws Exception {
+        Recorder recorder = new Recorder();
+        FolderTree.Shape<Entry> holding = new FolderTree.Shape<>() {
+            @Override
+            public String id(Entry entry) {
+                return SHAPE.id(entry);
+            }
+
+            @Override
+            public boolean isFolder(Entry entry) {
+                return SHAPE.isFolder(entry);
+            }
+
+            @Override
+            public boolean holdsChildren(Entry entry) {
+                return entry.folder() || entry.id().startsWith("d");
+            }
+
+            @Override
+            public List<Entry> children(Entry entry) {
+                return SHAPE.children(entry);
+            }
+
+            @Override
+            public String name(Entry entry) {
+                return SHAPE.name(entry);
+            }
+        };
+        Entry document = new Entry("d1", "Dokument", false, List.of(Entry.leaf("g1")));
+        int[] rows = new int[1];
+        FolderTree<Entry> tree = onEdt(() -> {
+            FolderTree<Entry> built = new FolderTree<>(holding, recorder);
+            built.setRoots(List.of(document, X));
+            rows[0] = built.component().getRowCount();
+            return built;
+        });
+        assertThat(rows[0]).as("der Anhang steht unter dem Dokument").isEqualTo(3);
+        assertThat(tree.target(List.of(X), document, null, -1, -1)).isEqualTo(new FolderTree.Target("d1", -1));
+        assertThat(tree.target(List.of(X), X, null, 1, -1)).as("ein gewöhnlicher Eintrag: dahinter")
+                .isEqualTo(new FolderTree.Target(null, 2));
+    }
+
     @Test
     void leavesAreRenamableWhenTheShapeAllowsItAndAnEmptyNameResetsThem() throws Exception {
         Recorder recorder = new Recorder();

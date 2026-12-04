@@ -271,7 +271,9 @@ public final class TerminalWorkspace extends JPanel implements DeckBars.FootTool
         });
         sessions.onReopened((lost, fresh) -> SwingUtilities.invokeLater(() -> reopened(lost, fresh)));
         sessions.all().forEach(this::added);
-        settings.observe(() -> SwingUtilities.invokeLater(this::applySettings));
+        // Schwach gehalten: Die Einstellungen sind app-weit und hielten sonst jedes Fenster fest.
+        settings.observe(com.aresstack.spaceharvester.app.ui.WeakListeners.of(this,
+                workspace -> SwingUtilities.invokeLater(workspace::applySettings), settings::unobserve));
         applySettings();
         select(null);
     }

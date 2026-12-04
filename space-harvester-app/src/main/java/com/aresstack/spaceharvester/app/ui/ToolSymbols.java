@@ -223,6 +223,11 @@ public final class ToolSymbols {
         observers.add(observer);
     }
 
+    /** Trägt einen Zuhörer von {@link #onChange} wieder aus. */
+    public void forget(Runnable observer) {
+        observers.remove(observer);
+    }
+
     /** Die Symbole nach Vorliebe des Werkzeugs, die liebsten zuerst (Rendezvous-Hashing über SHA-256). */
     synchronized List<String> ranked(String tool) {
         List<String> ids = new ArrayList<>(symbols.keySet());
