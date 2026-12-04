@@ -533,9 +533,12 @@ public record AiServiceSettings(URI baseUrl, String apiKey, String chatModel, St
     /** Standard der Lesefrist. */
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
-    /** Kein Dienst eingerichtet. */
+    /**
+     * Kein Dienst eingerichtet. Die Responses-Schnittstelle steht wie in {@link #fromProperties} ohne Eintrag auf an
+     * (Angelo 04.12.2026).
+     */
     public static final AiServiceSettings NONE = new AiServiceSettings(null, null, null, null, null, null, null,
-            Set.of(), null, null, null, null, null, null, null, null, null, null, null, null, null);
+            Set.of(), null, null, null, null, null, null, null, null, null, null, null, null, null).withResponsesApi(true);
 
     public AiServiceSettings {
         if (baseUrl != null && !("https".equalsIgnoreCase(baseUrl.getScheme())
