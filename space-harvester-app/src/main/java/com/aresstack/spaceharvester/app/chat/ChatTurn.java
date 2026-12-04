@@ -635,6 +635,7 @@ public final class ChatTurn {
                 + "angehängt. Die Kennung (D…, G…, B…) bestimmt das Artefakt eindeutig, auch wenn Titel gleich sind: "
                 + "Spricht er von „diesen“, „beiden“ oder „den angehängten“, meint er genau diese Kennungen. Lies "
                 + "sie mit dokument_gliederung und abschnitt_lesen bzw. grafik_lesen; rate nie eine andere Kennung. "
+                + "Lesen geht immer, ändern oder zusammenlegen nur mit eingeschalteter Schreibumgebung. "
                 + "Angehängte Artefakte:");
         for (ChatRecord.ArtifactReference artifact : artifacts) {
             b.append("\n- ").append(artifact.label());
@@ -3296,11 +3297,26 @@ public final class ChatTurn {
         return all;
     }
 
-    /** Die Werkzeuge {@code base} samt den Schreibwerkzeugen, wenn „Schreiben“ an ist. */
+    /**
+     * Die Werkzeuge {@code base} samt den Schreibwerkzeugen, wenn „Schreiben“ an ist; sonst mit gezogenen Artefakten nur
+     * deren Lesewerkzeuge (Angelo 04.12.2026: gezogene Artefakte muss das Modell auch ohne „Schreiben“ lesen können).
+     */
     private ChatToolset withWriting(ChatToolset base) {
         var tools = writing;
-        return tools == null ? base : tools.attach(base);
+        if (tools != null) {
+            return tools.attach(base);
+        }
+        var reader = artifactReader;
+        return reader == null || artifactReferences.isEmpty() ? base : reader.attachReading(base);
     }
+
+    /** Liest gezogene Artefakte ohne Schreibumgebung ({@link #withWriting}); {@code null} ohne. */
+    public ChatTurn artifactReader(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools reader) {
+        this.artifactReader = reader;
+        return this;
+    }
+
+    private volatile com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools artifactReader;
 
     /** Die Zeilen mit den geschriebenen Dokumenten unter {@code answer}; leer ohne Schreibumgebung. */
     private String writingFooter(String answer) {

@@ -710,6 +710,36 @@ class ChatToolsTurnTest {
         assertThat(results.get(1)).contains("Ernte").doesNotContain("Aussaat");
     }
 
+    /** Ohne „Schreiben“ liest das Modell gezogene Artefakte trotzdem, ändern kann es sie nicht (Codex-Befund #2106). */
+    @Test
+    void draggedArtifactsAreReadableWithoutWriting() throws Exception {
+        ChatStore chats = new ChatStore(() -> home.resolve("artefakt-chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Lies", 1), 1);
+        chats.save(node, chat);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(chats);
+        var doc = store.createDocument(chats.folder(node), chat.id(), "Gartenfibel", "## Aussaat\n\nIm März.",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+        var reader = new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools(store, chats.folder(node),
+                chat.id(), null, null);
+        List<ChatRecord.ArtifactReference> dragged = List.of(
+                new ChatRecord.ArtifactReference(doc.id(), false, doc.title()));
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(
+                        new AiChat.ToolCall("c1", "dokument_gliederung", "{\"dokument\":\"" + doc.id() + "\"}"))),
+                (request, listener) -> listener.completed("Gelesen.")));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), ChatTurn.withArtifactMarks("Was steht drin?",
+                dragged), null, null, events, Runnable::run).knowledgeByTools(null).artifactReferences(dragged)
+                .artifactReader(reader).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name)
+                .contains("dokument_gliederung", "abschnitt_lesen")
+                .doesNotContain("abschnitt_ersetzen", "dokument_anlegen");
+        assertThat(last(port.requests.get(1)).text()).contains("Aussaat");
+    }
+
     @Test
     void aClaimedChangeWithoutAWritingToolIsRemindedOnceAndThenDone() throws Exception {
         // Angelo 27.11.2026 (Echttest): „habe den Abschnitt angepasst“ ohne einen Aufruf ist keine Änderung.

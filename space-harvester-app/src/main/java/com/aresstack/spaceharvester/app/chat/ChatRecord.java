@@ -82,7 +82,7 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
         for (Message message : messages) {
             next.add(new Message(message.role(), rewrite.apply(message.text()), message.cancelled(), message.at(),
                     message.area(), message.scope(), message.sources(), message.attachments(),
-                    message.references()));
+                    message.references(), message.artifacts()));
         }
         return new ChatRecord(id, title, createdAt, modifiedAt, next, projectId, groupId);
     }
@@ -127,7 +127,7 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
                     List<String> carried = new ArrayList<>(removed.attachments());
                     carried.addAll(later.attachments());
                     next.set(i, new Message(later.role(), later.text(), later.cancelled(), later.at(), later.area(),
-                            later.scope(), later.sources(), carried, later.references()));
+                            later.scope(), later.sources(), carried, later.references(), later.artifacts()));
                     break;
                 }
             }
@@ -229,7 +229,10 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
                           List<String> attachments,
                           @com.fasterxml.jackson.annotation.JsonInclude(
                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-                          List<Reference> references) {
+                          List<Reference> references,
+                          @com.fasterxml.jackson.annotation.JsonInclude(
+                                  com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                          List<ArtifactReference> artifacts) {
 
         public static final String USER = "user";
         public static final String ASSISTANT = "assistant";
@@ -242,6 +245,12 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
             sources = sources == null ? List.of() : List.copyOf(sources);
             attachments = attachments == null ? List.of() : List.copyOf(attachments);
             references = references == null ? List.of() : List.copyOf(references);
+            artifacts = artifacts == null ? List.of() : List.copyOf(artifacts);
+        }
+
+        public Message(String role, String text, boolean cancelled, long at, String area, String scope,
+                       List<Source> sources, List<String> attachments, List<Reference> references) {
+            this(role, text, cancelled, at, area, scope, sources, attachments, references, List.of());
         }
 
         public Message(String role, String text, boolean cancelled, long at, String area, String scope,
@@ -287,6 +296,15 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
         public static Message user(String text, long at, String area, String scope, List<String> attachments,
                                    List<Reference> references) {
             return new Message(USER, text, false, at, area, scope, List.of(), attachments, references);
+        }
+
+        /**
+         * Wie oben, samt Artefakten aus der Leiste (Angelo 04.12.2026); sie bleiben an der Frage, damit „Erneut
+         * versuchen“ und „Bearbeiten“ sie wieder mitsenden.
+         */
+        public static Message user(String text, long at, String area, String scope, List<String> attachments,
+                                   List<Reference> references, List<ArtifactReference> artifacts) {
+            return new Message(USER, text, false, at, area, scope, List.of(), attachments, references, artifacts);
         }
 
         public static Message assistant(String text, boolean cancelled, long at) {
@@ -341,6 +359,7 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
      * @param graphic ob es eine Grafik ist (sonst Dokument oder Buch)
      * @param title   Titel, wie die Leiste ihn zeigt
      */
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     public record ArtifactReference(String id, boolean graphic, String title) {
 
         public ArtifactReference {
