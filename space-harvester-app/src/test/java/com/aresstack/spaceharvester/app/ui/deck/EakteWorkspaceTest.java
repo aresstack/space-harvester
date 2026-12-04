@@ -617,6 +617,33 @@ class EakteWorkspaceTest {
                 java.time.Clock.systemUTC());
     }
 
+    /** Angelo 04.12.2026: Jeder Knoten hat seine eigene Seite; eine Mappe zeigt die leere, nie die alte Vorschau. */
+    @Test
+    void choosingAFolderShowsItsOwnEmptyPageInsteadOfThePreviousPreview() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        String document = onEdt(() -> browser.entries().get(4).href());
+        String folder = onEdt(() -> browser.entries().get(3).href());
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(document));
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau des Dokuments");
+
+        SwingUtilities.invokeAndWait(() -> browser.show(folder));
+        assertThat(onEdt(browser::shownPreview)).as("Mappe gewählt: keine Vorschau mehr").isNull();
+        assertThat(onEdt(browser::viewer)).isNull();
+        assertThat(onEdt(browser::shownEditor)).isNull();
+
+        // Zurück zum Dokument: seine Vorschau kommt wieder.
+        SwingUtilities.invokeAndWait(browser::up);
+        await(() -> onEdt(() -> browser.entries().size() == 5), "wieder an der Wurzel");
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(document));
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau wieder da");
+    }
+
     @Test
     void failedDownloadLeavesNoPartialFile() throws Exception {
         build(FakeEakteServer.PASSWORD);

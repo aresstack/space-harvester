@@ -372,6 +372,7 @@ final class FtpDatasetsView extends JPanel {
                     instanceof RemoteEntry entry) {
                 open(entry);
             } else {
+                showFolderPage(current);
                 tree.toggle(selection);
             }
         });
@@ -391,6 +392,7 @@ final class FtpDatasetsView extends JPanel {
         // Ein Klick öffnet (Ordner und Datasets als Liste, Members im Editor), der Doppelklick klappt.
         navigation.onActivate(selection -> {
             if (selection.getLastPathComponent() == navigation.serverNode()) {
+                showFolderPage(current);
                 navigation.toggle(selection);
             } else {
                 open(navigation.selectedEntry());
@@ -1207,6 +1209,7 @@ final class FtpDatasetsView extends JPanel {
         }
         if (!owner.session().mvs()) {
             if (entry.directory()) {
+                showFolderPage(entry.path());
                 navigate(entry.path(), true);
             } else {
                 openDocument(entry.path());
@@ -1218,6 +1221,7 @@ final class FtpDatasetsView extends JPanel {
         owner.run(owner.session().files(files -> files.opensAsFolder(entry)), "Öffnen von " + entry.path()
                 + " fehlgeschlagen", folder -> {
                     if (folder) {
+                        showFolderPage(entry.path());
                         navigate(entry.path(), true);
                     } else {
                         openDocument(entry.path());
@@ -1325,6 +1329,15 @@ final class FtpDatasetsView extends JPanel {
         showDocument(session, session == null ? current : session.location());
     }
 
+    /**
+     * Jeder Knoten hat seine eigene Seite (Angelo 04.12.2026): Ordner, HLQs, partitionierte Datasets, Gruppen und der
+     * Server haben (noch) keinen Inhalt rechts, also die leere Seite statt des zuvor gezeigten Members. Die Reiter der
+     * offenen Members bleiben, ein Klick darauf zeigt sie wieder.
+     */
+    private void showFolderPage(String address) {
+        showDocument(null, address);
+    }
+
     /** Wie {@link #showDocument(EditorSession)}, die Adresszeile zeigt aber {@code address}. */
     private void showDocument(EditorSession session, String address) {
         document = session;
@@ -1335,7 +1348,12 @@ final class FtpDatasetsView extends JPanel {
         }
         documentCards.show(documents, session == null ? HINT : session.location());
         viewSlot.show(session == null ? null : editorOf.get(session));
-        if (session != null) {
+        if (session == null) {
+            if (sideBar != null) {
+                sideBar.clear();
+            }
+            documentGroup.clearSelection();
+        } else {
             DocumentEditor editor = editorOf.get(session);
             if (editor != null) {
                 sideBar.show(editor);
