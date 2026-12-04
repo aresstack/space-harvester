@@ -2967,23 +2967,35 @@ public final class ChatTurn {
     /** Die Auswertung von {@code ref} für {@code asked}: je Frage und Seite nur einmal, auch während sie läuft. */
     private java.util.concurrent.CompletableFuture<String> evaluation(String asked, String ref) {
         String key = evaluationKey(asked, ref);
-        return evaluations.computeIfAbsent(key, ignored -> {
-            java.util.concurrent.CompletableFuture<String> running;
-            try {
-                running = java.util.concurrent.CompletableFuture.supplyAsync(() -> evaluateOne(asked, ref),
-                        subAgentPool());
-            } catch (java.util.concurrent.RejectedExecutionException ended) {
-                return java.util.concurrent.CompletableFuture.completedFuture(ref + ": Abgebrochen.");
+        java.util.concurrent.CompletableFuture<String> created = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<String> known = evaluations.putIfAbsent(key, created);
+        if (known != null) {
+            return known;
+        }
+        // Erst nach dem Eintrag anstoßen und aufräumen: Ein Rückruf, der sofort läuft (schneller Vermerk ohne
+        // KI-Anfrage), darf den Merker nicht während seines eigenen Eintrags ändern (Architekt 04.12.2026).
+        // Nur Gelungenes und „passt nicht vollständig“ bleiben gemerkt; Gescheitertes oder Abgebrochenes darf eine
+        // spätere Suche dieser Frage erneut auswerten.
+        created.whenComplete((answer, failure) -> {
+            if (failure != null || !worthKeeping(answer)) {
+                evaluations.remove(key, created);
             }
-            // Nur Gelungenes und „passt nicht vollständig“ bleiben gemerkt; Gescheitertes oder Abgebrochenes darf eine
-            // spätere Suche dieser Frage erneut auswerten (Architekt 04.12.2026).
-            running.whenComplete((answer, failure) -> {
-                if (failure != null || !worthKeeping(answer)) {
-                    evaluations.remove(key, running);
+        });
+        try {
+            subAgentPool().execute(() -> {
+                try {
+                    created.complete(evaluateOne(asked, ref));
+                } catch (RuntimeException | Error e) {
+                    created.completeExceptionally(e);
+                    if (e instanceof Error error) {
+                        throw error;
+                    }
                 }
             });
-            return running;
-        });
+        } catch (java.util.concurrent.RejectedExecutionException ended) {
+            created.complete(ref + ": " + CANCELLED);
+        }
+        return created;
     }
 
     /** Ob eine Auswertung gemerkt bleibt: ein Beitrag der Seite oder der Vermerk, dass sie nicht ganz passt. */

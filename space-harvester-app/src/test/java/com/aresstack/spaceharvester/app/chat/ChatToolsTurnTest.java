@@ -1206,6 +1206,44 @@ class ChatToolsTurnTest {
     }
 
     @Test
+    void aFastNoteWithoutAiRequestIsNotRememberedEither() throws Exception {
+        // Architekt 04.12.2026: Kommt die Auswertung sofort mit einem Vermerk zurück (hier: Freigabe gescheitert, keine
+        // KI-Anfrage), darf sie trotzdem nicht im Merker bleiben.
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        awaitAreaHits("Spool", night, glossary);
+        SubAgentChat port = new SubAgentChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("s1", ChatTools.SEARCH,
+                        "{\"text\":\"Spool\"}"))),
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("s2", ChatTools.SEARCH,
+                        "{\"text\":\"Spool\"}"))),
+                (request, listener) -> listener.completed("Fertig.")));
+        Events events = new Events();
+        ChatTurn.Releases releases = releases();
+        ChatTurn.Releases failingNight = new ChatTurn.Releases() {
+            @Override
+            public int page(String spaceKey, PageKey key) {
+                if (key.equals(night)) {
+                    throw new IllegalStateException("Freigabe gesperrt");
+                }
+                return releases.page(spaceKey, key);
+            }
+        };
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).searchAgent().parallelAgents(4)
+                .releasing(failingNight).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.sub).as("nur das Glossar ging an einen Unteragenten").hasSize(1);
+        String first = port.main.get(1).messages().get(port.main.get(1).messages().size() - 1).text();
+        assertThat(first).contains("ließ sich nicht für die KI freigeben");
+        String second = port.main.get(2).messages().get(port.main.get(2).messages().size() - 1).text();
+        assertThat(second).as("der Nachtlauf gilt nicht als geprüft").doesNotContain("schon geprüft")
+                .contains("schon ausgewertet, Quelle [");
+    }
+
+    @Test
     void hitsBeyondOneWaveAreMarkedNotEvaluated() throws Exception {
         // ADR 0055 Punkt 6: Wert 2, drei neue Treffer → zwei Auswertungen, der dritte mit Vermerk.
         PageKey night = page("nachtlauf");
