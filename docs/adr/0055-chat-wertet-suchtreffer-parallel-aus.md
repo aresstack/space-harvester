@@ -124,3 +124,31 @@ Soweit nicht anders genannt, sind es Entscheidungen des Architekten.
 2. **Abnahme mit echtem Modell** (Architekt nimmt ab): erfundene Wissensquelle, deren Antwort Angaben aus
    mindestens drei Seiten braucht. Die Antwort nennt alle Angaben mit Quellennummern; gemeldet werden die Zahl der
    Runden des Chat-Modells und die Dauer, einmal mit dem Wert 1 und einmal mit 32.
+
+## Nachtrag vom 04.12.2026: Bau und Abnahme
+
+Gebaut in PR 2071 und PR 2074 (Strang „Chat-Suche parallel ausführen“), ohne Abweichung von der Entscheidung. Zwei
+Punkte kamen bei der Abnahme hinzu, beides Entscheidungen des Architekten:
+
+13. **Die Trefferliste hält sich an den Platz der Anfrage.** Die erste Fassung der Entscheidung ließ offen, was
+    geschieht, wenn die Beiträge einer Welle nicht in die Anfrage des Chat-Modells passen. Wie jedes Werkzeug richtet
+    sich die Liste nach `ChatRoom.chars()`: Zeilen und Vermerke gehen immer mit, Beiträge in der Reihenfolge der
+    Treffer nur ganz und solange sie passen. Die übrigen tragen den Vermerk, dass sie ausgewertet sind und mit
+    `treffer_auswerten` abgerufen werden; der Merker liefert sie dann ohne neue KI-Anfrage. Ein Beitrag wird nie
+    gekürzt.
+14. **Der Merker behält nur Gelungenes.** Gemerkt bleiben ein Beitrag und der Vermerk, dass eine Seite nicht ganz in
+    eine eigene Anfrage passt. Eine gescheiterte oder abgebrochene Auswertung und ein Vermerk ohne KI-Anfrage (nicht
+    verfügbar, nicht gespeichert, Freigabe gescheitert) bleiben nicht; eine spätere Suche derselben Frage behandelt
+    die Seite wieder als neu.
+
+**Lauf mit echtem Modell** (`ChatSearchParallelLiveTest`, gemma4:12b über Ollama, Kontextlänge 32768, erfundene
+Quelle mit drei Seiten, deren Angaben die Antwort alle braucht; je Wert ein Lauf):
+
+| „Parallele Agenten (intern)“ | Runden des Chat-Modells | Teilaufträge | Dauer | Antwort |
+|---|---|---|---|---|
+| 1 | 14 | 0 | 122 s | unvollständig, die Leitung fehlt (Ursache offen) |
+| 32 | 4 | 4 | 84 s | alle drei Angaben mit Quellennummern |
+
+Das belegt, dass der Weg trägt. Es ist je Wert ein einzelner Lauf mit einem kleinen lokalen Modell und sagt nichts
+über die Wartezeiten auf einem anderen KI-Dienst. Die Zahl der Teilaufträge ist höher als die der Seiten, die die
+Antwort braucht, weil jeder Treffer der Welle ausgewertet wird.
