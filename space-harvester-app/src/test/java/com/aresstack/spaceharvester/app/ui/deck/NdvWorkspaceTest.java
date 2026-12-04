@@ -904,6 +904,37 @@ class NdvWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> pinned.pill.doClick());
         flush();
         assertThat(browser.shown().path()).isEqualTo("LAGER/LAGER002.NSP");
+
+        // Eine Gruppe zeigt die leere Seite ihrer Bibliothek, also kommt auch deren Reiter nach vorn.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.groupToggle().doClick();
+            NdvLibraryTree tree = browser.tree();
+            javax.swing.tree.TreePath library = tree.libraryPath("LAGER");
+            javax.swing.tree.TreePath group = library.pathByAddingChild(
+                    ((javax.swing.tree.TreeNode) library.getLastPathComponent()).getChildAt(0));
+            assertThat(NdvLibraryTree.item(group)).isInstanceOf(NdvLibraryTree.Group.class);
+            tree.setSelectionPath(group);
+            tree.getActionMap().get("navigation-tree-activate").actionPerformed(null);
+        });
+        flush();
+        assertThat(tabs.front().title).isEqualTo("LAGER");
+        assertThat(pinned.title).isEqualTo("LAGER002");
+        SwingUtilities.invokeAndWait(() -> browser.groupToggle().doClick());
+
+        // Zurück zum angepinnten Objekt aus einer anderen Bibliothek: dessen Bibliothek und Adresse kommen mit.
+        SwingUtilities.invokeAndWait(() -> browser.openLibrary("KASSE"));
+        flush();
+        SwingUtilities.invokeAndWait(() -> {
+            browser.selectObject("KASSE001");
+            browser.openSelected();
+        });
+        flush();
+        assertThat(browser.library()).isEqualTo("KASSE");
+        SwingUtilities.invokeAndWait(() -> pinned.pill.doClick());
+        flush();
+        assertThat(browser.shown().path()).isEqualTo("LAGER/LAGER002.NSP");
+        assertThat(browser.library()).isEqualTo("LAGER");
+        assertThat(browser.pathField().getText()).endsWith("/LAGER/LAGER002.NSP");
         assertThat(server.writes()).as("Reiter schreiben nichts").isEmpty();
         flush();
     }

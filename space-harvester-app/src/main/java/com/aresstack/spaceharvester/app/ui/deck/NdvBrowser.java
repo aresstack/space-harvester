@@ -310,6 +310,10 @@ final class NdvBrowser extends JPanel {
                 case NdvObject object -> open(object);
                 case null, default -> {
                     showNoSource();
+                    if (library != null) {
+                        // Eine Gruppe liegt in der offenen Bibliothek: deren leere Seite, also auch ihr Reiter.
+                        chooseTab(library, library);
+                    }
                     tree.toggle(path);
                 }
             }
@@ -1799,6 +1803,10 @@ final class NdvBrowser extends JPanel {
             }
             NdvObject object = objectOf.get(key);
             if (object != null) {
+                if (!object.library().equals(library)) {
+                    // Die Bibliothek des Objekts zurück, sonst stimmen Adresse, Lesezeichen und Aufrufziele nicht.
+                    openLibrary(object.library());
+                }
                 open(object);
                 return;
             }
