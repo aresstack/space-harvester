@@ -191,9 +191,11 @@ class BetaViewChatToolsTest {
         String found = run(BetaViewChatTools.SEARCH, "{\"form\":\"FORD\",\"extension\":\"MAHNUNG\","
                 + "\"report\":\"MA1\",\"zeitraum\":\"letzte_7_tage\"}");
         assertThat(found).contains("Spalten: Kennung | ", "S1-1 | 03.12.2026", "S1-2 | 02.12.2026", "Ganz gelesen.")
-                .doesNotContain("Gruppen über");
+                .doesNotContain("Gruppen über")
+                .as("was die Trefferliste nicht enthält").contains("nicht ihren Inhalt", "ohne Lesen kannst du nichts "
+                        + "über Unterschiede sagen");
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"))
-                .as("mehrere Typen bleiben verdichtet").contains("Gruppen über");
+                .as("mehrere Typen bleiben verdichtet").contains("Gruppen über").doesNotContain("nicht ihren Inhalt");
     }
 
     @Test

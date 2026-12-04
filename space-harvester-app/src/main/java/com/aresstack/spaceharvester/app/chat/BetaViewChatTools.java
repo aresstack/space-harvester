@@ -39,6 +39,10 @@ public final class BetaViewChatTools implements ChatToolset {
 
     /** Der Name des Dokuments, in dem die KI die Listentypen führt. */
     public static final String TYPE_LIST = "BetaView-Typenliste";
+    /** Was die Zeilen eines einzelnen Typs nicht enthalten (Architekt 04.12.2026, Lauf mit gpt-oss:20b). */
+    static final String GENERATIONS_ONLY = "\nDie Trefferliste zeigt nur Datum, Uhrzeit, Job und Kennung der Generationen, "
+            + "nicht ihren Inhalt. Den kennst du erst nach dem Lesen mit " + READ + "; ohne Lesen kannst du "
+            + "nichts über Unterschiede sagen.";
     /** Der Abschnitt der Typenliste mit den abgesuchten Ausschnitten. */
     public static final String SEARCHED = "Abgesuchte Ausschnitte";
     static final String NOT_CONNECTED = "Die beim Senden gewählte BetaView-Sitzung ist nicht mehr gewählt oder nicht "
@@ -432,7 +436,7 @@ public final class BetaViewChatTools implements ChatToolset {
         if (condensed.groups().size() == 1 && by.isEmpty()) {
             // Genau ein Typ (Stufe 2, Architekt 04.12.2026): nichts zu verdichten, die Treffer sind seine
             // Generationen, und genau die will man einzeln sehen, neueste zuerst.
-            return hits(found, applied, from) + reminder;
+            return hits(found, applied, from) + GENERATIONS_ONLY + reminder;
         }
         return condensed(condensed, applied, from, filter, !openDayList().isEmpty()) + reminder;
     }
