@@ -130,6 +130,8 @@ public final class DocumentChatTools {
     public static final String QUOTE_REFERENCE = "Bezug:";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final java.time.format.DateTimeFormatter CHANGED =
+            java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm", java.util.Locale.GERMAN);
     private static final String DOC = "\"dokument\":{\"type\":\"string\",\"description\":\"Kennung des Dokuments, "
             + "etwa D1; leer lassen, wenn der Benutzer gerade eines geöffnet hat\"}";
     private static final String SECTION = "\"abschnitt\":{\"type\":\"string\",\"description\":\"Kennung des "
@@ -756,9 +758,12 @@ public final class DocumentChatTools {
         List<String> attachments = owner == null ? List.of()
                 : ArtifactShelf.attachments(owner, source.id(), present::contains);
         // Jedes Löschen nur nach eigener Bestätigung (Angelo 04.12.2026); abgelehnt bleibt die Quelle, das Ziel auch.
-        String question = "Soll " + source.id() + " „" + source.title() + "“ wirklich gelöscht werden? Es ist jetzt in "
-                + merged.id() + " „" + merged.title() + "“ zusammengeführt und geht in den Papierkorb (bis zum "
-                + "nächsten Start wiederherstellbar).";
+        String question = "Soll " + source.id() + " „" + source.title() + "“ (" + source.document().sections().size()
+                + " Abschnitte, " + source.document().words() + " Wörter, zuletzt geändert "
+                + CHANGED.format(java.time.Instant.ofEpochMilli(source.current().at())
+                .atZone(java.time.ZoneId.systemDefault())) + ") wirklich gelöscht werden? Es steht vollständig in "
+                + merged.id() + " „" + merged.title() + "“ und geht in den Papierkorb (bis zum nächsten Start "
+                + "wiederherstellbar).";
         boolean allowed;
         try {
             allowed = deleteConsent.allows(source, question);

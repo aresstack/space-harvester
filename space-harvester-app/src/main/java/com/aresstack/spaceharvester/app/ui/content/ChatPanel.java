@@ -271,6 +271,9 @@ public final class ChatPanel extends JPanel {
     /** Wie eine Rückfrage endet, die ohne Klick schließt (Stopp, Chat verlassen). */
     static final String CONSENT_ENDED = "abgebrochen, nicht ausgeführt";
     static final String APPROVE_TEXT = "Bestätigen";
+    /** Knöpfe der Rückfrage vor einem Löschen durch die KI; „Löschen“ ist rot. */
+    static final String DELETE_APPROVE = "Löschen";
+    static final String DELETE_REJECT = "Abbrechen";
     static final String REJECT_TEXT = "Abbrechen";
     static final String APPROVE_ONCE_TEXT = "Einmal erlauben";
     static final String APPROVE_ALWAYS_TEXT = "Immer erlauben";
@@ -321,26 +324,6 @@ public final class ChatPanel extends JPanel {
      */
     private final IconButton newChat = new IconButton(ComposerIcons.plus(16), NEW_CHAT);
     private final IconButton deleteChat = new IconButton(Glyph.TRASH, DELETE);
-    /** Titel der Rückfrage, wenn die KI ein Artefakt löschen möchte (jedes Mal einzeln, Angelo 04.12.2026). */
-    static final String DELETE_CONSENT_TITLE = "Löschen durch die KI";
-
-    /** {@link #confirm} vom Thread eines Werkzeugs aus: auf dem EDT gefragt, wartet auf die Antwort. */
-    private boolean confirmOnUi(String title, String question) {
-        if (SwingUtilities.isEventDispatchThread()) {
-            return confirm.test(title, question);
-        }
-        boolean[] answer = {false};
-        try {
-            SwingUtilities.invokeAndWait(() -> answer[0] = confirm.test(title, question));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            return false;
-        }
-        return answer[0];
-    }
-
     /** Die „wirklich“-Rückfrage (Ja/Nein) vor dem Löschen; Tests antworten selbst. */
     java.util.function.BiPredicate<String, String> confirm = (title, question) -> Dialogs.confirm(this, title,
             question);
@@ -2422,6 +2405,18 @@ public final class ChatPanel extends JPanel {
     com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle showApproval(String title,
             String description, boolean offersAlways, boolean offersAlwaysForbid, String approveText, String rejectText,
             java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
+        return showApproval(title, description, offersAlways, offersAlwaysForbid, approveText, rejectText, false,
+                answer);
+    }
+
+    /**
+     * Wie oben; {@code dangerous} macht den Knopf {@code approveText} rot (Löschen durch die KI, Angelo 04.12.2026:
+     * jedes Mal ein roter Knopf). Nur auf dem EDT.
+     */
+    com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle showApproval(String title,
+            String description, boolean offersAlways, boolean offersAlwaysForbid, String approveText, String rejectText,
+            boolean dangerous,
+            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> answer) {
         if (listening != null) {
             listening.behindActivity();
         }
@@ -2439,7 +2434,8 @@ public final class ChatPanel extends JPanel {
         // Knöpfe im App-Stil (Angelo 24.11.2026): erlauben als Hauptaktion, „Immer verbieten“ rot, Rest flach.
         java.util.Map<javax.swing.JButton, com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> outcomes =
                 new java.util.LinkedHashMap<>();
-        outcomes.put(Comic.primary(offersAlways ? APPROVE_ONCE_TEXT : approveText, null),
+        String approveLabel = offersAlways ? APPROVE_ONCE_TEXT : approveText;
+        outcomes.put(dangerous ? Comic.danger(approveLabel, null) : Comic.primary(approveLabel, null),
                 com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome.APPROVED);
         if (offersAlways) {
             outcomes.put(Comic.button(APPROVE_ALWAYS_TEXT, null),
@@ -3501,9 +3497,7 @@ public final class ChatPanel extends JPanel {
                         if (showsArtifactsOf(host, targetNode, turnChat)) {
                             host.changed(changed.id());
                         }
-                    }), runtime.workspace()::composeDiagram)
-                    // Jedes Löschen durch die KI einzeln bestätigen, roter Knopf (Angelo 04.12.2026).
-                    .deleteConsent((artifact, ask) -> confirmOnUi(DELETE_CONSENT_TITLE, ask)));
+                    }), runtime.workspace()::composeDiagram));
         }
         listener.turn = turn;
         send.setText(STOP);
@@ -3691,6 +3685,20 @@ public final class ChatPanel extends JPanel {
         @Override
         public void askConsent(String title, String description, String approve, String reject,
                                java.util.function.Consumer<Boolean> answer) {
+            ask(title, description, approve, reject, false, answer);
+        }
+
+        /**
+         * Die Rückfrage vor jedem Löschen durch die KI (Angelo 04.12.2026): dieselbe Blase, „Löschen“ rot, keine
+         * gemerkte Antwort; jede Löschung fragt neu.
+         */
+        @Override
+        public void confirmDeletion(String title, String description, java.util.function.Consumer<Boolean> answer) {
+            ask(title, description, DELETE_APPROVE, DELETE_REJECT, true, answer);
+        }
+
+        private void ask(String title, String description, String approve, String reject, boolean dangerous,
+                         java.util.function.Consumer<Boolean> answer) {
             if (approvalsEnded || detached) {
                 answer.accept(null);
                 return;
@@ -3720,7 +3728,7 @@ public final class ChatPanel extends JPanel {
                         }
                     };
             approvals.add(clicked);
-            shown[0] = showApproval(title, description, false, false, approve, reject, clicked);
+            shown[0] = showApproval(title, description, false, false, approve, reject, dangerous, clicked);
         }
 
         /** Beendet alle offenen Rückfragen als abgebrochen; neue gibt es nicht mehr. Nur auf dem EDT. */

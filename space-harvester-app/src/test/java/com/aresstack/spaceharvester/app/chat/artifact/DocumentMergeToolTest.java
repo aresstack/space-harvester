@@ -85,7 +85,8 @@ class DocumentMergeToolTest {
         assertThat(after.title()).isEqualTo("Garten");
         assertThat(after.current().note()).startsWith("Zusammengeführt mit D2 „Gartennotizen“: 3 Abschnitte");
         assertThat(after.content()).contains("pH-Wert von 6,5", "## Bewässerung", "| Möhren | 4 |");
-        assertThat(asked).singleElement().asString().startsWith("D2: Soll D2 „Gartennotizen“ wirklich gelöscht");
+        assertThat(asked).singleElement().asString().startsWith("D2: Soll D2 „Gartennotizen“ (3 Abschnitte, ")
+                .contains("wirklich gelöscht werden? Es steht vollständig in D1 „Garten“");
         assertThat(store.list(folder, chatId)).extracting(ChatArtifact::id).containsExactly("D1");
         assertThat(store.deleted(folder, chatId)).extracting(ChatArtifact::id).containsExactly("D2");
         assertThat(DocumentMerge.mergedNote(after)).startsWith("mit D2 „Gartennotizen“: 3 Abschnitte");
@@ -106,6 +107,32 @@ class DocumentMergeToolTest {
         assertThat(report).contains("D2 „Gartennotizen“ bleibt erhalten").doesNotContain("Papierkorb");
         assertThat(store.list(folder, chatId)).extracting(ChatArtifact::id).containsExactly("D1", "D2");
         assertThat(store.read(folder, chatId, "D1").content()).contains("pH-Wert von 6,5");
+    }
+
+    @Test
+    void aDeclinedDeletionLeavesTheAttachmentsWhereTheyAre() {
+        allow = false;
+        String graphic = store.createGraphic(folder, chatId, "Beetplan", "<svg/>", ChatArtifact.Origin.AI).id();
+        Path owner = store.owner(folder, chatId);
+        assertThat(ArtifactShelf.move(owner, List.of(graphic, "D2", "D1"), Set.of("D1", "D2"), List.of(graphic), "D2",
+                -1)).isTrue();
+
+        assertThat(merge("{\"ziel\":\"D1\",\"quelle\":\"D2\"}")).contains("bleibt erhalten")
+                .doesNotContain("Anhang");
+
+        assertThat(ArtifactShelf.attachments(owner, "D2", id -> true)).containsExactly(graphic);
+        assertThat(ArtifactShelf.attachments(owner, "D1", id -> true)).isEmpty();
+    }
+
+    @Test
+    void withoutAConfirmationSurfaceNothingIsDeleted() {
+        DocumentChatTools unasked = new DocumentChatTools(store, folder, chatId, () -> null, artifact -> { })
+                .subTasks(tasks);
+        assertThat(unasked.run(new AiChat.ToolCall("m", DocumentChatTools.MERGE,
+                "{\"ziel\":\"D1\",\"quelle\":\"D2\"}"))).contains("bleibt erhalten");
+        assertThat(store.list(folder, chatId)).extracting(ChatArtifact::id).containsExactly("D1", "D2");
+        assertThat(store.read(folder, chatId, "D1").revision()).as("das Ziel ist trotzdem zusammengeführt")
+                .isEqualTo(2);
     }
 
     @Test

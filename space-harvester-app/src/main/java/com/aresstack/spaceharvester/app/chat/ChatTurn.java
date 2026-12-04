@@ -200,6 +200,15 @@ public final class ChatTurn {
         }
 
         /**
+         * Die Rückfrage vor jedem Löschen durch die KI (Angelo 04.12.2026: jedes Mal ein roter Knopf, keine dauerhafte
+         * Freigabe). {@code answer} bekommt {@code true} nur nach „Löschen“; {@code false} oder {@code null}
+         * (ohne Antwort beendet) heißen nicht löschen. Ohne Fläche endet sie sofort ohne Antwort.
+         */
+        default void confirmDeletion(String title, String description, java.util.function.Consumer<Boolean> answer) {
+            answer.accept(null);
+        }
+
+        /**
          * Fortschritt der Arbeit vor der Antwort, für den Balken der Gedankenblase: {@code done} gelesene Seiten von
          * {@code total} gefundenen und gelesenen Seiten dieses Turns; beide wachsen, keine feste Höchstzahl.
          */
@@ -486,9 +495,39 @@ public final class ChatTurn {
     public ChatTurn writing(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing) {
         this.writing = writing;
         if (writing != null) {
-            writing.subTasks(documentSubTasks());
+            writing.subTasks(documentSubTasks()).deleteConsent((artifact, ask) -> deletionConsent(ask));
         }
         return this;
+    }
+
+    /** Titel der Rückfrage, wenn die KI ein Artefakt löschen möchte. */
+    static final String DELETION_TITLE = "Löschen bestätigen";
+
+    /**
+     * Fragt im Verlauf dieser Antwort, ob die KI genau dieses Artefakt löschen darf, und wartet auf den Klick. Stopp,
+     * ein geschlossener Chat oder keine Antwort heißen: nicht löschen.
+     */
+    private boolean deletionConsent(String description) {
+        if (cancelRequested) {
+            return false;
+        }
+        java.util.concurrent.CompletableFuture<Boolean> answer = new java.util.concurrent.CompletableFuture<>();
+        consenting = Thread.currentThread();
+        try {
+            ui.execute(() -> {
+                try {
+                    listener.confirmDeletion(DELETION_TITLE, description, answer::complete);
+                } catch (RuntimeException e) {
+                    answer.complete(null);
+                }
+            });
+            return Boolean.TRUE.equals(answer.get()) && !cancelRequested;
+        } catch (InterruptedException | ExecutionException e) {
+            return false;
+        } finally {
+            consenting = null;
+            Thread.interrupted();
+        }
     }
 
     /**
