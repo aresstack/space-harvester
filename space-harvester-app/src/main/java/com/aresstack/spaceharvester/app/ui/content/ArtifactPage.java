@@ -40,7 +40,8 @@ import java.util.function.Supplier;
  *       Zeichnen).</li>
  *   <li><b>Anhänge</b>: die Grafiken, die das Dokument einbettet, zum Öffnen als Reiter.</li>
  *   <li><b>Info</b>: Art, Titel, Stand, Auflagen, angelegt, geändert, erzeugender Chat (Name, Klick öffnet ihn).</li>
- *   <li><b>Untere Leiste</b>: Rückgängig, Löschen und die Ausgabeformate, verschoben aus {@link ArtifactTabs}.</li>
+ *   <li><b>Untere Leiste</b>: Kopieren, Rückgängig, Löschen und die Ausgabeformate (verschoben aus
+ *       {@link ArtifactTabs}).</li>
  * </ul>
  * Gelesen und geschrieben wird im Ordner des Projekts des Artefakts ({@link ChatArtifactStore#projectChat}), nicht in
  * dem des offenen Chats: Ein Reiter zeigt sein Artefakt auch nach einem Projektwechsel.
@@ -94,6 +95,12 @@ final class ArtifactPage {
             new com.aresstack.spaceharvester.app.ui.controls.FlatIconButton(
                     com.aresstack.spaceharvester.app.ui.Glyph.TRASH, DELETE);
     private final JPanel formats = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
+    /**
+     * Kopiert den ganzen Text des Artefakts (Markdown des Dokuments, SVG der Grafik) in die Zwischenablage, wie der
+     * Kopieren-Knopf der übrigen Ansichten (Angelo 04.12.2026: bisher ging das nur über einen Export).
+     */
+    private final com.aresstack.spaceharvester.app.ui.controls.CopyButton copy =
+            new com.aresstack.spaceharvester.app.ui.controls.CopyButton(this::copyText);
     private final Consumer<ChatArtifactStore.Event> listener = this::changed;
     /**
      * Ungespeicherte Bearbeitungen je Artefakt (Projekt und Kennung): Abschnitt und Text. Wer den Reiter wechselt,
@@ -144,6 +151,8 @@ final class ArtifactPage {
         formats.setOpaque(false);
         undo.addActionListener(event -> undo());
         delete.addActionListener(event -> deleteShown());
+        foot.add(copy);
+        foot.add(Box.createHorizontalStrut(12));
         foot.add(undo);
         foot.add(delete);
         foot.add(Box.createHorizontalStrut(12));
@@ -161,6 +170,16 @@ final class ArtifactPage {
         if (shown != null) {
             renderAttachments();
         }
+    }
+
+    /** Der ganze Text des gezeigten Artefakts; {@code null} ohne. */
+    String copyText() {
+        return shown == null ? null : shown.content();
+    }
+
+    /** Für Tests: der Kopieren-Knopf der unteren Leiste. */
+    com.aresstack.spaceharvester.app.ui.controls.CopyButton copyButton() {
+        return copy;
     }
 
     /** Die Leseansicht des Artefakts. */
@@ -326,6 +345,7 @@ final class ArtifactPage {
     private void refresh() {
         undo.setEnabled(shown != null && shown.undoable());
         delete.setEnabled(shown != null);
+        copy.setEnabled(shown != null);
         renderFormats();
         renderAttachments();
         renderInfo();

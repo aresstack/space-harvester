@@ -74,6 +74,26 @@ class ArtifactPageTest {
     }
 
     @Test
+    void theCopyButtonTakesTheWholeTextOfTheArtifact() throws Exception {
+        ChatArtifactStore store = store();
+        String chat = store.projectChat("garten");
+        store.createDocument(null, chat, "Mail", "# Mail\n\nHallo,\n\nbis morgen.", ChatArtifact.Origin.AI);
+        ArtifactPage[] page = new ArtifactPage[1];
+        SwingUtilities.invokeAndWait(() -> {
+            page[0] = new ArtifactPage(store, text -> { }, () -> null);
+            page[0].show("garten", "D1");
+        });
+        assertThat(page[0].copyButton().isEnabled()).isTrue();
+        assertThat(java.util.Arrays.asList(((javax.swing.JPanel) page[0].footBar()).getComponents()))
+                .contains(page[0].copyButton());
+        assertThat(page[0].copyText()).isEqualTo(store.readInProject("garten", "D1").content())
+                .contains("Hallo,").contains("bis morgen.");
+        SwingUtilities.invokeAndWait(page[0]::clear);
+        assertThat(page[0].copyButton().isEnabled()).isFalse();
+        assertThat(page[0].copyText()).isNull();
+    }
+
+    @Test
     void attachmentsListTheEmbeddedGraphicsAndInfoNamesKindTitleAndId() throws Exception {
         ChatArtifactStore store = store();
         String chat = store.projectChat("garten");
@@ -98,7 +118,8 @@ class ArtifactPageTest {
         assertThat(rows).contains("Art=Dokument", "Titel=Gartenfibel", "Stand=1");
         assertThat(rows).as("die Kennung ist intern (UX-Strang)").noneMatch(row -> row.startsWith("Kennung"));
         assertThat(rows).as("ohne gespeicherten Chat keine Chat-Zeile").noneMatch(row -> row.startsWith(ArtifactPage.CHAT));
-        assertThat(page[0].footBar().getComponentCount()).as("Rückgängig, Löschen, Abstand, Formate").isEqualTo(4);
+        assertThat(page[0].footBar().getComponentCount())
+                .as("Kopieren, Abstand, Rückgängig, Löschen, Abstand, Formate").isEqualTo(6);
     }
 
     /** ADR 0058 §6: Die Info-Karte nennt die dauerhaft freigegebenen Chats; „Entfernen“ nimmt die Freigabe zurück. */
