@@ -32,6 +32,8 @@ public final class FakeSupersetOAuth {
     private static final int FOUND = 302;
     private static final int BAD_REQUEST = 400;
     private static final int UNAUTHORIZED = 401;
+    private static final int NOT_FOUND = 404;
+    private static final String API = "/api/";
     private static final String JSON_TYPE = "application/json";
 
     private final FakeSupersetServer superset;
@@ -43,6 +45,7 @@ public final class FakeSupersetOAuth {
     private volatile String csrf = "csrf-1";
     private volatile boolean usersAllowed = true;
     private volatile boolean redirectsUnknown;
+    private volatile boolean strayGoesToLogin;
 
     public FakeSupersetOAuth(FakeSupersetServer superset, FakeKeycloak keycloak) {
         this.superset = superset;
@@ -81,6 +84,14 @@ public final class FakeSupersetOAuth {
     /** Unangemeldete Anfragen an die API beantwortet der Server mit einer Weiterleitung zur Anmeldung statt 401. */
     public void redirectUnknown(boolean redirects) {
         redirectsUnknown = redirects;
+    }
+
+    /**
+     * Jede Adresse außerhalb der REST-API, die der Server nicht kennt, beantwortet er mit einer Weiterleitung zu
+     * seiner Anmeldung, ob angemeldet oder nicht (statt mit HTTP 404).
+     */
+    public void sendStrayPathsToLogin(boolean redirects) {
+        strayGoesToLogin = redirects;
     }
 
     /** Ab jetzt gilt ein neues CSRF-Token; das bisherige lehnt der Server ab. */
@@ -122,6 +133,14 @@ public final class FakeSupersetOAuth {
     }
 
     private boolean guarded(HttpExchange exchange, FakeSupersetServer.Request request) throws IOException {
+        if (!request.path().startsWith(API)) {
+            if (strayGoesToLogin) {
+                redirect(exchange, superset.address().getRawPath() + LOGIN);
+            } else {
+                answer(exchange, NOT_FOUND, "{\"message\":\"Not found\"}");
+            }
+            return true;
+        }
         if (request.headers().containsKey("authorization") || user(exchange) == null) {
             unknown(exchange);
             return true;

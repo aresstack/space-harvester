@@ -328,6 +328,12 @@ public class NavigationTree extends JTree implements FindBar.Own {
         return point.x >= left && point.x < left + icon.getIconWidth() ? legend : null;
     }
 
+    /** Der Tooltip nie über der Maus, sonst schluckt er den nächsten Klick (etwa auf das Bestandszeichen). */
+    @Override
+    public Point getToolTipLocation(MouseEvent event) {
+        return TipAboveMouse.location(this, event);
+    }
+
     /** Tooltip über einer Zeile; Vorgabe {@link #standardTip}. */
     public NavigationTree tips(BiFunction<TreePath, Point, String> value) {
         tips = Objects.requireNonNull(value, "tips");

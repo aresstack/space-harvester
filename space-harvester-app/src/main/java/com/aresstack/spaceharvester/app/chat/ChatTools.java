@@ -25,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -156,7 +157,7 @@ public final class ChatTools {
      */
     private final Set<PageKey> granted;
     private final Sources sources;
-    private volatile ProgressiveSearch search;
+    private final Set<ProgressiveSearch> searches = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile boolean cancelled;
     /** Stopp im Chat für laufende Aufträge der Auswertungsmodelle ({@value #STATEMENTS}). */
     private final com.aresstack.spaceharvester.app.runtime.Cancellation pageModelStop =
@@ -264,6 +265,15 @@ public final class ChatTools {
     }
 
     List<AiChat.Tool> toolDefinitions() {
+        List<AiChat.Tool> all = plainToolDefinitions();
+        if (hitEvaluator == null) {
+            return all;
+        }
+        return all.stream().map(tool -> SEARCH.equals(tool.name()) || APP_SEARCH.equals(tool.name())
+                ? evaluating(tool) : tool).toList();
+    }
+
+    private List<AiChat.Tool> plainToolDefinitions() {
         if (scope == null) {
             // Ohne Bereich (Angelo 24.11.2026): nur die interne Suche samt Lesen ihrer Treffer, wenn sie an ist.
             if (appSources == null) return hitList ? List.of(readDefinition()) : List.of();
@@ -495,10 +505,8 @@ public final class ChatTools {
     void cancel() {
         cancelled = true;
         pageModelStop.request();
-        ProgressiveSearch running = search;
-        if (running != null) {
-            running.cancel();
-        }
+        // Mehrere Suchen einer Runde laufen gleichzeitig; Stopp bricht jede ab.
+        searches.forEach(ProgressiveSearch::cancel);
     }
 
     /** Führt einen Aufruf aus; das Ergebnis ist immer Text, nie eine Ausnahme. */
@@ -514,7 +522,7 @@ public final class ChatTools {
         }
         try {
             return switch (call.name()) {
-                case SEARCH -> search(arguments.path("text").asString(""));
+                case SEARCH -> search(arguments.path("text").asString(""), arguments.path("frage").asString(""));
                 case LIST -> list(arguments.path("knoten").asString(""), Math.max(0, arguments.path("ab").asInt(0)));
                 case READ -> read(arguments.path("kennung").asString(""), Math.max(0, arguments.path("versatz")
                         .asInt(0)));
@@ -1301,11 +1309,65 @@ public final class ChatTools {
     // ------------------------------------------------------------------ Suche
 
     /**
+     * Wertet Treffer einer Suche aus (ADR 0055): je Treffer der Beitrag seiner Seite zur Frage oder ein Vermerk, in
+     * der Reihenfolge der Treffer; Treffer ohne Eintrag bleiben reine Zeilen.
+     */
+    @FunctionalInterface
+    interface HitEvaluator {
+        Map<PageKey, String> evaluate(String asked, List<PageKey> hits);
+    }
+
+    /** Die Auswertung der Treffer; {@code null}, wenn das Modell jede Seite selbst liest (Wert 1). */
+    private volatile HitEvaluator hitEvaluator;
+
+    /**
+     * ADR 0055: Die Suchwerkzeuge geben ihre Treffer als Liste an {@code evaluator}; unter jeder Zeile steht dann, was
+     * die Auswertung liefert.
+     */
+    ChatTools evaluatingHits(HitEvaluator evaluator) {
+        this.hitEvaluator = evaluator;
+        return this;
+    }
+
+    /** Die Zeilen der Trefferliste, unter jeder die Auswertung ihrer Seite, soweit es eine gibt. */
+    private String withEvaluations(Map<PageKey, String> lines, String asked) {
+        HitEvaluator evaluator = hitEvaluator;
+        Map<PageKey, String> notes = evaluator == null || cancelled ? Map.of()
+                : evaluator.evaluate(asked == null ? "" : asked.strip(), List.copyOf(lines.keySet()));
+        StringBuilder b = new StringBuilder();
+        lines.forEach((key, line) -> {
+            b.append(line).append('\n');
+            String note = notes.get(key);
+            if (note != null && !note.isBlank()) {
+                note.strip().lines().forEach(part -> b.append("  ").append(part).append('\n'));
+            }
+        });
+        return b.toString().stripTrailing();
+    }
+
+    /** Die Beschreibung eines Suchwerkzeugs, wenn es seine Treffer auswertet, samt Argument frage (ADR 0055). */
+    static AiChat.Tool evaluating(AiChat.Tool search) {
+        String schema = search.parametersSchemaJson().replaceFirst("\\{\"type\":\"object\",\"properties\":\\{",
+                java.util.regex.Matcher.quoteReplacement("{\"type\":\"object\",\"properties\":{\"frage\":{\"type\":"
+                        + "\"string\",\"description\":\"Worauf die Treffer geprüft werden; leer für die Frage des "
+                        + "Nutzers\"},"));
+        return new AiChat.Tool(search.name(), search.description() + " Ab zwei neuen Treffern liest je Treffer ein "
+                + "Unteragent die Seite im Volltext; unter der Zeile steht ihr Beitrag zur Frage samt Quellennummer. "
+                + "Mit " + READ + " liest du dann nur Einzelheiten, einen einzelnen Treffer oder als nicht ausgewertet "
+                + "markierte Treffer.", schema);
+    }
+
+    /**
      * Die Trefferliste: nur Kennung und Titel, nie ein Auszug aus dem Seitentext (Angelo 22.11.2026: „Die Suche zählt
      * dafür ja nicht“). Eine Suche trägt darum nichts auf die Liste freigegebener Seiten ein; den Text einer Seite holt
      * das Modell mit {@link #READ}, und erst dann kommt sie auf die Liste.
      */
     String search(String text) {
+        return search(text, null);
+    }
+
+    /** Wie oben; {@code asked} ist die Frage, auf die die Treffer geprüft werden (leer: die des Nutzers). */
+    String search(String text, String asked) {
         if (scope == null) {
             return "Es ist kein Bereich gewählt.";
         }
@@ -1318,27 +1380,25 @@ public final class ChatTools {
         }
         query = clampQuery(query);
         KeywordSearch.Query search = areaQuery(query, scope, live).withGlossarySynonyms(glossarySynonyms);
-        KeywordSearch.Results barResults = barResults(search);
+        Searched both = searchBoth(search, neighbors, false);
+        KeywordSearch.Results barResults = both.bar();
         List<KeywordSearch.Hit> bar = barResults == null ? List.of() : barResults.ranked();
-        List<KeywordSearch.Hit> hits = listed(bar, ranked(search, neighbors, false));
+        List<KeywordSearch.Hit> hits = listed(bar, both.progressive());
         int most = bar.size() + SEARCH_HITS;
-        StringBuilder b = new StringBuilder();
-        Set<PageKey> seen = new LinkedHashSet<>();
+        Map<PageKey, String> lines = new LinkedHashMap<>();
         for (KeywordSearch.Hit hit : hits) {
             PageKey key = new PageKey(hit.sourceId(), hit.pageId());
-            if (!allows(key) || !seen.add(key)) {
+            if (!allows(key) || lines.containsKey(key)) {
                 continue;
             }
             sources.found(key);
-            b.append("- ").append(ref(key)).append(" | ").append(oneLine(hit.title() == null ? hit.pageId()
-                    : hit.title()));
-            b.append('\n');
-            if (seen.size() >= most) {
+            lines.put(key, "- " + ref(key) + " | " + oneLine(hit.title() == null ? hit.pageId() : hit.title()));
+            if (lines.size() >= most) {
                 break;
             }
         }
         String note = localOnlyNote(barResults);
-        String listing = seen.isEmpty() ? "Keine Treffer im gewählten Bereich." : b.toString().stripTrailing();
+        String listing = lines.isEmpty() ? "Keine Treffer im gewählten Bereich." : withEvaluations(lines, asked);
         return note == null ? listing : listing + "\n" + note;
     }
 
@@ -1401,6 +1461,35 @@ public final class ChatTools {
      * Seitentitel, den die Suchleiste zeigte, kam so nicht in die Liste (Angelo 24.11.2026, „Team 10“). Scheitert die
      * Schlagwortsuche, bleibt die progressive Suche.
      */
+    /** Die Liste der Suchleiste und die Treffer der progressiven Suche zu einer Anfrage. */
+    record Searched(KeywordSearch.Results bar, List<KeywordSearch.Hit> progressive) {
+    }
+
+    /**
+     * Suchleiste und progressive Suche zugleich: Beide hängen nur an der Anfrage. Früher startete die progressive Suche
+     * erst, wenn die Suchleiste (samt Online-Suche der Quellen) fertig war; jeder Suchaufruf des Chats wartete so auf
+     * beide Suchen nacheinander (Angelo 04.12.2026: „der macht alles nacheinander“).
+     */
+    Searched searchBoth(KeywordSearch.Query search, boolean neighbors, boolean technicalTerms) {
+        java.util.concurrent.CompletableFuture<KeywordSearch.Results> bar = new java.util.concurrent.CompletableFuture<>();
+        Thread.ofVirtual().name("chat-suchleiste").start(() -> {
+            try {
+                bar.complete(barResults(search));
+            } catch (RuntimeException | Error e) {
+                bar.complete(null);
+            }
+        });
+        List<KeywordSearch.Hit> progressive = ranked(search, neighbors, technicalTerms);
+        try {
+            return new Searched(bar.get(), progressive);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new Searched(null, progressive);
+        } catch (ExecutionException failed) {
+            return new Searched(null, progressive);
+        }
+    }
+
     private KeywordSearch.Results barResults(KeywordSearch.Query search) {
         if (cancelled) {
             return null;
@@ -1546,29 +1635,29 @@ public final class ChatTools {
         String single = searched.size() == 1 ? searched.iterator().next() : null;
         KeywordSearch.Query search = new KeywordSearch.Query(query, single, single == null ? searched : Set.of(),
                 Set.of()).ofKinds(kinds).withGlossarySynonyms(arguments.path("synonyme").asBoolean(false));
-        KeywordSearch.Results barResults = barResults(search);
+        Searched both = searchBoth(search, arguments.path("nachbarseiten").asBoolean(false),
+                arguments.path("fachbegriffe").asBoolean(false));
+        KeywordSearch.Results barResults = both.bar();
         List<KeywordSearch.Hit> bar = barResults == null ? List.of() : barResults.ranked();
-        List<KeywordSearch.Hit> hits = listed(bar, ranked(search, arguments.path("nachbarseiten").asBoolean(false),
-                arguments.path("fachbegriffe").asBoolean(false)));
+        List<KeywordSearch.Hit> hits = listed(bar, both.progressive());
         int most = bar.size() + SEARCH_HITS;
-        StringBuilder b = new StringBuilder();
-        Set<PageKey> seen = new LinkedHashSet<>();
+        Map<PageKey, String> lines = new LinkedHashMap<>();
         for (KeywordSearch.Hit hit : hits) {
             PageKey key = new PageKey(hit.sourceId(), hit.pageId());
-            if (!searched.contains(hit.sourceId()) || !seen.add(key)) {
+            if (!searched.contains(hit.sourceId()) || lines.containsKey(key)) {
                 continue;
             }
             granted.add(key);
             sources.found(key);
-            b.append("- ").append(ref(key)).append(" | ").append(oneLine(hit.title() == null ? hit.pageId()
-                    : hit.title())).append(" | Quelle ").append(hit.sourceId()).append('\n');
-            if (seen.size() >= most) {
+            lines.put(key, "- " + ref(key) + " | " + oneLine(hit.title() == null ? hit.pageId() : hit.title())
+                    + " | Quelle " + hit.sourceId());
+            if (lines.size() >= most) {
                 break;
             }
         }
         String note = localOnlyNote(barResults);
-        String listing = seen.isEmpty() ? "Keine Treffer in den Wissensquellen. Versuche andere Begriffe."
-                : b.toString().stripTrailing();
+        String listing = lines.isEmpty() ? "Keine Treffer in den Wissensquellen. Versuche andere Begriffe."
+                : withEvaluations(lines, arguments.path("frage").asString(""));
         return note == null ? listing : listing + "\n" + note;
     }
 
@@ -1601,7 +1690,7 @@ public final class ChatTools {
                 sources.searching(finishedVariants(variants), variants.size());
             }
         }, neighbors, technicalTerms);
-        this.search = running;
+        searches.add(running);
         if (cancelled) {
             running.cancel();
         }
@@ -1618,7 +1707,7 @@ public final class ChatTools {
         } catch (ExecutionException | CancellationException failed) {
             ranked = latest.get();
         } finally {
-            this.search = null;
+            searches.remove(running);
             sources.searching(0, 0);
         }
         return ranked.stream().map(ProgressiveResult.RankedHit::hit).toList();

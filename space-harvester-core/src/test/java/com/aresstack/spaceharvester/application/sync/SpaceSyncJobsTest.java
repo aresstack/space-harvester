@@ -166,6 +166,21 @@ class SpaceSyncJobsTest {
     }
 
     @Test
+    void catchingUpASpaceWithoutConfirmedGenerationTakesTheInventoryEvenWithAChangeSearch() {
+        // Angelo 04.12.2026 (SharePoint): Ohne Generation legte die Änderungssuche nur einen Ausgangspunkt fest und
+        // bestätigte eine Generation ohne Inventur; der Bestand stand grün, Ordner fehlten im Katalog.
+        source.listingChanges();
+        JobStatus accepted = syncs.catchUp("wiki", "DOC", "client:a", null, SyncMode.SYNC_CACHE,
+                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, null, true);
+        runQueued();
+
+        SpaceSyncJobs.SyncJob done = syncs.status(accepted.id(), "client:a");
+        assertThat(done.status().state()).isEqualTo(JobState.COMPLETED);
+        assertThat(done.summary().inventory()).isEqualTo(Inventory.Status.COMPLETE);
+        assertThat(done.summary().notLoaded()).isEqualTo(3);
+    }
+
+    @Test
     void aCatchUpStartedWithTheWholeSourceCarriesItsGroupAlsoWhenRunAgain() {
         // Angelo 22.11.2026: Die Auftragsliste zeigt die Abgleiche einer ganzen Quelle unter einer Zeile.
         JobStatus accepted = syncs.catchUp("wiki", "DOC", "client:a", null, SyncMode.SYNC_CACHE,

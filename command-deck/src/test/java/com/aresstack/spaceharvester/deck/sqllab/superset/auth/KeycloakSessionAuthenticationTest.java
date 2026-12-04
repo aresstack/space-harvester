@@ -95,6 +95,97 @@ class KeycloakSessionAuthenticationTest {
     }
 
     @Test
+    void thePageAddressOfSqlLabConnectsToTheApplicationTheServerNames() throws Exception {
+        // Eingetippt ist die Adresse der Seite aus dem Browser; der Server schickt Unbekanntes zur Anmeldung.
+        oauth.sendStrayPathsToLogin(true);
+        oauth.redirectUnknown(true);
+        SqlLabProfile page = SqlLabProfile.fromAddress(fake.address() + "/sqllab/");
+
+        try (SqlLabConnection connection = server().connect(page, step -> { })) {
+            assertThat(connection.catalog().databases()).hasSize(2);
+            assertThat(connection.executor().execute(run("SELECT 1"), progress -> { }).rows()).hasSize(1);
+        }
+
+        assertThat(fake.count("GET", FakeSupersetOAuth.ME)).as("geprüft unter der Adresse der Anwendung")
+                .isEqualTo(1);
+        assertThat(fake.requests()).extracting(FakeSupersetServer.Request::path)
+                .as("keine Anfrage an die REST-API geht unter den Pfad der Seite")
+                .noneMatch(path -> path.startsWith("/sqllab/api/"));
+        assertThat(lastOf(EXECUTE).headers()).containsEntry("referer", fake.address() + "/");
+        assertThat(keycloak.passwordPosts()).isEqualTo(1);
+        assertThat(trace).anySatisfy(line -> assertThat(line).startsWith("Adresse der Anwendung laut Server"));
+    }
+
+    @Test
+    void aPageAddressAlsoConnectsWhenTheServerAnswersUnknownAddressesWith404() throws Exception {
+        SqlLabProfile page = SqlLabProfile.fromAddress(fake.address() + "/sqllab/history/");
+
+        try (SqlLabConnection connection = server().connect(page, step -> { })) {
+            assertThat(connection.catalog().databases()).hasSize(2);
+        }
+
+        assertThat(fake.requests()).extracting(FakeSupersetServer.Request::path)
+                .as("die Anmeldeadresse wird von der eingetippten Adresse aufwärts gesucht")
+                .containsSubsequence("/sqllab/history/login/keycloak", "/sqllab/login/keycloak",
+                        FakeSupersetOAuth.LOGIN, FakeSupersetOAuth.CALLBACK, FakeSupersetOAuth.ME);
+        assertThat(keycloak.passwordPosts()).isEqualTo(1);
+    }
+
+    @Test
+    void anApplicationBelowASubPathKeepsItsPathWhenAPageAddressIsTyped() throws Exception {
+        fake.close();
+        fake = new FakeSupersetServer("/analyse");
+        oauth = new FakeSupersetOAuth(fake, keycloak);
+        SqlLabProfile page = SqlLabProfile.fromAddress(fake.address() + "/sqllab/");
+
+        try (SqlLabConnection connection = server().connect(page, step -> { })) {
+            assertThat(connection.executor().execute(run("SELECT 1"), progress -> { }).rows()).hasSize(1);
+        }
+
+        assertThat(lastOf(EXECUTE).headers()).containsEntry("referer", fake.address() + "/");
+    }
+
+    @Test
+    void loginAndRestApiAppearAsTheSameClient() throws Exception {
+        try (SqlLabConnection connection = connect()) {
+            connection.executor().execute(run("SELECT 1"), progress -> { });
+        }
+
+        String atLogin = lastOf(FakeSupersetOAuth.CALLBACK).headers().get("user-agent");
+        assertThat(atLogin).isNotBlank();
+        assertThat(List.of(FakeSupersetOAuth.ME, FakeSupersetOAuth.CSRF, EXECUTE))
+                .allSatisfy(path -> assertThat(lastOf(path).headers()).containsEntry("user-agent", atLogin));
+    }
+
+    @Test
+    void aSessionTheRestApiDoesNotKnowIsToldApartFromARefusedLogin() {
+        fake.route(FakeSupersetOAuth.ME, exchange -> {
+            exchange.getResponseHeaders().add("Location", FakeSupersetOAuth.LOGIN);
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+
+        assertThatThrownBy(this::connect).isInstanceOfSatisfying(SqlLabException.class, refused -> {
+            assertThat(refused.reason()).isEqualTo(Reason.LOGIN_REQUIRED);
+            assertThat(refused).hasMessageContaining("hat die Anmeldung übernommen")
+                    .hasMessageContaining("weiter zu /superset/welcome/")
+                    .hasMessageContaining("REST-API unter /api/v1/me/ erkennt die Sitzung aber nicht");
+        });
+        assertThat(accounts.rejected).isEmpty();
+    }
+
+    @Test
+    void theLoginAddressIsTriedFromTheTypedAddressUpToTheRoot() {
+        assertThat(KeycloakSession.entries(URI.create("https://superset.example.test/analyse/sqllab"), "keycloak"))
+                .extracting(URI::toString).containsExactly(
+                        "https://superset.example.test/analyse/sqllab/login/keycloak",
+                        "https://superset.example.test/analyse/login/keycloak",
+                        "https://superset.example.test/login/keycloak");
+        assertThat(KeycloakSession.entries(URI.create("https://superset.example.test:8088"), "keycloak"))
+                .extracting(URI::toString).containsExactly("https://superset.example.test:8088/login/keycloak");
+    }
+
+    @Test
     void connectingAlsoWorksBelowASubPath() throws Exception {
         fake.close();
         fake = new FakeSupersetServer("/superset");

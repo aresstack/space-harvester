@@ -15,6 +15,12 @@ final class ConnectionRequests extends ApiClient {
         http.connectTimeout().ifPresent(this::setReadTimeout);
     }
 
+    /** @param userAgent die Kennung, mit der jede Anfrage auftritt (dieselbe wie beim Anmeldeweg) */
+    ConnectionRequests(HttpClient http, URI server, String userAgent) {
+        this(http, server);
+        setRequestInterceptor(request -> request.setHeader("User-Agent", userAgent));
+    }
+
     @Override
     public HttpClient getHttpClient() {
         return http;

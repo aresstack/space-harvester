@@ -263,6 +263,8 @@ public final class ChatTurn {
     private final Executor ui;
     private final StringBuilder received = new StringBuilder();
     private volatile boolean cancelRequested;
+    /** Die Ablehnung, nach der dieser Turn ohne Werkzeuge weiterlief; ihre Begründung gehört in jede Folgemeldung. */
+    private volatile AiChatException toolsRejected;
     private volatile boolean closed;
     private volatile AiChat.Task task;
     private volatile ProgressiveSearch search;
@@ -1102,6 +1104,23 @@ public final class ChatTurn {
     }
 
     private int agents = 1;
+
+    /**
+     * Ob Unteragenten Seiten auswerten: mit Wissen (Bereich oder interne Suche) und mehr als einem parallelen Agenten.
+     * Auf 1 liest das Modell jede Seite selbst, ohne weitere Threads (Angelo 04.12.2026, ADR 0055 Punkt 4).
+     */
+    private boolean subAgents() {
+        return agents > 1 && (scope != null || appSources != null);
+    }
+
+    /**
+     * Ein Pool für alle Unteragenten dieser Frage (ADR 0055 Punkt 5): Auch mehrere Suchen und {@value
+     * ChatTools#EVALUATE} einer Runde laufen zusammen höchstens „Parallele Agenten (intern)“ gleichzeitig.
+     */
+    private java.util.concurrent.ExecutorService subAgentPool;
+    /** Die Auswertungen dieser Frage je Seite und Prüffrage, auch laufende (ADR 0055 Punkt 7). */
+    private final Map<String, java.util.concurrent.CompletableFuture<String>> evaluations =
+            new java.util.concurrent.ConcurrentHashMap<>();
     /** Die laufenden Anfragen der Unteragenten, damit Stopp sie beendet. */
     private final Set<AiChat.Task> subTasks = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -1192,7 +1211,11 @@ public final class ChatTurn {
     private void runWithSearch() {
         // Nur wenn Werkzeuge gewollt waren (eine Frage): „Was ist neu?“ läuft absichtlich ohne Werkzeuge.
         if (attachments != null && toolsAsked) {
-            finish(() -> listener.failed(NO_ATTACHMENT_TOOLS));
+            // Mit der Begründung des Dienstes: „keine Werkzeuge“ ist sonst nur eine Vermutung (Angelo 04.12.2026).
+            AiChatException rejected = toolsRejected;
+            String message = rejected == null ? NO_ATTACHMENT_TOOLS
+                    : NO_ATTACHMENT_TOOLS + "\n" + describe(rejected);
+            finish(() -> listener.failed(message));
             return;
         }
         ChatKnowledge.Context context;
@@ -1427,6 +1450,10 @@ public final class ChatTurn {
         if (appSources != null) {
             running.appSearch(appSources, explicitAppSources);
         }
+        // ADR 0055: Die Suchwerkzeuge werten ihre Treffer ab zwei neuen selbst aus, je Treffer ein Unteragent.
+        if (subAgents()) {
+            running.evaluatingHits(this::evaluateHits);
+        }
         tools = running;
         toolset = new ChatToolset() {
             @Override
@@ -1514,9 +1541,9 @@ public final class ChatTurn {
     private String toolSystem(ChatKnowledge.Excerpt open, int shown, int total, String openRef) {
         return searchAgent
                 ? ChatKnowledge.agentSystemMessage(area, scope != null, appSources != null,
-                        !toolset.definitions().isEmpty(), open, shown, total, openRef)
+                        !toolset.definitions().isEmpty(), open, shown, total, openRef, subAgents())
                 : ChatKnowledge.toolSystemMessage(area, open, shown, total, openRef, appSources != null,
-                        webSearch != null);
+                        webSearch != null, subAgents());
     }
 
     /** Hängt die Trefferliste der Suche an, so viele Treffer, wie neben Verlauf und Frage in die Anfrage passen. */
@@ -1744,6 +1771,7 @@ public final class ChatTurn {
                 if (round == 0 && nothingYet && error.kind() == AiChatException.Kind.INVALID_REQUEST) {
                     // Der Dienst lehnt Werkzeuge ab: für dieses Modell merken und still auf die Suche zurückfallen.
                     WITHOUT_TOOLS.add(model);
+                    toolsRejected = error;
                     if (webSearch != null) {
                         // Ohne Werkzeuge keine Websuche: nie still ohne sie antworten (Angelo 27.11.2026).
                         finish(() -> listener.failed(NO_WEB_TOOLS + "\nTechnische Ursache: " + describe(error)));
@@ -2848,7 +2876,8 @@ public final class ChatTurn {
      */
     private ChatToolset withSubAgents(ChatToolset base) {
         // Bereichssuche und interne Suche gleich (Angelo 24.11.2026): beide mit Unteragenten, nicht nur der Suchagent.
-        if (scope == null && appSources == null) {
+        // Auf 1 gibt es keine Unteragenten und kein treffer_auswerten (ADR 0055 Punkt 4).
+        if (!subAgents()) {
             return base;
         }
         return new ChatToolset() {
@@ -2906,34 +2935,121 @@ public final class ChatTurn {
             return "Keine Kennungen angegeben; Kennungen liefern die Suchwerkzeuge.";
         }
         String focus = asked;
-        String[] answers = new String[refs.size()];
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(
-                Math.min(agents, refs.size()), daemon("chat-unteragent"));
-        try {
-            List<java.util.concurrent.Future<?>> running = new ArrayList<>();
-            for (int i = 0; i < refs.size(); i++) {
-                int index = i;
-                running.add(pool.submit(() -> answers[index] = evaluateOne(focus, refs.get(index))));
-            }
-            for (java.util.concurrent.Future<?> future : running) {
-                try {
-                    future.get();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                } catch (ExecutionException e) {
-                    // Die Auswertung dieser Seite fehlt; die anderen zählen.
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-        }
+        String[] answers = awaitEvaluations(refs.stream().map(ref -> evaluation(focus, ref)).toList());
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < refs.size(); i++) {
             out.append(out.isEmpty() ? "" : "\n\n").append(answers[i] == null ? refs.get(i)
                     + ": Auswertung gescheitert." : answers[i]);
         }
         return out.toString();
+    }
+
+    /** Der gemeinsame Pool der Unteragenten dieser Frage; entsteht mit dem ersten Teilauftrag. */
+    private synchronized java.util.concurrent.ExecutorService subAgentPool() {
+        if (subAgentPool == null) {
+            subAgentPool = java.util.concurrent.Executors.newFixedThreadPool(agents, daemon("chat-unteragent"));
+        }
+        return subAgentPool;
+    }
+
+    /** Beendet den Pool der Unteragenten, wenn der Turn endet; Wartendes läuft nach einem Stopp sofort durch. */
+    private synchronized void closeSubAgentPool() {
+        if (subAgentPool != null) {
+            subAgentPool.shutdown();
+        }
+    }
+
+    /** Schlüssel einer Auswertung: Seite und Prüffrage. */
+    private static String evaluationKey(String asked, String ref) {
+        return ref + "\n" + asked;
+    }
+
+    /** Die Auswertung von {@code ref} für {@code asked}: je Frage und Seite nur einmal, auch während sie läuft. */
+    private java.util.concurrent.CompletableFuture<String> evaluation(String asked, String ref) {
+        return evaluations.computeIfAbsent(evaluationKey(asked, ref), key -> {
+            try {
+                return java.util.concurrent.CompletableFuture.supplyAsync(() -> evaluateOne(asked, ref),
+                        subAgentPool());
+            } catch (java.util.concurrent.RejectedExecutionException ended) {
+                return java.util.concurrent.CompletableFuture.completedFuture(ref + ": Abgebrochen.");
+            }
+        });
+    }
+
+    /**
+     * Wartet auf die Auswertungen und meldet dabei „Wertet n Treffer aus, i von n fertig“ (ADR 0055 Punkt 10), in der
+     * Reihenfolge, in der sie fertig werden. Gibt die Antworten in der Reihenfolge der Aufträge; gescheiterte {@code
+     * null}.
+     */
+    private String[] awaitEvaluations(List<java.util.concurrent.CompletableFuture<String>> running) {
+        int total = running.size();
+        java.util.concurrent.BlockingQueue<Boolean> finished = new java.util.concurrent.LinkedBlockingQueue<>();
+        running.forEach(future -> future.whenComplete((answer, failure) -> finished.add(Boolean.TRUE)));
+        ToolProgress.report(evaluating(0, total));
+        for (int done = 1; done <= total; done++) {
+            try {
+                finished.take();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            ToolProgress.report(evaluating(done, total));
+        }
+        String[] answers = new String[total];
+        for (int i = 0; i < total; i++) {
+            java.util.concurrent.CompletableFuture<String> future = running.get(i);
+            answers[i] = future.isDone() && !future.isCompletedExceptionally() ? future.join() : null;
+        }
+        return answers;
+    }
+
+    /** Statuszeile, solange Unteragenten Treffer auswerten (ADR 0055 Punkt 10). */
+    static String evaluating(int done, int total) {
+        return "Wertet " + total + " Treffer aus, " + done + " von " + total + " fertig";
+    }
+
+    /**
+     * ADR 0055: Die Treffer eines Suchaufrufs. Schon in dieser Frage ausgewertete Seiten stehen nur mit ihrer
+     * Quellennummer da. Von den neuen wertet je Treffer ein Unteragent aus, ab zwei neuen und höchstens eine Welle in
+     * Höhe von „Parallele Agenten (intern)“; die übrigen tragen den Vermerk „nicht ausgewertet“. Genau ein neuer
+     * Treffer bleibt Zeile: den liest das Modell selbst (Angelo 04.12.2026).
+     */
+    Map<PageKey, String> evaluateHits(String asked, List<PageKey> hits) {
+        String focus = asked == null || asked.isBlank() ? question : asked.strip();
+        Map<PageKey, String> notes = new java.util.LinkedHashMap<>();
+        List<PageKey> fresh = new ArrayList<>();
+        for (PageKey key : hits) {
+            if (evaluations.containsKey(evaluationKey(focus, ChatTools.ref(key)))) {
+                notes.put(key, alreadyEvaluated(key));
+            } else {
+                fresh.add(key);
+            }
+        }
+        if (fresh.size() < 2 || cancelRequested) {
+            return notes;
+        }
+        List<PageKey> wave = fresh.subList(0, Math.min(agents, fresh.size()));
+        String[] answers = awaitEvaluations(wave.stream().map(key -> evaluation(focus, ChatTools.ref(key))).toList());
+        for (int i = 0; i < wave.size(); i++) {
+            notes.put(wave.get(i), answers[i] == null ? "Auswertung gescheitert." : answers[i]);
+        }
+        for (PageKey key : fresh.subList(wave.size(), fresh.size())) {
+            notes.put(key, NOT_EVALUATED);
+        }
+        return notes;
+    }
+
+    /** Vermerk unter einem Treffer, der über die Welle eines Suchaufrufs hinausgeht (ADR 0055 Punkt 6). */
+    static final String NOT_EVALUATED = "(nicht ausgewertet; mit " + ChatTools.EVALUATE + " nachholen)";
+
+    /** Vermerk unter einem Treffer, dessen Seite in dieser Frage schon ausgewertet ist (ADR 0055 Punkt 7). */
+    private String alreadyEvaluated(PageKey key) {
+        Integer number;
+        synchronized (cited) {
+            number = numbers.get(key);
+        }
+        return number == null ? "(schon geprüft, siehe frühere Auswertung)"
+                : "(schon ausgewertet, Quelle [" + number + "])";
     }
 
     /** Ein Unteragent: liest die Seite im Volltext (nach der KI-Freigabe) und fragt das Modell nach ihrem Beitrag. */
@@ -3108,6 +3224,7 @@ public final class ChatTurn {
 
     private void finish(Runnable terminal) {
         try {
+            closeSubAgentPool();
             busy.close();
             endWebSearch();
             endQuestion();

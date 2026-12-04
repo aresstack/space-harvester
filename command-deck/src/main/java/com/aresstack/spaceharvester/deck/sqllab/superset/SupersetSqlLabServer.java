@@ -7,6 +7,7 @@ import com.aresstack.spaceharvester.deck.sqllab.SqlLabLogin;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabProfile;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabServer;
 import java.io.IOException;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
@@ -90,10 +91,12 @@ public final class SupersetSqlLabServer implements SqlLabServer {
             throw e instanceof SqlLabException known ? known : new SqlLabException(
                     SqlLabException.Reason.LOGIN_REQUIRED, "Anmeldung gescheitert: " + e.getMessage(), e);
         }
+        // Die Anmeldung kann die Adresse der Anwendung vom Server erfahren haben (eingetippt war eine Seite).
+        URI server = session.server(profile.server());
         SupersetCatalog catalog = new SupersetCatalog(new SupersetApiClient(
-                new SupersetHttp(client, profile.server(), SupersetAccess.METADATA, session), profile.server(), wait));
+                new SupersetHttp(client, server, SupersetAccess.METADATA, session), server, wait));
         SupersetExecutor executor = new SupersetExecutor(new SupersetApiClient(
-                new SupersetHttp(client, profile.server(), SupersetAccess.EXECUTION, session), profile.server(), wait),
+                new SupersetHttp(client, server, SupersetAccess.EXECUTION, session), server, wait),
                 pause);
         return new SupersetConnection(profile.label(), client, session, catalog, executor);
     }

@@ -252,8 +252,9 @@ public final class SqlLabSession {
                     state = SqlLabState.CONNECTED;
                     failure = null;
                 } else {
-                    state = SqlLabState.FAILED;
+                    // Erst den Grund, dann den Zustand: Wer FAILED liest, findet den Grund schon vor.
                     failure = SqlLabSessions.describe(problem);
+                    state = SqlLabState.FAILED;
                 }
             }
             connecting = null;
@@ -277,8 +278,8 @@ public final class SqlLabSession {
     }
 
     private void change(SqlLabState next, String reason) {
-        state = next;
         failure = reason;
+        state = next;
         changed();
     }
 
