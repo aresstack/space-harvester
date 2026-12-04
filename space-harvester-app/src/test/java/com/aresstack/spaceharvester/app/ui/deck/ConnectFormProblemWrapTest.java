@@ -50,16 +50,19 @@ class ConnectFormProblemWrapTest {
     }
 
     private static void assertWraps(JPanel form, Runnable fail) {
-        int width = form.getPreferredSize().width;
+        // Ausgelegt wie in der App: erst gültig, dann macht die neue Meldung das Formular ungültig.
+        form.setSize(form.getPreferredSize());
+        form.validate();
+        int width = form.getWidth();
         WrappedText problem = find(form, " ");
-        int oneLine = problem.heightFor(width);
+        int oneLine = problem.getHeight();
         fail.run();
         Dimension wanted = form.getPreferredSize();
         // Die Meldung drückt das Formular nicht breiter ...
         assertThat(wanted.width).isEqualTo(width);
         // ... sondern bricht in mehrere Zeilen um, vollständig sichtbar in der Breite des Formulars.
         form.setSize(wanted);
-        layout(form);
+        form.validate();
         assertThat(problem.getWidth()).isLessThanOrEqualTo(width);
         assertThat(problem.getHeight()).isGreaterThan(oneLine);
         assertThat(problem.getHeight()).isEqualTo(problem.heightFor(problem.getWidth()));
@@ -79,14 +82,5 @@ class ConnectFormProblemWrapTest {
             }
         }
         return null;
-    }
-
-    private static void layout(Container root) {
-        root.doLayout();
-        for (Component child : root.getComponents()) {
-            if (child instanceof Container inner) {
-                layout(inner);
-            }
-        }
     }
 }
