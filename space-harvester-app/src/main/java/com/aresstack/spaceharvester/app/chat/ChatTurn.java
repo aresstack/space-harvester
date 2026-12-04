@@ -558,6 +558,11 @@ public final class ChatTurn {
             }
 
             @Override
+            public boolean cancelled() {
+                return cancelRequested;
+            }
+
+            @Override
             public <T> java.util.concurrent.CompletableFuture<T> submit(java.util.function.Supplier<T> work) {
                 try {
                     return java.util.concurrent.CompletableFuture.supplyAsync(work, subAgentPool());

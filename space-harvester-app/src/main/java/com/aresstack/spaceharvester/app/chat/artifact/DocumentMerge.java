@@ -59,6 +59,9 @@ public final class DocumentMerge {
     private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})(.*)$");
     private static final Pattern ROW = Pattern.compile("^\\s*\\|.*\\|\\s*$");
     private static final Pattern SEPARATOR_ROW = Pattern.compile("^[\\s|:\\-]+$");
+    /** Trennzeile einer Tabelle, auch ohne äußere Striche: {@code --- | :---:}. */
+    private static final Pattern DELIMITER_ROW = Pattern.compile(
+            "^\\s*\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)*\\|?\\s*$");
     private static final Pattern ITEM = Pattern.compile("^\\s*(?:[-*+]|\\d{1,9}[.)])\\s+(.+)$");
     private static final Pattern QUOTE = Pattern.compile("^\\s*>\\s?");
     private static final Pattern GRAPHIC = Pattern.compile(
@@ -200,7 +203,10 @@ public final class DocumentMerge {
         StringBuilder block = null;
         char marker = 0;
         int length = 0;
-        for (String line : lines(markdown)) {
+        List<String> all = lines(markdown);
+        boolean[] table = tableRows(all);
+        for (int index = 0; index < all.size(); index++) {
+            String line = all.get(index);
             if (block != null) {
                 block.append('\n').append(line.stripTrailing());
                 Matcher fence = FENCE.matcher(line);
@@ -229,7 +235,7 @@ public final class DocumentMerge {
                 flush(paragraph, claims);
                 continue;
             }
-            if (ROW.matcher(rest).matches()) {
+            if (table[index]) {
                 flush(paragraph, claims);
                 if (!SEPARATOR_ROW.matcher(rest).matches()) {
                     claims.add(new Claim(ClaimKind.ROW, row(rest)));
@@ -276,9 +282,11 @@ public final class DocumentMerge {
         String flat = spaced(text);
         String blocks = trailingStripped(text);
         Set<String> rows = new LinkedHashSet<>();
-        for (String line : lines(text)) {
-            if (ROW.matcher(line).matches()) {
-                rows.add(row(line));
+        List<String> all = lines(text);
+        boolean[] table = tableRows(all);
+        for (int i = 0; i < all.size(); i++) {
+            if (table[i] && !SEPARATOR_ROW.matcher(all.get(i)).matches()) {
+                rows.add(row(all.get(i)));
             }
         }
         RepeatCheck.Memory memory = null;
@@ -316,14 +324,49 @@ public final class DocumentMerge {
         return out.toString().stripTrailing();
     }
 
+    /**
+     * Welche Zeilen zu einer Tabelle gehören: Zeilen mit äußeren Strichen, und Tabellen ohne äußere Striche
+     * (Kopfzeile mit {@code |}, darunter eine Trennzeile, danach jede Zeile mit {@code |} bis zur Leerzeile).
+     */
+    private static boolean[] tableRows(List<String> lines) {
+        boolean[] table = new boolean[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            if (ROW.matcher(lines.get(i)).matches()) {
+                table[i] = true;
+            }
+            if (i > 0 && lines.get(i).contains("|") && DELIMITER_ROW.matcher(lines.get(i)).matches()
+                    && lines.get(i - 1).contains("|") && !lines.get(i - 1).isBlank()) {
+                table[i - 1] = true;
+                table[i] = true;
+                for (int j = i + 1; j < lines.size() && !lines.get(j).isBlank() && lines.get(j).contains("|"); j++) {
+                    table[j] = true;
+                }
+            }
+        }
+        return table;
+    }
+
     private static String row(String line) {
         String inner = line.strip();
-        inner = inner.substring(1, inner.length() - 1);
+        if (inner.startsWith("|")) {
+            inner = inner.substring(1);
+        }
+        if (inner.endsWith("|") && !inner.endsWith("\\|")) {
+            inner = inner.substring(0, inner.length() - 1);
+        }
         List<String> cells = new ArrayList<>();
         for (String cell : inner.split("\\|", -1)) {
             cells.add(spaced(cell));
         }
         return "|" + String.join("|", cells) + "|";
+    }
+
+    /**
+     * Ob zwei Texte gleich sind; nur Leerraum am Zeilenende zählt nicht. Leerraum im Text kann Bedeutung tragen (Code,
+     * Zeichenketten), darum kein Zusammenfassen wie bei {@link #spaced}.
+     */
+    private static boolean same(String a, String b) {
+        return trailingStripped(a).strip().equals(trailingStripped(b).strip());
     }
 
     private static String spaced(String text) {
@@ -460,6 +503,9 @@ public final class DocumentMerge {
                         : "Ein Unterauftrag ist gescheitert (" + cause.getClass().getSimpleName() + ").");
             }
         }
+        if (tasks.cancelled()) {
+            throw new Aborted("Abgebrochen.");
+        }
         return assemble(target, sources, placements, fellBack, pairs, joined);
     }
 
@@ -511,13 +557,13 @@ public final class DocumentMerge {
     private static List<String> distinct(SectionDocument.Section own, List<SectionDocument.Section> partners) {
         Set<String> texts = new LinkedHashSet<>();
         for (SectionDocument.Section partner : partners) {
-            if (!partner.text().isBlank() && !spaced(partner.text()).equals(spaced(own.text()))) {
+            if (!partner.text().isBlank() && !same(partner.text(), own.text())) {
                 texts.add(partner.text());
             }
         }
         List<String> list = new ArrayList<>();
         for (String text : texts) {
-            if (list.stream().noneMatch(each -> spaced(each).equals(spaced(text)))) {
+            if (list.stream().noneMatch(each -> same(each, text))) {
                 list.add(text);
             }
         }
@@ -607,7 +653,7 @@ public final class DocumentMerge {
             }
             for (int number : pair.getValue()) {
                 SectionDocument.Section partner = sources.get(number - 1);
-                boolean unchanged = partner.text().isBlank() || spaced(partner.text()).equals(spaced(own.text()));
+                boolean unchanged = partner.text().isBlank() || same(partner.text(), own.text());
                 How how = unchanged ? How.KEPT : result.how();
                 lines[number - 1] = new Line(number, label(partner), placements.get(number), id, false, how,
                         unchanged ? 0 : result.proven(), unchanged ? 0 : result.claims(),

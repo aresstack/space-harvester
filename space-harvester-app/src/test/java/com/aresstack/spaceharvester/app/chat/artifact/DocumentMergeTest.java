@@ -69,6 +69,7 @@ class DocumentMergeTest {
         Function<List<AiChat.Message>, String> joiner = messages -> JOINED_SOIL;
         BiPredicate<List<AiChat.Message>, String> fits = (messages, expected) -> true;
         String failure;
+        volatile boolean stopped;
         final ExecutorService pool;
 
         Fake(int agents) {
@@ -88,6 +89,11 @@ class DocumentMergeTest {
         @Override
         public boolean fits(List<AiChat.Message> messages, String expectedAnswer) {
             return fits.test(messages, expectedAnswer);
+        }
+
+        @Override
+        public boolean cancelled() {
+            return stopped;
         }
 
         @Override
@@ -218,6 +224,39 @@ class DocumentMergeTest {
                         DocumentMerge.ClaimKind.ITEM, DocumentMerge.ClaimKind.BLOCK);
         assertThat(DocumentMerge.missing(DocumentMerge.claims("Siehe ![Beet](artefakt:G2) unten."),
                 "Siehe unten.")).extracting(DocumentMerge.Claim::kind).contains(DocumentMerge.ClaimKind.GRAPHIC);
+    }
+
+    @Test
+    void tablesWithoutOuterPipesAreCheckedCellByCell() {
+        List<DocumentMerge.Claim> claims = DocumentMerge.claims("Beet | Liter\n--- | ---\nMöhren | 4\nBohnen | 6\n");
+        assertThat(claims).extracting(DocumentMerge.Claim::kind).containsOnly(DocumentMerge.ClaimKind.ROW).hasSize(3);
+        assertThat(DocumentMerge.missing(claims, "| Beet | Liter |\n|---|---|\n| Möhren | 4 |\n| Bohnen | 6 |"))
+                .as("mit äußeren Strichen gleichwertig").isEmpty();
+        assertThat(DocumentMerge.missing(claims, "Beet | Liter\n--- | ---\nMöhren | 4\nBohnen | 7"))
+                .extracting(DocumentMerge.Claim::text).containsExactly("|Bohnen|6|");
+    }
+
+    @Test
+    void whitespaceInsideCodeKeepsTwoVersionsApart() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 zu a2");
+        tasks.joiner = messages -> "```\nprint(\"a b\")\n```";
+        DocumentMerge.Result result = merge("# T\n\n## Code\n\n```\nprint(\"a b\")\n```\n",
+                "## Code\n\n```\nprint(\"a  b\")\n```\n", tasks);
+        assertThat(tasks.joinCalls).as("kein Duplikat: Leerraum im Code zählt").isNotEmpty();
+        assertThat(result.lines().get(0).how()).isEqualTo(DocumentMerge.How.STACKED);
+        assertThat(result.document().section("a2").text()).contains("print(\"a  b\")");
+    }
+
+    @Test
+    void aStopAfterTheLastAnswerStillWritesNothing() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 zu a2\nq2 nach a3\nq3 zu a4");
+        tasks.joiner = messages -> {
+            tasks.stopped = true;
+            return JOINED_SOIL;
+        };
+        assertThatThrownBy(() -> merge(TARGET, SOURCE, tasks)).isInstanceOf(DocumentMerge.Aborted.class);
     }
 
     @Test

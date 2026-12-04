@@ -80,6 +80,11 @@ public final class DocumentChatTools {
 
         /** Führt {@code work} im Vorrat der Unteraufträge aus. */
         <T> java.util.concurrent.CompletableFuture<T> submit(Supplier<T> work);
+
+        /** Ob der Benutzer die Antwort gestoppt hat; dann wird nichts geschrieben und nichts gelöscht. */
+        default boolean cancelled() {
+            return false;
+        }
     }
 
     /** Das Schema eines Links auf ein Artefakt in der Chat-Antwort; ein Klick öffnet den Reiter. */
@@ -733,6 +738,9 @@ public final class DocumentChatTools {
         } catch (DocumentMerge.Aborted aborted) {
             return "Nicht zusammengeführt, nichts wurde geändert: " + aborted.getMessage();
         }
+        if (tasks.cancelled()) {
+            return "Nicht zusammengeführt, nichts wurde geändert: Abgebrochen.";
+        }
         String sums = result.sums();
         String note = DocumentMerge.NOTE_PREFIX + "mit " + source.id() + " „" + source.title() + "“: " + sums;
         // Nur auf den Stand, von dem die Zusammenführung ausging: Hat jemand dazwischen geschrieben, bleibt alles.
@@ -764,13 +772,19 @@ public final class DocumentChatTools {
                 .atZone(java.time.ZoneId.systemDefault())) + ") wirklich gelöscht werden? Es steht vollständig in "
                 + merged.id() + " „" + merged.title() + "“ und geht in den Papierkorb (bis zum nächsten Start "
                 + "wiederherstellbar).";
-        boolean allowed;
-        try {
-            allowed = deleteConsent.allows(source, question);
-        } catch (RuntimeException failed) {
-            allowed = false;
+        // Nur den Stand der Quelle löschen, der eingearbeitet wurde: Wer sie dazwischen geändert hat, behält sie.
+        ChatArtifact now = store.read(folder, chatId, source.id());
+        boolean unchanged = now != null && now.revision() == source.revision();
+        boolean allowed = false;
+        if (unchanged) {
+            try {
+                allowed = deleteConsent.allows(source, question);
+            } catch (RuntimeException failed) {
+                allowed = false;
+            }
         }
-        ChatArtifactStore.WriteResult deleted = allowed ? store.delete(folder, chatId, source.id()) : null;
+        ChatArtifactStore.WriteResult deleted = allowed && !tasks.cancelled()
+                ? store.delete(folder, chatId, source.id(), source.revision()) : null;
         boolean gone = deleted != null && deleted.success();
         int moved = 0;
         if (gone && !attachments.isEmpty()) {
@@ -789,8 +803,8 @@ public final class DocumentChatTools {
             }
         }
         report(merged);
-        return mergeReport(merged, source, result, !allowed ? Removal.DECLINED : gone ? Removal.DELETED
-                : Removal.FAILED, moved);
+        return mergeReport(merged, source, result, !unchanged ? Removal.CHANGED : !allowed ? Removal.DECLINED
+                : gone ? Removal.DELETED : Removal.FAILED, moved);
     }
 
     /** Ein Dokument, das sich zusammenführen lässt; Bücher und Grafiken werden mit klarer Meldung abgelehnt. */
@@ -813,7 +827,7 @@ public final class DocumentChatTools {
 
     /** Der Bericht an das Modell (ADR 0057 §6). */
     /** Was mit der Quelle nach dem Schreiben geschah. */
-    enum Removal { DELETED, DECLINED, FAILED }
+    enum Removal { DELETED, DECLINED, CHANGED, FAILED }
 
     static String mergeReport(ChatArtifact target, ChatArtifact source, DocumentMerge.Result result, Removal removal,
                               int attachments) {
@@ -845,6 +859,8 @@ public final class DocumentChatTools {
                     + "wiederherstellbar).";
             case DECLINED -> source.id() + " „" + source.title() + "“ bleibt erhalten: Der Benutzer hat das Löschen "
                     + "nicht bestätigt. Lösche es nicht auf anderem Weg.";
+            case CHANGED -> source.id() + " „" + source.title() + "“ bleibt erhalten: Es wurde während des "
+                    + "Zusammenführens geändert, die neue Fassung ist nicht eingearbeitet.";
             case FAILED -> source.id() + " ließ sich nicht in den Papierkorb legen; es steht noch da.";
         });
         if (attachments > 0) {

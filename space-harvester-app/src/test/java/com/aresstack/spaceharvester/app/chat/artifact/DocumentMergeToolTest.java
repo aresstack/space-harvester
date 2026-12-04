@@ -171,6 +171,18 @@ class DocumentMergeToolTest {
     }
 
     @Test
+    void aSourceChangedDuringTheMergeIsNotDeleted() {
+        tasks.joiner = messages -> {
+            store.edit(folder, chatId, "D2", ChatArtifactStore.ANY, ChatArtifact.Origin.USER, "Hand",
+                    doc -> doc.replaceText(doc.sections().get(1).id(), "Gegossen wird abends."));
+            return DocumentMergeTest.JOINED_SOIL;
+        };
+        assertThat(merge("{\"ziel\":\"D1\",\"quelle\":\"D2\"}")).contains("während des Zusammenführens geändert");
+        assertThat(asked).as("keine Rückfrage für einen Stand, der nicht eingearbeitet ist").isEmpty();
+        assertThat(store.list(folder, chatId)).extracting(ChatArtifact::id).containsExactly("D1", "D2");
+    }
+
+    @Test
     void graphicsAndTheSameDocumentTwiceAreRefused() {
         String graphic = store.createGraphic(folder, chatId, "Beetplan", "<svg/>", ChatArtifact.Origin.AI).id();
         assertThat(merge("{\"ziel\":\"D1\",\"quelle\":\"" + graphic + "\"}")).contains(graphic + " ist eine Grafik");
