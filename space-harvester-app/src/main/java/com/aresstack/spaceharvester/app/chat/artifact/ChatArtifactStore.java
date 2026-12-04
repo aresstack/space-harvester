@@ -394,7 +394,7 @@ public final class ChatArtifactStore {
     private static ChatArtifact renamed(ChatArtifact artifact, Map<String, String> renamed) {
         try {
             String json = JSON.writeValueAsString(new ChatArtifact(renamed.get(artifact.id()), artifact.kind(),
-                    artifact.title(), artifact.createdAt(), artifact.revisions(), artifact.chatId()));
+                    artifact.title(), artifact.createdAt(), artifact.revisions(), artifact.chatId(), artifact.grants()));
             return JSON.readValue(relink(json, renamed), ChatArtifact.class);
         } catch (RuntimeException e) {
             LOG.log(System.Logger.Level.WARNING, "Artefakt nicht umbenannt: " + e.getClass().getSimpleName());
@@ -952,6 +952,41 @@ public final class ChatArtifactStore {
                 return WriteResult.failed(current, "Der Titel ist leer.");
             }
             ChatArtifact next = current.withTitle(title);
+            result = owner == null || !write(owner, next)
+                    ? WriteResult.failed(current, "Das Artefakt konnte nicht gespeichert werden.")
+                    : WriteResult.ok(next, List.of());
+        }
+        if (result.success()) {
+            notify(new Event(folder, chatId, owner, result.artifact(), List.of()));
+        }
+        return result;
+    }
+
+    /**
+     * Trägt {@code grantee} dauerhaft mit dem Recht {@code right} am Artefakt ein (ADR 0058 §3, „Immer erlauben“). Keine
+     * Revision: Der Inhalt bleibt, wie er ist.
+     */
+    public WriteResult grant(Path folder, String chatId, String artifactId, String grantee, ChatArtifact.Right right) {
+        return changeGrants(folder, chatId, artifactId, current -> current.withGrant(grantee, right));
+    }
+
+    /** Nimmt die Freigabe {@code right} für {@code grantee} zurück (ADR 0058 §6, „Entfernen“ in der Info-Karte). */
+    public WriteResult revoke(Path folder, String chatId, String artifactId, String grantee, ChatArtifact.Right right) {
+        return changeGrants(folder, chatId, artifactId, current -> current.withoutGrant(grantee, right));
+    }
+
+    private WriteResult changeGrants(Path folder, String chatId, String artifactId,
+                                     java.util.function.UnaryOperator<ChatArtifact> change) {
+        WriteResult result;
+        Path owner;
+        synchronized (LOCK) {
+            owner = owner(folder, chatId);
+            ChatArtifact current = readAt(owner, artifactId);
+            String problem = problem(current, artifactId, ANY, null);
+            if (problem != null) {
+                return WriteResult.failed(current, problem);
+            }
+            ChatArtifact next = change.apply(current);
             result = owner == null || !write(owner, next)
                     ? WriteResult.failed(current, "Das Artefakt konnte nicht gespeichert werden.")
                     : WriteResult.ok(next, List.of());
