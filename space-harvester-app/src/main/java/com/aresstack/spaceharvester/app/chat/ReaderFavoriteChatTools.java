@@ -141,6 +141,11 @@ public final class ReaderFavoriteChatTools {
                 cancelled.set(true);
                 base.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 

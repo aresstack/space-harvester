@@ -1,0 +1,248 @@
+package com.aresstack.spaceharvester.app.chat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.aresstack.spaceharvester.ai.AiChat;
+import com.aresstack.spaceharvester.deck.betaview.BetaViewProfile;
+import com.aresstack.spaceharvester.deck.betaview.BetaViewSession;
+import com.aresstack.spaceharvester.deck.betaview.BetaViewSessions;
+import com.aresstack.spaceharvester.deck.betaview.ConnectionState;
+import com.aresstack.spaceharvester.deck.betaview.DocumentTab;
+import com.aresstack.spaceharvester.deck.betaview.http.FakeBetaViewServer;
+import com.aresstack.spaceharvester.deck.betaview.http.HttpBetaViewServer;
+import com.aresstack.spaceharvester.deck.http.HttpClientFactory;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Die BetaView-Werkzeuge des Chats gegen die Attrappe: Texte für das Modell, Verdichten, Aufräumen am Ende der Frage. */
+class BetaViewChatToolsTest {
+
+    private static final long WAIT_SECONDS = 20;
+    /** Obergrenze der Regeln in Zeichen: Sie gehen bei jeder Frage im BetaView-Bereich mit (Abnahme ADR 0054). */
+    private static final int RULES_MAX = 1500;
+    private static final String DAY = "\"zeitraum\":\"datum\",\"von\":\"01.12.2026\",\"bis\":\"01.12.2026\"";
+
+    private FakeBetaViewServer fake;
+    private ExecutorService background;
+    private BetaViewSession session;
+    private BetaViewChatTools tools;
+    private int calls;
+
+    @BeforeEach
+    void connect() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.archive()));
+    }
+
+    private void connect(FakeBetaViewServer server) throws Exception {
+        if (fake != null) {
+            background.close();
+            fake.close();
+        }
+        fake = server;
+        background = Executors.newVirtualThreadPerTaskExecutor();
+        session = new BetaViewSessions(new HttpBetaViewServer(HttpClientFactory.direct(),
+                Duration.ofSeconds(WAIT_SECONDS)), background)
+                .open(new BetaViewProfile(fake.address(), FakeBetaViewServer.USER),
+                        FakeBetaViewServer.PASSWORD.toCharArray());
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (session.state() == ConnectionState.CONNECTING && System.nanoTime() < until) {
+            Thread.onSpinWait();
+        }
+        assertThat(session.state()).isEqualTo(ConnectionState.CONNECTED);
+        tools = new BetaViewChatTools(session, () -> session, FakeBetaViewServer.FAVORITE, "de",
+                "Favorit " + FakeBetaViewServer.FAVORITE);
+    }
+
+    @AfterEach
+    void stop() {
+        background.close();
+        fake.close();
+    }
+
+    private String run(String tool, String arguments) {
+        return tools.run(new AiChat.ToolCall(String.valueOf(++calls), tool, arguments));
+    }
+
+    private List<String> tabs() throws Exception {
+        return session.openTabs().get(WAIT_SECONDS, TimeUnit.SECONDS).stream().map(DocumentTab::title).toList();
+    }
+
+    @Test
+    void theOverviewNamesTheTypeTheMaskOfTheServerAndTheKnownPatterns() {
+        String overview = run(BetaViewChatTools.OVERVIEW, "{}");
+        assertThat(overview).contains("Ein Listentyp ist Form + Extension + Report", "Gespeicherte Suchen (0)",
+                "Auswahlmaske des Favoriten " + FakeBetaViewServer.FAVORITE,
+                "- EXTENSION „Extension“ (Vorgabe *)",
+                "- timeunit „Einheit“ (select, Vorgabe days): days = Tage; hours = Stunden; minutes = Minuten",
+                "% für genau eines", "Zeiträume", "Bekannte Muster dieser Installation",
+                "APZF – Produktion (Format)", "BKnnBANK", "Report BA001 – Protokolle Ladeprogramm, Typen: A – PROTOKOLL",
+                "%<Nummer>*", "APABBBNK", "zuerst über den Zeitraum, dann über Anfangsstücke der Extension");
+        assertThat(overview).as("das Vorgehen steht im Überblick").contains("Vorgehen:", "Listentypen finden (Stufe 1)",
+                "Die Typenliste ist das Dokument „" + BetaViewChatTools.TYPE_LIST + "“",
+                "ohne gelesenes Beispiel ist ein Typ nicht fertig");
+    }
+
+    @Test
+    void aSearchShowsTheFilterTheRowsReadAndTheHitIds() {
+        String found = run(BetaViewChatTools.SEARCH, "{" + DAY + ",\"empfaenger\":\"CONTROL*\",\"zeilen\":true}");
+        assertThat(found).contains("Suche S1", "Zeitraum 01.12.2026 bis 01.12.2026", "Empfänger CONTROL*",
+                "Gelesen: 1 Zeile", "außerhalb der Tabelle: (keiner)",
+                "S1-1 | 01.12.2026 22:15 | Statistik Tageslauf");
+        assertThat(found).doesNotContain("open.action", "index=");
+    }
+
+    @Test
+    void theTextOutsideTheTableIsPassedOnAsItIs() {
+        fake.pageLimit(5);
+        String found = run(BetaViewChatTools.SEARCH, "{\"zeilen\":true}");
+        assertThat(found).contains("Gelesen: 5 Zeilen", "außerhalb der Tabelle: „Treffer 1 - 5 von 12“, „weiter“");
+    }
+
+    @Test
+    void aSearchIsCondensedByListTypeWithValueCountsAndNewestGeneration() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        String found = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
+        assertThat(found).contains("Suche S1", "Gelesen: 30 Zeilen", "außerhalb der Tabelle: „Treffer 1 - 30 von 30“",
+                "Ganz gelesen: Die Seite nennt 30, gelesen sind 30.",
+                "- Form: 4 verschiedene: ZAHL ×26", "- Extension: ",
+                "BELEG ×14", "Gruppen über Form, Extension, Report (der Listentyp", "8 Gruppen",
+                "ZAHL | BELEG | BUB · 14 Treffer · 03.12.2026 07:05 bis 03.12.2026 16:50 · Jobname BUCHB01 · Beispiel: S1-",
+                "neueste Generation");
+        assertThat(found).doesNotContain("open.action");
+
+        String byJob = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\","
+                + "\"verdichten_nach\":[\"Jobname\"]}");
+        assertThat(byJob).contains("Suche S2", "Gruppen über Jobname: 8 Gruppen", "BUCHB01 · 14 Treffer");
+    }
+
+    @Test
+    void rulesAndDefinitionsStaySmallBecauseTheyGoWithEveryQuestion() {
+        int rules = String.join("\n", BetaViewChatTools.rules()).length();
+        int definitions = tools.definitions().stream()
+                .mapToInt(t -> t.name().length() + t.description().length() + t.parametersSchemaJson().length()).sum();
+        System.out.println("[größe] Regeln " + rules + " Zeichen, Werkzeugdefinitionen " + definitions + " Zeichen");
+        assertThat(rules).isLessThan(RULES_MAX);
+    }
+
+    @Test
+    void completenessIsNeverSilentlyAssumed() {
+        assertThat(BetaViewChatTools.completeness(List.of("Treffer 1 - 30 von 30"), 30))
+                .isEqualTo(BetaViewChatTools.Completeness.COMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Treffer 1 - 40 von 59"), 40))
+                .isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Seite 1 von 3"), 40))
+                .as("Seite n von m mit m > 1").isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Seite 1 von 1"), 40))
+                .isEqualTo(BetaViewChatTools.Completeness.COMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("weiter"), 40))
+                .as("Weiter-Verweis ohne Zahl").isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("»"), 40)).isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Next page"), 40))
+                .isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of(), 40)).isEqualTo(BetaViewChatTools.Completeness.UNKNOWN);
+        assertThat(BetaViewChatTools.completeness(List.of("mehr"), 40))
+                .as("ein Text ohne Zahl und Blättern").isEqualTo(BetaViewChatTools.Completeness.UNKNOWN);
+    }
+
+    @Test
+    void aPageWithoutCountOrPagingTextSaysSoInsteadOfClaimingCompleteness() {
+        // Der ursprüngliche Bestand zeigt unter einer ganz passenden Trefferliste keinen Zähltext.
+        String found = run(BetaViewChatTools.SEARCH, "{" + DAY + "}");
+        assertThat(found).contains("außerhalb der Tabelle: (keiner)",
+                "Ob dieser Ausschnitt ganz gelesen ist, zeigt die Seite nicht.").doesNotContain("Ganz gelesen");
+        fake.pageLimit(5);
+        assertThat(run(BetaViewChatTools.SEARCH, "{}")).contains("NICHT GANZ GELESEN");
+    }
+
+    @Test
+    void anIncompleteCutOffersItsPartsAsReadySearches() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        String week = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\","
+                + "\"bis\":\"03.12.2026\"}");
+        assertThat(week).contains("„Treffer 1 - 40 von 59“", "NICHT GANZ GELESEN: Die Seite nennt 59, gelesen sind 40", "Teile zum Weitersuchen",
+                "je Tag zeitraum datum mit von = bis = 03.12.2026, 02.12.2026.");
+
+        fake.pageLimit(10);
+        String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
+        assertThat(day).contains("extension B*", "extension K*", "weitere Anfangsstücke der Extension");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"
+                .replace("}", ",\"zeilen\":true}"))).doesNotContain("Teile zum Weitersuchen");
+    }
+
+    @Test
+    void afterADayOfAnIncompletePeriodTheRemainingDaysAreNamedUntilNoneIsLeft() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\","
+                + "\"bis\":\"03.12.2026\"}")).contains("NICHT GANZ GELESEN").doesNotContain("NOCH OFFEN");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"))
+                .contains("NOCH OFFEN aus dem gefragten Zeitraum (2 Tage): 02.12.2026, 01.12.2026.",
+                        "Beispiele liest du erst, wenn kein Tag mehr offen ist");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S2-1\"}"))
+                .contains("NOCH OFFEN aus dem gefragten Zeitraum (2 Tage)");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\"}"))
+                .contains("NOCH OFFEN aus dem gefragten Zeitraum (1 Tag): 02.12.2026.");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\"}"))
+                .contains("Alle Tage des gefragten Zeitraums sind jetzt einzeln gesucht.").doesNotContain("NOCH OFFEN");
+        String read = run(BetaViewChatTools.READ, "{\"treffer\":\"S2-1\"}");
+        assertThat(read).doesNotContain("NOCH OFFEN").contains("NOCH ZU LESEN (")
+                .as("das gelesene Beispiel ist erledigt").doesNotContain("S2-1 (");
+    }
+
+    @Test
+    void untilEveryExampleIsReadTheOutputNamesTheUnreadOnes() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
+        assertThat(day).contains("NOCH ZU LESEN (8 Beispiele für Empfänger und Zweck in der Typenliste): S1-1 (");
+        String first = run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}");
+        assertThat(first).as("die Eigenschaften tragen den Empfänger").contains("Empfänger: ")
+                .contains("NOCH ZU LESEN (7 Beispiele");
+        // Ein späterer Ausschnitt meldet einen gelesenen Typ nicht erneut.
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\"}"))
+                .doesNotContain("S2-1 (");
+    }
+
+    @Test
+    void periodsGoDownToHoursAndMasksPassThrough() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .now(java.time.LocalDateTime.of(2026, 12, 3, 23, 30)));
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\",\"anzahl\":2,\"einheit\":\"stunden\"}"))
+                .contains("Zeitraum letzte 2 Stunden", "Gelesen: 1 Zeile", "CTRL | STATISTIK | TAG");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"heute\",\"extension\":\"PROT%KOLL\"}"))
+                .contains("Extension PROT%KOLL", "BETR | PROTOKOLL | FEP", "BETR | PROTOKOLL | ARP");
+    }
+
+    @Test
+    void aListPageComesWholeWithItsPropertiesAndTheOwnTabIsClosedAtTheEnd() throws Exception {
+        run(BetaViewChatTools.SEARCH, "{" + DAY + "}");
+        String page = run(BetaViewChatTools.READ, "{\"treffer\":\"S1-2\"}");
+        assertThat(page).contains("Liste S1-2 „Mahnliste Stufe 1“ · Seite 1 von 2", "Eigenschaften:",
+                "Jobname: MAHN01", "OFFENE POSTEN");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-2\",\"seite\":2}"))
+                .contains("EMPFAENGER FORDERUNGSMANAGEMENT").doesNotContain("Eigenschaften:");
+        assertThat(run(BetaViewChatTools.FIND, "{\"treffer\":\"S1-2\",\"begriff\":\"Mahnungen\"}"))
+                .contains("MAHNUNGEN ERZEUGT");
+        assertThat(tabs()).containsExactly("Mahnliste Stufe 1");
+
+        tools.questionEnded();
+        assertThat(tabs()).isEmpty();
+    }
+
+    @Test
+    void describeNamesTheConcreteActivity() {
+        run(BetaViewChatTools.SEARCH, "{" + DAY + "}");
+        assertThat(tools.describe(new AiChat.ToolCall("x", BetaViewChatTools.READ, "{\"treffer\":\"S1-2\"}")))
+                .isEqualTo("BetaView: liest S1-2 „Mahnliste Stufe 1“, Seite 1");
+        assertThat(tools.describe(new AiChat.ToolCall("y", BetaViewChatTools.SEARCH, "{\"report\":\"MAH\"}")))
+                .isEqualTo("BetaView: sucht Listen (MAH)");
+    }
+}

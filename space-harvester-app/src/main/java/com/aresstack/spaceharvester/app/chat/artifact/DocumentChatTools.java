@@ -416,6 +416,11 @@ public final class DocumentChatTools {
             public void cancel() {
                 base.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 

@@ -324,7 +324,8 @@ public final class BetaViewWorkspace extends JPanel
         }
     }
 
-    BetaViewSession selected() {
+    /** Die gewählte Sitzung, {@code null} ohne. */
+    public BetaViewSession selected() {
         return selected;
     }
 

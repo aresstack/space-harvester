@@ -204,4 +204,11 @@ public final class ProgramReadingChatTools implements ChatToolset {
             base.cancel();
         }
     }
+
+    @Override
+    public void questionEnded() {
+        if (base != null) {
+            base.questionEnded();
+        }
+    }
 }

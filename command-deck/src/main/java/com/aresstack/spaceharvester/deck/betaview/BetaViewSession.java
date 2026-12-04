@@ -89,7 +89,7 @@ public final class BetaViewSession {
     /** Sucht mit der Auswahl; die Liste gilt danach beim Server. */
     public CompletableFuture<Hits> search(SearchFilter filter) {
         Objects.requireNonNull(filter, "filter");
-        return call(connection -> execute(connection, filter));
+        return call(searching(filter));
     }
 
     public CompletableFuture<List<SavedSearch>> savedSearches() {
@@ -99,7 +99,7 @@ public final class BetaViewSession {
     /** Führt eine gespeicherte Suche aus; die Liste gilt danach beim Server. */
     public CompletableFuture<Hits> run(SavedSearch search) {
         Objects.requireNonNull(search, "search");
-        return call(connection -> execute(connection, search));
+        return call(searching(search));
     }
 
     public CompletableFuture<Void> saveSearch(NameAndDescription search) {
@@ -122,28 +122,7 @@ public final class BetaViewSession {
      * denselben Zellen, und meldet andernfalls {@link HitGoneException}.
      */
     public CompletableFuture<OpenedDocument> open(Hits hits, ResultTable.Row row) {
-        Objects.requireNonNull(hits, "hits");
-        Objects.requireNonNull(row, "row");
-        if (!row.openable()) {
-            throw new IllegalArgumentException("Der Treffer hat keinen Verweis zum Öffnen");
-        }
-        int index = hits.table().rows().indexOf(row);
-        if (index < 0) {
-            throw new IllegalArgumentException("Der Treffer gehört nicht zu dieser Trefferliste");
-        }
-        return call(connection -> {
-            ResultTable.Row target = row;
-            if (hits != currentHits) {
-                Hits again = execute(connection, hits.origin());
-                if (again.table().equals(hits.table())) {
-                    // Unverändert: die Liste des Aufrufers gilt wieder, das nächste Öffnen aus ihr sucht nicht neu.
-                    currentHits = hits;
-                } else {
-                    target = locate(again.table(), index, row);
-                }
-            }
-            return remember(connection.open(target.action()));
-        });
+        return call(opening(hits, row));
     }
 
     /** Öffnet ein gemerktes Dokument (Lesezeichen des Servers); es hängt an keiner Trefferliste. */
@@ -285,6 +264,87 @@ public final class BetaViewSession {
         observers.forEach(observer -> observer.accept(this));
     }
 
+    /** Der Schritt, der einen Treffer geschützt öffnet ({@link #open(Hits, ResultTable.Row)}). */
+    ServerCall<OpenedDocument> opening(Hits hits, ResultTable.Row row) {
+        Objects.requireNonNull(hits, "hits");
+        Objects.requireNonNull(row, "row");
+        if (!row.openable()) {
+            throw new IllegalArgumentException("Der Treffer hat keinen Verweis zum Öffnen");
+        }
+        int index = hits.table().rows().indexOf(row);
+        if (index < 0) {
+            throw new IllegalArgumentException("Der Treffer gehört nicht zu dieser Trefferliste");
+        }
+        return connection -> {
+            ResultTable.Row target = row;
+            if (hits != currentHits) {
+                Hits again = execute(connection, hits.origin());
+                if (again.table().equals(hits.table())) {
+                    // Unverändert: die Liste des Aufrufers gilt wieder, das nächste Öffnen aus ihr sucht nicht neu.
+                    currentHits = hits;
+                } else {
+                    target = locate(again.table(), index, row);
+                }
+            }
+            return remember(connection.open(target.action()));
+        };
+    }
+
+    /** Der Schritt, der eine Suche ausführt ({@link #search}, {@link #run}). */
+    ServerCall<Hits> searching(SearchOrigin origin) {
+        Objects.requireNonNull(origin, "origin");
+        return connection -> execute(connection, origin);
+    }
+
+    /**
+     * Was ein Schritt der Warteschlange getan hat und welche Reiter des Servers währenddessen neu entstanden sind
+     * (Vorher-Nachher-Vergleich über {@link BetaViewConnection#openTabs()} im selben Schritt).
+     */
+    record Tracked<T>(T value, List<DocumentTab> appeared) {
+        Tracked {
+            appeared = List.copyOf(appeared);
+        }
+    }
+
+    /**
+     * Führt {@code work} als einen Schritt der Warteschlange aus und vergleicht die Reiter des Servers davor und
+     * danach: Was neu ist, ist während dieses Schritts entstanden. So weiß der Chat, welche Reiter ihm gehören, auch
+     * wenn nicht belegt ist, ob schon eine Suche einen Reiter anlegt (ADR 0054, Befund 3).
+     */
+    <T> CompletableFuture<Tracked<T>> tracked(ServerCall<T> work) {
+        Objects.requireNonNull(work, "work");
+        return call(connection -> {
+            List<DocumentTab> before = connection.openTabs();
+            T value = work.on(connection);
+            List<DocumentTab> appeared = connection.openTabs().stream()
+                    .filter(tab -> before.stream().noneMatch(old -> sameTab(old, tab))).toList();
+            return new Tracked<>(value, appeared);
+        });
+    }
+
+    /** Wie {@link #onDocument}, aber als Schritt für {@link #tracked}. */
+    <T> ServerCall<T> onDocumentStep(DocumentTab document, ServerCall<T> work) {
+        Objects.requireNonNull(document, "document");
+        return connection -> {
+            if (!document.key().equals(currentDocument)) {
+                remember(connection.open(document.openAction()));
+                currentDocument = document.key();
+            }
+            return work.on(connection);
+        };
+    }
+
+    /** Ob zwei Angaben denselben Reiter des Servers meinen: Link-Kennung, sonst Dokumentkennung, sonst Aktion. */
+    public static boolean sameTab(DocumentTab one, DocumentTab other) {
+        if (!one.linkId().isEmpty() && !other.linkId().isEmpty()) {
+            return one.linkId().equals(other.linkId());
+        }
+        if (!one.docId().isEmpty() && !other.docId().isEmpty()) {
+            return one.docId().equals(other.docId());
+        }
+        return one.openAction().equals(other.openAction());
+    }
+
     /** Führt eine Suche aus und merkt sich, dass ihre Liste nun beim Server gilt. */
     private Hits execute(BetaViewConnection connection, SearchOrigin origin) throws IOException {
         currentHits = null;
@@ -326,14 +386,7 @@ public final class BetaViewSession {
 
     /** Wie {@link #call}, öffnet aber vorher {@code document} erneut, wenn der Server ein anderes offen hat. */
     private <T> CompletableFuture<T> onDocument(DocumentTab document, ServerCall<T> work) {
-        Objects.requireNonNull(document, "document");
-        return call(connection -> {
-            if (!document.key().equals(currentDocument)) {
-                remember(connection.open(document.openAction()));
-                currentDocument = document.key();
-            }
-            return work.on(connection);
-        });
+        return call(onDocumentStep(document, work));
     }
 
     /**
@@ -382,7 +435,8 @@ public final class BetaViewSession {
         }
     }
 
-    private interface ServerCall<T> {
+    /** Ein Aufruf an den Server, der in einem Schritt der Warteschlange läuft. */
+    interface ServerCall<T> {
         T on(BetaViewConnection connection) throws IOException;
     }
 }

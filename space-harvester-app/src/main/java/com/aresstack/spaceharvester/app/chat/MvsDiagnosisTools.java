@@ -237,4 +237,5 @@ public final class MvsDiagnosisTools implements ChatToolset {
     }
     @Override public String viewIdentity() { return base.viewIdentity(); }
     @Override public void cancel() { cancelled = true; base.cancel(); }
+    @Override public void questionEnded() { base.questionEnded(); }
 }
