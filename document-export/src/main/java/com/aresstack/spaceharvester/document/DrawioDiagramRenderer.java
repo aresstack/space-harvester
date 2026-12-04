@@ -63,7 +63,7 @@ public final class DrawioDiagramRenderer {
         }
         RenderResult<String> result;
         try {
-            result = Holder.RENDERER.renderSvg(xml, OPTIONS);
+            result = Holder.RENDERER.renderSvg(withPage(xml), OPTIONS);
         } catch (RenderException e) {
             throw new Unsupported(reason(e));
         }
@@ -73,6 +73,59 @@ public final class DrawioDiagramRenderer {
         }
         return result.getOutput();
     }
+
+    /**
+     * Ob ein Codeblock ein draw.io-Diagramm ist (Chat, Dokumente, Word, PDF und Markdown gleich): Sprache {@code drawio},
+     * {@code draw.io}, {@code mxgraph} oder {@code mxfile}, oder {@code xml} bzw. ohne Sprache, jeweils nur mit
+     * {@code <mxfile} oder {@code <mxGraphModel} als Wurzel.
+     */
+    public static boolean isDrawioFence(String info, String code) {
+        String language = info == null ? "" : info.strip().split("\\s+")[0].toLowerCase(java.util.Locale.ROOT);
+        switch (language) {
+            case "drawio":
+            case "draw.io":
+            case "mxgraph":
+            case "mxfile":
+            case "xml":
+            case "":
+                return rooted(code);
+            default:
+                return false;
+        }
+    }
+
+    private static boolean rooted(String code) {
+        if (code == null) {
+            return false;
+        }
+        String text = XML_PROLOG.matcher(code).replaceFirst("").strip();
+        return text.startsWith("<mxfile") || text.startsWith("<mxGraphModel");
+    }
+
+    /**
+     * Ein {@code <mxfile>}, das sein {@code <mxGraphModel>} direkt enthält statt in einer Seite {@code <diagram>}, wie
+     * Sprachmodelle es schreiben (Echttest 04.12.2026, gemma4:12b): drawio-java lehnt es als {@code INVALID_DIAGRAM} ab.
+     * Das Modell kommt dann unverändert in eine Seite; jedes andere Dokument bleibt, wie es ist.
+     */
+    public static String withPage(String xml) {
+        if (xml == null || xml.contains("<diagram") || !xml.contains("<mxGraphModel")) {
+            return xml;
+        }
+        java.util.regex.Matcher open = MXFILE_OPEN.matcher(xml);
+        int close = xml.lastIndexOf(MXFILE_CLOSE);
+        if (!open.find() || close < open.end()) {
+            return xml;
+        }
+        return xml.substring(0, open.end()) + PAGE_OPEN + xml.substring(open.end(), close) + PAGE_CLOSE
+                + xml.substring(close);
+    }
+
+    private static final java.util.regex.Pattern XML_PROLOG =
+            java.util.regex.Pattern.compile("^\\s*<\\?xml.*?\\?>", java.util.regex.Pattern.DOTALL);
+    private static final java.util.regex.Pattern MXFILE_OPEN = java.util.regex.Pattern.compile("<mxfile\\b[^>]*>");
+    private static final String MXFILE_CLOSE = "</mxfile>";
+    private static final String PAGE_OPEN = "<diagram id=\"seite-1\" name=\"Seite-1\">";
+    private static final String PAGE_CLOSE = "</diagram>";
 
     /** Nur Code und Fähigkeit; {@link RenderException#getMessage()} wird bewusst nicht übernommen (nennt Zell-IDs). */
     static String reason(RenderException e) {

@@ -202,12 +202,14 @@ public final class MarkdownDocxRenderer {
         }
         if (node instanceof FencedCodeBlock) {
             FencedCodeBlock fenced = (FencedCodeBlock) node;
-            if (graphics != null && isMermaid(fenced.getInfo().toString())) {
-                ExportGraphics.Graphic diagram = graphics.mermaid(fenced.getContentChars().toString());
+            String info = fenced.getInfo().toString();
+            String content = fenced.getContentChars().toString();
+            if (graphics != null && ExportGraphics.isDiagramFence(info, content)) {
+                ExportGraphics.Graphic diagram = graphics.fence(info, content);
                 if (diagram != null) {
                     XWPFParagraph paragraph = paragraph();
                     context.decorate(paragraph);
-                    picture(paragraph, diagram, "Mermaid-Diagramm");
+                    picture(paragraph, diagram, isMermaid(info) ? "Mermaid-Diagramm" : "draw.io-Diagramm");
                     return;
                 }
             }

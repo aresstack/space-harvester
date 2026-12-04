@@ -78,37 +78,14 @@ public final class Diagrams {
     /** draw.io als SVG; nicht vollständig darstellbare Diagramme werden gemeldet statt geraten. */
     public static Rendering drawio(byte[] mxfile) {
         try {
-            return Rendering.drawn(SVG, DrawioDiagramRenderer.toSvg(withPage(new String(mxfile,
-                    StandardCharsets.UTF_8))).getBytes(StandardCharsets.UTF_8));
+            return Rendering.drawn(SVG, DrawioDiagramRenderer.toSvg(new String(mxfile,
+                    StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8));
         } catch (DrawioDiagramRenderer.Unsupported e) {
             return Rendering.notDrawn("draw.io nicht darstellbar: " + e.getMessage());
         } catch (RuntimeException e) {
             return Rendering.notDrawn("draw.io nicht darstellbar (" + e.getClass().getSimpleName() + ")");
         }
     }
-
-    /**
-     * Ein {@code <mxfile>}, das sein {@code <mxGraphModel>} direkt enthält statt in einer Seite {@code <diagram>}, wie
-     * Sprachmodelle es schreiben (Echttest 04.12.2026, gemma4:12b): drawio-java lehnt es als {@code INVALID_DIAGRAM} ab.
-     * Das Modell kommt dann unverändert in eine Seite; jedes andere Dokument bleibt, wie es ist.
-     */
-    static String withPage(String xml) {
-        if (xml == null || xml.contains("<diagram") || !xml.contains("<mxGraphModel")) {
-            return xml;
-        }
-        java.util.regex.Matcher open = MXFILE_OPEN.matcher(xml);
-        int close = xml.lastIndexOf(MXFILE_CLOSE);
-        if (!open.find() || close < open.end()) {
-            return xml;
-        }
-        return xml.substring(0, open.end()) + PAGE_OPEN + xml.substring(open.end(), close) + PAGE_CLOSE
-                + xml.substring(close);
-    }
-
-    private static final java.util.regex.Pattern MXFILE_OPEN = java.util.regex.Pattern.compile("<mxfile\\b[^>]*>");
-    private static final String MXFILE_CLOSE = "</mxfile>";
-    private static final String PAGE_OPEN = "<diagram id=\"seite-1\" name=\"Seite-1\">";
-    private static final String PAGE_CLOSE = "</diagram>";
 
     /**
      * draw.io als PNG, für Oberflächen ohne SVG (Swing): das SVG von {@link #drawio}, gerastert mit Batik wie SVG-Bilder
