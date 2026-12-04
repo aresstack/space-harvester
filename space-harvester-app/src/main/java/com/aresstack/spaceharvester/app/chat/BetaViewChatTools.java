@@ -343,8 +343,7 @@ public final class BetaViewChatTools implements ChatToolset {
             }
         });
         BetaViewResearch.Condensed condensed = research.condense(found.id(), by);
-        String text = condensed(condensed, applied, from);
-        return filter == null || condensed.pageText().isEmpty() ? text : text + "\n" + slices(filter, condensed);
+        return condensed(condensed, applied, from, filter);
     }
 
     /**
@@ -354,8 +353,8 @@ public final class BetaViewChatTools implements ChatToolset {
      */
     static String slices(SearchFilter filter, BetaViewResearch.Condensed condensed) {
         List<java.time.LocalDate> days = days(filter.period());
-        StringBuilder b = new StringBuilder("Teile zum Weitersuchen, falls nicht ganz gelesen (jeden einzeln mit ")
-                .append(SEARCH).append(", übrige Filter wie eben): ");
+        StringBuilder b = new StringBuilder("Teile zum Weitersuchen (jeden einzeln mit ").append(SEARCH)
+                .append(", übrige Filter wie eben): ");
         List<String> parts = new ArrayList<>();
         if (days.size() > 1) {
             java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
@@ -437,17 +436,45 @@ public final class BetaViewChatTools implements ChatToolset {
     }
 
     /** Ein Ausschnitt verdichtet: Spalten mit ihren Werten, dann die Gruppen ab {@code from}, ganze Zeilen. */
-    static String condensed(BetaViewResearch.Condensed condensed, String applied, int from) {
+    /** Die größte Zahl in den Texten außerhalb der Tabelle (Tausenderpunkte entfernt), -1 ohne. */
+    static long largestNumber(List<String> texts) {
+        long largest = -1;
+        java.util.regex.Matcher numbers = java.util.regex.Pattern.compile("\\d[\\d.]*")
+                .matcher(String.join(" ", texts));
+        while (numbers.find()) {
+            String digits = numbers.group().replace(".", "");
+            if (!digits.isEmpty() && digits.length() < String.valueOf(Long.MAX_VALUE).length()) {
+                largest = Math.max(largest, Long.parseLong(digits));
+            }
+        }
+        return largest;
+    }
+
+    /**
+     * @param filter der angewandte Filter, {@code null} bei einer gespeicherten Suche; aus ihm werden die Teile eines
+     *               nicht ganz gelesenen Ausschnitts
+     */
+    static String condensed(BetaViewResearch.Condensed condensed, String applied, int from, SearchFilter filter) {
         StringBuilder head = new StringBuilder("Suche ").append(condensed.searchId()).append(" · Filter: ")
                 .append(applied).append('\n');
         head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
                 .append(" der Ergebnisseite.\n");
         head.append(pageText(condensed.pageText())).append('\n');
         if (!condensed.pageText().isEmpty()) {
-            head.append("Prüfe: Nennt dieser Text mehr Treffer als die ").append(condensed.rows())
-                    .append(" gelesenen, ist dieser Ausschnitt nicht ganz gelesen, und die Gruppen unten sind nicht "
-                            + "alle Typen. Dann suche die Teile am Ende dieser Ausgabe einzeln, bevor du ihn als "
-                            + "abgesucht vermerkst oder antwortest.\n");
+            long named = largestNumber(condensed.pageText());
+            if (named > condensed.rows()) {
+                head.append("NICHT GANZ GELESEN: Die Seite nennt ").append(named).append(", gelesen sind ")
+                        .append(condensed.rows()).append(". Die Gruppen unten sind darum nicht alle Typen dieses "
+                                + "Ausschnitts, und er gilt noch nicht als abgesucht. Suche jetzt die Teile einzeln, "
+                                + "bevor du antwortest.\n");
+            } else {
+                head.append("Prüfe: Nennt dieser Text mehr Treffer als die ").append(condensed.rows())
+                        .append(" gelesenen, ist dieser Ausschnitt nicht ganz gelesen; dann die Teile einzeln "
+                                + "suchen.\n");
+            }
+            if (filter != null) {
+                head.append(slices(filter, condensed)).append('\n');
+            }
         }
         head.append("\nSpalten (verschiedene Werte; Werte mit Häufigkeit):\n");
         for (BetaViewResearch.Column column : condensed.columns()) {

@@ -122,7 +122,7 @@ class BetaViewChatToolsTest {
                 .pageLimit(40));
         String week = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\","
                 + "\"bis\":\"03.12.2026\"}");
-        assertThat(week).contains("„Treffer 1 - 40 von 59“", "Teile zum Weitersuchen",
+        assertThat(week).contains("„Treffer 1 - 40 von 59“", "NICHT GANZ GELESEN: Die Seite nennt 59, gelesen sind 40", "Teile zum Weitersuchen",
                 "zeitraum datum, von 03.12.2026, bis 03.12.2026; zeitraum datum, von 02.12.2026, bis 02.12.2026.");
 
         fake.pageLimit(10);
