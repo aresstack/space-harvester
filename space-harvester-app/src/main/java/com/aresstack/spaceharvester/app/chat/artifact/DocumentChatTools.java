@@ -949,6 +949,8 @@ public final class DocumentChatTools {
                 return DiagramSources.svg(MermaidDiagramPanel.Kind.MERMAID, mermaid);
             }
         } catch (IllegalStateException e) {
+            System.getLogger(DocumentChatTools.class.getName()).log(System.Logger.Level.WARNING,
+                    "Grafik aus " + (blank(drawio) ? "Mermaid" : "draw.io") + " nicht zeichenbar: " + e.getMessage());
             throw new SvgElements.SvgException((blank(drawio) ? "Mermaid" : "draw.io") + " lässt sich nicht zeichnen: "
                     + e.getMessage() + ". Berichtige den Quelltext und rufe das Werkzeug erneut auf.");
         }

@@ -1883,8 +1883,9 @@ public final class ChatTurn {
                     if (!broken.isEmpty()) {
                         diagramReminded = true;
                         retract(roundStart, held, shownBefore);
-                        ChatTools.diagnosis.accept("Chat: Diagramm nicht darstellbar (Runde " + (round + 1) + ", "
-                                + broken.size() + ")");
+                        ChatTools.diagnosis.accept("Chat: Diagramm nicht darstellbar (Runde " + (round + 1) + "): "
+                                + broken.stream().map(problem -> problem.kind() + " " + problem.reason())
+                                .collect(java.util.stream.Collectors.joining("; ")));
                         List<AiChat.Message> next = new ArrayList<>(messages);
                         next.add(AiChat.Message.assistant(roundText));
                         next.add(AiChat.Message.user(diagramReminder(broken)));
