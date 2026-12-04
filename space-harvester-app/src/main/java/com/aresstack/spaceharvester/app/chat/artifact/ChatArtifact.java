@@ -5,17 +5,64 @@ import java.util.List;
 
 /**
  * Ein Artefakt eines Projekts (ADR 0045 Abschnitt 1, ADR 0047): feste Kennung, Art, Titel, der Chat, der es erzeugt
- * hat ({@code chatId}, sonst {@code null}), und eine Folge von Revisionen. Jede
+ * hat ({@code chatId}, sonst {@code null}), die dauerhaften Freigaben für andere Chats ({@code grants}, ADR 0058) und
+ * eine Folge von Revisionen. Jede
  * Änderung, ob von der KI oder vom Benutzer, hängt eine Revision an; nichts wird überschrieben. „Rückgängig“ ist selbst
  * eine Revision, die den Stand vor der aktuellen wiederherstellt und deren Vorgänger übernimmt, sodass wiederholtes
  * Rückgängig Schritt für Schritt zurückgeht.
  */
 public record ChatArtifact(String id, Kind kind, String title, long createdAt, List<Revision> revisions,
-                           String chatId) {
+                           String chatId, List<Grant> grants) {
 
     /** Ohne erzeugenden Chat (ältere Ablage, Buch, Tests). */
     public ChatArtifact(String id, Kind kind, String title, long createdAt, List<Revision> revisions) {
         this(id, kind, title, createdAt, revisions, null);
+    }
+
+    /** Ohne dauerhafte Freigaben (ADR 0058: neu angelegt oder aus einer älteren Datei). */
+    public ChatArtifact(String id, Kind kind, String title, long createdAt, List<Revision> revisions, String chatId) {
+        this(id, kind, title, createdAt, revisions, chatId, List.of());
+    }
+
+    /** Ein Recht, das ein anderer Chat an einem Artefakt dauerhaft hat (ADR 0058 §2); heute nur Schreiben. */
+    public enum Right { WRITE }
+
+    /**
+     * Eine dauerhafte Freigabe (ADR 0058 §2, Angelo 04.12.2026: „Für immer erlauben wird der Chat mit seiner Chat-ID
+     * fest hinzugefügt“): die Kennung des Chats und sein Recht. Ein Verweisfeld, kein Zahlenfeld: Fehlt die Liste in
+     * einer älteren Datei, ist sie leer (#1737).
+     */
+    public record Grant(String chatId, Right right) {
+    }
+
+    /** Ob {@code chat} das Recht {@code right} dauerhaft hat. */
+    public boolean granted(String chat, Right right) {
+        if (chat == null) {
+            return false;
+        }
+        for (Grant grant : grants) {
+            if (chat.equals(grant.chatId()) && grant.right() == right) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Mit der Freigabe {@code right} für {@code chat}; unverändert, wenn sie schon besteht. */
+    ChatArtifact withGrant(String chat, Right right) {
+        if (chat == null || chat.isBlank() || granted(chat, right)) {
+            return this;
+        }
+        List<Grant> list = new ArrayList<>(grants);
+        list.add(new Grant(chat, right));
+        return new ChatArtifact(id, kind, title, createdAt, revisions, chatId, list);
+    }
+
+    /** Ohne die Freigabe {@code right} für {@code chat}. */
+    ChatArtifact withoutGrant(String chat, Right right) {
+        List<Grant> list = new ArrayList<>(grants);
+        list.removeIf(grant -> grant.chatId() != null && grant.chatId().equals(chat) && grant.right() == right);
+        return new ChatArtifact(id, kind, title, createdAt, revisions, chatId, list);
     }
 
     /** Dokument (Markdown in Abschnitten) oder Grafik (SVG). */
@@ -87,11 +134,13 @@ public record ChatArtifact(String id, Kind kind, String title, long createdAt, L
         int number = editions().size();
         List<Revision> list = new ArrayList<>(revisions);
         list.set(list.size() - 1, current().closing(number));
-        return new ChatArtifact(id, kind, title, createdAt, list, chatId);
+        return new ChatArtifact(id, kind, title, createdAt, list, chatId, grants);
     }
 
     public ChatArtifact {
         revisions = List.copyOf(revisions);
+        grants = grants == null ? List.of() : grants.stream()
+                .filter(grant -> grant != null && grant.chatId() != null && grant.right() != null).toList();
         title = title == null || title.isBlank() ? id : title.strip();
     }
 
@@ -129,15 +178,15 @@ public record ChatArtifact(String id, Kind kind, String title, long createdAt, L
     ChatArtifact with(Revision revision) {
         List<Revision> list = new ArrayList<>(revisions);
         list.add(revision);
-        return new ChatArtifact(id, kind, title, createdAt, list, chatId);
+        return new ChatArtifact(id, kind, title, createdAt, list, chatId, grants);
     }
 
     ChatArtifact withTitle(String newTitle) {
-        return new ChatArtifact(id, kind, newTitle, createdAt, revisions, chatId);
+        return new ChatArtifact(id, kind, newTitle, createdAt, revisions, chatId, grants);
     }
 
     /** Mit dem Chat, der es erzeugt hat (ADR 0047: eine Tatsache, keine Ordnung). */
     ChatArtifact withChat(String creator) {
-        return new ChatArtifact(id, kind, title, createdAt, revisions, creator);
+        return new ChatArtifact(id, kind, title, createdAt, revisions, creator, grants);
     }
 }
