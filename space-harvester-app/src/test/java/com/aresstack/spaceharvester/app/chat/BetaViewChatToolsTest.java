@@ -76,7 +76,7 @@ class BetaViewChatToolsTest {
         String overview = run(BetaViewChatTools.OVERVIEW, "{}");
         assertThat(overview).contains("Ein Listentyp ist Form + Extension + Report", "Gespeicherte Suchen (0)",
                 "Auswahlmaske des Favoriten " + FakeBetaViewServer.FAVORITE,
-                "- EXTENSION „Extension“ (text, Vorgabe *)",
+                "- EXTENSION „Extension“ (Vorgabe *)",
                 "- timeunit „Einheit“ (select, Vorgabe days): days = Tage; hours = Stunden; minutes = Minuten",
                 "% für genau eines", "Zeiträume", "Bekannte Muster dieser Installation",
                 "APZF – Produktion (Format)", "BKnnBANK", "Report BA001 – Protokolle Ladeprogramm, Typen: A – PROTOKOLL",
@@ -123,7 +123,7 @@ class BetaViewChatToolsTest {
         String week = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\","
                 + "\"bis\":\"03.12.2026\"}");
         assertThat(week).contains("„Treffer 1 - 40 von 59“", "NICHT GANZ GELESEN: Die Seite nennt 59, gelesen sind 40", "Teile zum Weitersuchen",
-                "zeitraum datum, von 03.12.2026, bis 03.12.2026; zeitraum datum, von 02.12.2026, bis 02.12.2026.");
+                "je Tag zeitraum datum mit von = bis = 03.12.2026, 02.12.2026.");
 
         fake.pageLimit(10);
         String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");

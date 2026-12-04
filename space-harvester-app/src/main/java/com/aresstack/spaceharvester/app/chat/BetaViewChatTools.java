@@ -240,11 +240,16 @@ public final class BetaViewChatTools implements ChatToolset {
                 if (!field.label().isEmpty()) {
                     b.append(" „").append(field.label()).append('“');
                 }
-                b.append(" (").append(field.type());
-                if (!field.value().isEmpty()) {
-                    b.append(", Vorgabe ").append(field.value());
+                List<String> traits = new ArrayList<>();
+                if (!"text".equals(field.type())) {
+                    traits.add(field.type());
                 }
-                b.append(')');
+                if (!field.value().isEmpty()) {
+                    traits.add("Vorgabe " + field.value());
+                }
+                if (!traits.isEmpty()) {
+                    b.append(" (").append(String.join(", ", traits)).append(')');
+                }
                 if (!field.options().isEmpty()) {
                     List<String> options = new ArrayList<>();
                     for (SelectionMask.Option option : field.options()) {
@@ -256,10 +261,6 @@ public final class BetaViewChatTools implements ChatToolset {
                 b.append('\n');
             }
         }
-        b.append("\nSo heißen die Felder bei ").append(SEARCH).append(": form (FORM), extension (EXTENSION), report "
-                + "(REPORT), jobname (JOBNAME), ordner (FOLDER), reiter (TAB, Fach), titel (TITLE), empfaenger "
-                + "(RECI), status: online, notiz, gelesen, archiv, loeschen, reload je JA oder NEIN; verarbeitung LIST "
-                + "oder REPORT; listenstatus H, C, N oder T; leer = alle.\n");
         b.append("\nMasken: * steht für beliebig viele Zeichen, % für genau eines, an jeder Stelle eines Werts (etwa "
                 + "*A, BK18*, %4711*). Leer oder * heißt keine Einschränkung.\n");
         b.append("\nZeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, letzte (die "
@@ -358,9 +359,8 @@ public final class BetaViewChatTools implements ChatToolset {
         List<String> parts = new ArrayList<>();
         if (days.size() > 1) {
             java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
-            for (java.time.LocalDate day : days) {
-                parts.add("zeitraum datum, von " + day.format(format) + ", bis " + day.format(format));
-            }
+            List<String> dates = days.stream().map(day -> day.format(format)).toList();
+            parts.add("je Tag zeitraum datum mit von = bis = " + String.join(", ", dates));
         } else {
             java.util.Set<String> prefixes = new java.util.TreeSet<>();
             condensed.columns().stream().filter(column -> column.name().equalsIgnoreCase("Extension")).findFirst()
@@ -480,7 +480,10 @@ public final class BetaViewChatTools implements ChatToolset {
         head.append("\nSpalten (verschiedene Werte; Werte mit Häufigkeit):\n");
         for (BetaViewResearch.Column column : condensed.columns()) {
             head.append("- ").append(column.name()).append(": ").append(column.distinct()).append(" verschiedene");
-            if (column.uniquePerRow(condensed.rows())) {
+            if (clock(condensed, column)) {
+                // Die Uhrzeit gehört zum Zeitstempel; die Zeitspannen der Gruppen zeigen sie, Werte einzeln nicht.
+                head.append(", Teil des Zeitstempels (siehe Zeitspannen der Gruppen)");
+            } else if (column.uniquePerRow(condensed.rows())) {
                 head.append(", in jeder Zeile anders");
                 if (column.name().equals(condensed.timeColumn())) {
                     head.append(" (").append(span(condensed)).append(')');
@@ -525,6 +528,11 @@ public final class BetaViewChatTools implements ChatToolset {
             lines.add(line.toString());
         }
         return rows(head.toString(), lines, from, "Gruppe");
+    }
+
+    /** Ob die Spalte die Uhrzeit eines aus Datum und Uhrzeit zusammengesetzten Zeitstempels ist. */
+    private static boolean clock(BetaViewResearch.Condensed condensed, BetaViewResearch.Column column) {
+        return condensed.timeColumn().endsWith(" + " + column.name());
     }
 
     /** Frühester bis spätester Zeitstempel über alle Gruppen. */
