@@ -693,16 +693,20 @@ public final class DocumentMerge {
                         unchanged ? "gleich oder leer" : result.reason());
             }
         }
-        String front = null;
+        // „vorne“ heißt bei einer Titelzeile direkt unter dem Titel, sonst ganz vorn.
+        String front = soleTitle(doc);
         for (int number = 1; number <= sources.size(); number++) {
             Placement placement = placements.get(number);
             if (placement == null || placement.kind() == Kind.JOIN) {
                 continue;
             }
             SectionDocument.Section section = sources.get(number - 1);
-            String after = placement.kind() == Kind.FRONT ? front : tails.getOrDefault(placement.target(),
+            String anchor = placement.kind() == Kind.FRONT ? front : tails.getOrDefault(placement.target(),
                     placement.target());
-            Placed placed = place(doc, after, placement.kind() == Kind.FRONT && front == null, section);
+            // Nur „nach aX“ springt über die Unterabschnitte von aX; „vorne“ bleibt direkt unter dem Titel.
+            String after = anchor == null || placement.kind() == Kind.FRONT ? anchor
+                    : behindDeeper(doc, anchor, section.level());
+            Placed placed = place(doc, after, placement.kind() == Kind.FRONT && after == null, section);
             doc = placed.document();
             touched.addAll(placed.touched());
             if (placement.kind() == Kind.FRONT) {
@@ -727,6 +731,38 @@ public final class DocumentMerge {
     }
 
     private record Placed(SectionDocument document, List<String> touched, String at, String last) {
+    }
+
+    /**
+     * Der Abschnitt, hinter den ein neuer Abschnitt der Ebene {@code level} „nach {@code anchor}“ gehört: hinter
+     * {@code anchor} und hinter allen direkt folgenden Abschnitten, die tiefer liegen als der neue. So bleiben
+     * Unterabschnitte des Ziels unter ihrem Elternabschnitt; eine Einleitung (Ebene 0) bleibt direkt dahinter.
+     */
+    static String behindDeeper(SectionDocument doc, String anchor, int level) {
+        List<SectionDocument.Section> all = doc.sections();
+        int at = -1;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).id().equals(anchor)) {
+                at = i;
+                break;
+            }
+        }
+        if (at < 0 || level == 0) {
+            return anchor;
+        }
+        while (at + 1 < all.size() && all.get(at + 1).level() > level) {
+            at++;
+        }
+        return all.get(at).id();
+    }
+
+    /** Die Titelzeile des Ziels: der erste Abschnitt, wenn er auf Ebene 1 steht und der einzige dort ist. */
+    static String soleTitle(SectionDocument doc) {
+        List<SectionDocument.Section> all = doc.sections();
+        if (all.isEmpty() || all.get(0).level() != 1) {
+            return null;
+        }
+        return all.stream().filter(section -> section.level() == 1).count() == 1 ? all.get(0).id() : null;
     }
 
     /**
