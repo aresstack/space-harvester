@@ -2138,6 +2138,11 @@ public final class ChatPanel extends JPanel {
         announceArtifactChat();
     }
 
+    /** Der Zusammenhang der App (für die Podcast-Ansicht der Artefakt-Reiter). */
+    AppContext context() {
+        return context;
+    }
+
     /** Der Speicher der Artefakte (für die Mitte). */
     public com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore artifactStore() {
         return artifacts;
