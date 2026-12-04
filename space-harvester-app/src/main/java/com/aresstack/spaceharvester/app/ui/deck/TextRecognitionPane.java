@@ -2,13 +2,14 @@ package com.aresstack.spaceharvester.app.ui.deck;
 
 import com.aresstack.spaceharvester.app.deck.DocumentTexts;
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.Glyph;
+import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.controls.BusyOverlay;
 import com.aresstack.spaceharvester.application.recognition.TextRecognition;
 import com.aresstack.spaceharvester.application.release.AiRelease;
 import com.aresstack.spaceharvester.application.release.PageReleases;
 import com.aresstack.spaceharvester.application.snapshot.PageKey;
 import com.aresstack.spaceharvester.deck.editor.EditorSession;
-import com.aresstack.enterpriseai.ui.comic.control.ComposerButton;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -30,22 +31,34 @@ import java.util.stream.Collectors;
 
 /**
  * Der Text-Reiter eines Dokuments mit Texterkennung (Angelo 03.12.2026: „dieser Textbereich sollte sich um die
- * Erkennung kümmern“). Über dem Text steht eine Zeile, sobald ein PDF Seiten ohne Textebene hat: welche Seiten nur Bild
- * sind und der Knopf „Texterkennung starten“. Während der Erkennung liegt die Sanduhr über dem Text (Esc bricht ab),
- * danach lädt der Text-Reiter neu und zeigt den erkannten Text, mit dem Hinweis, dass Lesefehler möglich sind. Erkannt
- * wird nur auf Klick und nur mit KI-Freigabe des Dokuments (ADR 0028); fehlt sie, heißt der Knopf „Freigeben und Text
- * erkennen“ und trägt das Dokument bei Klick in die Liste der freigegebenen Seiten ein.
+ * Erkennung kümmern“). Hat ein PDF Seiten ohne Textebene, startet die Erkennung von selbst, sobald der Text-Reiter zu
+ * sehen ist (Angelo 04.12.2026: „automatisch, sobald ich auf den Text zugreife“); das Öffnen der Vorschau allein
+ * erkennt nichts. Über dem Text steht eine Zeile, was geschieht, und als einziger Knopf der Kreispfeil „Aktualisieren“:
+ * Er erkennt noch einmal, etwa nach einem Modellwechsel. Während der Erkennung liegt die Sanduhr über dem Text (Esc
+ * bricht ab), danach lädt der Text-Reiter neu und zeigt den erkannten Text mit dem Hinweis, dass Lesefehler möglich
+ * sind. Von selbst nur mit KI-Freigabe des Dokuments (ADR 0028); fehlt sie, sagt die Zeile das, und erst der Klick auf
+ * den Kreispfeil trägt das Dokument in die Liste der freigegebenen Seiten ein und erkennt. Scheitert eine Erkennung,
+ * versucht der Reiter es nicht von selbst wieder; der Kreispfeil schon.
  *
  * <p>Den erkannten Text liefert danach die Vorschau-Ablage ({@code DocumentPreviewStore}) jedem, der den Text des
  * Dokuments liest: Text-Reiter, Anhänge im Chat, Extraktion.</p>
  */
-final class TextRecognitionPane extends JPanel {
+class TextRecognitionPane extends JPanel {
 
     /** Herkunft der Freigabe, die „Freigeben und Text erkennen“ einträgt. */
     static final String RELEASE_ORIGIN = "texterkennung";
-    static final String START = "Texterkennung starten";
-    static final String RELEASE_AND_START = "Freigeben und Text erkennen";
-    static final String AGAIN = "Neu erkennen";
+    /** Tooltip des Kreispfeils, wenn noch nichts erkannt ist. */
+    static final String START = "Texterkennung starten: jede Seite ohne Text geht als Bild an das Modell der Zeile "
+            + "„Texterkennung“; der erkannte Text liegt danach unsichtbar über dem Bild";
+    /** Tooltip des Kreispfeils ohne KI-Freigabe. */
+    static final String RELEASE_AND_START = "Freigeben und Text erkennen: gibt das Dokument für die KI frei "
+            + "(Einstellungen › Freigaben) und schickt jede Seite ohne Text als Bild an das Modell der Zeile "
+            + "„Texterkennung“";
+    /** Tooltip des Kreispfeils, wenn schon erkannt ist. */
+    static final String AGAIN = "Neu erkennen: verwirft den erkannten Text und erkennt die Seiten ohne Text noch "
+            + "einmal, etwa mit einem anderen Modell";
+    static final String NOT_RELEASED = "Das Dokument ist nicht für die KI freigegeben; der Kreispfeil gibt es frei und "
+            + "erkennt den Text.";
     static final String NO_MODEL = "Kein Modell für die Texterkennung eingestellt (Einstellungen › KI-Dienst › Modelle, "
             + "Zeile „Texterkennung“).";
 
@@ -64,10 +77,14 @@ final class TextRecognitionPane extends JPanel {
     private final EditorSession session;
     private final JPanel bar = new JPanel(new BorderLayout(8, 0));
     private final JLabel message = Comic.muted(" ");
-    private final ComposerButton action = Comic.button(START, "");
+    private final IconButton action = new IconButton(Glyph.REFRESH, START).compact();
     private final BusyOverlay busy;
     private volatile boolean cancelled;
     private boolean running;
+    /** Ob dieser Reiter schon von selbst erkannt hat (oder es versucht hat); dann nur noch auf Klick. */
+    private boolean started;
+    /** Der letzte geprüfte Stand; erkennt von selbst, sobald der Reiter zu sehen ist. */
+    private State state = State.HIDDEN;
     private Runnable onAction = () -> { };
     private Runnable onRecognized = () -> { };
 
@@ -103,6 +120,11 @@ final class TextRecognitionPane extends JPanel {
         action.addActionListener(e -> onAction.run());
         add(bar, BorderLayout.NORTH);
         add(busy, BorderLayout.CENTER);
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) {
+                startIfDue();
+            }
+        });
         if (TextRecognition.isPdf(name, null, null)) {
             check();
         }
@@ -149,9 +171,14 @@ final class TextRecognitionPane extends JPanel {
         return message.getText();
     }
 
-    /** Die Beschriftung des Knopfs (für Tests). */
+    /** Der Tooltip des Kreispfeils (für Tests). */
     String actionText() {
-        return action.getText();
+        return action.getToolTipText();
+    }
+
+    /** Ob die Erkennung läuft (für Tests). */
+    boolean running() {
+        return running;
     }
 
     /** Prüft im Hintergrund, ob das PDF Seiten ohne Text hat oder schon erkannt ist, und zeigt die Zeile danach. */
@@ -162,9 +189,18 @@ final class TextRecognitionPane extends JPanel {
         });
     }
 
+    /**
+     * @param auto die Erkennung, die von selbst startet, sobald der Reiter zu sehen ist (Seiten ohne Text, Modell
+     *             eingestellt, KI-Freigabe da, noch nichts erkannt); {@code null}, wenn nichts von selbst startet. Sie
+     *             gibt nie frei, das tut nur der Kreispfeil.
+     */
     private record State(boolean visible, String message, boolean error, String action, boolean enabled,
-                         Runnable onAction) {
-        static final State HIDDEN = new State(false, " ", false, START, false, () -> { });
+                         Runnable onAction, Runnable auto) {
+        static final State HIDDEN = new State(false, " ", false, START, false, () -> { }, null);
+
+        State(boolean visible, String message, boolean error, String action, boolean enabled, Runnable onAction) {
+            this(visible, message, error, action, enabled, onAction, null);
+        }
     }
 
     private State state() {
@@ -185,7 +221,7 @@ final class TextRecognitionPane extends JPanel {
             String pages = info.get().getProperty("pages", "");
             return new State(true, "Text aus der Texterkennung" + (model.isBlank() ? "" : " (" + model + ")")
                     + (pages.isBlank() ? "" : ", " + pagesLabel(pages)) + ". Lesefehler sind möglich, bitte am "
-                    + "Original prüfen.", false, AGAIN, recognition.available(), () -> start(bytes, true));
+                    + "Original prüfen.", false, AGAIN, recognition.available(), () -> start(bytes, true, true));
         }
         List<Integer> pages;
         try {
@@ -202,8 +238,9 @@ final class TextRecognitionPane extends JPanel {
             return new State(true, which + " " + NO_MODEL, false, START, false, () -> { });
         }
         boolean released = released();
-        return new State(true, which, false, released ? START : RELEASE_AND_START, true,
-                () -> start(bytes, false));
+        return new State(true, released ? which : which + " " + NOT_RELEASED, false,
+                released ? START : RELEASE_AND_START, true, () -> start(bytes, false, true),
+                released ? () -> start(bytes, false, false) : null);
     }
 
     private void show(State state) {
@@ -213,22 +250,31 @@ final class TextRecognitionPane extends JPanel {
         bar.setVisible(state.visible());
         message.setText(state.message());
         message.setForeground(state.error() ? Comic.RED : Comic.muted(" ").getForeground());
-        action.setText(state.action());
         action.setEnabled(state.enabled());
-        action.setToolTipText(tooltip(state.action()));
+        action.setToolTipText(state.action());
+        action.getAccessibleContext().setAccessibleName(state.action());
         onAction = state.onAction();
+        this.state = state;
         revalidate();
         repaint();
+        startIfDue();
     }
 
-    private static String tooltip(String action) {
-        return switch (action) {
-            case RELEASE_AND_START -> "Gibt das Dokument für die KI frei (Einstellungen › Freigaben) und schickt jede "
-                    + "Seite ohne Text als Bild an das Modell der Zeile „Texterkennung“";
-            case AGAIN -> "Verwirft den erkannten Text und erkennt die Seiten ohne Text noch einmal";
-            default -> "Schickt jede Seite ohne Text als Bild an das Modell der Zeile „Texterkennung“; der erkannte "
-                    + "Text liegt danach unsichtbar über dem Bild";
-        };
+    /** Erkennt von selbst, wenn der Reiter zu sehen ist und der geprüfte Stand es erlaubt; je Reiter einmal. */
+    private void startIfDue() {
+        if (state.auto() == null || started || running || !isShowing()) {
+            return;
+        }
+        if (!released()) {
+            // Seit dem Prüfen zurückgenommen: nichts erkennen, nur sagen, dass der Kreispfeil freigibt (ADR 0028).
+            message.setText(message.getText() + " " + NOT_RELEASED);
+            action.setToolTipText(RELEASE_AND_START);
+            action.getAccessibleContext().setAccessibleName(RELEASE_AND_START);
+            state = new State(state.visible(), message.getText(), false, RELEASE_AND_START, true, state.onAction());
+            return;
+        }
+        started = true;
+        state.auto().run();
     }
 
     /** Seiten als Text: „Seite 2“ oder „Seiten 1, 3, 4“. */
@@ -242,13 +288,17 @@ final class TextRecognitionPane extends JPanel {
         return release.isPresent() && release.get().mayProcess(sourceId, pageId);
     }
 
-    private void start(byte[] bytes, boolean again) {
+    /**
+     * @param grant ob fehlende KI-Freigabe erteilt wird: nur beim Klick auf den Kreispfeil, nie beim Start von selbst
+     */
+    private void start(byte[] bytes, boolean again, boolean grant) {
         Optional<TextRecognition> service = DocumentTexts.recognition();
         if (service.isEmpty() || running) {
             return;
         }
         TextRecognition recognition = service.get();
         running = true;
+        started = true;
         cancelled = false;
         action.setEnabled(false);
         message.setForeground(Comic.muted(" ").getForeground());
@@ -259,6 +309,9 @@ final class TextRecognitionPane extends JPanel {
             String failure = null;
             try {
                 if (!released()) {
+                    if (!grant) {
+                        throw new CancellationException();
+                    }
                     release();
                 }
                 if (again) {

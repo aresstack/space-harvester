@@ -68,11 +68,20 @@ final class PdfPages implements RenderedPages {
             PdfPageText text = PdfPageText.read(document, page);
             int[] found = Passages.locate(text.text(), excerpt, -1, -1);
             if (found != null) {
-                PDRectangle box = document.getPage(page).getCropBox();
-                return new Passage(page, text.boxes(found[0], found[1], box.getWidth(), box.getHeight()));
+                return new Passage(page, text.boxes(found[0], found[1]));
             }
         }
         return null;
+    }
+
+    /** Die Textebene der Seite (vorhanden oder aus der Texterkennung eingebaut); {@code null}, wenn sie leer ist. */
+    @Override
+    public SelectableText text(int page) throws IOException {
+        PdfPageText text = PdfPageText.read(document, page);
+        if (text.isBlank()) {
+            return null;
+        }
+        return new SelectableText(text);
     }
 
     @Override
