@@ -26,20 +26,105 @@ import java.util.List;
  */
 final class OpenAiResponsesParser {
 
-    /** Ein Ereignis des Streams; höchstens eines der Felder ist gesetzt. */
+    /** Ein Ereignis des Streams; höchstens eines der Inhaltsfelder ist gesetzt, {@code type} immer (oder null). */
     static final class Event {
+        final String type;
         final String text;
         final String reasoning;
         final ChatResponse completed;
+        /** Werkzeugaufruf eines Einzelereignisses ({@code output_item.added/done}), sonst {@code null}. */
+        final JsonObject item;
+        /** Kennung des Eintrags bei {@code function_call_arguments.delta/done}, sonst {@code null}. */
+        final String itemId;
+        final String argumentsDelta;
+        final String arguments;
 
-        Event(String text, String reasoning, ChatResponse completed) {
+        Event(String type, String text, String reasoning, ChatResponse completed, JsonObject item, String itemId,
+              String argumentsDelta, String arguments) {
+            this.type = type;
             this.text = text;
             this.reasoning = reasoning;
             this.completed = completed;
+            this.item = item;
+            this.itemId = itemId;
+            this.argumentsDelta = argumentsDelta;
+            this.arguments = arguments;
+        }
+
+        static Event of(String type) {
+            return new Event(type, null, null, null, null, null, null, null);
         }
     }
 
-    private static final Event NOTHING = new Event(null, null, null);
+    /**
+     * Sammelt Werkzeugaufrufe aus den Einzelereignissen des Streams ({@code response.output_item.added/done},
+     * {@code response.function_call_arguments.delta/done}). Anlass (Angelo, 04.12.2026): Über {@code /responses}
+     * kam am Ende kein Aufruf an, obwohl der Dienst Token erzeugt hatte; manche Dienste führen den Aufruf nur in den
+     * Einzelereignissen und nicht in {@code response.completed}.
+     */
+    static final class CallCollector {
+        private final java.util.LinkedHashMap<String, String[]> calls = new java.util.LinkedHashMap<String, String[]>();
+
+        void accept(Event event) {
+            if (event.item != null) {
+                String key = key(event.item);
+                String[] call = calls.get(key);
+                if (call == null) {
+                    call = new String[] {null, null, ""};
+                    calls.put(key, call);
+                }
+                String callId = OpenAiResponseParser.string(event.item, "call_id");
+                String name = OpenAiResponseParser.string(event.item, "name");
+                String arguments = OpenAiResponseParser.string(event.item, "arguments");
+                call[0] = callId != null ? callId : call[0] != null ? call[0] : key;
+                call[1] = name != null ? name : call[1];
+                if (arguments != null && !arguments.isEmpty()) {
+                    call[2] = arguments;
+                }
+            } else if (event.itemId != null) {
+                String[] call = calls.get(event.itemId);
+                if (call == null) {
+                    call = new String[] {event.itemId, null, ""};
+                    calls.put(event.itemId, call);
+                }
+                if (event.arguments != null) {
+                    call[2] = event.arguments;
+                } else if (event.argumentsDelta != null) {
+                    call[2] = call[2] + event.argumentsDelta;
+                }
+            }
+        }
+
+        private static String key(JsonObject item) {
+            String id = OpenAiResponseParser.string(item, "id");
+            if (id == null) {
+                id = OpenAiResponseParser.string(item, "call_id");
+            }
+            return id == null ? "item" : id;
+        }
+
+        /** {@code completed} mit den gesammelten Aufrufen, wenn er selbst keine enthält. */
+        ChatResponse complete(ChatResponse completed) {
+            if (completed.message().hasToolCalls()) {
+                return completed;
+            }
+            List<ChatToolCall> found = new ArrayList<ChatToolCall>();
+            for (String[] call : calls.values()) {
+                if (call[1] != null && !call[1].isEmpty()) {
+                    found.add(new ChatToolCall(call[0], call[1], call[2]));
+                }
+            }
+            if (found.isEmpty()) {
+                return completed;
+            }
+            ChatFinishReason reason = completed.finishReason() == ChatFinishReason.STOP ? ChatFinishReason.TOOL_CALLS
+                    : completed.finishReason();
+            return new ChatResponse(ChatMessage.assistantToolCalls(completed.content(), found), reason,
+                    completed.usage(), completed.model());
+        }
+    }
+
+    private static final Event NOTHING = Event.of(null);
 
     /** Liest die JSON-Daten eines SSE-Ereignisses; Fehlerereignisse werden zur Ausnahme. */
     Event parseEvent(String json) {
@@ -49,18 +134,33 @@ final class OpenAiResponsesParser {
             return NOTHING;
         }
         if ("response.output_text.delta".equals(type) || "response.refusal.delta".equals(type)) {
-            return new Event(OpenAiResponseParser.string(root, "delta"), null, null);
+            return new Event(type, OpenAiResponseParser.string(root, "delta"), null, null, null, null, null, null);
         }
         if ("response.reasoning_text.delta".equals(type) || "response.reasoning_summary_text.delta".equals(type)
                 || "response.reasoning.delta".equals(type)) {
-            return new Event(null, OpenAiResponseParser.string(root, "delta"), null);
+            return new Event(type, null, OpenAiResponseParser.string(root, "delta"), null, null, null, null, null);
+        }
+        if ("response.output_item.added".equals(type) || "response.output_item.done".equals(type)) {
+            JsonObject item = OpenAiResponseParser.object(root, "item");
+            if (item != null && "function_call".equals(OpenAiResponseParser.string(item, "type"))) {
+                return new Event(type, null, null, null, item, null, null, null);
+            }
+            return Event.of(type);
+        }
+        if ("response.function_call_arguments.delta".equals(type)) {
+            return new Event(type, null, null, null, null, OpenAiResponseParser.string(root, "item_id"),
+                    OpenAiResponseParser.string(root, "delta"), null);
+        }
+        if ("response.function_call_arguments.done".equals(type)) {
+            return new Event(type, null, null, null, null, OpenAiResponseParser.string(root, "item_id"), null,
+                    OpenAiResponseParser.string(root, "arguments"));
         }
         if ("response.completed".equals(type) || "response.incomplete".equals(type)) {
             JsonObject response = OpenAiResponseParser.object(root, "response");
             if (response == null) {
                 throw new ChatCompletionException(ChatErrorKind.PROTOCOL, type + " without response");
             }
-            return new Event(null, null, parseResponse(response));
+            return new Event(type, null, null, parseResponse(response), null, null, null, null);
         }
         if ("response.failed".equals(type)) {
             JsonObject response = OpenAiResponseParser.object(root, "response");
@@ -70,7 +170,7 @@ final class OpenAiResponsesParser {
             String message = OpenAiResponseParser.string(root, "message");
             throw providerError(message != null ? message : errorOf(root));
         }
-        return NOTHING;
+        return Event.of(type);
     }
 
     /** Liest eine vollständige Antwort (Body ohne Streaming oder {@code response} des Abschlussereignisses). */
