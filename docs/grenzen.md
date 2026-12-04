@@ -424,6 +424,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `SearchHitLoads.REMEMBERED` | `256` | fest | Cache-Aufbewahrung | einstellbar |
 | `SearchHitPrefetch.DEFAULT_WAIT` | `Duration.ofSeconds(5)` | Vorgabe | Timeout | einstellbar |
 | `SearchHitPrefetch.MAX_TRACKED` | `256` | fest | Cache-Aufbewahrung | einstellbar |
+| `SearchHitPrefetch.MAX_FETCHES` | `MAX_TRACKED * KeywordSearch.MAX_LIMIT` | fest | Cache-Aufbewahrung | einstellbar |
 | `SearchLegalKnowledge.MAX_BATCHES` | `3` | fest | Stapel-/Seitengröße | einstellbar |
 | `SearchOrchestrator.CLOSE_TIMEOUT` | `Duration.ofSeconds(10)` | fest | Timeout | einstellbar |
 | `SearchProfile.DEFAULT_LIMIT_PER_SEARCH` | `20` | Vorgabe | Stapel-/Seitengröße | einstellbar |

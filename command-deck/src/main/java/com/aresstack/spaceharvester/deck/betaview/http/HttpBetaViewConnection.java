@@ -12,6 +12,7 @@ import com.aresstack.spaceharvester.deck.betaview.OpenedDocument;
 import com.aresstack.spaceharvester.deck.betaview.ResultTable;
 import com.aresstack.spaceharvester.deck.betaview.SavedSearch;
 import com.aresstack.spaceharvester.deck.betaview.SearchFilter;
+import com.aresstack.spaceharvester.deck.betaview.SelectionMask;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,12 @@ final class HttpBetaViewConnection implements BetaViewConnection {
 
     HttpBetaViewConnection(BetaViewHttp http) {
         this.http = http;
+    }
+
+    @Override
+    public SelectionMask selectionMask(String favoriteId) throws IOException {
+        return BetaViewHtml.selectionMask(favoriteId, http.getText("select.action?favoriteID="
+                + URLEncoder.encode(favoriteId, StandardCharsets.UTF_8)));
     }
 
     @Override

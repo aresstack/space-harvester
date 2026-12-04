@@ -149,6 +149,13 @@ public final class DeckChatTools implements ChatToolset {
         }
     }
 
+    @Override
+    public void questionEnded() {
+        if (extra != null) {
+            extra.questionEnded();
+        }
+    }
+
     private String view() {
         return capture();
     }

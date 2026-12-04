@@ -1223,12 +1223,38 @@ class ChatToolsTurnTest {
                 space, "Handbuch", events, Runnable::run).knowledgeByTools(null)
                 .attachments(new AttachmentChatTools(List.of(notes), null)).start();
         assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
-        assertThat(events.failed).isEqualTo(ChatTurn.NO_ATTACHMENT_TOOLS);
+        // Mit der Begründung des Dienstes, damit „keine Werkzeuge“ nie nur behauptet ist (Angelo 04.12.2026).
+        assertThat(events.failed).startsWith(ChatTurn.NO_ATTACHMENT_TOOLS + "\n")
+                .contains("Der KI-Dienst hat die Anfrage abgelehnt. (Status 400)").contains("HTTP 400");
         assertThat(port.requests).hasSize(1);
         assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name)
                 .contains(AttachmentChatTools.READ, AttachmentChatTools.SEARCH);
         assertThat(port.requests.get(0).messages().get(0).text()).contains("- notiz.txt")
                 .doesNotContain("Termin Freitag");
+    }
+
+    /**
+     * Angelo 04.12.2026: KeePass gesperrt, der Dienst meldet „Apikey fehlt“ (als Anmeldung eingestuft). Das ist nie
+     * „keine Werkzeuge“: Die Meldung nennt die Anmeldung, und das Modell wird nicht als werkzeuglos gemerkt.
+     */
+    @Test
+    void aMissingLoginWithAttachmentsIsReportedAsLoginAndNeverAsMissingTools(@org.junit.jupiter.api.io.TempDir
+                                                                                java.nio.file.Path files)
+            throws Exception {
+        java.nio.file.Path notes = java.nio.file.Files.writeString(files.resolve("notiz.docx"), "Inhalt");
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.failed(new AiChatException(AiChatException.Kind.AUTHENTICATION, 400,
+                        "Es ging kein API-Key mit. HTTP 400: Apikey fehlt im 'Authorization' Header.", null))));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht drin?\n\n(Anhang: notiz.docx)",
+                space, "Handbuch", events, Runnable::run).knowledgeByTools(null)
+                .attachments(new AttachmentChatTools(List.of(notes), null)).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(events.failed).startsWith("Anmeldung am KI-Dienst fehlgeschlagen.").contains("Apikey fehlt")
+                .doesNotContain(ChatTurn.NO_ATTACHMENT_TOOLS);
+        assertThat(port.requests).hasSize(1);
+        assertThat(ChatTurn.WITHOUT_TOOLS).doesNotContain("modell");
     }
 
     @Test

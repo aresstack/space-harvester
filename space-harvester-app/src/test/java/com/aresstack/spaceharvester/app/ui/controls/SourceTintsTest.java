@@ -19,9 +19,9 @@ class SourceTintsTest {
     private static final double READABLE = 4.5;
 
     @Test
-    void jiraIsBluishConfluenceLilacAndSharePointTurquoise() {
-        assertThat(hue(SourceTints.automatic("jira", 0))).isBetween(195f, 230f);
-        assertThat(hue(SourceTints.automatic("confluence", 0))).isBetween(255f, 290f);
+    void confluenceIsBluishJiraLilacAndSharePointTurquoise() {
+        assertThat(hue(SourceTints.automatic("confluence", 0))).isBetween(195f, 230f);
+        assertThat(hue(SourceTints.automatic("jira", 0))).isBetween(255f, 290f);
         assertThat(hue(SourceTints.automatic("sharepoint", 0))).isBetween(165f, 195f);
     }
 

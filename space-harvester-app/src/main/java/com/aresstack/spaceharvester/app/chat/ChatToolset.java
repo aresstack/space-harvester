@@ -31,4 +31,12 @@ public interface ChatToolset {
     /** Bricht laufende Arbeit ab (Stopp im Chat). */
     default void cancel() {
     }
+
+    /**
+     * Die Frage ist zu Ende: nach der letzten Antwort, nach einem Fehler und nach Stopp, genau einmal je Frage. Werkzeuge
+     * räumen hier auf, was sie für die Frage beim Server angelegt haben (BetaView: der eigene Reiter, ADR 0054). Darf
+     * nicht blockieren.
+     */
+    default void questionEnded() {
+    }
 }

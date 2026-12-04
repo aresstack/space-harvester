@@ -779,6 +779,48 @@ public final class AppContext {
         }, saved -> reload(done), failed);
     }
 
+    /**
+     * Ob der API-Key des KI-Dienstes aus KeePass kommen soll, beim letzten Lesen aber keiner kam (KeePass gesperrt oder
+     * nicht erreichbar). Dann ginge jede KI-Anfrage ohne Anmeldung hinaus; {@link #reload} liest ihn erneut.
+     */
+    public boolean aiKeyMissingFromKeePass() {
+        AppSettings current = settings;
+        return current != null && current.aiAccess().fromKeePass() && current.ai() != null
+                && current.ai().provider() != com.aresstack.spaceharvester.ai.AiProvider.OLLAMA && !keePassKeyRead;
+    }
+
+    /**
+     * Liest nur den API-Key des KI-Dienstes erneut aus KeePass und übergibt ihn dem laufenden Core, ohne die Quellen
+     * neu zu starten oder andere Zugangsdaten nachzuholen: Ein Senden im Chat darf nie einen laufenden Auftrag beenden
+     * (Codex #2064). Der Key gehört nicht zum Fingerabdruck der Quellen, also übernimmt der Core ihn live (ADR 0015).
+     *
+     * @param done auf dem EDT: ob danach ein Key vorliegt und der Core ihn übernommen hat
+     */
+    public void recoverAiKey(Consumer<Boolean> done) {
+        AppSettings current = settings;
+        AppRuntime started = runtime;
+        if (current == null || started == null || reloading() || !current.aiAccess().fromKeePass()) {
+            done.accept(false);
+            return;
+        }
+        Background.run(() -> {
+            char[] key = aiCredentials(current.aiAccess()).apiKey();
+            if (key == null || key.length == 0) {
+                return false;
+            }
+            secrets.aiKey(key);
+            if (runtime != started || reloading()
+                    || started.reconfigure(started.settings(), secrets, version) != AppRuntime.Reconfiguration.APPLIED) {
+                return false;
+            }
+            keePassKeyRead = true;
+            return true;
+        }, done::accept, error -> {
+            LOG.warn("Der API-Key des KI-Dienstes ließ sich nicht nachholen: {}", error.getMessage());
+            done.accept(false);
+        });
+    }
+
     /** Ob ein API-Key für den KI-Dienst vorliegt: im Tresor oder für diese Sitzung. */
     public boolean aiKeyAvailable() {
         AppSettings current = settings;
