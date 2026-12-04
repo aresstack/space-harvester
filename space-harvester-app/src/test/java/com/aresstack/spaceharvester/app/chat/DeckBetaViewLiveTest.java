@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -88,6 +89,10 @@ class DeckBetaViewLiveTest {
      * Eine Typenliste, wie sie Schritt 2 hinterlässt (erfundene Daten, Abschnitte in der Reihenfolge eines Laufs), im
      * Format des Überblicks: Überschrift form.extension.report und ein Name.
      */
+    /** Form der Mahnlisten in der Attrappe. */
+    private static final String DUNNING_FORM = "FORD";
+    private static final Pattern HIT = Pattern.compile("\"treffer\"\\s*:\\s*\"([^\"]+)\"");
+
     private static final String TYPE_LIST = """
             # BetaView-Typenliste
 
@@ -197,11 +202,15 @@ class DeckBetaViewLiveTest {
     void twoGenerationsOfATypeAreComparedThroughATargetedSearch() throws Exception {
         Turn turn = ask(COMPARE_QUESTION, TYPE_LIST);
         List<AiChat.ToolCall> searches = turn.calls(BetaViewChatTools.SEARCH);
-        assertThat(searches).as("gezielte Suche mit den Filterwerten des Typs und einzelnen Zeilen")
+        // Verlangt ist das Ergebnis, nicht der Weg (zeilen=true ist nur ein Mittel): auf den Typ eingegrenzt gesucht,
+        // zwei verschiedene Exemplare gelesen und beide Zahlen der Attrappe genannt.
+        assertThat(searches).as("Suche auf den Typ eingegrenzt (Form und Report)")
                 .anyMatch(call -> call.argumentsJson().contains(FakeBetaViewServer.MAHNUNG_STUFE_1)
-                        && call.argumentsJson().replace(" ", "").contains("\"zeilen\":true"));
-        assertThat(turn.calls(BetaViewChatTools.READ).stream().map(call -> call.argumentsJson().replace(" ", ""))
-                .distinct()).as("zwei Exemplare gelesen").hasSizeGreaterThanOrEqualTo(2);
+                        && call.argumentsJson().contains(DUNNING_FORM));
+        assertThat(turn.calls(BetaViewChatTools.READ).stream()
+                .map(call -> HIT.matcher(call.argumentsJson()).results().map(m -> m.group(1)).findFirst().orElse(""))
+                .filter(hit -> !hit.isEmpty()).distinct()).as("zwei verschiedene Exemplare gelesen")
+                .hasSizeGreaterThanOrEqualTo(2);
         int newest = FakeBetaViewServer.DUNNING_OPEN;
         int before = newest - FakeBetaViewServer.DUNNING_STEP;
         assertThat(turn.events.completed).as("der Unterschied, den die Attrappe vorgibt: offene Posten")
