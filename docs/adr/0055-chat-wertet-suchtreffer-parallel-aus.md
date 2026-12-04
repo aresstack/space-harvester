@@ -146,9 +146,14 @@ Quelle mit drei Seiten, deren Angaben die Antwort alle braucht; je Wert ein Lauf
 
 | „Parallele Agenten (intern)“ | Runden des Chat-Modells | Teilaufträge | Dauer | Antwort |
 |---|---|---|---|---|
-| 1 | 14 | 0 | 122 s | unvollständig, die Leitung fehlt (Ursache offen) |
+| 1 | 14 | 0 | 122 s | unvollständig, die Leitung fehlt |
 | 32 | 4 | 4 | 84 s | alle drei Angaben mit Quellennummern |
 
 Das belegt, dass der Weg trägt. Es ist je Wert ein einzelner Lauf mit einem kleinen lokalen Modell und sagt nichts
 über die Wartezeiten auf einem anderen KI-Dienst. Die Zahl der Teilaufträge ist höher als die der Seiten, die die
 Antwort braucht, weil jeder Treffer der Welle ausgewertet wird.
+
+Ein zweiter Lauf mit Werkzeugprotokoll hat die Ursache beim Wert 1 belegt: Das Modell hat die langen Kennungen
+der Treffer beim Abschreiben verfälscht, `seite_lesen` hat die unbekannten Kennungen zu Recht abgelehnt. In diesem
+Lauf brauchte der Wert 1 elf Runden und 159 s, der Wert 32 zwei Runden mit vier Teilaufträgen. Mit Teilaufträgen
+muss das Modell die Kennungen nach der Suche nicht mehr abschreiben.
