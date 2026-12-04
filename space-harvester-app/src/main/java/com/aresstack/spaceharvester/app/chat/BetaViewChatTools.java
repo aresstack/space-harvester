@@ -347,8 +347,7 @@ public final class BetaViewChatTools implements ChatToolset {
         }
         b.append("\nMasken: * steht für beliebig viele Zeichen, % für genau eines, an jeder Stelle eines Werts (etwa "
                 + "*A, BK18*, %4711*). Leer oder * heißt keine Einschränkung.\n");
-        b.append("\nZeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, letzte (die "
-                + "letzten <anzahl> Tage, Stunden oder Minuten), datum (von bis, TT.MM.JJJJ, ganze Tage).\n");
+        b.append("\n").append(periodForms()).append('\n');
         if (typeList == null) {
             b.append("\nBekannte Muster dieser Installation (aus der erprobten Suchmaske; weitere Werte kommen vor):\n");
             patterns(b);
@@ -1008,15 +1007,58 @@ public final class BetaViewChatTools implements ChatToolset {
         if (kind.isEmpty() && (!from.isEmpty() || !to.isEmpty())) {
             kind = "datum";
         }
+        // Nur eine fehlende Angabe nimmt die Vorgabe (letzte 7 Tage); eine ungültige wird abgelehnt, statt still
+        // einen anderen Zeitraum zu suchen (Architekt 04.12.2026: aus „letzte“ ohne Anzahl wurden 60 Tage).
         return switch (kind) {
+            case "", "letzte_7_tage" -> SearchFilter.Period.lastSevenDays();
             case "heute" -> new SearchFilter.Period(SearchFilter.Period.Mode.TODAY, 0, null, "", "");
             case "gestern" -> new SearchFilter.Period(SearchFilter.Period.Mode.YESTERDAY, 0, null, "", "");
-            case "letzte", "tage" -> new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL,
-                    a.path("anzahl").asInt(a.path("tage").asInt(0)), unit(text(a, "einheit")), "", "");
-            case "datum" -> new SearchFilter.Period(SearchFilter.Period.Mode.DATE_RANGE, 0, null,
-                    from.isEmpty() ? to : from, to.isEmpty() ? from : to);
-            default -> SearchFilter.Period.lastSevenDays();
+            case "letzte", "tage" -> {
+                int amount = a.path("anzahl").asInt(a.path("tage").asInt(0));
+                if (amount < 1) {
+                    throw new IllegalArgumentException("zeitraum letzte braucht anzahl (eine Zahl ab 1). "
+                            + PERIOD_FORMS);
+                }
+                yield new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL, amount, unit(text(a, "einheit")),
+                        "", "");
+            }
+            case "datum" -> {
+                String first = from.isEmpty() ? to : from;
+                String last = to.isEmpty() ? from : to;
+                java.time.LocalDate start = date(first);
+                java.time.LocalDate end = date(last);
+                if (start == null || end == null) {
+                    throw new IllegalArgumentException("Ungültiges Datum „" + (start == null ? first : last)
+                            + "“ (TT.MM.JJJJ). " + PERIOD_FORMS);
+                }
+                if (end.isBefore(start)) {
+                    throw new IllegalArgumentException("von " + first + " liegt nach bis " + last + ". "
+                            + PERIOD_FORMS);
+                }
+                yield new SearchFilter.Period(SearchFilter.Period.Mode.DATE_RANGE, 0, null, first, last);
+            }
+            default -> throw new IllegalArgumentException("Unbekannter zeitraum „" + kind + "“. " + PERIOD_FORMS);
         };
+    }
+
+    /** Die gültigen Formen des Zeitraums, für Ablehnungen und den Überblick; mit dem heutigen Datum. */
+    static String periodForms() {
+        return "Heute ist " + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern(
+                "dd.MM.yyyy")) + ". Zeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, "
+                + "letzte (mit anzahl ab 1 und einheit tage, stunden oder minuten), datum (von und bis als TT.MM.JJJJ, "
+                + "ganze Tage).";
+    }
+
+    private static final String PERIOD_FORMS = "Gültig: heute, gestern, letzte_7_tage, letzte mit anzahl ab 1, datum "
+            + "mit von und bis als TT.MM.JJJJ.";
+
+    private static java.time.LocalDate date(String text) {
+        try {
+            return java.time.LocalDate.parse(text, java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu")
+                    .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
     }
 
     private static SearchFilter.Period.Unit unit(String name) {

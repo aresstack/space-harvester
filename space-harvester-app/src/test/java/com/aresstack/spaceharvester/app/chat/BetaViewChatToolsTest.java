@@ -313,6 +313,29 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void anInvalidPeriodIsRejectedWithTheValidFormsAndOnlyAMissingOneTakesTheDefault() {
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\"}"))
+                .startsWith("BetaView: zeitraum letzte braucht anzahl").contains("Gültig: heute, gestern")
+                .doesNotContain("Suche S");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"3\",\"bis\":\"T03.01.2025\"}"))
+                .startsWith("BetaView: Ungültiges Datum „3“");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"woche\"}")).startsWith("BetaView: Unbekannter zeitraum");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\","
+                + "\"bis\":\"01.12.2026\"}")).contains("liegt nach bis");
+        assertThat(run(BetaViewChatTools.SEARCH, "{}")).as("fehlende Angabe: Vorgabe, und die Ausgabe nennt sie")
+                .contains("Zeitraum ").doesNotContain("BetaView: ");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\",\"anzahl\":3}"))
+                .contains("Zeitraum letzte 3");
+    }
+
+    @Test
+    void theOverviewNamesTodayWithTheValidPeriods() {
+        String today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+        assertThat(run(BetaViewChatTools.OVERVIEW, "{}")).contains("Heute ist " + today + ". Zeiträume",
+                "letzte (mit anzahl ab 1");
+    }
+
+    @Test
     void aWholeTypeNameInFormIsSplitIntoItsFields() {
         assertThat(BetaViewChatTools.typeFields("FORD.MAHNUNG.MA1", "", "")).containsExactly("FORD", "MAHNUNG", "MA1");
         assertThat(BetaViewChatTools.typeFields("FORD.MAHNUNG.MA1 Mahnliste Stufe 1", "MAHNUNG", ""))
