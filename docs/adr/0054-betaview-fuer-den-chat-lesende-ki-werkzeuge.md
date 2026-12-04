@@ -196,3 +196,67 @@ Kurz, weil es Mittel und nicht Zweck ist. Quelle ist jeweils der Code auf develo
   vollständigen Typenliste und wird als eigenes Lesewerkzeug nachgezogen.
 
 Gegen das echte BetaView kann nur Angelo im latest prüfen. Die App läuft nicht auf dem Entwicklungsrechner.
+
+## Nachtrag vom 04.12.2026: Bau und Abnahme der Schritte 2 und 3
+
+Gebaut im BetaView-Baustrang (Schritt 2: PR 2054, Schritt 3: PR 2061), abgenommen vom Architekten. Die Tests mit
+echtem Modell liefen mit gemma4:12b über Ollama (Kontextlänge 32768) gegen die Attrappe mit erfundenem Bestand.
+
+### Was sich gegenüber der Entscheidung geändert hat
+
+Alle Änderungen entstanden aus Fehlläufen des Modelltests. Der Grundsatz blieb: Ein Mangel wird in der Ausgabe
+behoben, die das Modell an dieser Stelle ohnehin liest, nicht durch weitere Regelsätze.
+
+- **Vollständigkeit wird nie stillschweigend bejaht.** Die Suche sagt „NICHT GANZ GELESEN“, wenn die Seite mehr
+  Treffer nennt, als sie zeigt, oder ein Blättern anbietet, und sie sagt ausdrücklich, wenn die Seite dazu nichts
+  zeigt.
+- **Die Ausgabe führt durch die Erkundung.** Nach jedem Tag nennt sie die noch offenen Tage („NOCH OFFEN“), danach
+  die Beispiele, die noch zu lesen sind („NOCH ZU LESEN“), je Typ mit Job und Uhrzeit. Das ausführliche Vorgehen
+  steht im Überblick, die Regeln der Systemnachricht sind kurz.
+- **Zeitraum.** Ohne Angabe gilt `letzte_7_tage`, und die Ausgabe nennt den gesuchten Zeitraum. Eine ungültige
+  Angabe wird mit den gültigen Formen abgelehnt; vorher wurde sie stillschweigend zu 7 oder 60 Tagen. `letzte_N_tage`,
+  `letzte_N_stunden` und `letzte_N_minuten` gelten für jedes N ab 1. Der Überblick
+  nennt das heutige Datum; vorher erfand das Modell Daten.
+- **Ein Typ, viele Generationen.** Trifft eine Suche genau einen Typ, zeigt sie seine Generationen als Zeilen
+  (Datum, Uhrzeit, Job, Kennung) statt einer Gruppe mit einem Beispiel, und sie sagt, dass die Trefferliste den
+  Inhalt nicht zeigt. Vorher lag die zweite Generation nur hinter `zeilen=true`, und das Modell verglich zweimal
+  dasselbe Exemplar.
+- **Exemplar-Kopfzeile.** Jede Seite von `betaview_liste_lesen` beginnt mit Datum, Uhrzeit, Form, Extension,
+  Report, Job und Seitenzahl des Exemplars. Vorher sahen zwei Generationen im Verlauf gleich aus.
+- **Typenliste.** Die Überschrift eines Typs ist `form.extension.report`, so wie die Verdichtung ihn am
+  Zeilenanfang nennt; den Titel trägt das Modell nach dem Lesen darunter ein. Ein ganzer Typname im Feld Form wird
+  auf Form, Extension und Report verteilt, und die Ausgabe nennt die verwendeten Filter. Gibt es die Typenliste
+  schon, beginnt der Überblick mit dem Hinweis darauf und lässt die Beispielmuster der Installation weg.
+- **`betaview_liste_lesen` hat kein `ab`**; lange Listen werden seitenweise gelesen.
+
+### Änderungen an gemeinsamen Teilen
+
+- `ChatToolset.questionEnded()`: `ChatTurn.finish` meldet den Werkzeugen das Ende der Frage; BetaView schließt
+  dann die Reiter, die während der Frage entstanden sind.
+- `ChatToolset.documents(DocumentChatTools)`: Werkzeuge einer Perspektive erfahren die Dokumente des Chats, wenn
+  die Schreibumgebung an ist.
+- `ChatToolset.unfinished()`: Will das Modell antworten, solange ein Werkzeugsatz offene Arbeit meldet, bekommt es
+  den Hinweis einmal je Stand zurück. BetaView meldet nur dann etwas, wenn das Modell in dieser Frage die
+  Typenliste selbst angelegt oder geändert hat. Eine unvollständige Suche allein löst nichts aus (Bedingung des
+  Architekten, Lehre aus der Schreib-Erinnerung, PR 2044).
+- `abschnitt_lesen` ohne `abschnitt` liest das ganze Dokument; mit `abschnitt` unverändert.
+- `ChatTurn` prüft bei Ollama je Runde, ob die Anfrage in die Kontextlänge passt, lagert ältere Inhalte als Bezug
+  aus oder scheitert mit der nötigen Kontextlänge, statt still zu kürzen. Vorgabe der App für die Kontextlänge:
+  8192 (`AiServiceSettings.DEFAULT_CONTEXT_TOKENS`).
+
+### Ergebnis der Modelltests
+
+| Test | Ergebnis auf dem Endstand |
+|---|---|
+| Tagesablauf und Empfänger allein aus der Typenliste | dreimal grün |
+| Zwei Generationen eines Typs vergleichen | viermal grün seit der Zeilenausgabe bei einem Typ |
+| Erkundung, kleines Szenario (4 Typen, 3 Tage) | einmal vollständig grün, einmal an einer Zeitraumform gescheitert, die seitdem gilt |
+| Erkundung, großes Szenario (12 Typen, 7 Tage) | grün in Lauf 10 auf dem Stand von PR 2054; auf dem Endstand nicht bis zum Ende lauffähig, weil Ollama auf dem Testrechner nach 16 bis 27 Anfragen am Arbeitsspeicher abstürzt |
+
+### Grenzen
+
+- Die Erkundung braucht rund 32.000 Token Kontext; mit der Vorgabe 8192 passt sie nicht.
+- gemma4:12b arbeitet die Erkundung nicht verlässlich zu Ende: Es bricht mit einer Ankündigung ab oder trägt Typen
+  als „noch nicht gelesen“ ein. Die Typenliste sagt dann, was fehlt; geraten wird nicht.
+- gpt-oss:20b lieferte über Ollama eine leere Antwort; mit einem größeren Modell ist nichts belegt.
+- Gegen das echte BetaView ist weiterhin nichts geprüft (Abschnitt „Was nur das echte BetaView zeigt“).
