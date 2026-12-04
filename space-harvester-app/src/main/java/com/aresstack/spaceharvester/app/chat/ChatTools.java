@@ -1314,8 +1314,26 @@ public final class ChatTools {
      */
     @FunctionalInterface
     interface HitEvaluator {
-        Map<PageKey, String> evaluate(String asked, List<PageKey> hits);
+        Map<PageKey, HitNote> evaluate(String asked, List<PageKey> hits);
     }
+
+    /**
+     * Was unter einem Treffer steht: der Beitrag seiner Seite ({@code contribution}) oder ein kurzer Vermerk. Ein
+     * Beitrag geht nur ganz mit, solange er in die Anfrage passt; ein Vermerk immer.
+     */
+    record HitNote(String text, boolean contribution) {
+        static HitNote contribution(String text) {
+            return new HitNote(text, true);
+        }
+
+        static HitNote note(String text) {
+            return new HitNote(text, false);
+        }
+    }
+
+    /** Vermerk unter einem Treffer, dessen Beitrag nicht mehr ganz in die Anfrage passt. */
+    static final String EVALUATED_NO_ROOM = "(ausgewertet; der Beitrag passt nicht mehr ganz in diese Antwort, abrufen "
+            + "mit " + EVALUATE + ")";
 
     /** Die Auswertung der Treffer; {@code null}, wenn das Modell jede Seite selbst liest (Wert 1). */
     private volatile HitEvaluator hitEvaluator;
@@ -1332,17 +1350,48 @@ public final class ChatTools {
     /** Die Zeilen der Trefferliste, unter jeder die Auswertung ihrer Seite, soweit es eine gibt. */
     private String withEvaluations(Map<PageKey, String> lines, String asked) {
         HitEvaluator evaluator = hitEvaluator;
-        Map<PageKey, String> notes = evaluator == null || cancelled ? Map.of()
+        Map<PageKey, HitNote> notes = evaluator == null || cancelled ? Map.of()
                 : evaluator.evaluate(asked == null ? "" : asked.strip(), List.copyOf(lines.keySet()));
+        // Wie jedes Werkzeug hält sich die Liste an den Platz der Anfrage (ChatRoom): Zeilen und Vermerke immer,
+        // Beiträge in der Reihenfolge der Treffer, solange sie ganz passen; nie gekürzt. Was nicht passt, bleibt im
+        // Merker des Turns und kommt mit treffer_auswerten ohne neue KI-Anfrage.
+        int room = ChatRoom.chars();
+        int used = 0;
+        for (Map.Entry<PageKey, String> entry : lines.entrySet()) {
+            used += entry.getValue().length() + 1;
+            HitNote note = notes.get(entry.getKey());
+            String mark = note == null || note.text() == null || note.text().isBlank() ? null
+                    : note.contribution() ? EVALUATED_NO_ROOM : note.text();
+            used += mark == null ? 0 : indented(mark).length();
+        }
         StringBuilder b = new StringBuilder();
-        lines.forEach((key, line) -> {
-            b.append(line).append('\n');
-            String note = notes.get(key);
-            if (note != null && !note.isBlank()) {
-                note.strip().lines().forEach(part -> b.append("  ").append(part).append('\n'));
+        for (Map.Entry<PageKey, String> entry : lines.entrySet()) {
+            b.append(entry.getValue()).append('\n');
+            HitNote note = notes.get(entry.getKey());
+            if (note == null || note.text() == null || note.text().isBlank()) {
+                continue;
             }
-        });
+            if (!note.contribution()) {
+                b.append(indented(note.text()));
+                continue;
+            }
+            String whole = indented(note.text());
+            int instead = indented(EVALUATED_NO_ROOM).length();
+            if (room == ChatRoom.UNLIMITED || used - instead + whole.length() <= room) {
+                b.append(whole);
+                used += whole.length() - instead;
+            } else {
+                b.append(indented(EVALUATED_NO_ROOM));
+            }
+        }
         return b.toString().stripTrailing();
+    }
+
+    /** Ein Text eingerückt unter die Zeile seines Treffers. */
+    private static String indented(String text) {
+        StringBuilder b = new StringBuilder();
+        text.strip().lines().forEach(part -> b.append("  ").append(part).append('\n'));
+        return b.toString();
     }
 
     /** Die Beschreibung eines Suchwerkzeugs, wenn es seine Treffer auswertet, samt Argument frage (ADR 0055). */
