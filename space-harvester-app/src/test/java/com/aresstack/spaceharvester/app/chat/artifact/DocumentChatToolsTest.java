@@ -73,6 +73,8 @@ class DocumentChatToolsTest {
                 .as("ohne Kennung das einzige Dokument").startsWith("Erledigt");
         assertThat(call("abschnitt_lesen", "{\"abschnitt\":\"a2\"}"))
                 .contains("## Boden").contains("Lockerer Boden mit etwas Humus.");
+        assertThat(call("abschnitt_lesen", "{}")).as("ohne Abschnitt das ganze Dokument")
+                .contains("Ganzes Dokument, alle Abschnitte", "# Gartenfibel", "## Boden", "Lockerer Boden", "## Aussaat");
         assertThat(call("abschnitt_einfuegen", "{\"nach\":\"a3\",\"ueberschrift\":\"Ernte\",\"text\":\"Im Juli.\"}"))
                 .contains("(a4)");
         assertThat(call("ueberschrift_aendern", "{\"abschnitt\":\"a4\",\"ueberschrift\":\"Ernten\"}"))

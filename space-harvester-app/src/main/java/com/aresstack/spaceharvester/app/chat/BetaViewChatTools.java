@@ -39,6 +39,10 @@ public final class BetaViewChatTools implements ChatToolset {
 
     /** Der Name des Dokuments, in dem die KI die Listentypen führt. */
     public static final String TYPE_LIST = "BetaView-Typenliste";
+    /** Was die Zeilen eines einzelnen Typs nicht enthalten (Architekt 04.12.2026, Lauf mit gpt-oss:20b). */
+    static final String GENERATIONS_ONLY = "\nDie Trefferliste zeigt nur Datum, Uhrzeit, Job und Kennung der Generationen, "
+            + "nicht ihren Inhalt. Den kennst du erst nach dem Lesen mit " + READ + "; ohne Lesen kannst du "
+            + "nichts über Unterschiede sagen.";
     /** Der Abschnitt der Typenliste mit den abgesuchten Ausschnitten. */
     public static final String SEARCHED = "Abgesuchte Ausschnitte";
     static final String NOT_CONNECTED = "Die beim Senden gewählte BetaView-Sitzung ist nicht mehr gewählt oder nicht "
@@ -50,6 +54,8 @@ public final class BetaViewChatTools implements ChatToolset {
     private final String favorite;
     private final String locale;
     private final String defaults;
+    /** Die Dokumente des Chats, wenn die Schreibumgebung an ist; für den Hinweis auf die Typenliste im Überblick. */
+    private volatile DocumentChatTools documents;
     /**
      * Die Tage des zuletzt nicht ganz gelesenen Zeitraums, die noch nicht einzeln gesucht sind, neueste zuerst. Kleine
      * Modelle hören nach dem ersten Tagesausschnitt auf; die Ausgabe nennt ihnen darum die übrigen Tage.
@@ -59,7 +65,11 @@ public final class BetaViewChatTools implements ChatToolset {
      * Die Typen aus ganz gelesenen Ausschnitten, deren Beispiel (neueste Generation, Trefferkennung) noch nicht gelesen
      * ist; geschützt über {@link #openDays}. Ohne gelesenes Beispiel fehlen Empfänger und Zweck in der Typenliste.
      */
-    private final java.util.LinkedHashMap<String, String> unreadExamples = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, Example> unreadExamples = new java.util.LinkedHashMap<>();
+
+    /** Das Beispiel eines Typs mit Jobnamen und Zeitpunkt seiner Generationen aus der Verdichtung. */
+    private record Example(String hit, List<String> jobs, String when) {
+    }
     /** Die schon gelesenen Typen; ein späterer Ausschnitt meldet sie nicht erneut als ungelesen. */
     private final java.util.Set<String> readTypes = new java.util.HashSet<>();
 
@@ -91,7 +101,13 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "vielen gleichartigen Treffer sind Generationen desselben Typs. Du liest nur.",
                 "Bevor du in BetaView suchst (Listentypen erkunden, Listen finden, vergleichen), rufe " + OVERVIEW
                         + " auf: Er nennt Filter, Zeiträume und das Vorgehen, dem du dann folgst. Nenne in der "
-                        + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.");
+                        + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.",
+                "Gibt es im Chat das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), lies es zuerst. "
+                        + "Fragen nach Tagesablauf, Jobs und Empfängern beantwortest du allein daraus, ohne in BetaView "
+                        + "zu suchen: das ganze Dokument lesen (" + DocumentChatTools.READ + " ohne abschnitt), jeden Typ "
+                        + "nennen, in derselben Antwort. Für Fragen zu einem Typ (etwa zwei "
+                        + "Generationen vergleichen) nimm aus der ganzen Typenliste den Typ, dessen Beispiel zur Frage "
+                        + "passt, und suche mit seinen Filterwerten.");
     }
 
     /** Das ausführliche Vorgehen aus ADR 0054, als Teil der Ausgabe von {@value #OVERVIEW}. */
@@ -118,14 +134,16 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "für das behaupten, was abgesucht ist. Dass die Typenliste geführt ist, sagst du nur, wenn "
                         + "du sie mit den Dokumentwerkzeugen wirklich angelegt oder geändert hast.",
                 "Die Typenliste ist das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.CREATE + ", danach "
-                        + "abschnittsweise ändern). Je Typ ein Abschnitt, Überschrift form.extension.report und ein "
-                        + "Name: die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); nach dem "
-                        + "Lesen, was die Liste ist, welcher Job sie erzeugt, an wen sie geht und wann sie entsteht. "
+                        + "abschnittsweise ändern). Je Typ ein Abschnitt, Überschrift form.extension.report (wie am "
+                        + "Zeilenanfang der Verdichtung); darin die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); Job und "
+                        + "Uhrzeit der Generationen aus der Verdichtung; nach dem Lesen, was die Liste ist und an wen "
+                        + "sie geht (Empfänger). "
                         + "Dazu ein Abschnitt „" + SEARCHED + "“. Hast du keine Dokumentwerkzeuge, ist die "
                         + "Schreibumgebung aus: Gib die Typenliste dann in der Antwort und sag dem Benutzer in einem "
                         + "Satz, dass sie mit dem Schalter „Schreiben“ als Dokument bleibt.",
-                "Einen Typ untersuchen (Stufe 2): mit seinen Filterwerten aus der Typenliste gezielt suchen, mit "
-                        + "zeilen=true einzelne Exemplare nehmen, lesen und vergleichen. Fragen nach Tagesablauf und "
+                "Einen Typ untersuchen (Stufe 2): mit seinen Filterwerten aus der Typenliste gezielt suchen; "
+                        + "trifft die Suche nur diesen Typ, zeigt sie seine Generationen einzeln (Datum, Uhrzeit, "
+                        + "Kennung), die du liest und vergleichst. Fragen nach Tagesablauf und "
                         + "Fachbereichen beantwortest du aus der Typenliste (Job, Zeitpunkt, Empfänger je Typ), ohne "
                         + "erneut zu suchen.",
                 "Mit " + READ + " liest du eine Seite einer Liste über ihre Trefferkennung (etwa S1-3); Seite 1 bringt "
@@ -144,8 +162,9 @@ public final class BetaViewChatTools implements ChatToolset {
                 + "\"titel\":{\"type\":\"string\",\"description\":\"Teil des Titels; * als Platzhalter\"},"
                 + "\"empfaenger\":{\"type\":\"string\",\"description\":\"RECI (Empfänger); * als Platzhalter\"},"
                 + "\"favorit\":{\"type\":\"string\",\"description\":\"Favorit (Auswahlmaske); ohne Angabe die Vorgabe\"},"
-                + "\"zeitraum\":{\"type\":\"string\",\"enum\":[\"heute\",\"gestern\",\"letzte_7_tage\",\"letzte\","
-                + "\"datum\"],\"description\":\"letzte = die letzten <anzahl> <einheit>, datum = von bis\"},"
+                + "\"zeitraum\":{\"type\":\"string\",\"description\":\"heute, gestern, letzte_N_tage (auch "
+                + "letzte_N_stunden, letzte_N_minuten; N ab 1, etwa letzte_3_tage), letzte (mit anzahl und einheit) "
+                + "oder datum (von bis)\"},"
                 + "\"anzahl\":{\"type\":\"integer\",\"description\":\"bei zeitraum letzte\"},"
                 + "\"einheit\":{\"type\":\"string\",\"enum\":[\"tage\",\"stunden\",\"minuten\"],"
                 + "\"description\":\"bei zeitraum letzte, Vorgabe tage\"},"
@@ -165,8 +184,8 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "die Werte mit Häufigkeit, die Gruppen gleichartiger Treffer (Anzahl, frühester und spätester "
                         + "Zeitstempel, ein Beispieltreffer wie S1-3) und der Text der Ergebnisseite außerhalb der "
                         + "Tabelle (Trefferzahl, Blättern). verdichten_nach wählt die Spalten der Gruppen; ohne Angabe "
-                        + "alle, deren Wert sich nicht in jeder Zeile unterscheidet. zeilen=true liefert die einzelnen "
-                        + "Treffer; " + DeckChatTools.PIECE,
+                        + "alle, deren Wert sich nicht in jeder Zeile unterscheidet. Ergibt sich nur eine Gruppe (ein Typ), "
+                        + "kommen seine Treffer einzeln; zeilen=true liefert immer die einzelnen Treffer; " + DeckChatTools.PIECE,
                         "{\"type\":\"object\",\"properties\":{" + filterFields
                                 + "\"gespeicherte_suche\":{\"type\":\"string\",\"description\":\"Name einer gespeicherten "
                                 + "Suche statt Filter\"},"
@@ -242,12 +261,43 @@ public final class BetaViewChatTools implements ChatToolset {
         research.questionEnded();
     }
 
+    /**
+     * Nur wenn das Modell in dieser Frage die Typenliste selbst angelegt oder beschrieben hat (Stufe 1): die offenen
+     * Tage, danach die ungelesenen Beispiele. Eine unvollständige Suche über mehrere Tage allein (etwa bei einer
+     * gezielten Frage) löst nichts aus.
+     */
+    @Override
+    public String unfinished() {
+        DocumentChatTools docs = documents;
+        if (docs == null || !docs.wrote(TYPE_LIST)) {
+            return "";
+        }
+        String days = openDaysReminder();
+        return (days.isEmpty() ? examplesReminder() : days).strip();
+    }
+
     // ---- Werkzeuge ----
+
+    @Override
+    public void documents(DocumentChatTools writing) {
+        this.documents = writing;
+    }
 
     private String overview() throws IOException {
         ToolProgress.report("BetaView: liest gespeicherte Suchen und Auswahlmaske …");
         BetaViewResearch.Overview overview = research.overview(favorite);
-        StringBuilder b = new StringBuilder("BetaView-Verbindung: ").append(overview.connection()).append('\n');
+        DocumentChatTools docs = documents;
+        String typeList = docs == null ? null : docs.outlineOf(TYPE_LIST);
+        StringBuilder b = new StringBuilder();
+        if (typeList != null) {
+            // An erster Stelle: Die Typen sind schon erkundet. Wer den Typ zur Frage sucht, findet ihn dort mit seinen
+            // Filterwerten, nicht über die Beispielmuster der Installation (die bleiben dann weg).
+            b.append("Die Typenliste gibt es schon, Dokument ").append(typeList).append('\n')
+                    .append("Der Typ zur Frage steht dort mit Form, Extension, Report und dem Titel seines Beispiels: ")
+                    .append("die ganze Liste lesen (").append(DocumentChatTools.READ)
+                    .append(" ohne abschnitt) und genau mit diesen Filterwerten suchen.\n\n");
+        }
+        b.append("BetaView-Verbindung: ").append(overview.connection()).append('\n');
         b.append("\nEin Listentyp ist Form + Extension + Report (eine Liste heißt form.extension.report, ohne Report "
                 + "bleibt er leer). Die vielen gleichartigen Treffer sind Generationen desselben Typs (Datum, "
                 + "Uhrzeit); die Trefferliste steht neueste zuerst.\n");
@@ -298,10 +348,11 @@ public final class BetaViewChatTools implements ChatToolset {
         }
         b.append("\nMasken: * steht für beliebig viele Zeichen, % für genau eines, an jeder Stelle eines Werts (etwa "
                 + "*A, BK18*, %4711*). Leer oder * heißt keine Einschränkung.\n");
-        b.append("\nZeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, letzte (die "
-                + "letzten <anzahl> Tage, Stunden oder Minuten), datum (von bis, TT.MM.JJJJ, ganze Tage).\n");
-        b.append("\nBekannte Muster dieser Installation (aus der erprobten Suchmaske; weitere Werte kommen vor):\n");
-        patterns(b);
+        b.append("\n").append(periodForms()).append('\n');
+        if (typeList == null) {
+            b.append("\nBekannte Muster dieser Installation (aus der erprobten Suchmaske; weitere Werte kommen vor):\n");
+            patterns(b);
+        }
         b.append("\nZum Zerschneiden: zuerst über den Zeitraum, dann über Anfangsstücke der Extension (etwa BK*, "
                 + "BK18*), auch über Form, Report oder Jobname. Jede Suche sagt, wie viele Zeilen gelesen wurden, und "
                 + "gibt den Text der Ergebnisseite außerhalb der Tabelle weiter, wie er ist; Blättern gibt es "
@@ -381,8 +432,13 @@ public final class BetaViewChatTools implements ChatToolset {
         BetaViewResearch.Condensed condensed = research.condense(found.id(), by);
         String open = openDays(filter, condensed);
         noteExamples(condensed);
-        return condensed(condensed, applied, from, filter, !openDayList().isEmpty())
-                + (open.isEmpty() ? examplesReminder() : open);
+        String reminder = open.isEmpty() ? examplesReminder() : open;
+        if (condensed.groups().size() == 1 && by.isEmpty()) {
+            // Genau ein Typ (Stufe 2, Architekt 04.12.2026): nichts zu verdichten, die Treffer sind seine
+            // Generationen, und genau die will man einzeln sehen, neueste zuerst.
+            return hits(found, applied, from) + GENERATIONS_ONLY + reminder;
+        }
+        return condensed(condensed, applied, from, filter, !openDayList().isEmpty()) + reminder;
     }
 
     /**
@@ -442,17 +498,37 @@ public final class BetaViewChatTools implements ChatToolset {
             for (BetaViewResearch.Group group : condensed.groups()) {
                 String type = String.join(".", group.key());
                 if (!group.exampleHit().isEmpty() && !readTypes.contains(type)) {
-                    unreadExamples.putIfAbsent(type, group.exampleHit());
+                    unreadExamples.putIfAbsent(type, new Example(group.exampleHit(), group.jobNames(),
+                            when(group.earliest(), group.latest())));
                 }
             }
         }
+    }
+
+    /**
+     * Wann die Generationen eines Ausschnitts entstanden: die Uhrzeit oder Uhrzeitspanne, wenn alle am selben Tag
+     * liegen (für den Tagesablauf), sonst die ganze Zeitspanne.
+     */
+    static String when(String earliest, String latest) {
+        if (earliest.isEmpty()) {
+            return "";
+        }
+        int space = earliest.indexOf(' ');
+        boolean sameDay = space > 0 && latest.indexOf(' ') == space
+                && earliest.substring(0, space).equals(latest.substring(0, space));
+        if (!sameDay) {
+            return earliest.equals(latest) || latest.isEmpty() ? earliest : earliest + " bis " + latest;
+        }
+        String from = earliest.substring(space + 1);
+        String to = latest.substring(space + 1);
+        return from.equals(to) ? "Uhrzeit " + from : "Uhrzeit " + from + " bis " + to;
     }
 
     /** Ein gelesener Treffer erledigt den Typ, dessen Beispiel er ist. */
     private void exampleRead(String hit) {
         synchronized (openDays) {
             unreadExamples.entrySet().removeIf(entry -> {
-                if (entry.getValue().equalsIgnoreCase(hit)) {
+                if (entry.getValue().hit().equalsIgnoreCase(hit)) {
                     readTypes.add(entry.getKey());
                     return true;
                 }
@@ -471,11 +547,23 @@ public final class BetaViewChatTools implements ChatToolset {
                 return "";
             }
             List<String> pending = new ArrayList<>();
-            unreadExamples.forEach((type, hit) -> pending.add(hit + " (" + type + ")"));
+            unreadExamples.forEach((type, example) -> {
+                List<String> about = new ArrayList<>();
+                about.add(type);
+                if (!example.jobs().isEmpty()) {
+                    about.add("Job " + String.join(", ", example.jobs()));
+                }
+                if (!example.when().isEmpty()) {
+                    about.add(example.when());
+                }
+                pending.add(example.hit() + " (" + String.join(" · ", about) + ")");
+            });
             return "\nNOCH ZU LESEN (" + pending.size() + (pending.size() == 1 ? " Beispiel" : " Beispiele")
-                    + " für Empfänger und Zweck in der Typenliste): " + String.join(", ", pending) + ". Lies sie "
-                    + "jetzt mit " + READ + ", eines nach dem anderen, und ergänze jeweils den Abschnitt des Typs; "
-                    + "erst antworten, wenn keines mehr offen ist.";
+                    + " für Empfänger und Zweck in der Typenliste): " + String.join("; ", pending) + ". Lies sie "
+                    + "jetzt mit " + READ + ", eines nach dem anderen, und ergänze jeweils den Abschnitt des Typs um "
+                    + "Empfänger, Zweck, Job und Uhrzeit (wie hier genannt). Empfänger und Zweck nur aus dem "
+                    + "gelesenen Beispiel, nie geraten; bis dahin steht dort „noch nicht gelesen“. Erst antworten, "
+                    + "wenn keines mehr offen ist.";
         }
     }
 
@@ -551,6 +639,12 @@ public final class BetaViewChatTools implements ChatToolset {
         if (table.rows().isEmpty()) {
             return head.append("Keine Treffer.").toString();
         }
+        head.append(switch (completeness(table.hints(), table.rows().size())) {
+            case INCOMPLETE -> "NICHT GANZ GELESEN: Die Seite nennt mehr Treffer oder weitere Seiten; die Zeilen unten "
+                    + "sind nicht alle. Mit kleinerem Zeitraum suchen.\n";
+            case COMPLETE -> "Ganz gelesen.\n";
+            case UNKNOWN -> "Ob alle Treffer gelesen sind, zeigt die Seite nicht.\n";
+        });
         head.append("Spalten: Kennung | ").append(String.join(" | ", table.columns())).append('\n');
         List<String> lines = new ArrayList<>();
         for (int i = 0; i < table.rows().size(); i++) {
@@ -638,6 +732,7 @@ public final class BetaViewChatTools implements ChatToolset {
      */
     static String condensed(BetaViewResearch.Condensed condensed, String applied, int from, SearchFilter filter,
             boolean daysOpen) {
+        boolean types = condensed.basis() == BetaViewResearch.Basis.TYPE;
         StringBuilder head = new StringBuilder("Suche ").append(condensed.searchId()).append(" · Filter: ")
                 .append(applied).append('\n');
         head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
@@ -699,8 +794,14 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "noch nicht in der Typenliste „" + TYPE_LIST + "“ steht, trägst du dort mit "
                         + DocumentChatTools.CREATE + " bzw. " + DocumentChatTools.INSERT + " ein.\n");
         List<String> lines = new ArrayList<>();
+        String heading = "";
         for (BetaViewResearch.Group group : condensed.groups()) {
-            StringBuilder line = new StringBuilder(String.join(" | ", group.key())).append(" · ").append(group.count())
+            // Ein Typ heißt form.extension.report: genau so lautet die Überschrift seines Abschnitts in der Typenliste.
+            String name = String.join(types ? "." : " | ", group.key());
+            if (types && heading.isEmpty()) {
+                heading = name;
+            }
+            StringBuilder line = new StringBuilder(name).append(" · ").append(group.count())
                     .append(" Treffer");
             if (!group.earliest().isEmpty()) {
                 line.append(" · ").append(group.earliest().equals(group.latest()) ? group.earliest()
@@ -714,6 +815,11 @@ public final class BetaViewChatTools implements ChatToolset {
                         : group.exampleHit());
             }
             lines.add(line.toString());
+        }
+        if (!heading.isEmpty() && !incomplete) {
+            head.append("Überschrift eines Abschnitts der Typenliste ist der Typ, wie er hier am Zeilenanfang steht, "
+                    + "etwa „## ").append(heading).append("“; den Namen (Titel des Beispiels) trägst du nach dem Lesen "
+                    + "darunter ein.\n");
         }
         return rows(head.toString(), lines, from, "Gruppe");
     }
@@ -751,6 +857,12 @@ public final class BetaViewChatTools implements ChatToolset {
         BetaViewResearch.ListPage page = research.read(hit, number);
         StringBuilder head = new StringBuilder("Liste ").append(page.hitId()).append(" „").append(page.title())
                 .append("“ · Seite ").append(page.page()).append(" von ").append(page.pageCount()).append('\n');
+        // Jede Seite nennt ihr Exemplar eindeutig (Zeile der Trefferliste): Generationen desselben Typs tragen denselben
+        // Titel, und ohne diese Kopfzeile lägen zwei gleich aussehende Texte im Verlauf.
+        String exemplar = exemplar(page.hitId());
+        if (!exemplar.isEmpty()) {
+            head.append("Exemplar: ").append(exemplar).append('\n');
+        }
         if (page.page() == 1) {
             info(head, "Kurzinfo", page.info());
             info(head, "Eigenschaften", page.properties());
@@ -767,6 +879,33 @@ public final class BetaViewChatTools implements ChatToolset {
         return head + "\nSeite " + page.page() + " (" + page.text().length() + " Zeichen) passt nicht mehr in den Platz "
                 + "der Anfrage und geht darum nicht mit, auch nicht gekürzt. Antworte mit dem bisher Gelesenen oder "
                 + "lies weniger andere Seiten.";
+    }
+
+    /** Die Zeile des Treffers in seiner Trefferliste als „Spalte Wert“, etwa Datum, Uhrzeit, Form, Report, Jobname. */
+    private String exemplar(String hitId) {
+        int dash = hitId.lastIndexOf('-');
+        if (dash < 0) {
+            return "";
+        }
+        return research.search(hitId.substring(0, dash)).map(search -> {
+            try {
+                int row = Integer.parseInt(hitId.substring(dash + 1));
+                ResultTable table = search.table();
+                if (row < 1 || row > table.rows().size()) {
+                    return "";
+                }
+                List<String> cells = table.rows().get(row - 1).cells();
+                List<String> parts = new ArrayList<>();
+                for (int i = 0; i < Math.min(cells.size(), table.columns().size()); i++) {
+                    if (!cells.get(i).isBlank()) {
+                        parts.add(table.columns().get(i) + " " + cells.get(i).strip());
+                    }
+                }
+                return String.join(" · ", parts);
+            } catch (NumberFormatException e) {
+                return "";
+            }
+        }).orElse("");
     }
 
     private static void info(StringBuilder b, String title, List<InfoLine> lines) {
@@ -836,9 +975,30 @@ public final class BetaViewChatTools implements ChatToolset {
         SearchFilter.Status status = new SearchFilter.Status(text(s, "online"), text(s, "notiz"), text(s, "gelesen"),
                 text(s, "archiv"), text(s, "verarbeitung"), text(s, "loeschen"), text(s, "listenstatus"),
                 text(s, "reload"));
-        return new SearchFilter(fav.isEmpty() ? favorite : fav, locale, period(a), text(a, "form"),
-                text(a, "extension"), text(a, "report"), text(a, "jobname"), text(a, "ordner"), text(a, "reiter"),
+        String[] type = typeFields(text(a, "form"), text(a, "extension"), text(a, "report"));
+        return new SearchFilter(fav.isEmpty() ? favorite : fav, locale, period(a), type[0],
+                type[1], type[2], text(a, "jobname"), text(a, "ordner"), text(a, "reiter"),
                 text(a, "titel"), false, text(a, "empfaenger"), status);
+    }
+
+    /**
+     * Form, Extension und Report; steht in form ein ganzer Typname wie in der Typenliste (form.extension.report, auch
+     * mit Namen dahinter), wird er in die drei Felder geteilt, soweit diese nicht eigens angegeben sind.
+     */
+    static String[] typeFields(String form, String extension, String report) {
+        String head = form.strip();
+        int space = head.indexOf(' ');
+        if (space > 0) {
+            head = head.substring(0, space);
+        }
+        if (head.indexOf('.') < 0) {
+            return new String[] {form, extension, report};
+        }
+        String[] parts = head.split("\\.", -1);
+        String ext = parts.length > 1 ? parts[1] : "";
+        String rep = parts.length > 2 ? parts[2] : "";
+        return new String[] {parts[0], extension.isEmpty() ? ext : extension,
+                report.isEmpty() ? rep : report};
     }
 
     private static SearchFilter.Period period(JsonNode a) {
@@ -848,15 +1008,75 @@ public final class BetaViewChatTools implements ChatToolset {
         if (kind.isEmpty() && (!from.isEmpty() || !to.isEmpty())) {
             kind = "datum";
         }
+        // Nur eine fehlende Angabe nimmt die Vorgabe (letzte 7 Tage); eine ungültige wird abgelehnt, statt still
+        // einen anderen Zeitraum zu suchen (Architekt 04.12.2026: aus „letzte“ ohne Anzahl wurden 60 Tage).
+        java.util.regex.Matcher lastN = LAST_N.matcher(kind);
+        if (lastN.matches() && !kind.equals("letzte_7_tage")) {
+            int amount;
+            try {
+                amount = Integer.parseInt(lastN.group(1));
+            } catch (NumberFormatException e) {
+                amount = 0;
+            }
+            if (amount < 1) {
+                throw new IllegalArgumentException("In " + kind + " muss N ab 1 sein, etwa letzte_3_tage. "
+                        + PERIOD_FORMS);
+            }
+            return new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL, amount, unit(lastN.group(2)), "", "");
+        }
         return switch (kind) {
+            case "", "letzte_7_tage" -> SearchFilter.Period.lastSevenDays();
             case "heute" -> new SearchFilter.Period(SearchFilter.Period.Mode.TODAY, 0, null, "", "");
             case "gestern" -> new SearchFilter.Period(SearchFilter.Period.Mode.YESTERDAY, 0, null, "", "");
-            case "letzte", "tage" -> new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL,
-                    a.path("anzahl").asInt(a.path("tage").asInt(0)), unit(text(a, "einheit")), "", "");
-            case "datum" -> new SearchFilter.Period(SearchFilter.Period.Mode.DATE_RANGE, 0, null,
-                    from.isEmpty() ? to : from, to.isEmpty() ? from : to);
-            default -> SearchFilter.Period.lastSevenDays();
+            case "letzte", "tage" -> {
+                int amount = a.path("anzahl").asInt(a.path("tage").asInt(0));
+                if (amount < 1) {
+                    throw new IllegalArgumentException("zeitraum letzte braucht anzahl (eine Zahl ab 1); einfacher: "
+                            + "zeitraum letzte_3_tage (für 3 Tage, ebenso letzte_N_stunden). " + PERIOD_FORMS);
+                }
+                yield new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL, amount, unit(text(a, "einheit")),
+                        "", "");
+            }
+            case "datum" -> {
+                String first = from.isEmpty() ? to : from;
+                String last = to.isEmpty() ? from : to;
+                java.time.LocalDate start = date(first);
+                java.time.LocalDate end = date(last);
+                if (start == null || end == null) {
+                    throw new IllegalArgumentException("Ungültiges Datum „" + (start == null ? first : last)
+                            + "“ (TT.MM.JJJJ). " + PERIOD_FORMS);
+                }
+                if (end.isBefore(start)) {
+                    throw new IllegalArgumentException("von " + first + " liegt nach bis " + last + ". "
+                            + PERIOD_FORMS);
+                }
+                yield new SearchFilter.Period(SearchFilter.Period.Mode.DATE_RANGE, 0, null, first, last);
+            }
+            default -> throw new IllegalArgumentException("Unbekannter zeitraum „" + kind + "“. " + PERIOD_FORMS);
         };
+    }
+
+    /** Die gültigen Formen des Zeitraums, für Ablehnungen und den Überblick; mit dem heutigen Datum. */
+    static String periodForms() {
+        return "Heute ist " + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern(
+                "dd.MM.yyyy")) + ". Zeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, "
+                + "letzte (mit anzahl ab 1 und einheit tage, stunden oder minuten), datum (von und bis als TT.MM.JJJJ, "
+                + "ganze Tage). Kurz: letzte_N_tage, letzte_N_stunden, letzte_N_minuten (N ab 1, etwa letzte_3_tage).";
+    }
+
+    private static final String PERIOD_FORMS = "Gültig: heute, gestern, letzte_N_tage, letzte_N_stunden oder "
+            + "letzte_N_minuten (N ab 1, etwa letzte_3_tage), letzte mit anzahl ab 1, datum mit von und bis als TT.MM.JJJJ.";
+    /** letzte_N_tage, letzte_N_stunden, letzte_N_minuten (auch Einzahl). */
+    private static final java.util.regex.Pattern LAST_N =
+            java.util.regex.Pattern.compile("letzte_(\\d+)_(tage?|stunden?|minuten?)");
+
+    private static java.time.LocalDate date(String text) {
+        try {
+            return java.time.LocalDate.parse(text, java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu")
+                    .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
     }
 
     private static SearchFilter.Period.Unit unit(String name) {

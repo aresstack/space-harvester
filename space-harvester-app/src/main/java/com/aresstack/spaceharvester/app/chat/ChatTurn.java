@@ -1196,6 +1196,9 @@ public final class ChatTurn {
             web.begin().run();
         }
         if (custom != null) {
+            if (writing != null) {
+                custom.documents(writing);
+            }
             toolset = withMessageReader(withWriting(withModelTools(withWebSearch(custom))));
             onUi(() -> listener.context(ChatKnowledge.Context.EMPTY));
             round(conversation(withWebSearchRules(customSystem), question), 0);
@@ -1669,6 +1672,22 @@ public final class ChatTurn {
                     finish(() -> listener.failed(TOOL_TEXT_FAILED));
                     return;
                 }
+                // Will das Modell antworten, solange die Werkzeuge der Perspektive noch offene Arbeit melden (etwa
+                // ungelesene Beispiele einer BetaView-Erkundung), geht der Hinweis zurück, statt zu antworten. Erneut nur,
+                // wenn sich der Stand seither geändert hat; ohne Fortschritt bleibt es bei der Antwort.
+                ChatToolset perspective = custom;
+                String open = perspective == null ? "" : perspective.unfinished().strip();
+                if (!open.isEmpty() && !open.equals(unfinishedReminded)) {
+                    unfinishedReminded = open;
+                    retract(roundStart, held, shownBefore);
+                    ChatTools.diagnosis.accept("Chat: Antwort vor Ende der offenen Werkzeugarbeit (Runde " + (round + 1)
+                            + ")");
+                    List<AiChat.Message> next = new ArrayList<>(messages);
+                    next.add(AiChat.Message.assistant(roundText));
+                    next.add(AiChat.Message.user(open));
+                    spawn("chat-turn-round", () -> round(next, round + 1));
+                    return;
+                }
                 // Angelo 27.11.2026: Behauptet das Modell eine Änderung am Dokument, ohne ein Schreibwerkzeug
                 // aufgerufen zu haben, ist nichts geschehen; einmal je Turn daran erinnern, statt die Behauptung zu zeigen.
                 var tools = writing;
@@ -1856,6 +1875,8 @@ public final class ChatTurn {
     private volatile boolean channelReminded;
     /** Ob der Turn das Modell schon einmal daran erinnert hat, dass ohne Schreibwerkzeug nichts geändert ist. */
     private volatile boolean writingReminded;
+    /** Der zuletzt zurückgegebene Hinweis auf offene Werkzeugarbeit ({@link ChatToolset#unfinished()}). */
+    private volatile String unfinishedReminded = "";
 
     /** Erinnerung, wenn das Modell eine Änderung am Dokument nur behauptet (ohne Aufruf eines Schreibwerkzeugs). */
     static final String WRITING_REMINDER = "[Hinweis des Clients] Du hast in diesem Zug kein Schreibwerkzeug "

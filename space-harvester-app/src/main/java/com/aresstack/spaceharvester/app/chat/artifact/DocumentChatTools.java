@@ -182,8 +182,8 @@ public final class DocumentChatTools {
                 tool(OUTLINE, "Zeigt die Gliederung eines Dokuments: je Abschnitt Kennung, Überschrift und "
                         + "Wortzahl.", DOC, List.of()),
                 tool(READ, "Liest einen Abschnitt (Überschrift und Text), so viel, wie in die Anfrage passt; "
-                        + "lange Abschnitte mit versatz weiterlesen.", DOC + "," + SECTION
-                        + ",\"versatz\":{\"type\":\"integer\",\"minimum\":0}", List.of("abschnitt")),
+                        + "ohne abschnitt das ganze Dokument mit allen Abschnitten. Langes mit versatz weiterlesen.",
+                        DOC + "," + SECTION + ",\"versatz\":{\"type\":\"integer\",\"minimum\":0}", List.of()),
                 tool(REPLACE, "Ersetzt den Text eines Abschnitts; die Überschrift bleibt. Unterüberschriften im "
                         + "Text werden eigene neue Abschnitte.", DOC + "," + SECTION
                         + ",\"text\":{\"type\":\"string\",\"description\":\"neuer Text in Markdown, ohne die "
@@ -320,6 +320,13 @@ public final class DocumentChatTools {
         }
     }
 
+    /** Ob dieser Turn das Dokument mit genau diesem Titel angelegt oder geändert hat. */
+    public boolean wrote(String title) {
+        synchronized (touched) {
+            return touched.containsValue(title);
+        }
+    }
+
     /** Ein Satz, der eine Änderung als erledigt meldet („habe … angepasst“, „wurde … ergänzt“). */
     private static final java.util.regex.Pattern CLAIM = java.util.regex.Pattern.compile(
             "\\b(habe|hab|wurde|wurden|ist jetzt|sind jetzt)\\b[^.!?\\n]{0,160}\\b(erstellt|angelegt|geändert|angepasst|"
@@ -425,6 +432,17 @@ public final class DocumentChatTools {
     }
 
     // ------------------------------------------------------------------ Werkzeuge
+
+    /**
+     * Kennung, Titel und Gliederung des Dokuments mit genau diesem Titel, wie {@value #OUTLINE} sie zeigt; {@code null},
+     * wenn der Chat keines hat.
+     */
+    public String outlineOf(String title) {
+        return store.list(folder, chatId).stream()
+                .filter(artifact -> artifact.kind() == ChatArtifact.Kind.DOCUMENT && artifact.title().equals(title))
+                .findFirst().map(artifact -> artifact.id() + " „" + artifact.title() + "“:\n" + outline(artifact))
+                .orElse(null);
+    }
 
     private String list() {
         List<ChatArtifact> artifacts = store.list(folder, chatId);
@@ -613,16 +631,18 @@ public final class DocumentChatTools {
      * {@code versatz}, wie beim Lesen einer Seite ({@code ChatTools.read}).
      */
     static String read(SectionDocument document, String id, int offset) {
-        SectionDocument.Section section = document.section(id);
-        String text = section.markdown().strip();
+        boolean whole = id == null || id.isBlank();
+        SectionDocument.Section section = whole ? null : document.section(id);
+        String text = whole ? document.markdown().strip() : section.markdown().strip();
         int room = ChatRoom.chars();
         if (room == 0) {
             return ChatRoom.FULL;
         }
         int from = Math.min(offset, text.length());
         int to = ModelBudget.fit(text, from, room);
-        StringBuilder b = new StringBuilder("Abschnitt ").append(section.id())
-                .append(section.level() == 0 ? " (Einleitung)" : ", Ebene " + section.level());
+        StringBuilder b = new StringBuilder(whole ? "Ganzes Dokument, alle Abschnitte"
+                : "Abschnitt " + section.id()
+                        + (section.level() == 0 ? " (Einleitung)" : ", Ebene " + section.level()));
         if (from > 0 || to < text.length()) {
             b.append(", Zeichen ").append(from).append(" bis ").append(to).append(" von ").append(text.length());
         }
