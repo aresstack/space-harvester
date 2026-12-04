@@ -9,6 +9,10 @@ import com.aresstack.spaceharvester.application.holdings.HoldingsListener;
 import com.aresstack.spaceharvester.application.holdings.PageHolding;
 import com.aresstack.spaceharvester.application.holdings.SpaceHoldings;
 import com.aresstack.spaceharvester.application.holdings.SpaceSummary;
+import com.aresstack.spaceharvester.application.jobs.JobListener;
+import com.aresstack.spaceharvester.application.jobs.JobState;
+import com.aresstack.spaceharvester.application.jobs.JobStatus;
+import com.aresstack.spaceharvester.application.jobs.JobType;
 import com.aresstack.spaceharvester.application.observe.Subscription;
 
 import javax.swing.SwingUtilities;
@@ -67,6 +71,12 @@ final class TreeStates {
     /** Quellen, deren Stand je Space gerade gelesen wird; Meldungen währenddessen führen zu genau einem Nachlesen. */
     private final Set<String> readingSources = new HashSet<>();
     private final Set<String> staleSources = new HashSet<>();
+    /**
+     * Laufende Abgleiche je Space ({@link #key}), aus den Auftragsmeldungen: Solange die Inventur listet, lädt noch
+     * keine Seite, und der Baum zeigte nichts (Angelo 04.12.2026: „Ich weiß nicht, ob der irgendwas macht“).
+     */
+    private final Map<String, JobStatus> syncing = new HashMap<>();
+    private Subscription jobs;
     private AppRuntime subscribed;
 
     /** Erfährt je Core-Meldung „Space hat neuen Stand“ Quelle und Space ({@code null} = alle Spaces der Quelle). */
@@ -100,6 +110,9 @@ final class TreeStates {
         }
         if (runtime == null) {
             return;
+        }
+        if (jobs == null) {
+            watchSyncs(runtime);
         }
         for (String sourceId : sourceIds) {
             if (subscriptions.containsKey(sourceId)) {
@@ -144,6 +157,11 @@ final class TreeStates {
             subscription.close();
         }
         subscriptions.clear();
+        if (jobs != null) {
+            jobs.close();
+            jobs = null;
+        }
+        syncing.clear();
         spaces.clear();
         reading.clear();
         stale.clear();
@@ -153,6 +171,92 @@ final class TreeStates {
         loading.clear();
         loadingAbove.clear();
     }
+
+    /** Erst anmelden, dann die Liste lesen: so geht kein Abgleich verloren, der dazwischen beginnt oder endet. EDT. */
+    private void watchSyncs(AppRuntime runtime) {
+        try {
+            jobs = runtime.workspace().subscribeJobs(new JobListener() {
+                @Override
+                public void changed(JobStatus status) {
+                    if (status.type() == JobType.SYNC) {
+                        SwingUtilities.invokeLater(() -> syncChanged(runtime, status));
+                    }
+                }
+
+                @Override
+                public void removed(JobStatus last) {
+                    if (last.type() == JobType.SYNC) {
+                        SwingUtilities.invokeLater(() -> syncRemoved(runtime, last));
+                    }
+                }
+            });
+        } catch (RuntimeException e) {
+            // Ohne Auftragsmeldungen bleiben nur die Kreispfeile beim Laden einzelner Seiten.
+            jobs = Subscription.NONE;
+            return;
+        }
+        if (jobs == null) {
+            jobs = Subscription.NONE;
+        }
+        Background.run(() -> runtime.workspace().jobs(), list -> {
+            for (JobStatus status : list == null ? List.<JobStatus>of() : list) {
+                if (status.type() == JobType.SYNC) {
+                    syncChanged(runtime, status);
+                }
+            }
+        }, error -> { });
+    }
+
+    private void syncChanged(AppRuntime runtime, JobStatus status) {
+        if (runtime != subscribed || status.partitionKey() == null) {
+            return;
+        }
+        String key = key(status.sourceId(), status.partitionKey());
+        JobStatus known = syncing.get(key);
+        if (running(status)) {
+            syncing.put(key, status);
+        } else if (known == null || known.id().equals(status.id())) {
+            syncing.remove(key);
+        } else {
+            return;
+        }
+        changed.run();
+    }
+
+    private void syncRemoved(AppRuntime runtime, JobStatus last) {
+        if (runtime != subscribed || last.partitionKey() == null) {
+            return;
+        }
+        String key = key(last.sourceId(), last.partitionKey());
+        JobStatus known = syncing.get(key);
+        if (known != null && known.id().equals(last.id())) {
+            syncing.remove(key);
+            changed.run();
+        }
+    }
+
+    /** Wartet oder läuft; angehalten zählt nicht, denn dann arbeitet nichts. */
+    static boolean running(JobStatus status) {
+        return status.finishedAt() == null
+                && (status.state() == JobState.QUEUED || status.state() == JobState.RUNNING);
+    }
+
+    /** „Abgleich läuft: 120 Einträge gefunden, 30 erledigt“, aus den Zählern des Auftrags. */
+    static String syncTip(JobStatus status) {
+        StringBuilder tip = new StringBuilder(status.state() == JobState.QUEUED ? TIP_SYNC_QUEUED : TIP_SYNC);
+        long found = status.progress().discovered();
+        if (found > 0) {
+            tip.append(": ").append(found).append(found == 1 ? " Eintrag" : " Einträge").append(" gefunden");
+            long done = status.progress().processed();
+            if (done > 0) {
+                tip.append(", ").append(done).append(" erledigt");
+            }
+        }
+        return tip.toString();
+    }
+
+    static final String TIP_SYNC = "Abgleich läuft";
+    static final String TIP_SYNC_QUEUED = "Abgleich wartet";
 
     private void readSummaries(AppRuntime runtime, String sourceId) {
         if (!readingSources.add(sourceId)) {
@@ -317,15 +421,23 @@ final class TreeStates {
     Badge space(String sourceId, String spaceKey) {
         String key = key(sourceId, spaceKey);
         SpaceSummary summary = summaries.get(key);
+        JobStatus sync = syncing.get(key);
         if (summary == null) {
-            return Badge.NONE;
+            return sync == null ? Badge.NONE : new Badge(Kind.LOADING, Glyph.SYNC, Comic.BLUE, syncTip(sync));
         }
         Set<String> running = loading.get(key);
-        boolean busy = running != null && !running.isEmpty();
-        if (summary.inventoried() && summary.indexCoverage() != null) {
-            return indexNode(summary.indexCoverage(), busy);
-        }
-        return node(summary.inventoried() ? summary.counts() : null, busy);
+        boolean busy = running != null && !running.isEmpty() || sync != null;
+        Badge badge = summary.inventoried() && summary.indexCoverage() != null
+                ? indexNode(summary.indexCoverage(), busy)
+                : node(summary.inventoried() ? summary.counts() : null, busy);
+        return sync == null ? badge : withSync(badge, sync);
+    }
+
+    /** Das Zeichen samt Stand des laufenden Abgleichs im Tooltip. */
+    private static Badge withSync(Badge badge, JobStatus sync) {
+        String tip = badge.tooltip() == null || badge.tooltip().isEmpty() ? syncTip(sync)
+                : syncTip(sync) + " · " + badge.tooltip();
+        return new Badge(badge.kind(), badge.glyph(), badge.color(), tip);
     }
 
     static final String TIP_NOT_ALL = "nicht alle Spaces geladen";
@@ -339,7 +451,20 @@ final class TreeStates {
      * @param treeSpaces je Quelle die Spaces, die der Baum kennt (aufgeklappte Quellen); sonst leer
      */
     Badge all(List<String> sourceIds, Map<String, Set<String>> treeSpaces) {
-        return all(sourceIds, summaries, loading, treeSpaces);
+        if (syncing.isEmpty()) {
+            return all(sourceIds, summaries, loading, treeSpaces);
+        }
+        // Laufende Abgleiche zählen wie ladende Seiten: Kreispfeile an der Quelle, der Stand im Tooltip.
+        Map<String, Set<String>> busy = new HashMap<>(loading);
+        JobStatus first = null;
+        for (Map.Entry<String, JobStatus> entry : syncing.entrySet()) {
+            if (sourceIds.contains(entry.getValue().sourceId())) {
+                busy.computeIfAbsent(entry.getKey(), ignored -> new HashSet<>()).add(entry.getValue().id());
+                first = first == null ? entry.getValue() : first;
+            }
+        }
+        Badge badge = all(sourceIds, summaries, busy, treeSpaces);
+        return first == null ? badge : withSync(badge, first);
     }
 
     /** Wie {@link #all(List, Map)}, auf gegebenen Ständen (Schlüssel {@link #key}); für Tests. */

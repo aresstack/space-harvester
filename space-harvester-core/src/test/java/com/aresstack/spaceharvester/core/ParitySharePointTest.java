@@ -92,6 +92,36 @@ class ParitySharePointTest {
     }
 
     @Test
+    void catchingUpANewSiteInventoriesItsFoldersInsteadOfConfirmingOnlyOpenedFiles() throws Exception {
+        // Angelo 04.12.2026: Nach „Änderungen aus der Quelle nachholen“ standen Quelle und Space grün, obwohl nur die
+        // eine geöffnete Datei bekannt war; die Ordner fehlten im Bestand, die Suche im Ordner fand nichts.
+        // Wie eine neue Quelle in der App: nur die Site-Adresse, alle Bibliotheken, keine Tiefe.
+        try (ParitySharePoint site = ParitySharePoint.start();
+             Harvester harvester = Harvester.builder()
+                     .source(new SourceSettingsConfig("parity", "sharepoint", "Parity", null, null,
+                             Map.of("siteUrl", site.siteUrl())))
+                     .dataDirectory(data).build()) {
+            var library = harvester.navigation().children(harvester.caller(), "parity", "parity", null, null)
+                    .pages().get(0);
+            var folder = harvester.navigation().children(harvester.caller(), "parity", "parity", library.pageId(),
+                    null).pages().stream().filter(node -> node.title().equals("Betrieb")).findFirst().orElseThrow();
+
+            JobStatus catchUp = harvester.await(harvester.syncs().catchUp("parity", "parity", Harvester.OWNER, null)
+                    .id(), Duration.ofSeconds(60));
+            assertThat(catchUp.state()).isEqualTo(JobState.COMPLETED);
+
+            var holdings = harvester.holdings().overview(harvester.caller(), "parity", "parity");
+            assertThat(holdings.space().inventoried()).isTrue();
+            assertThat(holdings.pages()).containsKeys(library.pageId(), folder.pageId());
+            assertThat(holdings.pages().values()).filteredOn(page -> page.subtree().pages() > 1)
+                    .extracting(page -> page.pageId()).contains(folder.pageId());
+            var below = harvester.holdings().descendants(harvester.caller(), "parity", "parity", folder.pageId());
+            assertThat(below.complete()).isTrue();
+            assertThat(below.pages().pagesOf("parity")).isNotEmpty();
+        }
+    }
+
+    @Test
     void changeLogReadsOnlyChangedMetadataUsingNativePost() throws Exception {
         try (ParitySharePoint site = ParitySharePoint.start();
              Harvester harvester = Harvester.builder()

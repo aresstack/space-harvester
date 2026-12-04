@@ -479,9 +479,17 @@ public class SpaceSyncJobs implements SpaceProvisioning {
         };
     }
 
+    /**
+     * Nachholen: die Änderungssuche der Quelle, sonst eine Inventur. Ohne bestätigte Generation und ohne {@code since}
+     * gibt es nichts nachzuholen; die Änderungssuche legte dann nur einen Ausgangspunkt fest und bestätigte eine
+     * Generation ohne Inventur. Der Bestand galt damit als inventarisiert, kannte aber nur zuvor geöffnete Seiten:
+     * Quelle und Space standen grün, Ordner ohne Zeichen, die Suche in einem Ordner ohne Treffer (Angelo 04.12.2026,
+     * SharePoint). Darum dann eine Inventur wie ohne Änderungssuche.
+     */
     private Run changes(String sourceId, String spaceKey, Instant since, SyncMode mode) {
         return context -> {
-            if (changeSync.supported(sourceId)) {
+            if (changeSync.supported(sourceId)
+                    && (since != null || store.confirmed(sourceId, spaceKey).isPresent())) {
                 context.phase(COMPONENT, "Änderungssuche");
                 return changeSync.run(sourceId, spaceKey, since, applier, listener(context), mode);
             }
