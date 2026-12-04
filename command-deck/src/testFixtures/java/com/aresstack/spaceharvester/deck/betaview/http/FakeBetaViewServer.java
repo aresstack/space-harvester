@@ -34,9 +34,24 @@ public final class FakeBetaViewServer implements AutoCloseable {
     public static final String FAVORITE = "F001";
     public static final String CONTEXT = "/betaview/";
 
-    /** Ein erfundenes Dokument. */
-    public record Doc(String docId, String title, String timestamp, String jobName, String form, List<String> pages) {
+    /**
+     * Ein erfundenes Dokument. {@code report} und {@code recipient} sind leer im ursprünglichen Bestand
+     * ({@link #documents()}); das Archiv über mehrere Tage ({@link #archive()}) füllt sie.
+     */
+    public record Doc(String docId, String title, String timestamp, String jobName, String form, String report,
+                      String recipient, List<String> pages) {
+
+        public Doc(String docId, String title, String timestamp, String jobName, String form, List<String> pages) {
+            this(docId, title, timestamp, jobName, form, "", "", pages);
+        }
+
+        /** Das Datum des Zeitstempels, {@code TT.MM.JJJJ}. */
+        String date() {
+            return timestamp.length() >= DATE_LENGTH ? timestamp.substring(0, DATE_LENGTH) : timestamp;
+        }
     }
+
+    private static final int DATE_LENGTH = "TT.MM.JJJJ".length();
 
     private static final List<Doc> DOCS = List.of(
             new Doc("A1B2C3D4", "Tagesabschluss Ladelauf", "21.11.2026 06:12", "LADEJOB1", "PROD",
@@ -52,10 +67,44 @@ public final class FakeBetaViewServer implements AutoCloseable {
                             page("STATISTIK MONATSLAUF", 2, "VERTEILUNG NACH TAGEN", "  01.11.  1.402", "  02.11.  1.388"),
                             page("STATISTIK MONATSLAUF", 3, "ENDE DER STATISTIK"))));
 
+    /** Erfundene Listentypen: Titel, Jobname, Form, Report, Empfänger, Entstehungszeit, Zeilen der ersten Seite. */
+    private static final String[][] LIST_TYPES = {
+            {"Buchungsjournal", "BUCHJ01", "PROD", "BUJ", "FACHBEREICH ZAHLUNG", "05:10",
+                    "BUCHUNGEN GESAMT    4.211|DAVON STORNO          17|SUMME SOLL   1.204.118,20"},
+            {"Mahnliste Stufe 1", "MAHN01", "PROD", "MAH", "FORDERUNGSMANAGEMENT", "06:30",
+                    "OFFENE POSTEN         312|MAHNUNGEN ERZEUGT     298|ZURUECKGESTELLT        14"},
+            {"Fehlerprotokoll Nachtlauf", "NACHT01", "PROD", "FEP", "RECHENZENTRUM BETRIEB", "03:45",
+                    "SCHRITTE GELAUFEN      42|WARNUNGEN               3|ABBRUECHE               0"},
+            {"Statistik Tageslauf", "STAT02", "TEST", "STA", "CONTROLLING", "22:15",
+                    "VORGAENGE ERFASST   9.870|DURCHLAUFZEIT MITTEL 4 MIN|SPITZE UM 10 UHR"}};
+
+    /** Tage des Archivs. */
+    private static final List<String> ARCHIVE_DAYS = List.of("01.12.2026", "02.12.2026", "03.12.2026");
+
+    private static final List<Doc> ARCHIVE = buildArchive();
+
+    private static List<Doc> buildArchive() {
+        List<Doc> docs = new ArrayList<>();
+        for (int day = 0; day < ARCHIVE_DAYS.size(); day++) {
+            for (int type = 0; type < LIST_TYPES.length; type++) {
+                String[] t = LIST_TYPES[type];
+                String title = t[0].toUpperCase(java.util.Locale.ROOT);
+                docs.add(new Doc("Z" + (day + 1) + "T" + (type + 1), t[0], ARCHIVE_DAYS.get(day) + " " + t[5], t[1],
+                        t[2], t[3], t[4], List.of(page(title, 1, t[6].split("\\|")),
+                        page(title, 2, "EMPFAENGER " + t[4], "ERZEUGT VON " + t[1], "ENDE DER LISTE"))));
+            }
+        }
+        return List.copyOf(docs);
+    }
+
     private final HttpServer server;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger counter = new AtomicInteger();
+    /** Der Bestand dieses Servers; Tests nehmen Dokumente heraus ({@link #remove}). */
+    private final List<Doc> docs;
+    /** Ob die Trefferliste Report und Empfänger zeigt: sobald der Bestand sie trägt. */
+    private final boolean extended;
     private volatile Map<String, String> lastDownload = Map.of();
 
     private static final class Session {
@@ -75,7 +124,15 @@ public final class FakeBetaViewServer implements AutoCloseable {
         final List<String[]> savedSearches = new ArrayList<>();
     }
 
+    /** Der ursprüngliche Bestand: drei Dokumente ohne Empfänger ({@link #documents()}). */
     public FakeBetaViewServer() throws IOException {
+        this(DOCS);
+    }
+
+    /** Ein Server mit eigenem Bestand, etwa {@link #archive()}. */
+    public FakeBetaViewServer(List<Doc> documents) throws IOException {
+        docs = new CopyOnWriteArrayList<>(documents);
+        extended = documents.stream().anyMatch(doc -> !doc.recipient().isEmpty());
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext(CONTEXT, this::handle);
         server.setExecutor(Executors.newFixedThreadPool(4));
@@ -99,6 +156,23 @@ public final class FakeBetaViewServer implements AutoCloseable {
 
     public static List<Doc> documents() {
         return DOCS;
+    }
+
+    /** Vier Listentypen an drei Tagen, je mit Empfänger und Report (alles erfunden). */
+    public static List<Doc> archive() {
+        return ARCHIVE;
+    }
+
+    /** Nimmt ein Dokument aus dem Bestand: spätere Suchen finden es nicht mehr. */
+    public void remove(String docId) {
+        docs.removeIf(doc -> doc.docId().equals(docId));
+    }
+
+    /** Die Reiter, die der Server für die angemeldeten Sitzungen gerade offen hält (Titel). */
+    public List<String> openTitles() {
+        List<String> titles = new ArrayList<>();
+        sessions.values().forEach(session -> session.openDocs.forEach(doc -> titles.add(doc.title())));
+        return titles;
     }
 
     @Override
@@ -395,29 +469,64 @@ public final class FakeBetaViewServer implements AutoCloseable {
         return "L" + doc.docId();
     }
 
-    private static Doc byId(String docId) {
-        return DOCS.stream().filter(doc -> doc.docId().equals(docId)).findFirst()
+    private Doc byId(String docId) {
+        return docs.stream().filter(doc -> doc.docId().equals(docId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("unbekanntes Dokument " + docId));
     }
 
-    private static List<Doc> filter(Map<String, String> form) {
-        String job = form.getOrDefault("JOBNAME", "*");
-        String formValue = form.getOrDefault("FORM", "*");
-        return DOCS.stream()
-                .filter(doc -> "*".equals(job) || doc.jobName().startsWith(job.replace("*", "")))
-                .filter(doc -> "*".equals(formValue) || doc.form().equals(formValue))
+    private List<Doc> filter(Map<String, String> form) {
+        boolean byDate = "date".equals(form.get("lastdate"));
+        String from = form.getOrDefault("datefrom", "");
+        String to = form.getOrDefault("dateto", "");
+        String title = form.getOrDefault("TITLE", "").toLowerCase(java.util.Locale.ROOT);
+        return docs.stream()
+                .filter(doc -> matches(form.get("JOBNAME"), doc.jobName()))
+                .filter(doc -> matches(form.get("FORM"), doc.form()))
+                .filter(doc -> matches(form.get("REPORT"), doc.report()))
+                .filter(doc -> matches(form.get("RECI"), doc.recipient()))
+                .filter(doc -> title.isEmpty() || doc.title().toLowerCase(java.util.Locale.ROOT).contains(title))
+                .filter(doc -> !byDate || within(doc.date(), from, to))
                 .toList();
     }
 
-    private static String resultPage(List<Doc> docs) {
+    /** Platzhalter wie der Server: {@code *} steht für beliebig viele Zeichen; ohne Angabe passt alles. */
+    private static boolean matches(String pattern, String value) {
+        if (pattern == null || pattern.isBlank() || "*".equals(pattern.strip())) {
+            return true;
+        }
+        List<String> parts = new ArrayList<>();
+        for (String part : pattern.strip().split("\\*", -1)) {
+            parts.add(java.util.regex.Pattern.quote(part));
+        }
+        return java.util.regex.Pattern.compile(String.join(".*", parts), java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(value).matches();
+    }
+
+    /** Ob {@code date} (TT.MM.JJJJ) im Bereich liegt; leere Grenzen sind offen. */
+    private static boolean within(String date, String from, String to) {
+        String key = sortable(date);
+        return (from.isBlank() || key.compareTo(sortable(from)) >= 0) && (to.isBlank() || key.compareTo(sortable(to)) <= 0);
+    }
+
+    private static String sortable(String date) {
+        String[] parts = date.strip().split("\\.");
+        return parts.length == 3 ? parts[2] + parts[1] + parts[0] : date;
+    }
+
+    private String resultPage(List<Doc> found) {
         StringBuilder html = new StringBuilder("<html><body><table id=\"resulttable\"><thead><tr><th>Erstellt</th>"
-                + "<th>Titel</th><th>Jobname</th><th>Form</th><th>Seiten</th></tr></thead><tbody>");
-        for (int i = 0; i < docs.size(); i++) {
-            Doc doc = docs.get(i);
+                + "<th>Titel</th><th>Jobname</th><th>Form</th>" + (extended ? "<th>Report</th><th>Empfänger</th>" : "")
+                + "<th>Seiten</th></tr></thead><tbody>");
+        for (int i = 0; i < found.size(); i++) {
+            Doc doc = found.get(i);
             html.append("<tr><td><a href=\"#\" onclick=\"javascript:bwe.result.openDocument('open.action?index=")
                     .append(i).append("&amp;source=resulttable');\">").append(doc.timestamp()).append("</a></td><td>")
                     .append(doc.title()).append("</td><td>").append(doc.jobName()).append("</td><td>")
-                    .append(doc.form()).append("</td><td>").append(doc.pages().size()).append("</td></tr>");
+                    .append(doc.form()).append("</td><td>");
+            if (extended) {
+                html.append(doc.report()).append("</td><td>").append(doc.recipient()).append("</td><td>");
+            }
+            html.append(doc.pages().size()).append("</td></tr>");
         }
         return html.append("</tbody></table></body></html>").toString();
     }

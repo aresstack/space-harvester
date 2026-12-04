@@ -7,8 +7,10 @@ import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.PillTabs;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.BusyOverlay;
+import com.aresstack.spaceharvester.deck.betaview.BetaViewSession;
 import com.aresstack.spaceharvester.deck.betaview.Bookmark;
 import com.aresstack.spaceharvester.deck.betaview.FilterPatterns;
+import com.aresstack.spaceharvester.deck.betaview.Hits;
 import com.aresstack.spaceharvester.deck.betaview.ResultTable;
 import com.aresstack.spaceharvester.deck.betaview.SavedSearch;
 import com.aresstack.spaceharvester.deck.betaview.SearchFilter;
@@ -65,11 +67,11 @@ final class SearchPane extends JPanel {
         void openBookmark(Bookmark bookmark);
 
         /**
-         * Öffnet einen Treffer. Treffer gehen beim Server über ihre Nummer in der zuletzt gesuchten Liste; {@code origin}
-         * sagt, aus welcher Suche (Auswahl oder gespeicherte Suche) die Liste stammt, damit die Sitzung eine ältere Liste
-         * vorher neu sucht.
+         * Öffnet einen Treffer der Liste {@code hits}. Treffer gehen beim Server über ihre Nummer in der zuletzt
+         * gesuchten Liste; die Sitzung sucht eine ältere Liste vorher neu ({@link BetaViewSession#open(Hits,
+         * ResultTable.Row)}).
          */
-        void open(ResultTable.Row row, Object origin);
+        void open(ResultTable.Row row, Hits hits);
 
         /** Eine Eingabe passt nicht; der Text sagt, was fehlt. */
         void problem(String message);
@@ -168,8 +170,8 @@ final class SearchPane extends JPanel {
                 int view = table.getSelectedRow();
                 if (view >= 0) {
                     ResultTable.Row row = model.row(table.convertRowIndexToModel(view));
-                    if (row.openable()) {
-                        actions.open(row, shown == null ? null : shown.origin);
+                    if (row.openable() && shown != null) {
+                        actions.open(row, shown.hits);
                     }
                 }
             }
@@ -339,17 +341,17 @@ final class SearchPane extends JPanel {
         return switchRow;
     }
 
-    /** Eine Trefferliste: woher sie stammt (für das erneute Suchen beim Öffnen) und was sie zeigt. */
+    /** Eine Trefferliste der Fußleiste: ihr Name und die Treffer samt Herkunft (für das geschützte Öffnen). */
     static final class HitList {
         final String label;
-        final Object origin;
+        final Hits hits;
         final ResultTable result;
         com.aresstack.spaceharvester.app.ui.controls.ClosableTab tab;
 
-        HitList(String label, Object origin, ResultTable result) {
+        HitList(String label, Hits hits) {
             this.label = label;
-            this.origin = origin;
-            this.result = result;
+            this.hits = hits;
+            this.result = hits.table();
         }
     }
 
@@ -449,18 +451,15 @@ final class SearchPane extends JPanel {
         table.setEnabled(!on);
     }
 
-    void show(ResultTable result) {
-        show(result, "Treffer", null);
-    }
-
     /**
      * Legt für das Ergebnis einer Suche eine eigene Trefferliste an und zeigt sie; ältere Listen bleiben in der
      * Fußleiste stehen, bis man sie schließt.
      */
-    HitList show(ResultTable result, String label, Object origin) {
+    HitList show(Hits hits, String label) {
         searchCount++;
         String name = label == null || label.isBlank() ? "Treffer " + searchCount : label.strip();
-        HitList list = new HitList(name, origin, result);
+        HitList list = new HitList(name, hits);
+        ResultTable result = hits.table();
         int rows = result.rows().size();
         list.tab = new com.aresstack.spaceharvester.app.ui.controls.ClosableTab(null, name.length() > DocumentPane.MAX_PILL
                 ? name.substring(0, DocumentPane.MAX_PILL - 1).strip() + "…" : name,

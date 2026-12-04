@@ -413,8 +413,8 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         CREATED.add(Objects.requireNonNull(observer, "observer"));
     }
 
-    /** Trägt einen Zuhörer von {@link #onCreated} wieder aus. */
-    public static void forgetCreated(Consumer<DocumentEditor> observer) {
+    /** Meldet einen Beobachter von {@link #onCreated} wieder ab. */
+    public static void unobserveCreated(Consumer<DocumentEditor> observer) {
         CREATED.remove(observer);
     }
 

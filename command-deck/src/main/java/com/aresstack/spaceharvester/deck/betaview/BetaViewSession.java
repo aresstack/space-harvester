@@ -14,8 +14,10 @@ import java.util.function.Consumer;
  * Eine Anmeldung an einem BetaView-Server und alles, was man darin tut. Jeder Vorgang läuft im Hintergrund und kommt
  * als {@link CompletableFuture} zurück; die Vorgänge einer Sitzung laufen streng nacheinander, denn der Server merkt
  * sich das zuletzt geöffnete Dokument. Fragt die Oberfläche eine Seite, den Download oder die Info eines anderen
- * Dokuments als des zuletzt geöffneten, öffnet die Sitzung es vorher erneut. Zustandswechsel gehen an die Beobachter
- * (kein Abfragen), auf dem Thread des Wechsels.
+ * Dokuments als des zuletzt geöffneten, öffnet die Sitzung es vorher erneut. Ebenso merkt sie sich, welche
+ * Trefferliste beim Server gilt, und öffnet Treffer nur über Liste und Zeile ({@link #open(Hits, ResultTable.Row)}):
+ * So stören sich Benutzer und Chat nicht, wenn beide in derselben Anmeldung suchen. Zustandswechsel gehen an die
+ * Beobachter (kein Abfragen), auf dem Thread des Wechsels.
  */
 public final class BetaViewSession {
 
@@ -35,6 +37,11 @@ public final class BetaViewSession {
     private String failure;
     /** Schlüssel des Dokuments, das der Server gerade offen hat. */
     private String currentDocument;
+    /**
+     * Die Trefferliste, die beim Server gerade gilt: Treffer gehen dort über ihre Nummer in der zuletzt gesuchten
+     * Liste. Nur in einem Schritt der Warteschlange gelesen und gesetzt, wie {@link #currentDocument}.
+     */
+    private Hits currentHits;
 
     BetaViewSession(String id, BetaViewProfile profile, Executor background) {
         this.id = Objects.requireNonNull(id, "id");
@@ -79,18 +86,20 @@ public final class BetaViewSession {
 
     // ---- Suchen ----
 
-    public CompletableFuture<ResultTable> search(SearchFilter filter) {
+    /** Sucht mit der Auswahl; die Liste gilt danach beim Server. */
+    public CompletableFuture<Hits> search(SearchFilter filter) {
         Objects.requireNonNull(filter, "filter");
-        return call(connection -> connection.search(filter));
+        return call(connection -> execute(connection, filter));
     }
 
     public CompletableFuture<List<SavedSearch>> savedSearches() {
         return call(BetaViewConnection::savedSearches);
     }
 
-    public CompletableFuture<ResultTable> run(SavedSearch search) {
+    /** Führt eine gespeicherte Suche aus; die Liste gilt danach beim Server. */
+    public CompletableFuture<Hits> run(SavedSearch search) {
         Objects.requireNonNull(search, "search");
-        return call(connection -> connection.run(search));
+        return call(connection -> execute(connection, search));
     }
 
     public CompletableFuture<Void> saveSearch(NameAndDescription search) {
@@ -106,12 +115,44 @@ public final class BetaViewSession {
 
     // ---- Dokumente ----
 
-    /** Öffnet ein Dokument über die Aktion eines Treffers oder Lesezeichens. */
-    public CompletableFuture<OpenedDocument> open(String action) {
-        if (action == null || action.isBlank()) {
+    /**
+     * Öffnet einen Treffer: der einzige Weg, ein Dokument aus einer Trefferliste zu öffnen, für Oberfläche und KI.
+     * Gilt beim Server inzwischen eine andere Liste, sucht die Sitzung die Liste {@code hits} im selben Schritt der
+     * Warteschlange erneut, nimmt die Zeile an derselben Nummer, wenn sie dieselben Zellen hat, sonst die erste mit
+     * denselben Zellen, und meldet andernfalls {@link HitGoneException}.
+     */
+    public CompletableFuture<OpenedDocument> open(Hits hits, ResultTable.Row row) {
+        Objects.requireNonNull(hits, "hits");
+        Objects.requireNonNull(row, "row");
+        if (!row.openable()) {
+            throw new IllegalArgumentException("Der Treffer hat keinen Verweis zum Öffnen");
+        }
+        int index = hits.table().rows().indexOf(row);
+        if (index < 0) {
+            throw new IllegalArgumentException("Der Treffer gehört nicht zu dieser Trefferliste");
+        }
+        return call(connection -> {
+            ResultTable.Row target = row;
+            if (hits != currentHits) {
+                Hits again = execute(connection, hits.origin());
+                if (again.table().equals(hits.table())) {
+                    // Unverändert: die Liste des Aufrufers gilt wieder, das nächste Öffnen aus ihr sucht nicht neu.
+                    currentHits = hits;
+                } else {
+                    target = locate(again.table(), index, row);
+                }
+            }
+            return remember(connection.open(target.action()));
+        });
+    }
+
+    /** Öffnet ein gemerktes Dokument (Lesezeichen des Servers); es hängt an keiner Trefferliste. */
+    public CompletableFuture<OpenedDocument> open(Bookmark bookmark) {
+        Objects.requireNonNull(bookmark, "bookmark");
+        if (bookmark.action().isBlank()) {
             throw new IllegalArgumentException("Aktion fehlt");
         }
-        return call(connection -> remember(connection.open(action)));
+        return call(connection -> remember(connection.open(bookmark.action())));
     }
 
     /** Öffnet einen Reiter (erneut), etwa einen aus der letzten Sitzung. */
@@ -242,6 +283,40 @@ public final class BetaViewSession {
             stateLock.unlock();
         }
         observers.forEach(observer -> observer.accept(this));
+    }
+
+    /** Führt eine Suche aus und merkt sich, dass ihre Liste nun beim Server gilt. */
+    private Hits execute(BetaViewConnection connection, SearchOrigin origin) throws IOException {
+        currentHits = null;
+        ResultTable table = switch (origin) {
+            case SearchFilter filter -> connection.search(filter);
+            case SavedSearch saved -> connection.run(saved);
+        };
+        currentHits = new Hits(table, origin);
+        return currentHits;
+    }
+
+    /**
+     * Die Zeile der neu gesuchten Liste, die {@code wanted} an Nummer {@code index} der alten entspricht: dieselbe
+     * Nummer mit denselben Zellen, sonst die einzige Zeile mit denselben Zellen. Passen mehrere, ist der Treffer nicht
+     * eindeutig und wird nicht über die erste aufgelöst (ADR 0036, Punkt 7).
+     */
+    static ResultTable.Row locate(ResultTable fresh, int index, ResultTable.Row wanted) throws HitGoneException {
+        List<ResultTable.Row> rows = fresh.rows();
+        if (index < rows.size() && rows.get(index).cells().equals(wanted.cells()) && rows.get(index).openable()) {
+            return rows.get(index);
+        }
+        List<ResultTable.Row> same = rows.stream()
+                .filter(row -> row.openable() && row.cells().equals(wanted.cells())).toList();
+        String hit = String.join(" · ", wanted.cells());
+        if (same.isEmpty()) {
+            throw new HitGoneException("Treffer nicht mehr vorhanden: " + hit);
+        }
+        if (same.size() > 1) {
+            throw new HitGoneException("Treffer nicht mehr eindeutig (" + same.size() + " gleiche Zeilen), bitte neu "
+                    + "suchen: " + hit);
+        }
+        return same.get(0);
     }
 
     private OpenedDocument remember(OpenedDocument opened) {
