@@ -83,6 +83,17 @@ public interface SupersetAuthentication {
             return false;
         }
 
+        /**
+         * Die Basisadresse der Anwendung, unter der ihre REST-API liegt. Vorgabe: die eingetippte. Ein Verfahren,
+         * das sie bei der Anmeldung vom Server selbst erfährt, nennt diese (etwa wenn die Adresse einer Seite
+         * eingetippt wurde, {@code …/sqllab/}, statt der Adresse der Anwendung).
+         *
+         * @param typed die Basisadresse aus dem Profil
+         */
+        default URI server(URI typed) {
+            return typed;
+        }
+
         /** Meldet ab, soweit das Verfahren das kennt. */
         @Override
         default void close() {

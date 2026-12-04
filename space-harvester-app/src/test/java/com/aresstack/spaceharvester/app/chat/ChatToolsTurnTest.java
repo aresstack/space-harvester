@@ -283,8 +283,8 @@ class ChatToolsTurnTest {
         assertThat(events.completed).isEqualTo("Bei vollem Spool [2].");
         AiChat.Request first = port.requests.get(0);
         assertThat(first.tools()).extracting(AiChat.Tool::name)
-                .containsExactlyInAnyOrder(ChatTools.SEARCH, ChatTools.LIST, ChatTools.READ, ChatTools.TERM,
-                        ChatTools.EVALUATE);
+                .as("Wert 1 (Vorgabe des Turns): kein treffer_auswerten (ADR 0055 Punkt 4)")
+                .containsExactlyInAnyOrder(ChatTools.SEARCH, ChatTools.LIST, ChatTools.READ, ChatTools.TERM);
         assertThat(first.messages().get(0).text()).startsWith(ChatKnowledge.TOOL_PROMPT)
                 .contains("[1] ").contains("Berechtigungsmanagement").contains(ChatTools.ref(open))
                 .doesNotContain("vollem Spool");
@@ -785,10 +785,11 @@ class ChatToolsTurnTest {
 
         AiChat.Request first = port.requests.get(0);
         assertThat(first.tools()).extracting(AiChat.Tool::name)
-                .containsExactly(ChatTools.READ, ChatTools.APP_SEARCH, ChatTools.EVALUATE);
+                .as("Wert 1: das Modell liest selbst, ohne treffer_auswerten (ADR 0055 Punkt 4)")
+                .containsExactly(ChatTools.READ, ChatTools.APP_SEARCH);
         assertThat(first.messages().get(0).text()).startsWith(ChatKnowledge.AGENT_PROMPT)
                 .contains(ChatKnowledge.AGENT_APP_SEARCH_PROMPT).contains(ChatKnowledge.ATTACHMENTS_PROMPT)
-                .doesNotContain(ChatKnowledge.AGENT_AREA_PROMPT);
+                .doesNotContain(ChatKnowledge.AGENT_AREA_PROMPT).doesNotContain(ChatKnowledge.AGENT_EVALUATE_PROMPT);
         assertThat(port.requests).hasSize(budget + 1);
         assertThat(port.requests).allSatisfy(request -> assertThat(request.tools()).isNotEmpty());
         // Angelo 30.11.2026 (Websuche aus, interne Suche an, nichts gewählt): Ohne Websuche bekommt das Modell kein
@@ -921,6 +922,235 @@ class ChatToolsTurnTest {
         assertThat(messages.get(messages.size() - 1).text()).contains("Berechtigungsmanagement");
     }
 
+    // ------------------------------------------------------------------ ADR 0055: Suchtreffer parallel auswerten
+
+    /** Wartet, bis die Bereichssuche nach {@code text} alle {@code pages} trifft (der Index entsteht im Hintergrund). */
+    private void awaitAreaHits(String text, PageKey... pages) throws Exception {
+        ChatTools probe = new ChatTools(workspace, space, java.util.Set.of(), new ChatTools.Sources() {
+            @Override
+            public int cite(ChatKnowledge.Excerpt excerpt, PageKey key) {
+                return 1;
+            }
+
+            @Override
+            public void delivered(String spaceKey, PageKey key) {
+            }
+        });
+        await(() -> {
+            String hits = probe.search(text);
+            for (PageKey page : pages) {
+                if (!hits.contains(ChatTools.ref(page))) {
+                    return null;
+                }
+            }
+            return true;
+        });
+    }
+
+    /**
+     * Ein KI-Ersatz: Unteragenten antworten mit dem Kern ihrer Seite und zählen, wie viele gleichzeitig laufen;
+     * das Chat-Modell folgt {@code main}.
+     */
+    private static final class SubAgentChat implements AiChat {
+        final List<Request> main = new CopyOnWriteArrayList<>();
+        final List<Request> sub = new CopyOnWriteArrayList<>();
+        final java.util.concurrent.atomic.AtomicInteger running = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger most = new java.util.concurrent.atomic.AtomicInteger();
+        private final List<BiConsumer<Request, Listener>> script;
+
+        SubAgentChat(List<BiConsumer<Request, Listener>> script) {
+            this.script = script;
+        }
+
+        @Override
+        public Task stream(Request request, Listener listener) {
+            if (ChatKnowledge.SUB_AGENT_PROMPT.equals(request.messages().get(0).text())) {
+                sub.add(request);
+                most.accumulateAndGet(running.incrementAndGet(), Math::max);
+                try {
+                    Thread.sleep(150);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                String page = request.messages().get(1).text();
+                running.decrementAndGet();
+                listener.completed("Beitrag: " + (page.contains("vollem Spool") ? "Bricht bei vollem Spool ab."
+                        : page.contains("Ablage der Ausgaben") ? "Ablage der Ausgaben." : "nichts"));
+                return () -> { };
+            }
+            main.add(request);
+            script.get(main.size() - 1).accept(request, listener);
+            return () -> { };
+        }
+    }
+
+    @Test
+    void fromTwoHitsTheSearchEvaluatesEachHitBySubAgentAndNeverTwiceInOneQuestion() throws Exception {
+        // Angelo 04.12.2026: wie Zusammenfassen und Podcast je Quelle ein eigener Aufruf, alle gleichzeitig.
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        awaitAreaHits("Spool", night, glossary);
+        SubAgentChat port = new SubAgentChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("s1", ChatTools.SEARCH,
+                        "{\"text\":\"Spool\"}"))),
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("s2", ChatTools.SEARCH,
+                        "{\"text\":\"Spool\"}"))),
+                (request, listener) -> listener.completed("Bei vollem Spool [2].")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).searchAgent().parallelAgents(4)
+                .releasing(releases()).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(events.completed).isEqualTo("Bei vollem Spool [2].");
+        AiChat.Request first = port.main.get(0);
+        assertThat(first.messages().get(0).text()).contains(ChatKnowledge.AGENT_EVALUATE_PROMPT)
+                .contains(ChatKnowledge.agentPrompt(true)).doesNotContain(ChatKnowledge.AGENT_PROMPT);
+        AiChat.Tool search = first.tools().stream().filter(tool -> ChatTools.SEARCH.equals(tool.name()))
+                .findFirst().orElseThrow();
+        assertThat(search.description()).contains("Unteragent");
+        assertThat(search.parametersSchemaJson()).contains("\"frage\"").contains("\"text\"");
+        assertThat(port.sub).as("je Treffer ein Unteragent, die zweite Suche wertet nichts erneut aus").hasSize(2);
+        assertThat(port.most.get()).as("gleichzeitig").isEqualTo(2);
+        String firstResult = port.main.get(1).messages().get(port.main.get(1).messages().size() - 1).text();
+        assertThat(firstResult).contains(ChatTools.ref(night)).contains(ChatTools.ref(glossary))
+                .contains("Beitrag: Bricht bei vollem Spool ab.")
+                .contains("Beitrag: Ablage der Ausgaben.").contains("Quelle [");
+        assertThat(firstResult.indexOf("Beitrag: Bricht"))
+                .as("der Beitrag steht unter der Zeile seines Treffers")
+                .isGreaterThan(firstResult.indexOf("- " + ChatTools.ref(night)));
+        String secondResult = port.main.get(2).messages().get(port.main.get(2).messages().size() - 1).text();
+        assertThat(secondResult).contains("schon ausgewertet, Quelle [").doesNotContain("Beitrag:");
+        assertThat(events.using).contains(ChatTurn.evaluating(0, 2), ChatTurn.evaluating(2, 2));
+        assertThat(released()).as("was an die Unteragenten ging, ist freigegeben").contains(night, glossary);
+    }
+
+    @Test
+    void withOneParallelAgentTheSearchOnlyListsAndTheModelReadsItself() throws Exception {
+        // Angelo 04.12.2026: „1 würde bedeuten, dass er tatsächlich keine neuen Threads verwendet“.
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        awaitAreaHits("Spool", night, glossary);
+        SubAgentChat port = new SubAgentChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("s1", ChatTools.SEARCH,
+                        "{\"text\":\"Spool\"}"))),
+                (request, listener) -> listener.completed("Fertig.")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).searchAgent().parallelAgents(1)
+                .releasing(releases()).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.sub).isEmpty();
+        AiChat.Request first = port.main.get(0);
+        assertThat(first.tools()).extracting(AiChat.Tool::name).doesNotContain(ChatTools.EVALUATE);
+        assertThat(first.tools()).filteredOn(tool -> ChatTools.SEARCH.equals(tool.name()))
+                .allSatisfy(tool -> assertThat(tool.parametersSchemaJson()).doesNotContain("frage"));
+        assertThat(first.messages().get(0).text()).startsWith(ChatKnowledge.AGENT_PROMPT)
+                .doesNotContain(ChatKnowledge.AGENT_EVALUATE_PROMPT);
+        String result = port.main.get(1).messages().get(port.main.get(1).messages().size() - 1).text();
+        assertThat(result).contains(ChatTools.ref(night)).contains(ChatTools.ref(glossary)).doesNotContain("Beitrag:");
+    }
+
+    @Test
+    void exactlyOneNewHitStaysALineForTheModelToRead() throws Exception {
+        PageKey house = page("datenhaus");
+        awaitAreaHits("Berechtigungsmanagement", house);
+        SubAgentChat port = new SubAgentChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("s1", ChatTools.SEARCH,
+                        "{\"text\":\"Berechtigungsmanagement\"}"))),
+                (request, listener) -> listener.completed("Fertig.")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was hat jedes Datenprodukt?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).searchAgent().parallelAgents(4)
+                .releasing(releases()).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.sub).as("eine Quelle liest der Chat selbst").isEmpty();
+        String result = port.main.get(1).messages().get(port.main.get(1).messages().size() - 1).text();
+        assertThat(result).contains(ChatTools.ref(house)).doesNotContain("Beitrag:");
+    }
+
+    @Test
+    void severalSearchesOfARoundShareOneLimit() throws Exception {
+        // ADR 0055 Punkt 5: Die Grenze gilt je Frage, auch bei mehreren Suchen einer Runde; Punkt 8: frage.
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        awaitAreaHits("Spool", night, glossary);
+        SubAgentChat port = new SubAgentChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(
+                        new AiChat.ToolCall("s1", ChatTools.SEARCH, "{\"text\":\"Spool\"}"),
+                        new AiChat.ToolCall("s2", ChatTools.SEARCH, "{\"text\":\"Spool\",\"frage\":"
+                                + "\"Was ist ein Spool?\"}"))),
+                (request, listener) -> listener.completed("Fertig.")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).searchAgent().parallelAgents(2)
+                .releasing(releases()).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.sub).as("zwei Suchen mit je zwei Treffern, zwei Prüffragen").hasSize(4);
+        assertThat(port.most.get()).as("die Grenze gilt für die ganze Frage").isLessThanOrEqualTo(2);
+        assertThat(port.sub).anySatisfy(request -> assertThat(request.messages().get(1).text())
+                .startsWith("Frage: Was ist ein Spool?"));
+    }
+
+    @Test
+    void stopEndsRunningSubAgentsOfASearch() throws Exception {
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        awaitAreaHits("Spool", night, glossary);
+        CountDownLatch bothAsked = new CountDownLatch(2);
+        List<AiChat.Listener> waiting = new CopyOnWriteArrayList<>();
+        AiChat port = (request, listener) -> {
+            if (ChatKnowledge.SUB_AGENT_PROMPT.equals(request.messages().get(0).text())) {
+                waiting.add(listener);
+                bothAsked.countDown();
+                return listener::cancelled;
+            }
+            listener.toolCalls("", List.of(new AiChat.ToolCall("s1", ChatTools.SEARCH, "{\"text\":\"Spool\"}")));
+            return () -> { };
+        };
+        Events events = new Events();
+        ChatTurn turn = new ChatTurn(workspace, port, "modell", null, List.of(), "Frage", space, "Handbuch", events,
+                Runnable::run).knowledgeByTools(null).searchAgent().parallelAgents(4).releasing(releases());
+        turn.start();
+        assertThat(bothAsked.await(60, TimeUnit.SECONDS)).as("beide Unteragenten laufen").isTrue();
+
+        turn.cancel();
+
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).as("Stopp beendet die Frage sichtbar").isTrue();
+        assertThat(events.completed).isNull();
+    }
+
+    @Test
+    void hitsBeyondOneWaveAreMarkedNotEvaluated() throws Exception {
+        // ADR 0055 Punkt 6: Wert 2, drei neue Treffer → zwei Auswertungen, der dritte mit Vermerk.
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        PageKey house = page("datenhaus");
+        String query = "Spool Berechtigungsmanagement";
+        awaitAreaHits(query, night, glossary, house);
+        SubAgentChat port = new SubAgentChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("s1", ChatTools.SEARCH,
+                        "{\"text\":\"" + query + "\"}"))),
+                (request, listener) -> listener.completed("Fertig.")));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Frage", space, "Handbuch", events, Runnable::run)
+                .knowledgeByTools(null).searchAgent().parallelAgents(2).releasing(releases()).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.sub).hasSize(2);
+        String result = port.main.get(1).messages().get(port.main.get(1).messages().size() - 1).text();
+        assertThat(result).contains(ChatTurn.NOT_EVALUATED);
+        assertThat(result.split("Beitrag:", -1)).hasSize(3);
+    }
+
     /** Browser-Werkzeuge für Tests: browser_navigate meldet eine erfundene Seite. */
     private static ChatTurn.WebSearch web() {
         return new ChatTurn.WebSearch(new com.aresstack.spaceharvester.app.chat.browser.BrowserChatTools(List.of(
@@ -993,12 +1223,38 @@ class ChatToolsTurnTest {
                 space, "Handbuch", events, Runnable::run).knowledgeByTools(null)
                 .attachments(new AttachmentChatTools(List.of(notes), null)).start();
         assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
-        assertThat(events.failed).isEqualTo(ChatTurn.NO_ATTACHMENT_TOOLS);
+        // Mit der Begründung des Dienstes, damit „keine Werkzeuge“ nie nur behauptet ist (Angelo 04.12.2026).
+        assertThat(events.failed).startsWith(ChatTurn.NO_ATTACHMENT_TOOLS + "\n")
+                .contains("Der KI-Dienst hat die Anfrage abgelehnt. (Status 400)").contains("HTTP 400");
         assertThat(port.requests).hasSize(1);
         assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name)
                 .contains(AttachmentChatTools.READ, AttachmentChatTools.SEARCH);
         assertThat(port.requests.get(0).messages().get(0).text()).contains("- notiz.txt")
                 .doesNotContain("Termin Freitag");
+    }
+
+    /**
+     * Angelo 04.12.2026: KeePass gesperrt, der Dienst meldet „Apikey fehlt“ (als Anmeldung eingestuft). Das ist nie
+     * „keine Werkzeuge“: Die Meldung nennt die Anmeldung, und das Modell wird nicht als werkzeuglos gemerkt.
+     */
+    @Test
+    void aMissingLoginWithAttachmentsIsReportedAsLoginAndNeverAsMissingTools(@org.junit.jupiter.api.io.TempDir
+                                                                                java.nio.file.Path files)
+            throws Exception {
+        java.nio.file.Path notes = java.nio.file.Files.writeString(files.resolve("notiz.docx"), "Inhalt");
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.failed(new AiChatException(AiChatException.Kind.AUTHENTICATION, 400,
+                        "Es ging kein API-Key mit. HTTP 400: Apikey fehlt im 'Authorization' Header.", null))));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Was steht drin?\n\n(Anhang: notiz.docx)",
+                space, "Handbuch", events, Runnable::run).knowledgeByTools(null)
+                .attachments(new AttachmentChatTools(List.of(notes), null)).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(events.failed).startsWith("Anmeldung am KI-Dienst fehlgeschlagen.").contains("Apikey fehlt")
+                .doesNotContain(ChatTurn.NO_ATTACHMENT_TOOLS);
+        assertThat(port.requests).hasSize(1);
+        assertThat(ChatTurn.WITHOUT_TOOLS).doesNotContain("modell");
     }
 
     @Test

@@ -574,7 +574,14 @@ public final class Explorer {
     /** Links in der Zeile des Umschalters: wählt alle Wissensquellen. */
     private final IconButton selectAll = new IconButton(Glyph.SELECT_NONE, ALL_TIP);
     /** Rechts von „Alles auswählen“: das Bestandszeichen über alle Quellen, in der Spalte der Zeilen. */
-    private final JLabel allBadge = new JLabel();
+    private final JLabel allBadge = new JLabel() {
+        // An der Fußleiste ragte der Tooltip über den Bildschirmrand, Swing schob ihn über die Maus, und der erste
+        // Klick blendete nur ihn aus (Angelo 04.12.2026).
+        @Override
+        public java.awt.Point getToolTipLocation(MouseEvent event) {
+            return com.aresstack.spaceharvester.app.ui.controls.TipAboveMouse.location(this, event);
+        }
+    };
     /** Rückfrage vor „Alles indexieren“ (Ja/Nein); Tests setzen eine eigene Antwort. */
     private java.util.function.Predicate<java.awt.Component> confirmIndexAll =
             parent -> Dialogs.confirm(parent, INDEX_ALL_TITLE, INDEX_ALL_QUESTION);

@@ -1147,6 +1147,27 @@ public class KeywordSearch {
         return new Checked(hits, complete);
     }
 
+    /**
+     * Funde mit Teilbaum-Grenze: die zugelassenen aus der breiten Suche in ihrer Rangfolge, dahinter die Funde der
+     * bekannten Seiten, die dort fehlten; jede Fundstelle einmal.
+     */
+    private static List<PageTextIndex.Match> bounded(List<PageTextIndex.Match> all, List<PageTextIndex.Match> known,
+                                                     Query query) {
+        List<PageTextIndex.Match> result = new ArrayList<>();
+        Set<PageTextIndex.Match> seen = new java.util.HashSet<>();
+        for (PageTextIndex.Match match : all) {
+            if (query.admits(match.sourceId(), match.pageId()) && seen.add(match)) {
+                result.add(match);
+            }
+        }
+        for (PageTextIndex.Match match : known) {
+            if (seen.add(match)) {
+                result.add(match);
+            }
+        }
+        return result;
+    }
+
     /** Der Volltextindex, mit Seitenmenge der Anfrage vor der Rangfolge gefiltert (ADR 0029), ohne wie bisher. */
     private List<PageTextIndex.Match> searchTexts(String text, Set<String> sourceIds, Query query, int wanted) {
         if (query.headingsOnly()) {
@@ -1154,8 +1175,13 @@ public class KeywordSearch {
             List<PageTextIndex.Match> found = texts.search(text, sourceIds, query.spaces(),
                     query.boundary() != null ? null : query.pages(), query.kinds(), PageTextIndex.Fields.HEADINGS,
                     wanted);
-            return query.boundary() == null ? found
-                    : found.stream().filter(match -> query.admits(match.sourceId(), match.pageId())).toList();
+            if (query.boundary() == null) {
+                return found;
+            }
+            List<PageTextIndex.Match> known = query.pages() == null || query.pages().isEmpty() ? List.of()
+                    : texts.search(text, sourceIds, query.spaces(), query.pages(), query.kinds(),
+                    PageTextIndex.Fields.HEADINGS, wanted);
+            return bounded(found, known, query);
         }
         if (query.boundary() != null) {
             // Teilbaum-Grenze: Die Seitenmenge kennt nicht alle Seiten der Grenze; der Index sucht in Quellen und
@@ -1163,7 +1189,12 @@ public class KeywordSearch {
             List<PageTextIndex.Match> all = query.kinds().isEmpty()
                     ? texts.search(text, sourceIds, query.spaces(), wanted)
                     : texts.search(text, sourceIds, query.spaces(), null, query.kinds(), wanted);
-            return all.stream().filter(match -> query.admits(match.sourceId(), match.pageId())).toList();
+            // Die bekannten Seiten der Grenze sucht der Index gefiltert, sonst verdrängen Funde außerhalb des
+            // Teilbaums sie aus den ersten {@code wanted} Ergebnissen (Codex zu #2063).
+            List<PageTextIndex.Match> known = query.pages() == null || query.pages().isEmpty() ? List.of()
+                    : query.kinds().isEmpty() ? texts.search(text, sourceIds, query.spaces(), query.pages(), wanted)
+                    : texts.search(text, sourceIds, query.spaces(), query.pages(), query.kinds(), wanted);
+            return bounded(all, known, query);
         }
         if (!query.kinds().isEmpty()) {
             return texts.search(text, sourceIds, query.spaces(), query.pages(), query.kinds(), wanted);

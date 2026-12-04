@@ -187,7 +187,7 @@ public final class RemoteAi {
         if (!settings.chat()) {
             throw new AiServiceException(AiServiceException.Reason.NOT_CONFIGURED, "KI-Dienst oder Chat-Modell fehlt");
         }
-        AiChat direct = streaming(chatPort(settings.chatModel(), timeoutMillis()));
+        AiChat direct = streaming(chatPort(settings.chatModel(), timeoutMillis()), settings.apiKey() != null);
         if (settings.provider() != AiProvider.OLLAMA) {
             return direct;
         }
@@ -196,7 +196,7 @@ public final class RemoteAi {
         // Laden darf so lange dauern wie das Laden: Das erste Token nach einem frischen Laden kam einmal erst nach
         // mehr als 30 s.
         AiChat afterLoad = streaming(chatPort(settings.chatModel(),
-                (int) Math.min(Integer.MAX_VALUE, settings.loadTimeout().toMillis())));
+                (int) Math.min(Integer.MAX_VALUE, settings.loadTimeout().toMillis())), settings.apiKey() != null);
         return (request, listener) -> {
             java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
             java.util.concurrent.atomic.AtomicBoolean loaded = new java.util.concurrent.atomic.AtomicBoolean();
@@ -392,7 +392,7 @@ public final class RemoteAi {
                 + " Zeichen Gedanken, kein Antworttext und kein Werkzeugaufruf.";
     }
 
-    private static AiChat streaming(ChatCompletionPort adapter) {
+    private static AiChat streaming(ChatCompletionPort adapter, boolean withKey) {
         return (request, listener) -> {
             List<ChatMessage> messages = new ArrayList<>();
             for (AiChat.Message message : request.messages()) {
@@ -485,8 +485,7 @@ public final class RemoteAi {
                         message = message + "; " + phase(answered.get(), flowing.get(),
                                 java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sent));
                     }
-                    listener.failed(new AiChatException(AiChatException.Kind.valueOf(error.kind().name()),
-                            error.statusCode(), message, error));
+                    listener.failed(chatFailure(error, message, withKey));
                 }
 
                 @Override
@@ -1386,6 +1385,38 @@ public final class RemoteAi {
                     + (configurable ? TRUNCATED_ADVICE : ""));
         }
         return response.content();
+    }
+
+    /** Begriffe, mit denen ein Dienst eine fehlende oder falsche Anmeldung begründet, auch mit HTTP 400. */
+    private static final java.util.regex.Pattern AUTH_REASON = java.util.regex.Pattern.compile(
+            "(?i)authori[sz]ation|api[ _-]?key|unauthori[sz]ed|bearer|credential");
+
+    /** Vorangestellt, wenn der Dienst die Anmeldung beanstandet und kein API-Key mitging (etwa KeePass gesperrt). */
+    static final String NO_KEY_SENT = "Es ging kein API-Key mit. ";
+
+    /**
+     * Der Fehler des Adapters als {@link AiChatException}. Manche Dienste melden eine fehlende Anmeldung mit HTTP 400
+     * statt 401 (Angelo 04.12.2026: „Apikey fehlt im 'Authorization' Header“, KeePass war gesperrt); der Adapter
+     * stuft das als {@code INVALID_REQUEST} ein. Für den Chat ist es aber eine Anmeldung, keine ungültige Anfrage:
+     * sonst hielte er das Modell für werkzeuglos und nennte den falschen Grund.
+     *
+     * @param withKey ob ein API-Key mitging
+     */
+    static AiChatException chatFailure(ChatCompletionException error, String message, boolean withKey) {
+        AiChatException.Kind kind = AiChatException.Kind.valueOf(error.kind().name());
+        if (rejection(error) && authReason(error)) {
+            kind = AiChatException.Kind.AUTHENTICATION;
+            if (!withKey) {
+                message = NO_KEY_SENT + message;
+            }
+        }
+        return new AiChatException(kind, error.statusCode(), message, error);
+    }
+
+    /** Ob die Ablehnung eine Anmeldung betrifft: HTTP 401/403 oder die Begründung des Dienstes nennt sie. */
+    static boolean authReason(ChatCompletionException e) {
+        return e.statusCode() == 401 || e.statusCode() == 403
+                || e.getMessage() != null && AUTH_REASON.matcher(e.getMessage()).find();
     }
 
     private static AiServiceException chatFailure(ChatCompletionException e) {

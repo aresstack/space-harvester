@@ -479,9 +479,17 @@ public class SpaceSyncJobs implements SpaceProvisioning {
         };
     }
 
-    private Run changes(String sourceId, String spaceKey, Instant since, SyncMode mode) {
+    /**
+     * Nachholen: die Änderungssuche der Quelle, sonst eine Inventur. Ohne bestätigte Generation und ohne {@code since}
+     * legt die Änderungssuche nur einen Ausgangspunkt fest und bestätigt eine Generation ohne Inventur (REST,
+     * {@code listing=changes}). Mit {@code inventoryFirst} läuft dann stattdessen eine Inventur: In der App galt der
+     * Bestand sonst als inventarisiert, kannte aber nur zuvor geöffnete Seiten; Quelle und Space standen grün, Ordner
+     * ohne Zeichen, die Suche in einem Ordner ohne Treffer (Angelo 04.12.2026, SharePoint).
+     */
+    private Run changes(String sourceId, String spaceKey, Instant since, SyncMode mode, boolean inventoryFirst) {
         return context -> {
-            if (changeSync.supported(sourceId)) {
+            if (changeSync.supported(sourceId) && (!inventoryFirst || since != null
+                    || store.confirmed(sourceId, spaceKey).isPresent())) {
                 context.phase(COMPONENT, "Änderungssuche");
                 return changeSync.run(sourceId, spaceKey, since, applier, listener(context), mode);
             }
@@ -498,7 +506,7 @@ public class SpaceSyncJobs implements SpaceProvisioning {
         if ("changes".equals(status.parameter(LISTING))) {
             String since = status.parameter(SINCE);
             return changes(status.sourceId(), status.partitionKey(), since == null ? null : Instant.parse(since),
-                    syncMode);
+                    syncMode, "true".equals(status.parameter(INVENTORY_FIRST)));
         }
         return inventory(status.sourceId(), status.partitionKey(), syncMode);
     }
@@ -565,6 +573,21 @@ public class SpaceSyncJobs implements SpaceProvisioning {
      */
     public synchronized JobStatus catchUp(String sourceId, String spaceKey, String owner, Instant since,
                                           SyncMode mode, ChangeTrigger trigger, String group) {
+        return catchUp(sourceId, spaceKey, owner, since, mode, trigger, group, false);
+    }
+
+    /** Wiederanlauf-Angabe: Nachholen ohne bestätigte Generation inventarisiert ({@link #changes}). */
+    static final String INVENTORY_FIRST = "inventory-first";
+
+    /**
+     * Wie {@link #catchUp(String, String, String, Instant, SyncMode, ChangeTrigger, String)}; mit
+     * {@code inventoryFirst} läuft für einen Space ohne bestätigte Generation (und ohne {@code since}) eine Inventur
+     * statt nur den Ausgangspunkt der Änderungssuche zu setzen, damit der Bestand nicht als inventarisiert gilt, ohne
+     * es zu sein (App, Angelo 04.12.2026).
+     */
+    public synchronized JobStatus catchUp(String sourceId, String spaceKey, String owner, Instant since,
+                                          SyncMode mode, ChangeTrigger trigger, String group,
+                                          boolean inventoryFirst) {
         Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(trigger, "trigger");
         Map<String, String> parameters = new java.util.TreeMap<>(Map.of(MODE, mode.name(), LISTING, "changes",
@@ -575,7 +598,11 @@ public class SpaceSyncJobs implements SpaceProvisioning {
         if (group != null && !group.isBlank()) {
             parameters.put(GROUP, group);
         }
-        return submit(sourceId, spaceKey, owner, parameters, changes(sourceId, spaceKey, since, mode));
+        if (inventoryFirst) {
+            parameters.put(INVENTORY_FIRST, "true");
+        }
+        return submit(sourceId, spaceKey, owner, parameters, changes(sourceId, spaceKey, since, mode,
+                inventoryFirst));
     }
 
     /**

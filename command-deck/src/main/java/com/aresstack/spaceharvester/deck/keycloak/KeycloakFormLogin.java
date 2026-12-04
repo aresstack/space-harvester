@@ -59,7 +59,8 @@ public final class KeycloakFormLogin {
      * der übliche Weg hat fünf.
      */
     static final int MAX_STEPS = 20;
-    static final String USER_AGENT = "Mozilla/5.0 (compatible; SpaceHarvester-CommandDeck)";
+    /** Die Kennung, mit der die Anmeldung auftritt; die Anwendung danach sollte dieselbe sehen. */
+    public static final String USER_AGENT = "Mozilla/5.0 (compatible; SpaceHarvester-CommandDeck)";
 
     private static final String FORM_SELECTOR = "form#" + FORM;
     private static final String ACTION = "abs:action";
@@ -85,11 +86,14 @@ public final class KeycloakFormLogin {
      *
      * @param landed          die letzte Adresse: die Antwort der Anwendung
      * @param status          deren HTTP-Status
+     * @param next            wohin diese Antwort weiterleitet (nach einer gelungenen Anmeldung etwa zur
+     *                        Startseite der Anwendung, nach einer gescheiterten zu ihrer Anmeldeseite);
+     *                        {@code null}, wenn sie nicht weiterleitet
      * @param credentialsSent ob Benutzer und Kennwort gesendet wurden; {@code false}, wenn die Anwendung oder
      *                        Keycloak schon eine Sitzung hatten oder die Anwendung gar nicht weiterleitet
      * @param identityService der Rechner von Keycloak, leer wenn die Anwendung nicht dorthin weitergeleitet hat
      */
-    public record Outcome(URI landed, int status, boolean credentialsSent, String identityService) {
+    public record Outcome(URI landed, int status, URI next, boolean credentialsSent, String identityService) {
     }
 
     private record Response(URI uri, int status, String location, String contentType, byte[] body) {
@@ -171,7 +175,8 @@ public final class KeycloakFormLogin {
             left |= !atHome;
             if (atHome && left) {
                 // Die Antwort der Anwendung auf die Rückkehr von Keycloak: Sie hat den Code und legt ihre Sitzung an.
-                return new Outcome(target, response.status(), sent, identityService);
+                return new Outcome(target, response.status(), response.redirect() ? response.next() : null, sent,
+                        identityService);
             }
             if (response.redirect()) {
                 URI next = response.next();
@@ -191,7 +196,7 @@ public final class KeycloakFormLogin {
             if (login == null) {
                 if (atHome) {
                     // Die Anwendung antwortet selbst: Sie leitet nicht (mehr) zu Keycloak weiter.
-                    return new Outcome(target, response.status(), sent, identityService);
+                    return new Outcome(target, response.status(), null, sent, identityService);
                 }
                 throw new KeycloakLoginException(sent
                         ? "Der Anmeldedienst " + host(target) + " verlangt nach Benutzer und Kennwort einen weiteren "

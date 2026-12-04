@@ -135,4 +135,29 @@ class TreeStatesTest {
         assertThat(TreeStates.ancestors(pages, Set.of("b"))).containsExactly("root");
         assertThat(TreeStates.ancestors(pages, Set.of("unbekannt"))).isEmpty();
     }
+
+    @Test
+    void aRunningSyncNamesWhatItFoundSoFar() {
+        // Angelo 04.12.2026: Während der Inventur lädt noch keine Seite; der Baum zeigt den Abgleich mit seinen Zahlen.
+        com.aresstack.spaceharvester.application.jobs.JobStatus running = sync(
+                com.aresstack.spaceharvester.application.jobs.JobState.RUNNING,
+                new com.aresstack.spaceharvester.application.jobs.JobProgress(120, 30, 0, 0));
+        assertThat(TreeStates.running(running)).isTrue();
+        assertThat(TreeStates.syncTip(running)).isEqualTo("Abgleich läuft: 120 Einträge gefunden, 30 erledigt");
+        com.aresstack.spaceharvester.application.jobs.JobStatus queued = sync(
+                com.aresstack.spaceharvester.application.jobs.JobState.QUEUED,
+                com.aresstack.spaceharvester.application.jobs.JobProgress.NONE);
+        assertThat(TreeStates.running(queued)).isTrue();
+        assertThat(TreeStates.syncTip(queued)).isEqualTo("Abgleich wartet");
+        assertThat(TreeStates.running(sync(com.aresstack.spaceharvester.application.jobs.JobState.PAUSED,
+                com.aresstack.spaceharvester.application.jobs.JobProgress.NONE))).isFalse();
+    }
+
+    private static com.aresstack.spaceharvester.application.jobs.JobStatus sync(
+            com.aresstack.spaceharvester.application.jobs.JobState state,
+            com.aresstack.spaceharvester.application.jobs.JobProgress progress) {
+        return new com.aresstack.spaceharvester.application.jobs.JobStatus("job-1",
+                com.aresstack.spaceharvester.application.jobs.JobType.SYNC, "sp", "site", "app", state, progress,
+                null, false, Instant.EPOCH, Instant.EPOCH, null, null, null, Map.of(), false, false, null);
+    }
 }

@@ -31,17 +31,20 @@ import java.util.function.BooleanSupplier;
  * <p>Sie ergänzt den Katalog, statt ihn zu ersetzen: Was lokal liegt, bleibt lokal; was nur die Quelle kennt, kommt
  * über die Navigation dazu. Als {@link com.aresstack.spaceharvester.application.query.SearchBoundary} grenzt sie die
  * Suche schon vor Katalogisieren, Laden und Bewerten auf den Teilbaum ein.
+ *
+ * <p>Dieselbe Grenze nutzt die Suchleiste, wenn im Baum ein Ordner als Bereich gewählt ist, den der Katalog nicht
+ * vollständig kennt (Angelo 04.12.2026: ein SharePoint-Ordner ergab dort sonst nie einen Treffer).
  */
-final class LiveArea implements com.aresstack.spaceharvester.application.query.SearchBoundary {
+public final class LiveArea implements com.aresstack.spaceharvester.application.query.SearchBoundary {
 
     /** Die Navigation der App ({@link Workspace#children}, {@link Workspace#position}); für Tests austauschbar. */
-    interface Navigation {
+    public interface Navigation {
         PageNavigation.Children children(String sourceId, String spaceKey, String parentPageId, String cursor);
 
         PageNavigation.Position position(String sourceId, String pageId);
     }
 
-    static Navigation of(Workspace workspace) {
+    public static Navigation of(Workspace workspace) {
         Objects.requireNonNull(workspace, "workspace");
         return new Navigation() {
             @Override
@@ -72,7 +75,7 @@ final class LiveArea implements com.aresstack.spaceharvester.application.query.S
     /**
      * @param roots die Wurzeln, die die Navigation ergänzt ({@link #complementing})
      */
-    LiveArea(Navigation navigation, List<Selection.Root> roots) {
+    public LiveArea(Navigation navigation, List<Selection.Root> roots) {
         this.roots = List.copyOf(roots);
         this.navigation = this.roots.isEmpty() ? null : Objects.requireNonNull(navigation, "navigation");
         for (Selection.Root root : this.roots) {
@@ -89,7 +92,7 @@ final class LiveArea implements com.aresstack.spaceharvester.application.query.S
      * bestätigter Inventur, jede gewählte Seite im Katalog) kennt jede Seite, auch nicht geladene; dann genügt der
      * Katalog. Ohne aufgelösten Bereich ({@code scope} {@code null}) alle.
      */
-    static List<Selection.Root> complementing(PageSelection scope, List<Selection.Root> roots) {
+    public static List<Selection.Root> complementing(PageSelection scope, List<Selection.Root> roots) {
         if (roots == null || roots.isEmpty() || scope != null && scope.complete()) {
             return List.of();
         }
