@@ -555,6 +555,29 @@ class ChatToolsTurnTest {
         assertThat(events.completed).isEqualTo("Bei vollem Spool [1].");
     }
 
+    @Test
+    void aMermaidDiagramThatCannotBeDrawnGoesBackOnceWithTheParserReason() throws Exception {
+        // Angelo 04.12.2026: Ein falsches Mermaid-Diagramm stand als Fehler in der Blase; das Modell erfuhr nichts.
+        String broken = "Hier:\n\n```mermaid\nflowchart TD\n  A[Start] --> B{Ende\n```\n";
+        String fixed = "Hier:\n\n```mermaid\nflowchart TD\n  A[Start] --> B[Ende]\n```\n";
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.completed(broken),
+                (request, listener) -> listener.completed(fixed)));
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Zeichne den Ablauf.", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).releasing(releases()).start();
+        assertThat(events.done.await(120, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).hasSize(2);
+        List<AiChat.Message> reminded = port.requests.get(1).messages();
+        assertThat(reminded.get(reminded.size() - 2).text()).isEqualTo(broken);
+        assertThat(reminded.get(reminded.size() - 1).text())
+                .startsWith("[Hinweis des Clients] Ein Diagramm deiner letzten Antwort lässt sich nicht zeichnen:")
+                .contains("Mermaid (beginnt mit „flowchart TD“)", "Parse error");
+        assertThat(events.completed).isEqualTo(fixed);
+    }
+
     /** Wie der KI-Dienst eine Runde ohne Text und ohne Aufruf meldet (RemoteAi, Angelo 03.12.2026). */
     private static AiChatException empty() {
         return new AiChatException(AiChatException.Kind.EMPTY, 0,
