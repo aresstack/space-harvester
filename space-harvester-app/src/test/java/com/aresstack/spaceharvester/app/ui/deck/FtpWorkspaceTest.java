@@ -157,7 +157,47 @@ class FtpWorkspaceTest {
             assertThat(onEdt(deck::chatScope).system()).doesNotContain("Aktive FTP-Unteransicht: JES-Jobs");
             SwingUtilities.invokeAndWait(() -> deck.ftp().toggle().select(FtpSessionView.JOBS));
             assertThat(tool(jes, "jobs_auflisten", "{}")).contains("anderen Bereich");
+
+            // Reiter über dem Spool (ADR 0056 §5) nach den Reiterregeln: ein wiederverwendbarer Reiter, „In neuem
+            // Reiter öffnen“ zuletzt im Kontextmenü angepinnt, „Zurück“ direkt danach schließt ihn wieder.
+            tool(onEdt(deck::chatScope), "jobs_suchen", "{\"jobname\":\"*\"}");
+            waitFor(() -> onEdt(() -> view.jobs().shownJobs().size() == 3), until);
+            DeckContentTabs tabs = onEdt(view.jobs()::jobTabs);
+            SwingUtilities.invokeAndWait(() -> selectJob(view.jobs(), "JOB04700"));
+            SwingUtilities.invokeAndWait(() -> selectJob(view.jobs(), "JOB04701"));
+            assertThat(onEdt(tabs::tabs)).hasSize(1);
+            assertThat(onEdt(() -> tabs.front().key)).isEqualTo("JOB04701");
+            SwingUtilities.invokeAndWait(() -> {
+                int row = view.jobs().table().convertRowIndexToView(view.jobs().shownJobs().stream()
+                        .map(JesJob::jobId).toList().indexOf("JOB04700"));
+                javax.swing.JPopupMenu menu = view.jobs().menuFor(row);
+                javax.swing.JMenuItem last = (javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 1);
+                assertThat(last.getText()).isEqualTo(DeckContentTabs.OPEN_IN_NEW_TAB);
+                last.doClick();
+            });
+            assertThat(onEdt(tabs::tabs)).hasSize(2);
+            assertThat(onEdt(() -> tabs.front().key)).isEqualTo("JOB04700");
+            assertThat(onEdt(() -> tabs.front().pinned())).isTrue();
+            assertThat(onEdt(() -> tabs.reusable().key)).as("der wiederverwendbare behält seinen Job")
+                    .isEqualTo("JOB04701");
+            SwingUtilities.invokeAndWait(() -> deck.ftp().navigateBack());
+            assertThat(onEdt(tabs::tabs)).hasSize(1);
+            assertThat(onEdt(() -> {
+                int row = view.jobs().table().getSelectedRow();
+                return view.jobs().shownJobs().get(view.jobs().table().convertRowIndexToModel(row)).jobId();
+            })).as("der Reiter davor wählt seinen Job wieder").isEqualTo("JOB04701");
         }
+    }
+
+    private static void selectJob(FtpJobsView jobs, String jobId) {
+        for (int i = 0; i < jobs.shownJobs().size(); i++) {
+            if (jobs.shownJobs().get(i).jobId().equals(jobId)) {
+                int row = jobs.table().convertRowIndexToView(i);
+                jobs.table().getSelectionModel().setSelectionInterval(row, row);
+                return;
+            }
+        }
+        throw new AssertionError(jobId + " fehlt");
     }
 
     private static String tool(com.aresstack.spaceharvester.app.ui.content.ChatPanel.ToolScope scope,
@@ -479,8 +519,15 @@ class FtpWorkspaceTest {
 
             // Löschen (die Rückfrage gehört der Oberfläche; hier direkt).
             JesJob submitted = onEdt(() -> jobs.shownJobs().get(3));
+            SwingUtilities.invokeAndWait(() -> {
+                int row = jobs.table().convertRowIndexToView(3);
+                jobs.table().getSelectionModel().setSelectionInterval(row, row);
+            });
+            assertThat(onEdt(() -> jobs.jobTabs().front().key)).isEqualTo(submitted.jobId());
             SwingUtilities.invokeAndWait(() -> jobs.deleteJob(submitted));
             waitFor(() -> onEdt(() -> jobs.shownJobs().size() == 4), until);
+            assertThat(onEdt(() -> jobs.jobTabs().tabs().stream().map(tab -> tab.key).toList()))
+                    .as("der gelöschte Job hat keinen Reiter mehr").doesNotContain(submitted.jobId());
 
             // Bereichswechsel trennt nichts.
             SwingUtilities.invokeAndWait(() -> {

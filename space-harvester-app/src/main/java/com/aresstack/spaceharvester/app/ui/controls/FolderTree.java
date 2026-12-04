@@ -193,6 +193,19 @@ public final class FolderTree<T> {
      * Nimmt von außen gezogene Daten im Format {@code flavor} an (etwa Knoten aus dem Quellenbaum); {@code drop} bekommt
      * die Daten und die Ablagestelle und meldet, ob es sie übernommen hat.
      */
+    /**
+     * Gezogene Einträge tragen zusätzlich {@code flavor} mit {@code data} der gewählten Einträge, damit andere Flächen sie
+     * annehmen (Angelo 04.12.2026: Artefakte in den Chat ziehen); im Baum selbst bleibt es beim Verschieben. Ordner
+     * gehören nicht dazu; ohne gewählten Eintrag fehlt das Format.
+     */
+    public void exportAlso(DataFlavor flavor, java.util.function.Function<List<T>, Object> data) {
+        this.exportFlavor = Objects.requireNonNull(flavor, "flavor");
+        this.exportData = Objects.requireNonNull(data, "data");
+    }
+
+    private DataFlavor exportFlavor;
+    private java.util.function.Function<List<T>, Object> exportData;
+
     public void acceptExternal(DataFlavor flavor, java.util.function.BiPredicate<Object, Target> drop) {
         this.externalFlavor = Objects.requireNonNull(flavor, "flavor");
         this.externalDrop = Objects.requireNonNull(drop, "drop");
@@ -253,7 +266,8 @@ public final class FolderTree<T> {
      */
     public void setFilter(Predicate<T> accepted) {
         filter = accepted;
-        setDragEnabled(accepted == null);
+        // Mit weiterem Format bleibt Ziehen an (nur hinaus, etwa in den Chat); verschoben wird gefiltert nie.
+        setDragEnabled(accepted == null || exportFlavor != null);
         rebuild();
     }
 
@@ -699,25 +713,39 @@ public final class FolderTree<T> {
     private final class Transfer extends TransferHandler {
         @Override
         public int getSourceActions(JComponent component) {
-            return MOVE;
+            // Mit weiterem Format darf auch kopiert werden (in den Chat ziehen nimmt nichts aus dem Baum).
+            return exportFlavor == null ? MOVE : MOVE | COPY;
         }
 
         @Override
         protected Transferable createTransferable(JComponent component) {
             List<T> selection = selection();
-            if (selection.isEmpty() || filter != null) {
+            if (selection.isEmpty()) {
                 return null;
             }
-            dragged = selection;
+            Object extra = exportFlavor == null ? null : exportData.apply(selection);
+            if (filter != null && extra == null) {
+                return null;
+            }
+            // Gefiltert wird nicht verschoben, nur das weitere Format geht hinaus.
+            boolean movable = filter == null;
+            dragged = movable ? selection : null;
             return new Transferable() {
                 @Override
                 public DataFlavor[] getTransferDataFlavors() {
-                    return new DataFlavor[]{FLAVOR};
+                    List<DataFlavor> flavors = new java.util.ArrayList<>();
+                    if (movable) {
+                        flavors.add(FLAVOR);
+                    }
+                    if (extra != null) {
+                        flavors.add(exportFlavor);
+                    }
+                    return flavors.toArray(DataFlavor[]::new);
                 }
 
                 @Override
                 public boolean isDataFlavorSupported(DataFlavor flavor) {
-                    return FLAVOR.equals(flavor);
+                    return movable && FLAVOR.equals(flavor) || extra != null && exportFlavor.equals(flavor);
                 }
 
                 @Override
@@ -725,7 +753,7 @@ public final class FolderTree<T> {
                     if (!isDataFlavorSupported(flavor)) {
                         throw new UnsupportedFlavorException(flavor);
                     }
-                    return Collections.unmodifiableList(selection);
+                    return FLAVOR.equals(flavor) ? Collections.unmodifiableList(selection) : extra;
                 }
             };
         }

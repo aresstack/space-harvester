@@ -199,8 +199,15 @@ class HttpEakteServerTest {
 
             assertThat(copied).isEqualTo(FakeEakteServer.MESSAGE.length);
             assertThat(target.toByteArray()).isEqualTo(FakeEakteServer.MESSAGE);
-            assertThat(fake.messageRanges()).containsExactly("-",
-                    "bytes=" + (FakeEakteServer.MESSAGE.length / 4) + "-");
+            // Der Client setzt ab dem zuletzt empfangenen Byte fort. Wie viele der gesendeten Bytes er vor dem Abriss
+            // noch lesen konnte, hängt vom HTTP-Client ab: Meldet er den Abriss, bevor er die gepufferten Bytes
+            // ausgeliefert hat, liegt die Fortsetzung früher. Höchstens bis zum Viertel kann er gekommen sein.
+            List<String> ranges = fake.messageRanges();
+            assertThat(ranges).hasSize(2);
+            assertThat(ranges.get(0)).isEqualTo("-");
+            assertThat(ranges.get(1)).matches("bytes=\\d+-");
+            long from = Long.parseLong(ranges.get(1).substring("bytes=".length(), ranges.get(1).length() - 1));
+            assertThat(from).isLessThanOrEqualTo(FakeEakteServer.MESSAGE.length / 4);
         }
         assertThat(fake.passwordPosts()).isEqualTo(1);
     }

@@ -72,6 +72,19 @@ class ChatStoreTest {
         assertThat(loaded.messages().get(1).references()).isEmpty();
     }
 
+    /** Gezogene Artefakte bleiben an der Frage (Erneut versuchen, Bearbeiten). */
+    @Test
+    void artifactReferencesAreKeptWithTheQuestion() {
+        ChatStore store = new ChatStore(() -> home.resolve("chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord.ArtifactReference doc = new ChatRecord.ArtifactReference("D2", false, "Fibel");
+        ChatRecord.ArtifactReference graphic = new ChatRecord.ArtifactReference("G1", true, "Plan");
+        ChatRecord chat = ChatRecord.fresh(1_000).plus(ChatRecord.Message.user("Frage", 1_000, null, null,
+                java.util.List.of(), java.util.List.of(), java.util.List.of(doc, graphic)), 1_000);
+        store.save(node, chat);
+        assertThat(store.load(node, chat.id()).messages().get(0).artifacts()).containsExactly(doc, graphic);
+    }
+
     @Test
     void theNumberedSourcesOfAnAnswerAreKeptAndOlderChatsLoadWithout() throws Exception {
         ChatStore store = new ChatStore(() -> home.resolve("chats"));

@@ -107,6 +107,38 @@ class FolderTreeTest {
         assertThat(tree.target(List.of(A), B, null, -1, 0)).isNull();
     }
 
+    /**
+     * Angelo 04.12.2026: Einträge lassen sich zusätzlich in einem fremden Format hinausziehen (Artefakte in den Chat);
+     * das Verschieben im Baum bleibt, und ohne passenden Eintrag fehlt das Format.
+     */
+    @Test
+    void draggedEntriesAlsoCarryTheExportFormat() throws Exception {
+        java.awt.datatransfer.DataFlavor chat = new java.awt.datatransfer.DataFlavor(String.class, "Chat");
+        Recorder recorder = new Recorder();
+        FolderTree<Entry> tree = onEdt(() -> {
+            FolderTree<Entry> built = tree(recorder);
+            built.exportAlso(chat, entries -> {
+                List<String> leaves = entries.stream().filter(entry -> !entry.folder()).map(Entry::id).toList();
+                return leaves.isEmpty() ? null : String.join(",", leaves);
+            });
+            return built;
+        });
+        java.awt.datatransfer.Transferable leaf = onEdt(() -> exported(tree, List.of("x")));
+        assertThat(leaf.isDataFlavorSupported(chat)).isTrue();
+        assertThat(leaf.getTransferData(chat)).isEqualTo("x");
+        java.awt.datatransfer.Transferable folder = onEdt(() -> exported(tree, List.of("a")));
+        assertThat(folder.isDataFlavorSupported(chat)).as("Ordner allein: kein Chat-Format").isFalse();
+        assertThat(folder.getTransferDataFlavors()).hasSize(1);
+    }
+
+    private static java.awt.datatransfer.Transferable exported(FolderTree<Entry> tree, List<String> ids) {
+        tree.select(ids);
+        java.awt.datatransfer.Clipboard clipboard = new java.awt.datatransfer.Clipboard("test");
+        tree.component().getTransferHandler().exportToClipboard(tree.component(), clipboard,
+                javax.swing.TransferHandler.COPY);
+        return clipboard.getContents(null);
+    }
+
     @Test
     void selectionMovesAsBlockWithoutMouseAndOffersOnlyAllowedFolders() throws Exception {
         Recorder recorder = new Recorder();
