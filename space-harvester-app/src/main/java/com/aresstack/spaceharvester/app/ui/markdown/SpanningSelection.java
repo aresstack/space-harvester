@@ -59,7 +59,7 @@ public final class SpanningSelection {
      * nicht mehr. Beim Ziehen mit der Maus bewegt Swing die Marke des Startblocks mit; das zählt nicht.
      */
     private final javax.swing.event.CaretListener caret = event -> {
-        if (!dragging && spanning()) {
+        if (!this.dragging && spanning()) {
             clear();
         }
     };
