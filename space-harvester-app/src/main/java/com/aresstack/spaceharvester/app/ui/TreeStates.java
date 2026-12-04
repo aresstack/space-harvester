@@ -76,6 +76,8 @@ final class TreeStates {
      * keine Seite, und der Baum zeigte nichts (Angelo 04.12.2026: „Ich weiß nicht, ob der irgendwas macht“).
      */
     private final Map<String, JobStatus> syncing = new HashMap<>();
+    /** Abgleiche, die schon eine Meldung brachten: Die erste Liste ist älter und überschreibt ihren Stand nicht. */
+    private final Set<String> reported = new HashSet<>();
     private Subscription jobs;
     private AppRuntime subscribed;
 
@@ -162,6 +164,7 @@ final class TreeStates {
             jobs = null;
         }
         syncing.clear();
+        reported.clear();
         spaces.clear();
         reading.clear();
         stale.clear();
@@ -179,14 +182,20 @@ final class TreeStates {
                 @Override
                 public void changed(JobStatus status) {
                     if (status.type() == JobType.SYNC) {
-                        SwingUtilities.invokeLater(() -> syncChanged(runtime, status));
+                        SwingUtilities.invokeLater(() -> {
+                            reported.add(status.id());
+                            syncChanged(runtime, status);
+                        });
                     }
                 }
 
                 @Override
                 public void removed(JobStatus last) {
                     if (last.type() == JobType.SYNC) {
-                        SwingUtilities.invokeLater(() -> syncRemoved(runtime, last));
+                        SwingUtilities.invokeLater(() -> {
+                            reported.add(last.id());
+                            syncRemoved(runtime, last);
+                        });
                     }
                 }
             });
@@ -200,7 +209,8 @@ final class TreeStates {
         }
         Background.run(() -> runtime.workspace().jobs(), list -> {
             for (JobStatus status : list == null ? List.<JobStatus>of() : list) {
-                if (status.type() == JobType.SYNC) {
+                // Eine Meldung, die vor dieser Liste ankam, ist mindestens so neu wie sie (Codex zu #2063).
+                if (status.type() == JobType.SYNC && !reported.contains(status.id())) {
                     syncChanged(runtime, status);
                 }
             }
@@ -455,7 +465,9 @@ final class TreeStates {
             return all(sourceIds, summaries, loading, treeSpaces);
         }
         // Laufende Abgleiche zählen wie ladende Seiten: Kreispfeile an der Quelle, der Stand im Tooltip.
-        Map<String, Set<String>> busy = new HashMap<>(loading);
+        // Kopien der Mengen: Die Kennung des Auftrags gehört nicht in die Ladeliste der Seiten (Codex zu #2063).
+        Map<String, Set<String>> busy = new HashMap<>();
+        loading.forEach((key, pages) -> busy.put(key, new HashSet<>(pages)));
         JobStatus first = null;
         for (Map.Entry<String, JobStatus> entry : syncing.entrySet()) {
             if (sourceIds.contains(entry.getValue().sourceId())) {
