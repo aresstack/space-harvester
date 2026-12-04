@@ -163,13 +163,17 @@ class OpenMetadataWorkspaceTest {
 
         // „+“, während eine Tabelle noch liest: Ihre späte Antwort holt keinen Reiter nach vorn.
         SwingUtilities.invokeAndWait(() -> {
-            view.browser().activate(tree, (DefaultTreeModel) tree.getModel(), node(tree, "artikel"));
+            Object table = node(tree, "artikel");
+            tree.setSelectionPath(new TreePath(((javax.swing.tree.DefaultMutableTreeNode) table).getPath()));
+            view.browser().activate(tree, (DefaultTreeModel) tree.getModel(), table);
             tabs.plus();
         });
         await(() -> onEdt(() -> tree.isExpanded(new javax.swing.tree.TreePath(
                 ((javax.swing.tree.DefaultMutableTreeNode) node(tree, "artikel")).getPath()))), "Tabelle gelesen");
         assertThat(onEdt(() -> tabs.front().key)).isNull();
         assertThat(onEdt(() -> tabs.tabs().stream().map(tab -> tab.title).toList())).doesNotContain("artikel");
+        assertThat(onEdt(() -> view.details().titleText())).as("rechts steht nichts").isBlank();
+        assertThat(onEdt(tree::getSelectionPath)).as("ein leerer Reiter hat keine Auswahl").isNull();
 
         // Ein Klick nach dem anderen: derselbe wiederverwendbare Reiter.
         activate(view, tree, "artikel");

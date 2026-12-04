@@ -257,9 +257,14 @@ final class OpenMetadataObjectBrowser {
         return menu.getComponentCount() == 0 ? null : menu;
     }
 
-    /** Ein leerer Reiter kommt nach vorn: Eine noch lesende Tabelle füllt danach nur den Zwischenspeicher. */
+    /**
+     * Ein leerer Reiter kommt nach vorn: Er hat kein Objekt, also auch keine Auswahl in den Bäumen. Eine noch lesende
+     * Tabelle füllt danach nur den Zwischenspeicher; ein neuer Klick auf denselben Knoten öffnet ihn wieder.
+     */
     void forgetActivation() {
         activated = null;
+        tree.clearSelection();
+        hitsTree.clearSelection();
     }
 
     /** Ein Klick: „Weitere laden“ liest die nächste Seite; sonst rechts zeigen, eine Tabelle dafür erst lesen. */
