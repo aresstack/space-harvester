@@ -70,6 +70,9 @@ final class ArtifactPage {
     /** Die Summen der Zusammenführung, die den gezeigten Stand ergeben hat (ADR 0057 §6). */
     static final String MERGED = "Zusammengeführt";
     static final String OPEN_CHAT = "Chat öffnen";
+    /** Die Chats, die das Artefakt dauerhaft ändern dürfen (ADR 0058 §6), je mit „Entfernen“. */
+    static final String GRANTS = "Schreibfreigabe";
+    static final String REVOKE = "Entfernen";
     static final String DOCUMENT = "Dokument";
     static final String GRAPHIC = "Grafik";
     static final String BOOK = "Buch";
@@ -449,6 +452,9 @@ final class ArtifactPage {
             link.addActionListener(event -> chatOpener.accept(chatId));
             return link;
         }
+        if (GRANTS.equals(row[0]) && shown != null) {
+            return grantsValue(shown, index);
+        }
         if (MERGED.equals(row[0])) {
             // Die Summen sind ein Satz; er bricht um, statt abgeschnitten zu werden.
             javax.swing.JTextArea wrapped = new javax.swing.JTextArea(row[1]);
@@ -467,6 +473,75 @@ final class ArtifactPage {
         value.setForeground(Comic.INK);
         value.setName("artifact.info." + index);
         return value;
+    }
+
+    /**
+     * Die Zeile „Schreibfreigabe“ (ADR 0058 §6): je dauerhaft freigegebenem Chat sein Name und „Entfernen“; danach
+     * fragt dieser Chat wieder. Chats, die es nicht mehr gibt, stehen nicht da.
+     */
+    private JComponent grantsValue(ChatArtifact artifact, int index) {
+        JPanel list = new JPanel();
+        list.setLayout(new javax.swing.BoxLayout(list, javax.swing.BoxLayout.Y_AXIS));
+        list.setOpaque(false);
+        list.setName("artifact.info." + index);
+        int each = 0;
+        for (String[] grant : grants(artifact)) {
+            JPanel line = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+            line.setOpaque(false);
+            line.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            JLabel name = new JLabel(grant[1]);
+            name.setFont(Comic.regular(13f));
+            name.setForeground(Comic.INK);
+            line.add(name);
+            line.add(javax.swing.Box.createHorizontalStrut(10));
+            JButton remove = new JButton(REVOKE);
+            remove.setName("artifact.grant.remove." + each++);
+            remove.setToolTipText("„" + grant[1] + "“ fragt danach wieder, bevor er dieses Artefakt ändert");
+            remove.setFont(Comic.regular(13f));
+            remove.setForeground(Comic.BLUE);
+            remove.setBorderPainted(false);
+            remove.setContentAreaFilled(false);
+            remove.setFocusPainted(false);
+            remove.setMargin(new Insets(0, 0, 0, 0));
+            remove.setBorder(BorderFactory.createEmptyBorder());
+            com.aresstack.spaceharvester.app.ui.controls.Cursors.set(remove,
+                    java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            String grantee = grant[0];
+            remove.addActionListener(event -> revoke(grantee));
+            line.add(remove);
+            list.add(line);
+        }
+        return list;
+    }
+
+    /** Die dauerhaft schreibberechtigten Chats, die es noch gibt: je Kennung und Name. */
+    private List<String[]> grants(ChatArtifact artifact) {
+        List<String[]> named = new ArrayList<>();
+        for (ChatArtifact.Grant grant : artifact.grants()) {
+            if (grant.right() != ChatArtifact.Right.WRITE) {
+                continue;
+            }
+            String name = chatTitle.apply(grant.chatId());
+            if (name != null && !name.isBlank()) {
+                named.add(new String[]{grant.chatId(), name});
+            }
+        }
+        return named;
+    }
+
+    /** Nimmt die dauerhafte Schreibfreigabe eines Chats zurück (ADR 0058 §6). */
+    void revoke(String grantee) {
+        ChatArtifact artifact = shown;
+        if (artifact == null) {
+            return;
+        }
+        ChatArtifactStore.WriteResult result = store.revoke(null, chatKey, artifact.id(), grantee,
+                ChatArtifact.Right.WRITE);
+        if (result.success()) {
+            shown = result.artifact();
+            renderInfo();
+        }
+        status.accept(result.success() ? "Schreibfreigabe entfernt: " + artifact.title() : result.reason());
     }
 
     /** Die Zeilen der Info-Karte: Bezeichnung und Wert. */
@@ -489,6 +564,10 @@ final class ArtifactPage {
                 : chatTitle.apply(artifact.chatId());
         if (chat != null && !chat.isBlank()) {
             rows.add(new String[]{CHAT, chat});
+        }
+        List<String[]> grants = grants(artifact);
+        if (!grants.isEmpty()) {
+            rows.add(new String[]{GRANTS, String.join(", ", grants.stream().map(grant -> grant[1]).toList())});
         }
         return rows;
     }

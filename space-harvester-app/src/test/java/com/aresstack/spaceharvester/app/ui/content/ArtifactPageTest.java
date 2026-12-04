@@ -101,6 +101,32 @@ class ArtifactPageTest {
         assertThat(page[0].footBar().getComponentCount()).as("Rückgängig, Löschen, Abstand, Formate").isEqualTo(4);
     }
 
+    /** ADR 0058 §6: Die Info-Karte nennt die dauerhaft freigegebenen Chats; „Entfernen“ nimmt die Freigabe zurück. */
+    @Test
+    void theInfoCardListsTheWriteGrantsAndRemovesOne() throws Exception {
+        ChatArtifactStore store = store();
+        String chat = store.projectChat("garten");
+        ChatArtifact document = store.createDocument(null, chat, "Gartenfibel", "# Gartenfibel", ChatArtifact.Origin.AI);
+        store.grant(null, chat, document.id(), "chat-beete", ChatArtifact.Right.WRITE);
+        store.grant(null, chat, document.id(), "chat-weg", ChatArtifact.Right.WRITE);
+        ArtifactPage[] page = new ArtifactPage[1];
+        SwingUtilities.invokeAndWait(() -> {
+            page[0] = new ArtifactPage(store, text -> { }, () -> null);
+            page[0].chats(id -> "chat-beete".equals(id) ? "Beetplanung" : null, id -> { });
+            page[0].show("garten", document.id());
+        });
+        List<String> rows = page[0].infoRows(page[0].artifact()).stream().map(row -> row[0] + "=" + row[1]).toList();
+        assertThat(rows).as("ein Chat, den es nicht mehr gibt, steht nicht da")
+                .contains(ArtifactPage.GRANTS + "=Beetplanung");
+        javax.swing.JButton remove = (javax.swing.JButton) named(page[0].info(), "artifact.grant.remove.0");
+        assertThat(remove).isNotNull();
+        assertThat(remove.getText()).isEqualTo(ArtifactPage.REVOKE);
+        SwingUtilities.invokeAndWait(remove::doClick);
+        assertThat(store.readInProject("garten", document.id()).granted("chat-beete", ChatArtifact.Right.WRITE))
+                .isFalse();
+        assertThat(page[0].infoRows(page[0].artifact())).noneMatch(row -> ArtifactPage.GRANTS.equals(row[0]));
+    }
+
     /** ADR 0053 §5: Ein Artefakt, das der Benutzer links unter ein Dokument zieht, steht in dessen Reiter „Anhänge“. */
     @Test
     void anArtifactFiledUnderADocumentIsOneOfItsAttachments() throws Exception {

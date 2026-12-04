@@ -52,7 +52,7 @@ class DocumentChatToolsTest {
                 "dokumente_auflisten", "dokument_anlegen", "dokument_gliederung", "abschnitt_lesen",
                 "abschnitt_ersetzen", "text_ersetzen", "abschnitt_einfuegen", "abschnitt_loeschen",
                 "ueberschrift_aendern", "abschnitt_verschieben", "grafik_anlegen", "grafik_elemente", "grafik_lesen",
-                "grafik_element_ersetzen", "grafik_ersetzen", "grafik_einbinden");
+                "grafik_element_ersetzen", "grafik_ersetzen", "grafik_einbinden", "artefakt_loeschen");
         assertThat(tools.definitions()).allSatisfy(tool -> assertThat(tool.parametersSchemaJson()).startsWith("{\"type\""));
     }
 
@@ -225,7 +225,7 @@ class DocumentChatToolsTest {
         };
         ChatToolset joined = tools.attach(base);
 
-        assertThat(joined.definitions()).hasSize(17);
+        assertThat(joined.definitions()).hasSize(18);
         assertThat(joined.run(new AiChat.ToolCall("1", "suche", "{}"))).isEqualTo("Treffer");
         assertThat(joined.run(new AiChat.ToolCall("2", "dokumente_auflisten", "{}"))).contains("noch keine");
         assertThat(joined.describe(new AiChat.ToolCall("3", "abschnitt_ersetzen", "{}")))
