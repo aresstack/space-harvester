@@ -315,8 +315,14 @@ class BetaViewChatToolsTest {
     @Test
     void anInvalidPeriodIsRejectedWithTheValidFormsAndOnlyAMissingOneTakesTheDefault() {
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\"}"))
-                .startsWith("BetaView: zeitraum letzte braucht anzahl").contains("Gültig: heute, gestern")
-                .doesNotContain("Suche S");
+                .startsWith("BetaView: zeitraum letzte braucht anzahl").contains("zeitraum letzte_3_tage",
+                        "Gültig: heute, gestern").doesNotContain("Suche S");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte_3_tage\"}")).contains("Zeitraum letzte 3")
+                .doesNotContain("BetaView: ");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte_5_stunden\"}")).contains("Zeitraum letzte 5")
+                .doesNotContain("BetaView: ");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte_0_tage\"}"))
+                .startsWith("BetaView: In letzte_0_tage muss N ab 1 sein");
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"3\",\"bis\":\"T03.01.2025\"}"))
                 .startsWith("BetaView: Ungültiges Datum „3“");
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"woche\"}")).startsWith("BetaView: Unbekannter zeitraum");

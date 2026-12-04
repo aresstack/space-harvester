@@ -162,8 +162,9 @@ public final class BetaViewChatTools implements ChatToolset {
                 + "\"titel\":{\"type\":\"string\",\"description\":\"Teil des Titels; * als Platzhalter\"},"
                 + "\"empfaenger\":{\"type\":\"string\",\"description\":\"RECI (Empfänger); * als Platzhalter\"},"
                 + "\"favorit\":{\"type\":\"string\",\"description\":\"Favorit (Auswahlmaske); ohne Angabe die Vorgabe\"},"
-                + "\"zeitraum\":{\"type\":\"string\",\"enum\":[\"heute\",\"gestern\",\"letzte_7_tage\",\"letzte\","
-                + "\"datum\"],\"description\":\"letzte = die letzten <anzahl> <einheit>, datum = von bis\"},"
+                + "\"zeitraum\":{\"type\":\"string\",\"description\":\"heute, gestern, letzte_N_tage (auch "
+                + "letzte_N_stunden, letzte_N_minuten; N ab 1, etwa letzte_3_tage), letzte (mit anzahl und einheit) "
+                + "oder datum (von bis)\"},"
                 + "\"anzahl\":{\"type\":\"integer\",\"description\":\"bei zeitraum letzte\"},"
                 + "\"einheit\":{\"type\":\"string\",\"enum\":[\"tage\",\"stunden\",\"minuten\"],"
                 + "\"description\":\"bei zeitraum letzte, Vorgabe tage\"},"
@@ -1009,6 +1010,20 @@ public final class BetaViewChatTools implements ChatToolset {
         }
         // Nur eine fehlende Angabe nimmt die Vorgabe (letzte 7 Tage); eine ungültige wird abgelehnt, statt still
         // einen anderen Zeitraum zu suchen (Architekt 04.12.2026: aus „letzte“ ohne Anzahl wurden 60 Tage).
+        java.util.regex.Matcher lastN = LAST_N.matcher(kind);
+        if (lastN.matches() && !kind.equals("letzte_7_tage")) {
+            int amount;
+            try {
+                amount = Integer.parseInt(lastN.group(1));
+            } catch (NumberFormatException e) {
+                amount = 0;
+            }
+            if (amount < 1) {
+                throw new IllegalArgumentException("In " + kind + " muss N ab 1 sein, etwa letzte_3_tage. "
+                        + PERIOD_FORMS);
+            }
+            return new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL, amount, unit(lastN.group(2)), "", "");
+        }
         return switch (kind) {
             case "", "letzte_7_tage" -> SearchFilter.Period.lastSevenDays();
             case "heute" -> new SearchFilter.Period(SearchFilter.Period.Mode.TODAY, 0, null, "", "");
@@ -1016,8 +1031,8 @@ public final class BetaViewChatTools implements ChatToolset {
             case "letzte", "tage" -> {
                 int amount = a.path("anzahl").asInt(a.path("tage").asInt(0));
                 if (amount < 1) {
-                    throw new IllegalArgumentException("zeitraum letzte braucht anzahl (eine Zahl ab 1). "
-                            + PERIOD_FORMS);
+                    throw new IllegalArgumentException("zeitraum letzte braucht anzahl (eine Zahl ab 1); einfacher: "
+                            + "zeitraum letzte_3_tage (für 3 Tage, ebenso letzte_N_stunden). " + PERIOD_FORMS);
                 }
                 yield new SearchFilter.Period(SearchFilter.Period.Mode.INDIVIDUAL, amount, unit(text(a, "einheit")),
                         "", "");
@@ -1046,11 +1061,14 @@ public final class BetaViewChatTools implements ChatToolset {
         return "Heute ist " + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern(
                 "dd.MM.yyyy")) + ". Zeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, "
                 + "letzte (mit anzahl ab 1 und einheit tage, stunden oder minuten), datum (von und bis als TT.MM.JJJJ, "
-                + "ganze Tage).";
+                + "ganze Tage). Kurz: letzte_N_tage, letzte_N_stunden, letzte_N_minuten (N ab 1, etwa letzte_3_tage).";
     }
 
-    private static final String PERIOD_FORMS = "Gültig: heute, gestern, letzte_7_tage, letzte mit anzahl ab 1, datum "
-            + "mit von und bis als TT.MM.JJJJ.";
+    private static final String PERIOD_FORMS = "Gültig: heute, gestern, letzte_N_tage, letzte_N_stunden oder "
+            + "letzte_N_minuten (N ab 1, etwa letzte_3_tage), letzte mit anzahl ab 1, datum mit von und bis als TT.MM.JJJJ.";
+    /** letzte_N_tage, letzte_N_stunden, letzte_N_minuten (auch Einzahl). */
+    private static final java.util.regex.Pattern LAST_N =
+            java.util.regex.Pattern.compile("letzte_(\\d+)_(tage?|stunden?|minuten?)");
 
     private static java.time.LocalDate date(String text) {
         try {
