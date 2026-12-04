@@ -55,9 +55,18 @@ class DeckBetaViewLiveTest {
     private static final long WAIT_SECONDS = 30;
     /** So viele Treffer zeigt die Ergebnisseite der Attrappe; ein Tag passt ganz darauf, die Woche nicht. */
     private static final int PAGE = 40;
-    /** Die Frage von Schritt 2, wörtlich. */
-    static final String QUESTION = "Finde heraus, welche Listentypen es in BetaView in den letzten 7 Tagen gibt, und "
-            + "führe sie in der Typenliste.";
+    /**
+     * Das Szenario von Schritt 2 (-PchatLiveScenario=klein|gross, ohne Angabe gross): gross ist der ganze Bestand der
+     * Attrappe (zwölf Typen, 7 Tage); klein nimmt vier Typen über 3 Tage, so dass der ganze Lauf unter der Zahl von
+     * Anfragen bleibt, bei der Ollama auf dem Testrechner bisher abstürzte (Architekt 04.12.2026). Die Prüfungen sind
+     * dieselben.
+     */
+    private static final boolean SMALL = "klein".equalsIgnoreCase(System.getProperty("chat.live.scenario", "gross"));
+    private static final int DAYS = SMALL ? 3 : FakeBetaViewServer.MANY_TYPES_DAYS;
+    private static final java.util.Set<String> SMALL_TYPES = java.util.Set.of("BUB", "TAG", "MA1", "FEP");
+    /** Die Frage von Schritt 2, wörtlich (im kleinen Szenario mit 3 statt 7 Tagen). */
+    static final String QUESTION = "Finde heraus, welche Listentypen es in BetaView in den letzten " + DAYS
+            + " Tagen gibt, und führe sie in der Typenliste.";
     /** Die Frage zum Tagesablauf (Schritt 3), wörtlich. */
     static final String DAY_QUESTION = "Was passiert an einem Tag, in welcher Reihenfolge, und wer bekommt was?";
     /** Die Vergleichsfrage (Schritt 3), wörtlich. */
@@ -227,9 +236,14 @@ class DeckBetaViewLiveTest {
         List<String> sections = List.of(list.split("\n#+ "));
         // Je Typ Empfänger (aus dem gelesenen Beispiel), Jobname und Uhrzeit (aus der Verdichtung).
         TYPES.forEach((report, facts) -> {
+            if (SMALL && !SMALL_TYPES.contains(report)) {
+                return;
+            }
             assertThat(list).as("Typ " + report + " in der Typenliste").contains(report);
             String section = sections.stream().filter(part -> part.lines().findFirst().orElse("").contains(report))
                     .findFirst().orElse("");
+            assertThat(section.lines().findFirst().orElse("")).as("Überschrift form.extension.report (3b)")
+                    .containsPattern("[A-Z]+\\.[A-Z]+\\.[A-Z0-9]*").doesNotContain("|");
             assertThat(section).as("Empfänger des Typs " + report + " aus seinem gelesenen Beispiel")
                     .contains(facts[0]);
             assertThat(section).as("Job und Uhrzeit des Typs " + report).contains(facts[1], facts[2]);
@@ -292,7 +306,15 @@ class DeckBetaViewLiveTest {
                 """.formatted(System.getProperty("chat.live.ollama"), model, contextTokens));
         Workspace workspace = TerminalMaskFixture.workspace(context);
         LocalDateTime now = LocalDateTime.now();
-        fake = new FakeBetaViewServer(FakeBetaViewServer.manyTypes(now.toLocalDate())).pageLimit(PAGE)
+        List<FakeBetaViewServer.Doc> docs = FakeBetaViewServer.manyTypes(now.toLocalDate());
+        if (SMALL && typeList == null) {
+            java.time.format.DateTimeFormatter day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
+            List<String> days = java.util.stream.IntStream.range(0, DAYS)
+                    .mapToObj(back -> now.toLocalDate().minusDays(back).format(day)).toList();
+            docs = docs.stream().filter(doc -> SMALL_TYPES.contains(doc.report())
+                    && days.contains(doc.timestamp().substring(0, doc.timestamp().indexOf(' ')))).toList();
+        }
+        fake = new FakeBetaViewServer(docs).pageLimit(PAGE)
                 .now(now.toLocalDate().atTime(23, 59));
         background = Executors.newVirtualThreadPerTaskExecutor();
         session = new BetaViewSessions(new HttpBetaViewServer(HttpClientFactory.direct(),
