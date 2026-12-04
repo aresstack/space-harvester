@@ -62,7 +62,7 @@ BetaViewChatTools.READ, BetaViewChatTools.FIND);
         assertThat(toolNames(scope)).containsAll(TOOLS);
         assertThat(scope.area()).startsWith("Command Deck › BetaView (");
         assertThat(scope.system()).contains(BetaViewChatTools.OVERVIEW, "Form + Extension + Report")
-                .as("das ausführliche Vorgehen steht im Überblick, nicht bei jeder Frage").doesNotContain(BetaViewChatTools.TYPE_LIST);
+                .as("das ausführliche Vorgehen steht im Überblick, nicht bei jeder Frage").doesNotContain("Listentypen finden (Stufe 1)");
         String found = run(scope, BetaViewChatTools.SEARCH, "{\"favorit\":\"" + FakeBetaViewServer.FAVORITE
                 + "\",\"zeitraum\":\"datum\",\"von\":\"02.12.2026\",\"bis\":\"02.12.2026\"}");
         assertThat(found).contains("Suche S1", "Gelesen: 29 Zeilen", "Gruppen über Form, Extension, Report (der Listentyp", "7 Gruppen", "Beispiel: S1-");

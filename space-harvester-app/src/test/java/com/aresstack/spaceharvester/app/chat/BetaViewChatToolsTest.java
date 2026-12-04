@@ -11,6 +11,10 @@ import com.aresstack.spaceharvester.deck.betaview.DocumentTab;
 import com.aresstack.spaceharvester.deck.betaview.http.FakeBetaViewServer;
 import com.aresstack.spaceharvester.deck.betaview.http.HttpBetaViewServer;
 import com.aresstack.spaceharvester.deck.http.HttpClientFactory;
+import com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact;
+import com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore;
+import com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -19,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Die BetaView-Werkzeuge des Chats gegen die Attrappe: Texte für das Modell, Verdichten, Aufräumen am Ende der Frage. */
 class BetaViewChatToolsTest {
@@ -89,6 +94,31 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void withATypeListInTheChatTheOverviewPointsThereFirstInsteadOfOfferingPatterns(@TempDir Path home) {
+        ChatStore chats = new ChatStore(() -> home.resolve(ChatStore.FOLDER));
+        Path folder = chats.folder(new ChatNode("betaview", null, null));
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        ChatArtifactStore store = new ChatArtifactStore(chats);
+        DocumentChatTools writing = new DocumentChatTools(store, folder, chat.id(), () -> null, artifact -> { });
+        tools.documents(writing);
+        assertThat(run(BetaViewChatTools.OVERVIEW, "{}")).as("ohne Typenliste wie bisher")
+                .contains("Bekannte Muster dieser Installation").doesNotContain("Die Typenliste gibt es schon");
+
+        store.createDocument(folder, chat.id(), BetaViewChatTools.TYPE_LIST,
+                "# BetaView-Typenliste\n\n## FORD.MAHNUNG.MA1 Mahnliste Stufe 1\n\nForm FORD, Extension MAHNUNG.",
+                ChatArtifact.Origin.AI);
+        String overview = run(BetaViewChatTools.OVERVIEW, "{}");
+        assertThat(overview.lines().skip(1).findFirst().orElse("")).as("an erster Stelle die Typenliste")
+                .startsWith("Die Typenliste gibt es schon, Dokument D1 „" + BetaViewChatTools.TYPE_LIST + "“");
+        assertThat(overview).as("mit Gliederung und Weg zu den Filterwerten")
+                .contains("## FORD.MAHNUNG.MA1 Mahnliste Stufe 1", "mit Form, Extension, Report und dem Titel seines Beispiels",
+                        DocumentChatTools.READ + " ohne abschnitt");
+        assertThat(overview).as("keine Beispielmuster, mit denen das Modell am Typ vorbeisucht")
+                .doesNotContain("Bekannte Muster dieser Installation", "APZF – Produktion (Format)");
+    }
+
+    @Test
     void aSearchShowsTheFilterTheRowsReadAndTheHitIds() {
         String found = run(BetaViewChatTools.SEARCH, "{" + DAY + ",\"empfaenger\":\"CONTROL*\",\"zeilen\":true}");
         assertThat(found).contains("Suche S1", "Zeitraum 01.12.2026 bis 01.12.2026", "Empfänger CONTROL*",
@@ -113,7 +143,7 @@ class BetaViewChatToolsTest {
                 "Ganz gelesen: Die Seite nennt 30, gelesen sind 30.",
                 "- Form: 4 verschiedene: ZAHL ×26", "- Extension: ",
                 "BELEG ×14", "Gruppen über Form, Extension, Report (der Listentyp", "8 Gruppen",
-                "ZAHL | BELEG | BUB · 14 Treffer · 03.12.2026 07:05 bis 03.12.2026 16:50 · Jobname BUCHB01 · Beispiel: S1-",
+                "ZAHL.BELEG.BUB · 14 Treffer · 03.12.2026 07:05 bis 03.12.2026 16:50 · Jobname BUCHB01 · Beispiel: S1-",
                 "neueste Generation");
         assertThat(found).doesNotContain("open.action");
 
@@ -129,6 +159,43 @@ class BetaViewChatToolsTest {
                 .mapToInt(t -> t.name().length() + t.description().length() + t.parametersSchemaJson().length()).sum();
         System.out.println("[größe] Regeln " + rules + " Zeichen, Werkzeugdefinitionen " + definitions + " Zeichen");
         assertThat(rules).isLessThan(RULES_MAX);
+    }
+
+    @Test
+    void theTimeOfAGroupIsItsClockTimeWithinOneDay() {
+        assertThat(BetaViewChatTools.when("03.12.2026 07:05", "03.12.2026 16:50")).isEqualTo("Uhrzeit 07:05 bis 16:50");
+        assertThat(BetaViewChatTools.when("03.12.2026 06:30", "03.12.2026 06:30")).isEqualTo("Uhrzeit 06:30");
+        assertThat(BetaViewChatTools.when("01.12.2026 06:30", "03.12.2026 06:30"))
+                .isEqualTo("01.12.2026 06:30 bis 03.12.2026 06:30");
+        assertThat(BetaViewChatTools.when("", "")).isEmpty();
+    }
+
+    @Test
+    void twoGenerationsOfATypeReadDifferentPages() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40).now(java.time.LocalDateTime.of(2026, 12, 3, 23, 59)));
+        String found = run(BetaViewChatTools.SEARCH, "{\"form\":\"FORD\",\"extension\":\"MAHNUNG\","
+                + "\"report\":\"MA1\",\"zeilen\":true}");
+        assertThat(found).contains("S1-1 | 03.12.2026", "S1-2 | 02.12.2026");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}")).contains("OFFENE POSTEN       312",
+                "Exemplar: Datum 03.12.2026 · Uhrzeit 06:30 · Form FORD · Extension MAHNUNG · Report MA1 · Jobname MAHN01");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-2\"}")).contains("OFFENE POSTEN       301",
+                "Exemplar: Datum 02.12.2026 · Uhrzeit 06:30");
+    }
+
+    @Test
+    void aSearchThatHitsExactlyOneTypeShowsItsGenerationsWithoutZeilen() throws Exception {
+        // Architekt 04.12.2026: Bei genau einem Typ gibt es nichts zu verdichten; die Generationen kommen einzeln.
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40).now(java.time.LocalDateTime.of(2026, 12, 3, 23, 59)));
+        String found = run(BetaViewChatTools.SEARCH, "{\"form\":\"FORD\",\"extension\":\"MAHNUNG\","
+                + "\"report\":\"MA1\",\"zeitraum\":\"letzte_7_tage\"}");
+        assertThat(found).contains("Spalten: Kennung | ", "S1-1 | 03.12.2026", "S1-2 | 02.12.2026", "Ganz gelesen.")
+                .doesNotContain("Gruppen über")
+                .as("was die Trefferliste nicht enthält").contains("nicht ihren Inhalt", "ohne Lesen kannst du nichts "
+                        + "über Unterschiede sagen");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"))
+                .as("mehrere Typen bleiben verdichtet").contains("Gruppen über").doesNotContain("nicht ihren Inhalt");
     }
 
     @Test
@@ -183,6 +250,7 @@ class BetaViewChatToolsTest {
                 .pageLimit(40));
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\","
                 + "\"bis\":\"03.12.2026\"}")).contains("NICHT GANZ GELESEN").doesNotContain("NOCH OFFEN");
+        assertThat(tools.unfinished()).as("ohne Schreibumgebung nie etwas offen").isEmpty();
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"))
                 .contains("NOCH OFFEN aus dem gefragten Zeitraum (2 Tage): 02.12.2026, 01.12.2026.",
                         "Beispiele liest du erst, wenn kein Tag mehr offen ist");
@@ -195,6 +263,7 @@ class BetaViewChatToolsTest {
         String read = run(BetaViewChatTools.READ, "{\"treffer\":\"S2-1\"}");
         assertThat(read).doesNotContain("NOCH OFFEN").contains("NOCH ZU LESEN (")
                 .as("das gelesene Beispiel ist erledigt").doesNotContain("S2-1 (");
+
     }
 
     @Test
@@ -202,7 +271,11 @@ class BetaViewChatToolsTest {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .pageLimit(40));
         String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
-        assertThat(day).contains("NOCH ZU LESEN (8 Beispiele für Empfänger und Zweck in der Typenliste): S1-1 (");
+        assertThat(day).as("der Typ so, wie die Überschrift in der Typenliste lautet")
+                .contains("FORD.MAHNUNG.MA1 · ", "Überschrift eines Abschnitts der Typenliste ist der Typ, wie er hier "
+                        + "am Zeilenanfang steht, etwa „## CTRL.STATISTIK.TAG“");
+        assertThat(day).contains("NOCH ZU LESEN (8 Beispiele für Empfänger und Zweck in der Typenliste): S1-1 (",
+                "(ZAHL.BELEG.BUB · Job BUCHB01 · Uhrzeit 07:05 bis 16:50)", "(FORD.MAHNUNG.MA1 · Job MAHN01 · Uhrzeit 06:30)");
         String first = run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}");
         assertThat(first).as("die Eigenschaften tragen den Empfänger").contains("Empfänger: ")
                 .contains("NOCH ZU LESEN (7 Beispiele");
@@ -212,13 +285,79 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void openWorkIsReportedOnlyAfterTheModelWroteTheTypeListItself(@TempDir Path home) throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        ChatStore chats = new ChatStore(() -> home.resolve(ChatStore.FOLDER));
+        Path folder = chats.folder(new ChatNode("betaview", null, null));
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        DocumentChatTools writing = new DocumentChatTools(new ChatArtifactStore(chats), folder, chat.id(), () -> null,
+                artifact -> { });
+        tools.documents(writing);
+        // Gezielte Frage mit breiter, unvollständiger Suche über mehrere Tage: ohne Schreiben an der Typenliste nichts.
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\","
+                + "\"bis\":\"03.12.2026\",\"report\":\"*\"}")).contains("NICHT GANZ GELESEN");
+        assertThat(tools.unfinished()).isEmpty();
+
+        writing.run(new AiChat.ToolCall("w1", DocumentChatTools.CREATE, "{\"titel\":\""
+                + BetaViewChatTools.TYPE_LIST + "\",\"text\":\"# " + BetaViewChatTools.TYPE_LIST + "\"}"));
+        assertThat(tools.unfinished()).as("Stufe 1: Typenliste angelegt, Tage offen")
+                .startsWith("NOCH OFFEN aus dem gefragten Zeitraum (3 Tage)");
+    }
+
+    @Test
+    void aSplitTypeNameShowsTheFiltersActuallyUsed() {
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"form\":\"CTRL.STATISTIK.TAG\"}"))
+                .contains("Form CTRL", "Extension STATISTIK", "Report TAG").doesNotContain("Form CTRL.STATISTIK");
+    }
+
+    @Test
+    void anInvalidPeriodIsRejectedWithTheValidFormsAndOnlyAMissingOneTakesTheDefault() {
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\"}"))
+                .startsWith("BetaView: zeitraum letzte braucht anzahl").contains("zeitraum letzte_3_tage",
+                        "Gültig: heute, gestern").doesNotContain("Suche S");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte_3_tage\"}")).contains("Zeitraum letzte 3")
+                .doesNotContain("BetaView: ");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte_5_stunden\"}")).contains("Zeitraum letzte 5")
+                .doesNotContain("BetaView: ");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte_0_tage\"}"))
+                .startsWith("BetaView: In letzte_0_tage muss N ab 1 sein");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"3\",\"bis\":\"T03.01.2025\"}"))
+                .startsWith("BetaView: Ungültiges Datum „3“");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"woche\"}")).startsWith("BetaView: Unbekannter zeitraum");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\","
+                + "\"bis\":\"01.12.2026\"}")).contains("liegt nach bis");
+        assertThat(run(BetaViewChatTools.SEARCH, "{}")).as("fehlende Angabe: Vorgabe, und die Ausgabe nennt sie")
+                .contains("Zeitraum ").doesNotContain("BetaView: ");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\",\"anzahl\":3}"))
+                .contains("Zeitraum letzte 3");
+    }
+
+    @Test
+    void theOverviewNamesTodayWithTheValidPeriods() {
+        String today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+        assertThat(run(BetaViewChatTools.OVERVIEW, "{}")).contains("Heute ist " + today + ". Zeiträume",
+                "letzte (mit anzahl ab 1");
+    }
+
+    @Test
+    void aWholeTypeNameInFormIsSplitIntoItsFields() {
+        assertThat(BetaViewChatTools.typeFields("FORD.MAHNUNG.MA1", "", "")).containsExactly("FORD", "MAHNUNG", "MA1");
+        assertThat(BetaViewChatTools.typeFields("FORD.MAHNUNG.MA1 Mahnliste Stufe 1", "MAHNUNG", ""))
+                .containsExactly("FORD", "MAHNUNG", "MA1");
+        assertThat(BetaViewChatTools.typeFields("KRED.ZINSEN.", "", "")).containsExactly("KRED", "ZINSEN", "");
+        assertThat(BetaViewChatTools.typeFields("APZF", "BK18*", "*A")).containsExactly("APZF", "BK18*", "*A");
+    }
+
+    @Test
     void periodsGoDownToHoursAndMasksPassThrough() throws Exception {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .now(java.time.LocalDateTime.of(2026, 12, 3, 23, 30)));
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\",\"anzahl\":2,\"einheit\":\"stunden\"}"))
-                .contains("Zeitraum letzte 2 Stunden", "Gelesen: 1 Zeile", "CTRL | STATISTIK | TAG");
+                .contains("Zeitraum letzte 2 Stunden", "Gelesen: 1 Zeile", "CTRL.STATISTIK.TAG");
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"heute\",\"extension\":\"PROT%KOLL\"}"))
-                .contains("Extension PROT%KOLL", "BETR | PROTOKOLL | FEP", "BETR | PROTOKOLL | ARP");
+                .contains("Extension PROT%KOLL", "BETR.PROTOKOLL.FEP", "BETR.PROTOKOLL.ARP");
     }
 
     @Test
