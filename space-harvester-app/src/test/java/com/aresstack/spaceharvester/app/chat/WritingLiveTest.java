@@ -254,7 +254,8 @@ class WritingLiveTest {
                 for (int i = Math.max(1, messages.size() - 3); i < messages.size(); i++) {
                     AiChat.Message message = messages.get(i);
                     System.out.println("[live] Verlauf " + message.role() + ": " + message.text()
-                            + (message.toolCalls() == null ? "" : " " + message.toolCalls()));
+                            + (message.toolCalls() == null ? "" : " " + message.toolCalls().stream()
+                            .map(call -> call.name() + " " + call.argumentsJson()).toList()));
                 }
                 return workspace.aiChat().stream(request, listener);
             }
