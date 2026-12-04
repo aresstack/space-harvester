@@ -375,11 +375,19 @@ public final class DocumentChatTools {
         }
     }
 
+    /**
+     * Wörter, die eine Änderung am Wortlaut melden („wurde … lockerer formuliert“), aber auch in einer gewöhnlichen
+     * Antwort vorkommen („ich habe es kürzer formuliert“): Sie zählen nur in einem Satz, der ein Artefakt nennt.
+     */
+    private static final Set<String> WORDING = new java.util.LinkedHashSet<>(List.of("formuliert", "umformuliert",
+            "gestaltet", "erweitert", "gekürzt", "korrigiert", "umgeschrieben"));
+
     /** Ein Satz, der eine Änderung als erledigt meldet („habe … angepasst“, „wurde … ergänzt“). */
     private static final java.util.regex.Pattern CLAIM = java.util.regex.Pattern.compile(
             "\\b(habe|hab|wurde|wurden|ist jetzt|sind jetzt)\\b[^.!?\\n]{0,160}\\b(erstellt|angelegt|geändert|angepasst|"
-                    + "eingebunden|ersetzt|eingefügt|gelöscht|entfernt|aktualisiert|überarbeitet|ergänzt|umbenannt|"
-                    + "verschoben|gefüllt)\\b", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+                    + "eingebunden|ersetzt|eingefügt|hinzugefügt|gelöscht|entfernt|aktualisiert|überarbeitet|ergänzt|"
+                    + "umbenannt|verschoben|gefüllt|" + String.join("|", DocumentChatTools.WORDING) + ")\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
 
     /** Wovon eine Änderungsmeldung handeln muss, damit sie das Schreiben betrifft: ein Artefakt des Chats. */
     private static final java.util.regex.Pattern ARTIFACT = java.util.regex.Pattern.compile(
@@ -389,7 +397,9 @@ public final class DocumentChatTools {
 
     /**
      * Ob {@code answer} eine Änderung an einem Dokument oder einer Grafik meldet, obwohl dieser Zug nichts geschrieben
-     * hat (Angelo 27.11.2026: „habe den Abschnitt angepasst“ ohne einen Aufruf).
+     * hat (Angelo 27.11.2026: „habe den Abschnitt angepasst“ ohne einen Aufruf). Echttest 04.12.2026: „Der Abschnitt
+     * über das Gießen wurde dem Dokument hinzugefügt“ und „… wurde in einem lockereren Ton formuliert“ kamen ohne
+     * einen Aufruf und galten nicht als Meldung, weil die Wörter fehlten.
      *
      * <p>Nur eine Meldung über ein Artefakt zählt: eine in der ersten Person („habe … angepasst“) oder ein Satz, der
      * ein Dokument, einen Abschnitt, eine Grafik oder eine ihrer Kennungen nennt. Ein Satz über die Fachwelt („Die
@@ -409,7 +419,7 @@ public final class DocumentChatTools {
         java.util.regex.Matcher claim = CLAIM.matcher(answer);
         while (claim.find()) {
             String opener = claim.group(1).toLowerCase(java.util.Locale.ROOT);
-            if (opener.startsWith("hab")) {
+            if (opener.startsWith("hab") && !WORDING.contains(claim.group(2).toLowerCase(java.util.Locale.ROOT))) {
                 return true;
             }
             if (ARTIFACT.matcher(sentenceAround(answer, claim.start(), claim.end())).find()) {
