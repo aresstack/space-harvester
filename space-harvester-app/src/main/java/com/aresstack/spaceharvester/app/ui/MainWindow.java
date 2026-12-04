@@ -914,8 +914,7 @@ public final class MainWindow implements AppContext.Navigator {
         // ADR 0056: Ein Artefakt-Verweis im Chat öffnet dort, wo der Nutzer gerade ist; im Command Deck als Reiter im
         // gezeigten Bereich, ohne Wechsel der Perspektive. Perspektiven ohne eigenen Ort nehmen die Leseansicht.
         if (commandDeck != null) {
-            com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces artifactPlaces =
-                    new com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces(content.readerArtifacts(),
+            artifactPlaces = new com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces(content.readerArtifacts(),
                             () -> perspectives == null || perspectives.current() == null ? null
                                     : perspectives.current().id());
             artifactPlaces.place(Perspectives.COMMAND_DECK, commandDeck.artifacts(chatSidebar.chat(),
@@ -2416,6 +2415,14 @@ public final class MainWindow implements AppContext.Navigator {
             searchView.heading.leading(null);
             content.restoreDocumentNavigation();
         }
+    }
+
+    /** Der Ort der Artefakte je Perspektive (ADR 0056); {@code null} ohne Command Deck. */
+    private com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces artifactPlaces;
+
+    /** Für Tests: wohin ein Artefakt-Verweis im Chat geht. */
+    com.aresstack.spaceharvester.app.ui.content.ChatPanel.ArtifactHost artifactPlaces() {
+        return artifactPlaces;
     }
 
     /** Wie lange „angelegt“ oder „geändert“ für ein Artefakt in der Statuszeile steht. */

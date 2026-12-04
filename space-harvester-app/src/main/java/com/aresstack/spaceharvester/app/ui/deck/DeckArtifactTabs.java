@@ -57,8 +57,9 @@ final class DeckArtifactTabs {
             this.pill = pill;
         }
 
+        /** Der ganze Titel (die Beschriftung kürzt lange Titel mit „…“). */
         String title() {
-            return pill.getText();
+            return pill.getToolTipText();
         }
     }
 
@@ -128,6 +129,7 @@ final class DeckArtifactTabs {
         Tab[] holder = new Tab[1];
         ClosableTab pill = new ClosableTab(null, title, title, CLOSE, () -> close(holder[0]));
         pill.setAccent(ResearchUiPalette.SECONDARY_SURFACE);
+        label(pill, title);
         pill.putClientProperty(DeckBars.ARTIFACT_TAB, Boolean.TRUE);
         Tab tab = new Tab(projectId, id, pill);
         holder[0] = tab;
@@ -258,10 +260,10 @@ final class DeckArtifactTabs {
                 }
                 if (event.deleted()) {
                     close(tab);
-                } else if (!event.artifact().title().equals(tab.pill.getText())) {
-                    tab.pill.setText(event.artifact().title());
-                    tab.pill.setToolTipText(event.artifact().title());
+                } else if (!event.artifact().title().equals(tab.title())) {
+                    label(tab.pill, event.artifact().title());
                     head.headTabs().revalidate();
+                    head.headTabs().repaint();
                 }
             }
         };
@@ -270,6 +272,15 @@ final class DeckArtifactTabs {
         } else {
             SwingUtilities.invokeLater(update);
         }
+    }
+
+    /** Beschriftet wie die übrigen Reiter: höchstens {@link com.aresstack.spaceharvester.app.ui.controls.TabStrip#MAX_LABEL} Zeichen, der ganze Titel im Tooltip. */
+    private static void label(ClosableTab pill, String title) {
+        String full = title.strip();
+        int max = com.aresstack.spaceharvester.app.ui.controls.TabStrip.MAX_LABEL;
+        pill.setText(full.length() > max ? full.substring(0, max - 1).strip() + "…" : full);
+        pill.setToolTipText(full);
+        pill.getAccessibleContext().setAccessibleName(full);
     }
 
     /** Der vordere Artefakt-Reiter; {@code null}, wenn keiner vorn steht. */
