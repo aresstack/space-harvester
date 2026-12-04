@@ -426,6 +426,17 @@ public final class DocumentChatTools {
 
     // ------------------------------------------------------------------ Werkzeuge
 
+    /**
+     * Kennung, Titel und Gliederung des Dokuments mit genau diesem Titel, wie {@value #OUTLINE} sie zeigt; {@code null},
+     * wenn der Chat keines hat.
+     */
+    public String outlineOf(String title) {
+        return store.list(folder, chatId).stream()
+                .filter(artifact -> artifact.kind() == ChatArtifact.Kind.DOCUMENT && artifact.title().equals(title))
+                .findFirst().map(artifact -> artifact.id() + " „" + artifact.title() + "“:\n" + outline(artifact))
+                .orElse(null);
+    }
+
     private String list() {
         List<ChatArtifact> artifacts = store.list(folder, chatId);
         return artifacts.isEmpty() ? "Dieser Chat hat noch keine Dokumente. Mit dokument_anlegen beginnen."

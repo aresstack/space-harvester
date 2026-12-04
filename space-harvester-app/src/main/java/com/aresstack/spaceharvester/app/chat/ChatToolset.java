@@ -28,6 +28,12 @@ public interface ChatToolset {
     /** Pass the selected model before offering tools. */
     default void modelSelected(String model) {}
 
+    /**
+     * Die Dokumente des Chats (Schreibumgebung), bevor die Frage beginnt; ohne Schreibumgebung kommt nichts. Werkzeuge,
+     * deren Ausgabe auf ein Dokument des Chats verweisen soll (etwa die BetaView-Typenliste), merken es sich.
+     */
+    default void documents(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing) {}
+
     /** Bricht laufende Arbeit ab (Stopp im Chat). */
     default void cancel() {
     }

@@ -50,6 +50,8 @@ public final class BetaViewChatTools implements ChatToolset {
     private final String favorite;
     private final String locale;
     private final String defaults;
+    /** Die Dokumente des Chats, wenn die Schreibumgebung an ist; für den Hinweis auf die Typenliste im Überblick. */
+    private volatile DocumentChatTools documents;
     /**
      * Die Tage des zuletzt nicht ganz gelesenen Zeitraums, die noch nicht einzeln gesucht sind, neueste zuerst. Kleine
      * Modelle hören nach dem ersten Tagesausschnitt auf; die Ausgabe nennt ihnen darum die übrigen Tage.
@@ -255,10 +257,26 @@ public final class BetaViewChatTools implements ChatToolset {
 
     // ---- Werkzeuge ----
 
+    @Override
+    public void documents(DocumentChatTools writing) {
+        this.documents = writing;
+    }
+
     private String overview() throws IOException {
         ToolProgress.report("BetaView: liest gespeicherte Suchen und Auswahlmaske …");
         BetaViewResearch.Overview overview = research.overview(favorite);
-        StringBuilder b = new StringBuilder("BetaView-Verbindung: ").append(overview.connection()).append('\n');
+        DocumentChatTools docs = documents;
+        String typeList = docs == null ? null : docs.outlineOf(TYPE_LIST);
+        StringBuilder b = new StringBuilder();
+        if (typeList != null) {
+            // An erster Stelle: Die Typen sind schon erkundet. Wer den Typ zur Frage sucht, findet ihn dort mit seinen
+            // Filterwerten, nicht über die Beispielmuster der Installation (die bleiben dann weg).
+            b.append("Die Typenliste gibt es schon, Dokument ").append(typeList).append('\n')
+                    .append("Der Typ zur Frage steht dort mit Form, Extension und Report: den passenden Abschnitt (")
+                    .append(DocumentChatTools.READ).append(") oder die ganze Liste (").append(DocumentChatTools.READ)
+                    .append(" ohne abschnitt) lesen und genau mit diesen Filterwerten suchen.\n\n");
+        }
+        b.append("BetaView-Verbindung: ").append(overview.connection()).append('\n');
         b.append("\nEin Listentyp ist Form + Extension + Report (eine Liste heißt form.extension.report, ohne Report "
                 + "bleibt er leer). Die vielen gleichartigen Treffer sind Generationen desselben Typs (Datum, "
                 + "Uhrzeit); die Trefferliste steht neueste zuerst.\n");
@@ -311,8 +329,10 @@ public final class BetaViewChatTools implements ChatToolset {
                 + "*A, BK18*, %4711*). Leer oder * heißt keine Einschränkung.\n");
         b.append("\nZeiträume (immer einer, ohne Angabe letzte_7_tage): heute, gestern, letzte_7_tage, letzte (die "
                 + "letzten <anzahl> Tage, Stunden oder Minuten), datum (von bis, TT.MM.JJJJ, ganze Tage).\n");
-        b.append("\nBekannte Muster dieser Installation (aus der erprobten Suchmaske; weitere Werte kommen vor):\n");
-        patterns(b);
+        if (typeList == null) {
+            b.append("\nBekannte Muster dieser Installation (aus der erprobten Suchmaske; weitere Werte kommen vor):\n");
+            patterns(b);
+        }
         b.append("\nZum Zerschneiden: zuerst über den Zeitraum, dann über Anfangsstücke der Extension (etwa BK*, "
                 + "BK18*), auch über Form, Report oder Jobname. Jede Suche sagt, wie viele Zeilen gelesen wurden, und "
                 + "gibt den Text der Ergebnisseite außerhalb der Tabelle weiter, wie er ist; Blättern gibt es "

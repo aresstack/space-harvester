@@ -95,6 +95,11 @@ public final class DeckChatTools implements ChatToolset {
     }
 
     @Override
+    public void documents(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing) {
+        if (extra != null) extra.documents(writing);
+    }
+
+    @Override
     public void modelSelected(String model) {
         if (extra != null) extra.modelSelected(model);
     }

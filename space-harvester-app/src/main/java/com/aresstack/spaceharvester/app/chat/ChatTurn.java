@@ -1177,6 +1177,9 @@ public final class ChatTurn {
             web.begin().run();
         }
         if (custom != null) {
+            if (writing != null) {
+                custom.documents(writing);
+            }
             toolset = withMessageReader(withWriting(withModelTools(withWebSearch(custom))));
             onUi(() -> listener.context(ChatKnowledge.Context.EMPTY));
             round(conversation(withWebSearchRules(customSystem), question), 0);

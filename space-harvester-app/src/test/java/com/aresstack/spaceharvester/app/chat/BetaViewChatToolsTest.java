@@ -11,6 +11,10 @@ import com.aresstack.spaceharvester.deck.betaview.DocumentTab;
 import com.aresstack.spaceharvester.deck.betaview.http.FakeBetaViewServer;
 import com.aresstack.spaceharvester.deck.betaview.http.HttpBetaViewServer;
 import com.aresstack.spaceharvester.deck.http.HttpClientFactory;
+import com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact;
+import com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore;
+import com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -19,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Die BetaView-Werkzeuge des Chats gegen die Attrappe: Texte für das Modell, Verdichten, Aufräumen am Ende der Frage. */
 class BetaViewChatToolsTest {
@@ -86,6 +91,31 @@ class BetaViewChatToolsTest {
         assertThat(overview).as("das Vorgehen steht im Überblick").contains("Vorgehen:", "Listentypen finden (Stufe 1)",
                 "Die Typenliste ist das Dokument „" + BetaViewChatTools.TYPE_LIST + "“",
                 "ohne gelesenes Beispiel ist ein Typ nicht fertig");
+    }
+
+    @Test
+    void withATypeListInTheChatTheOverviewPointsThereFirstInsteadOfOfferingPatterns(@TempDir Path home) {
+        ChatStore chats = new ChatStore(() -> home.resolve(ChatStore.FOLDER));
+        Path folder = chats.folder(new ChatNode("betaview", null, null));
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        ChatArtifactStore store = new ChatArtifactStore(chats);
+        DocumentChatTools writing = new DocumentChatTools(store, folder, chat.id(), () -> null, artifact -> { });
+        tools.documents(writing);
+        assertThat(run(BetaViewChatTools.OVERVIEW, "{}")).as("ohne Typenliste wie bisher")
+                .contains("Bekannte Muster dieser Installation").doesNotContain("Die Typenliste gibt es schon");
+
+        store.createDocument(folder, chat.id(), BetaViewChatTools.TYPE_LIST,
+                "# BetaView-Typenliste\n\n## FORD.MAHNUNG.MA1 Mahnliste Stufe 1\n\nForm FORD, Extension MAHNUNG.",
+                ChatArtifact.Origin.AI);
+        String overview = run(BetaViewChatTools.OVERVIEW, "{}");
+        assertThat(overview.lines().skip(1).findFirst().orElse("")).as("an erster Stelle die Typenliste")
+                .startsWith("Die Typenliste gibt es schon, Dokument D1 „" + BetaViewChatTools.TYPE_LIST + "“");
+        assertThat(overview).as("mit Gliederung und Weg zu den Filterwerten")
+                .contains("## FORD.MAHNUNG.MA1 Mahnliste Stufe 1", "mit Form, Extension und Report",
+                        DocumentChatTools.READ + " ohne abschnitt");
+        assertThat(overview).as("keine Beispielmuster, mit denen das Modell am Typ vorbeisucht")
+                .doesNotContain("Bekannte Muster dieser Installation", "APZF – Produktion (Format)");
     }
 
     @Test
