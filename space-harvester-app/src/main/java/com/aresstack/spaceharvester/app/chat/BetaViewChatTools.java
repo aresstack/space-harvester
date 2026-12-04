@@ -197,7 +197,7 @@ public final class BetaViewChatTools implements ChatToolset {
             return switch (call.name()) {
                 case OVERVIEW -> overview();
                 case SEARCH -> search(arguments);
-                case READ -> read(arguments);
+                case READ -> read(arguments) + openDaysReminder();
                 case FIND -> find(arguments);
                 default -> "Unbekanntes Werkzeug.";
             };
@@ -349,7 +349,8 @@ public final class BetaViewChatTools implements ChatToolset {
             }
         });
         BetaViewResearch.Condensed condensed = research.condense(found.id(), by);
-        return condensed(condensed, applied, from, filter) + openDays(filter, condensed);
+        String open = openDays(filter, condensed);
+        return condensed(condensed, applied, from, filter, !openDayList().isEmpty()) + open;
     }
 
     /**
@@ -357,6 +358,26 @@ public final class BetaViewChatTools implements ChatToolset {
      * mehrere Tage legt seine Tage an, jede Suche über genau einen Tag streicht ihn (ist der Tag selbst nicht ganz
      * gelesen, zeigen die Teile oben die Anfangsstücke der Extension).
      */
+    /** Die noch offenen Tage, neueste zuerst. */
+    private List<java.time.LocalDate> openDayList() {
+        synchronized (openDays) {
+            return List.copyOf(openDays);
+        }
+    }
+
+    /** Erinnerung an die offenen Tage für die Ausgaben der übrigen Werkzeuge; leer, wenn keiner offen ist. */
+    String openDaysReminder() {
+        List<java.time.LocalDate> open = openDayList();
+        if (open.isEmpty()) {
+            return "";
+        }
+        java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
+        return "\nNOCH OFFEN aus dem gefragten Zeitraum (" + open.size() + (open.size() == 1 ? " Tag" : " Tage")
+                + "): " + String.join(", ", open.stream().map(day -> day.format(format)).toList())
+                + ". Erst den nächsten Tag mit " + SEARCH + " (zeitraum datum, von = bis) suchen und neue Typen "
+                + "eintragen; Beispiele lesen und antworten erst, wenn kein Tag mehr offen ist.";
+    }
+
     private String openDays(SearchFilter filter, BetaViewResearch.Condensed condensed) {
         if (filter == null) {
             return "";
@@ -373,14 +394,11 @@ public final class BetaViewChatTools implements ChatToolset {
                 return "";
             }
             if (openDays.isEmpty()) {
-                return "\nAlle Tage des gefragten Zeitraums sind jetzt einzeln gesucht.";
+                return "\nAlle Tage des gefragten Zeitraums sind jetzt einzeln gesucht. Jetzt je Typ der Typenliste "
+                        + "das Beispiel mit " + READ + " lesen und den Abschnitt ergänzen.";
             }
-            java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
-            return "\nNOCH OFFEN aus dem gefragten Zeitraum (" + openDays.size() + (openDays.size() == 1 ? " Tag" : " Tage")
-                    + "): " + String.join(", ", openDays.stream().map(day -> day.format(format)).toList())
-                    + ". Neue Typen dieses Tages eintragen, dann sofort den nächsten Tag mit " + SEARCH
-                    + " (zeitraum datum, von = bis) suchen; erst antworten, wenn kein Tag mehr offen ist.";
         }
+        return openDaysReminder();
     }
 
     /**
@@ -491,6 +509,15 @@ public final class BetaViewChatTools implements ChatToolset {
      *               nicht ganz gelesenen Ausschnitts
      */
     static String condensed(BetaViewResearch.Condensed condensed, String applied, int from, SearchFilter filter) {
+        return condensed(condensed, applied, from, filter, false);
+    }
+
+    /**
+     * @param daysOpen noch nicht einzeln gesuchte Tage des gefragten Zeitraums: Beispiele erst lesen, wenn alle Tage
+     *                 gesucht sind, damit der Zusammenhang kleiner Modelle nicht mit Beispielen voll läuft
+     */
+    static String condensed(BetaViewResearch.Condensed condensed, String applied, int from, SearchFilter filter,
+            boolean daysOpen) {
         StringBuilder head = new StringBuilder("Suche ").append(condensed.searchId()).append(" · Filter: ")
                 .append(applied).append('\n');
         head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
@@ -543,6 +570,10 @@ public final class BetaViewChatTools implements ChatToolset {
                         : " Gruppen").append(incomplete
                         ? ". Unvollständig: Beispiele zum Lesen und Eintragen in die Typenliste liefern erst die "
                         + "ganz gelesenen Teile oben.\n"
+                        : daysOpen ? ". Jeden Typ, der noch nicht in der Typenliste „" + TYPE_LIST + "“ steht, "
+                        + "trägst du dort mit " + DocumentChatTools.CREATE + " bzw. " + DocumentChatTools.INSERT
+                        + " ein (Filterwerte, Beispiel-Kennung, Jobname). Beispiele liest du erst, wenn kein Tag mehr "
+                        + "offen ist (siehe unten).\n"
                         : ". Beispiel ist je Gruppe die neueste Generation, zum Lesen mit " + READ + ". Jeden Typ, der "
                         + "noch nicht in der Typenliste „" + TYPE_LIST + "“ steht, trägst du dort mit "
                         + DocumentChatTools.CREATE + " bzw. " + DocumentChatTools.INSERT + " ein.\n");
