@@ -79,6 +79,50 @@ class SpanningSelectionTest {
         });
     }
 
+    @Test
+    void keyboardOwnCopyAndTheContextMenuFollowTheSelection() throws Exception {
+        List<String> clipboard = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel root = root();
+            SpanningSelection selection = new SpanningSelection(root, clipboard::add);
+            selection.attach();
+            List<JTextComponent> texts = selection.texts();
+            JTextComponent hallo = texts.get(1);
+
+            selection.selectAll();
+            // Rechtsklick: „Kopieren“ ist für die ganze Markierung da, das Zitat nimmt sie ganz.
+            javax.swing.JPopupMenu menu = com.aresstack.spaceharvester.app.ui.controls.TextContextMenu.menu(hallo);
+            javax.swing.JMenuItem copy = item(menu, com.aresstack.spaceharvester.app.ui.controls.TextContextMenu.COPY);
+            assertThat(copy.isEnabled()).isTrue();
+            copy.doClick();
+            assertThat(clipboard).containsExactly(selection.text());
+
+            // Pfeiltaste oder Umschalt+Pfeil: Die Schreibmarke bewegt sich, die gemeinsame Markierung fällt weg.
+            hallo.setCaretPosition(2);
+            assertThat(selection.spanning()).isFalse();
+
+            // Kopieren im eigenen Block geht wieder den gewöhnlichen Weg und läuft nicht im Kreis.
+            hallo.select(0, 5);
+            try {
+                hallo.getActionMap().get(DefaultEditorKit.copyAction)
+                        .actionPerformed(new ActionEvent(hallo, ActionEvent.ACTION_PERFORMED, "copy"));
+                hallo.copy();
+            } catch (java.awt.HeadlessException noClipboard) {
+                // Ohne Bildschirm gibt es keine Zwischenablage; entscheidend ist, dass kein StackOverflowError kommt.
+            }
+            assertThat(clipboard).hasSize(1);
+        });
+    }
+
+    private static javax.swing.JMenuItem item(javax.swing.JPopupMenu menu, String text) {
+        for (Component child : menu.getComponents()) {
+            if (child instanceof javax.swing.JMenuItem item && item.getText().equals(text)) {
+                return item;
+            }
+        }
+        throw new AssertionError("kein Eintrag " + text);
+    }
+
     private static JPanel root() {
         MarkdownMessageView view = new MarkdownMessageView(MarkdownTheme.forBubble(new Color(20, 120, 110),
                 Color.WHITE), DesktopLinkOpener.systemDefault(), CachingMermaidImageRenderer.forChat());

@@ -53,8 +53,16 @@ public final class SpanningSelection {
 
     private final JComponent root;
     private final Map<JTextComponent, Object> highlights = new IdentityHashMap<>();
-    private final Map<JTextComponent, Action> copyFallback = new IdentityHashMap<>();
     private final Mouse mouse = new Mouse();
+    /**
+     * Bewegt der Benutzer die Schreibmarke selbst (Pfeiltasten, Umschalt+Pfeil, Klick), gilt die gemeinsame Markierung
+     * nicht mehr. Beim Ziehen mit der Maus bewegt Swing die Marke des Startblocks mit; das zählt nicht.
+     */
+    private final javax.swing.event.CaretListener caret = event -> {
+        if (!dragging && spanning()) {
+            clear();
+        }
+    };
     private final Consumer<String> clipboard;
     /** Die markierten Stücke in Lesereihenfolge; leer, solange die Markierung in einem Block bleibt. */
     private final List<Part> parts = new ArrayList<>();
@@ -90,7 +98,6 @@ public final class SpanningSelection {
     public void attach() {
         clear();
         highlights.clear();
-        copyFallback.keySet().removeIf(text -> !SwingUtilities.isDescendingFrom(text, root));
         for (JTextComponent text : texts()) {
             if (text.getClientProperty(ATTACHED) == this) {
                 continue;
@@ -98,27 +105,23 @@ public final class SpanningSelection {
             text.putClientProperty(ATTACHED, this);
             text.addMouseListener(mouse);
             text.addMouseMotionListener(mouse);
+            text.addCaretListener(caret);
+            text.putClientProperty(com.aresstack.spaceharvester.app.ui.controls.TextContextMenu.SELECTION_TEXT,
+                    (java.util.function.Supplier<String>) () -> spanning() ? text() : null);
             bindSelectAll(text);
-            Action copy = text.getActionMap().get(DefaultEditorKit.copyAction);
-            copyFallback.put(text, copy);
             Action spanningCopy = new AbstractAction() {
                 @Override
                 public void actionPerformed(ActionEvent event) {
                     if (!copySpanning()) {
-                        Action fallback = copyFallback.get(text);
-                        if (fallback != null) {
-                            fallback.actionPerformed(event);
-                        } else {
-                            text.copy();
-                        }
+                        // Die Übertragungsaktion selbst, nie DefaultEditorKit.CopyAction: die ruft copy() und damit
+                        // wieder „copy“, also diese Aktion.
+                        javax.swing.TransferHandler.getCopyAction().actionPerformed(
+                                new ActionEvent(text, ActionEvent.ACTION_PERFORMED, "copy"));
                     }
                 }
             };
             // „copy-to-clipboard“ hängt an Strg+C, „copy“ ruft JTextComponent.copy() (Kontextmenü „Kopieren“).
             text.getActionMap().put(DefaultEditorKit.copyAction, spanningCopy);
-            if (copy == null) {
-                copyFallback.put(text, javax.swing.TransferHandler.getCopyAction());
-            }
             text.getActionMap().put("copy", spanningCopy);
         }
     }

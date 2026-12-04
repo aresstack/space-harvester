@@ -155,6 +155,9 @@ public final class TextContextMenu {
     /** Wie überall üblich: Das Feld bekommt den Fokus; ein Klick außerhalb der Markierung setzt die Schreibmarke dorthin. */
     static void prepare(JTextComponent field, Point at) {
         field.requestFocusInWindow();
+        if (spanningText(field) != null) {
+            return; // eine Markierung über mehrere Blöcke bleibt stehen (SELECTION_TEXT)
+        }
         int position = field.viewToModel2D(at);
         if (position >= 0 && (position < field.getSelectionStart() || position > field.getSelectionEnd()
                 || field.getSelectionStart() == field.getSelectionEnd())) {
@@ -166,7 +169,8 @@ public final class TextContextMenu {
     public static JPopupMenu menu(JTextComponent field) {
         boolean secret = field instanceof JPasswordField;
         boolean writable = field.isEditable() && field.isEnabled();
-        boolean marked = field.getSelectionStart() != field.getSelectionEnd();
+        String spanning = spanningText(field);
+        boolean marked = spanning != null || field.getSelectionStart() != field.getSelectionEnd();
         boolean any = field.getDocument().getLength() > 0;
         int shortcut = shortcutMask();
         JPopupMenu menu = new JPopupMenu();
@@ -186,7 +190,7 @@ public final class TextContextMenu {
         }
         QuoteTarget target = quoteTarget.get();
         if (!secret && marked && target != null && target.accepts(field)) {
-            String selected = field.getSelectedText();
+            String selected = spanning != null ? spanning : field.getSelectedText();
             if (selected != null && !selected.isBlank()) {
                 menu.addSeparator();
                 JMenuItem quote = new JMenuItem(QUOTE, new QuoteIcon());
@@ -197,9 +201,33 @@ public final class TextContextMenu {
         menu.addSeparator();
         menu.add(item(SELECT_ALL, KeyEvent.VK_A, shortcut, any, () -> {
             field.requestFocusInWindow();
-            field.selectAll();
+            javax.swing.Action all = field.getClientProperty(SELECTION_TEXT) == null ? null
+                    : field.getActionMap().get(javax.swing.text.DefaultEditorKit.selectAllAction);
+            if (all != null) {
+                all.actionPerformed(new java.awt.event.ActionEvent(field, java.awt.event.ActionEvent.ACTION_PERFORMED,
+                        javax.swing.text.DefaultEditorKit.selectAllAction));
+            } else {
+                field.selectAll();
+            }
         }));
         return menu;
+    }
+
+    /**
+     * Client-Eigenschaft eines Textfelds, dessen sichtbare Markierung über mehrere Felder reicht
+     * ({@code markdown.SpanningSelection}): ein {@code Supplier<String>} mit dem markierten Text, {@code null} ohne
+     * solche Markierung. Das Menü bietet dann „Kopieren“ und „An Chat anhängen“ für diesen Text an, der Rechtsklick
+     * versetzt die Schreibmarke nicht, und „Alles markieren“ nimmt die Aktion des Felds.
+     */
+    public static final String SELECTION_TEXT = "spaceharvester.textContextMenu.selectionText";
+
+    /** Der Text einer Markierung über mehrere Felder ({@link #SELECTION_TEXT}), sonst {@code null}. */
+    static String spanningText(JTextComponent field) {
+        if (field.getClientProperty(SELECTION_TEXT) instanceof java.util.function.Supplier<?> supplier
+                && supplier.get() instanceof String text && !text.isBlank()) {
+            return text;
+        }
+        return null;
     }
 
     /** Strg, auf dem Mac die Befehlstaste; ohne Bildschirm (Tests) Strg. */
