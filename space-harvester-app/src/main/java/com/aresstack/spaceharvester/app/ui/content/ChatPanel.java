@@ -144,6 +144,13 @@ public final class ChatPanel extends JPanel {
     static final String STOP = "Stopp";
     static final String NO_RUNTIME = "Keine Laufzeit: Der Chat braucht eine gestartete Wissensquelle";
     static final String NO_CHAT_MODEL = "Kein Chat-Modell: unter Einstellungen › KI ein Text-Modell wählen";
+    /** Solange der API-Key vor dem Senden erneut aus KeePass gelesen wird. */
+    static final String READING_KEY = "API-Key des KI-Dienstes wird aus KeePass gelesen …";
+    /** Key nachgelesen, aber Chat oder Eingabe haben sich inzwischen geändert: der Benutzer sendet selbst. */
+    static final String KEY_READ = "API-Key aus KeePass gelesen. Bitte erneut senden.";
+    /** Wenn KeePass auch beim erneuten Lesen keinen API-Key liefert; die Frage bleibt im Eingabefeld. */
+    static final String KEEPASS_LOCKED = "KeePass ist gesperrt oder nicht erreichbar: ohne den API-Key aus KeePass "
+            + "lehnt der KI-Dienst ab. KeePass entsperren und erneut senden.";
     static final String RENAME = "Umbenennen";
     static final String DELETE = "Chat löschen";
     static final String DELETE_ALL = "Alle Chats löschen";
@@ -300,6 +307,8 @@ public final class ChatPanel extends JPanel {
     private final JLabel chatName = new JLabel();
     private final IconButton titleAi = new IconButton(Glyph.SPARKLE, "Chat-Titel mit KI erzeugen").compact();
     private boolean titlePending;
+    /** Ob der API-Key gerade vor dem Senden erneut aus KeePass gelesen wird. */
+    private boolean readingKey;
     /** Der Name beim Umbenennen an Ort und Stelle. */
     private final JTextField chatNameEditor = new JTextField();
     private final JPanel nameHolder = new JPanel(new BorderLayout());
@@ -3240,6 +3249,43 @@ public final class ChatPanel extends JPanel {
      */
     private void submit(String question, PageSelection scope, String area, ChatTurn.Kind kind, ToolScope custom,
                         com.aresstack.spaceharvester.ai.AiServiceSettings.ModelUse use) {
+        if (turn == null && send.isEnabled() && context.aiKeyMissingFromKeePass()) {
+            // KeePass war beim Start (oder letzten Lesen) gesperrt: nie ohne Anmeldung senden, sondern nur den Key
+            // erneut lesen (Angelo 04.12.2026: nach dem Entsperren half nur ein Neustart). Dieselbe Frage geht danach
+            // nur hinaus, wenn Chat, Anhänge, Verweise und „Erneut versuchen“ unverändert sind; sonst sendet der
+            // Benutzer selbst erneut (Codex #2064). Bis dahin bleibt alles im Eingabefeld.
+            if (!readingKey) {
+                readingKey = true;
+                status.setText(READING_KEY);
+                String asked = question;
+                PageSelection within = scope;
+                String where = area;
+                ChatRecord sameChat = chat;
+                List<Path> sameAttachments = List.copyOf(attachments);
+                List<ChatRecord.Reference> sameReferences = List.copyOf(references);
+                Resend sameResend = resending;
+                String sameText = editor.getText();
+                boolean withQuotes = sendingQuotes;
+                context.recoverAiKey(recovered -> {
+                    readingKey = false;
+                    if (!recovered) {
+                        status.setText(KEEPASS_LOCKED);
+                        return;
+                    }
+                    boolean unchanged = chat == sameChat && resending == sameResend && sameText.equals(editor.getText())
+                            && sameAttachments.equals(attachments) && sameReferences.equals(references);
+                    if (!unchanged || turn != null || !send.isEnabled()) {
+                        status.setText(KEY_READ);
+                        return;
+                    }
+                    status.setText(" ");
+                    sendingQuotes = withQuotes;
+                    submit(asked, within, where, kind, custom, use);
+                    sendingQuotes = false;
+                });
+            }
+            return;
+        }
         Resend again = resending;
         resending = null;
         if (turn != null || !send.isEnabled()) {
