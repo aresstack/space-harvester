@@ -221,6 +221,33 @@ final class NdvBrowser extends JPanel {
     private String note = "";
     private Runnable libraryChanged = () -> { };
     private boolean noteIsError;
+    /**
+     * Die Reiter über dem Quelltext (ADR 0056 §5, wie die Dokumentreiter der E-Akte): Ein Objekt öffnet im
+     * wiederverwendbaren Reiter, die Stecknadel oder „In neuem Reiter öffnen“ machen einen, der stehen bleibt. Eine
+     * Bibliothek hat ihre leere Seite. Ein Reiter merkt sich nur den Pfad, nie den Quelltext.
+     */
+    private final DeckContentTabs sourceTabs = new DeckContentTabs(new DeckContentTabs.Owner() {
+        @Override
+        public void reveal(String key, String title, String view) {
+            if (!choosing) {
+                showTab(key);
+            }
+        }
+
+        @Override
+        public void empty() {
+            showNoSource();
+        }
+
+        @Override
+        public String view() {
+            return null; // der Quelltext hat nur eine Sicht
+        }
+    });
+    /** Ein Reiter kommt nach vorn und öffnet dafür: Das ist keine neue Wahl für die Reiter. */
+    private boolean tabSwitching;
+    /** Solange das gerade Geöffnete seinen Reiter sucht: Es ist schon zu sehen, der Reiter öffnet nichts nach. */
+    private boolean choosing;
 
     NdvBrowser(NdvSession session, NdvSessions sessions, EditorSessions editors, Executor background,
                Runnable closed) {
@@ -272,6 +299,8 @@ final class NdvBrowser extends JPanel {
         tree.onActivate(path -> {
             switch (NdvLibraryTree.item(path)) {
                 case NdvLibraryTree.Library lib -> {
+                    showNoSource();
+                    chooseTab(lib.name(), lib.name());
                     if (lib.name().equals(library)) {
                         tree.expandPath(path);
                     } else {
@@ -279,7 +308,14 @@ final class NdvBrowser extends JPanel {
                     }
                 }
                 case NdvObject object -> open(object);
-                case null, default -> tree.toggle(path);
+                case null, default -> {
+                    showNoSource();
+                    if (library != null) {
+                        // Eine Gruppe liegt in der offenen Bibliothek: deren leere Seite, also auch ihr Reiter.
+                        chooseTab(library, library);
+                    }
+                    tree.toggle(path);
+                }
             }
         });
         // Der Stern am Objekt wie in den Wissensquellen (Angelo 30.11.2026); Bibliotheken bekommen keinen.
@@ -378,7 +414,12 @@ final class NdvBrowser extends JPanel {
         right = new JPanel(new BorderLayout());
         right.setOpaque(false);
         right.setBorder(BorderFactory.createEmptyBorder(8, 6, 0, 12));
-        right.add(pathBar, BorderLayout.NORTH);
+        // Ganz oben die Reiter (ADR 0056 §5), darunter Adresszeile und Quelltext des vorderen.
+        JPanel addressed = new JPanel(new BorderLayout());
+        addressed.setOpaque(false);
+        addressed.add(sourceTabs.component(), BorderLayout.NORTH);
+        addressed.add(pathBar, BorderLayout.CENTER);
+        right.add(addressed, BorderLayout.NORTH);
         right.add(sourcePanel, BorderLayout.CENTER);
         // Unter der Arbeitsfläche rechts die Leiste mit der Lupe, auf einer Linie mit der Fußleiste der Seitenleiste.
         var split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
@@ -727,6 +768,9 @@ final class NdvBrowser extends JPanel {
     }
 
     void navigateBack() {
+        if (sourceTabs.back()) {
+            return; // ein gerade per „In neuem Reiter öffnen“ geöffneter Reiter schließt (Angelo 02.12.2026)
+        }
         history.back().ifPresentOrElse(this::go, () -> {
             if (library != null) {
                 showLibraries();
@@ -923,6 +967,9 @@ final class NdvBrowser extends JPanel {
         EditorSession opened = editors.open(store, location, NdvDocumentStore.name(object));
         shown = object;
         show(opened);
+        if (!tabSwitching) {
+            chooseTab(location, object.displayName());
+        }
         if (known && !opened.dirty() && opened.state() != EditorSession.State.LOADING
                 && opened.state() != EditorSession.State.SAVING) {
             opened.load();
@@ -982,6 +1029,29 @@ final class NdvBrowser extends JPanel {
         if (document != null && document.dirty()) {
             document.save();
         }
+    }
+
+    /**
+     * Jeder Knoten hat seine eigene Seite (Angelo 04.12.2026): Bibliotheken und Gruppen haben (noch) keinen Quelltext,
+     * also die leere Seite statt des zuvor geöffneten Objekts. Das Objekt bleibt im gemeinsamen Editor offen (auch mit
+     * ungespeicherten Änderungen); ein Klick darauf im Baum zeigt es wieder.
+     */
+    private void showNoSource() {
+        if (document == null) {
+            return;
+        }
+        document = null;
+        shown = null;
+        announcedRevision = -1;
+        sourceCards.show(sourceStage, HINT);
+        editorToolCards.show(editorTools, HINT);
+        viewSlot.show(null);
+        sideBar.clear();
+        sourceInfo.setText(SOURCE_HINT);
+        sourceInfo.setToolTipText(null);
+        showRelations();
+        updateAddress();
+        showState();
     }
 
     private void show(EditorSession opened) {
@@ -1697,7 +1767,70 @@ final class NdvBrowser extends JPanel {
         JMenuItem unfilter = new JMenuItem("Filter entfernen");
         unfilter.addActionListener(e -> rules.remove(selectedPaths()));
         menu.add(unfilter);
+        // Zuletzt „In neuem Reiter öffnen“ (ADR 0056 §5): ein angepinnter Reiter, der nie überschrieben wird.
+        Object item = NdvLibraryTree.item(tree.getSelectionPath());
+        String key = item instanceof NdvObject object && object.source() ? store.register(object)
+                : item instanceof NdvLibraryTree.Library lib ? lib.name() : null;
+        if (key != null) {
+            if (item instanceof NdvObject object) {
+                objectOf.put(key, object);
+            }
+            String title = item instanceof NdvObject object ? object.displayName() : key;
+            menu.addSeparator();
+            JMenuItem newTab = new JMenuItem(DeckContentTabs.OPEN_IN_NEW_TAB);
+            newTab.addActionListener(e -> sourceTabs.openPinned(key, title));
+            menu.add(newTab);
+        }
         return menu;
+    }
+
+    /**
+     * Ein Reiter kommt nach vorn: Ein Objekt öffnet auf dem gewohnten Weg (der gemeinsame Editor hält es ohnehin), eine
+     * Bibliothek zeigt ihre leere Seite. Kennt die Sitzung das Objekt nicht mehr, öffnet es über seine Bibliothek.
+     */
+    private void showTab(String key) {
+        tabSwitching = true;
+        try {
+            int slash = key.indexOf('/');
+            if (slash < 0) {
+                showNoSource();
+                if (key.equals(library)) {
+                    tree.selectLibrary(key);
+                } else {
+                    openLibrary(key);
+                }
+                return;
+            }
+            NdvObject object = objectOf.get(key);
+            if (object != null) {
+                if (!object.library().equals(library)) {
+                    // Die Bibliothek des Objekts zurück, sonst stimmen Adresse, Lesezeichen und Aufrufziele nicht.
+                    openLibrary(object.library());
+                }
+                open(object);
+                return;
+            }
+            String file = key.substring(slash + 1);
+            int dot = file.lastIndexOf('.');
+            openLibraryAndObject(key.substring(0, slash), dot < 0 ? file : file.substring(0, dot));
+        } finally {
+            tabSwitching = false;
+        }
+    }
+
+    /** Das Geöffnete kommt in seinen Reiter oder in den wiederverwendbaren; es ist schon zu sehen. */
+    private void chooseTab(String key, String title) {
+        choosing = true;
+        try {
+            sourceTabs.chosen(key, title);
+        } finally {
+            choosing = false;
+        }
+    }
+
+    /** Für Tests: die Reiter über dem Quelltext. */
+    DeckContentTabs sourceTabs() {
+        return sourceTabs;
     }
 
     void selectAll() {

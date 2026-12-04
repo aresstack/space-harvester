@@ -38,7 +38,7 @@ import javax.swing.SwingUtilities;
  * <p>Der Bereich spricht nur über die Ports des Fachmodells ({@code deck.metadata}); das SDK von OpenMetadata kennt
  * er nicht. Er liest nur.
  */
-public final class OpenMetadataWorkspace extends JPanel implements DeckBars.FootTools {
+public final class OpenMetadataWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     private static final String FORM = "form";
 
@@ -151,7 +151,7 @@ public final class OpenMetadataWorkspace extends JPanel implements DeckBars.Foot
                 () -> close(session));
         pill.addActionListener(e -> select(session));
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         OpenMetadataView view = new OpenMetadataView(session);
         view.onStatus(note -> {
@@ -255,5 +255,16 @@ public final class OpenMetadataWorkspace extends JPanel implements DeckBars.Foot
             case DISCONNECTED -> Comic.MUTED;
         };
         return FilesIcons.dot(color);
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }

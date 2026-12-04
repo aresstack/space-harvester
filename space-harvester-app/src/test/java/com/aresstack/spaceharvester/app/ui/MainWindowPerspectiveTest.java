@@ -237,6 +237,81 @@ class MainWindowPerspectiveTest {
         });
     }
 
+    @Test
+    void anArtifactLinkOpensAsTabWhereTheUserIsWithoutSwitchingThePerspective() throws Exception {
+        // ADR 0056 (Angelo 04.12.2026): im Command Deck in der E-Akte geschrieben, Verweis angeklickt: Das Dokument
+        // öffnet als Reiter oben in der E-Akte, die Perspektive bleibt. Im Space Harvester wie bisher als Reiter der
+        // Leseansicht.
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                """.formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+        var store = context.chatArtifacts();
+        String id = store.createDocument(null, store.projectChat(null), "Vermerk Fristverlängerung",
+                "# Vermerk\n\nDie Frist läuft bis Freitag.", com.aresstack.spaceharvester.app.chat.artifact
+                        .ChatArtifact.Origin.AI).id();
+
+        SwingUtilities.invokeAndWait(() -> {
+            MainWindow window = new MainWindow(context);
+            JPanel surface = window.content(() -> { }, () -> { });
+            surface.setSize(1280, 820);
+            surface.doLayout();
+            Perspectives perspectives = window.perspectives();
+            perspectives.select(Perspectives.COMMAND_DECK);
+            window.commandDeck().show(com.aresstack.spaceharvester.app.ui.deck.DeckArea.FILES);
+            window.show(AppContext.Section.SETTINGS);
+            assertThat(window.settingsOverPerspective()).isTrue();
+
+            window.artifactPlaces().open(id);
+            assertThat(perspectives.isCurrent(Perspectives.COMMAND_DECK)).as("kein Sprung zum Space Harvester")
+                    .isTrue();
+            assertThat(window.settingsOverPerspective()).as("die Einstellungen gehen zu").isFalse();
+            assertThat(window.commandDeck().area()).isEqualTo(com.aresstack.spaceharvester.app.ui.deck.DeckArea.FILES);
+            javax.swing.AbstractButton tab = button(window.commandDeck().perspective().workspace(),
+                    "Vermerk Fristverlängerung");
+            assertThat(tab).as("Reiter in der Kopfzeile des Bereichs").isNotNull();
+            assertThat(tab.isSelected()).isTrue();
+            assertThat(window.artifactPlaces().focus()).isEqualTo(id);
+
+            // Proving Ground (ADR 0056 §6): ebenso als Reiter über der rechten Seite, ohne Wechsel.
+            perspectives.select(Perspectives.PROVING_GROUND);
+            assertThat(window.artifactPlaces().focus()).isNull();
+            window.artifactPlaces().open(id);
+            assertThat(perspectives.isCurrent(Perspectives.PROVING_GROUND)).isTrue();
+            assertThat(window.artifactPlaces().focus()).isEqualTo(id);
+            javax.swing.AbstractButton provingTab = button(visible(window.stage()), "Vermerk Fristverlängerung");
+            assertThat(provingTab).isNotNull();
+            assertThat(provingTab.isSelected()).isTrue();
+
+            perspectives.select(Perspectives.HARVESTER);
+            assertThat(window.artifactPlaces().focus()).as("die Leseansicht zeigt es noch nicht").isNull();
+            window.artifactPlaces().open(id);
+            assertThat(perspectives.isCurrent(Perspectives.HARVESTER)).isTrue();
+            assertThat(window.artifactPlaces().focus()).isEqualTo(id);
+        });
+    }
+
+    /** Der Knopf mit genau dieser Beschriftung unter {@code root}, sonst {@code null}. */
+    private static javax.swing.AbstractButton button(Component root, String text) {
+        if (root instanceof javax.swing.AbstractButton button && text.equals(button.getText())) {
+            return button;
+        }
+        if (root instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) {
+                javax.swing.AbstractButton found = button(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     /** Das sichtbare Kind; bei einer Perspektive mit eigenem Platz für die Zeitleiste deren Arbeitsfläche. */
     private static Component visible(JComponent stage) {
         for (Component child : stage.getComponents()) {
