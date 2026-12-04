@@ -257,6 +257,11 @@ final class OpenMetadataObjectBrowser {
         return menu.getComponentCount() == 0 ? null : menu;
     }
 
+    /** Ein leerer Reiter kommt nach vorn: Eine noch lesende Tabelle füllt danach nur den Zwischenspeicher. */
+    void forgetActivation() {
+        activated = null;
+    }
+
     /** Ein Klick: „Weitere laden“ liest die nächste Seite; sonst rechts zeigen, eine Tabelle dafür erst lesen. */
     void activate(NavigationTree target, DefaultTreeModel targetModel, Object node) {
         activated = node;

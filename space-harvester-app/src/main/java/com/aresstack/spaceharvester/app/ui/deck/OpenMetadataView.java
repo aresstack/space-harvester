@@ -44,6 +44,7 @@ final class OpenMetadataView extends JPanel {
 
         @Override
         public void empty() {
+            browser.forgetActivation();
             details.show(null);
         }
 

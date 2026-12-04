@@ -161,6 +161,16 @@ class OpenMetadataWorkspaceTest {
         await(() -> onEdt(() -> OpenMetadataObjectBrowser.rows(tree).contains("artikel")), "Tabellen");
         DeckContentTabs tabs = onEdt(view::objectTabs);
 
+        // „+“, während eine Tabelle noch liest: Ihre späte Antwort holt keinen Reiter nach vorn.
+        SwingUtilities.invokeAndWait(() -> {
+            view.browser().activate(tree, (DefaultTreeModel) tree.getModel(), node(tree, "artikel"));
+            tabs.plus();
+        });
+        await(() -> onEdt(() -> tree.isExpanded(new javax.swing.tree.TreePath(
+                ((javax.swing.tree.DefaultMutableTreeNode) node(tree, "artikel")).getPath()))), "Tabelle gelesen");
+        assertThat(onEdt(() -> tabs.front().key)).isNull();
+        assertThat(onEdt(() -> tabs.tabs().stream().map(tab -> tab.title).toList())).doesNotContain("artikel");
+
         // Ein Klick nach dem anderen: derselbe wiederverwendbare Reiter.
         activate(view, tree, "artikel");
         await(() -> onEdt(() -> view.details().table().getRowCount() == 3), "Spalten rechts");
@@ -184,6 +194,7 @@ class OpenMetadataWorkspaceTest {
         SwingUtilities.invokeAndWait(workspace::navigateBack);
         assertThat(onEdt(tabs::tabs)).hasSize(1);
         assertThat(onEdt(() -> view.details().titleText())).isEqualTo("bestand");
+
         assertThat(fake.requests()).allMatch(request -> "GET".equals(request.method()));
     }
 
