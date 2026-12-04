@@ -704,6 +704,69 @@ class EakteWorkspaceTest {
         });
     }
 
+    /**
+     * Dokumentreiter, Feinheiten: „Exporte“ bleibt die Sicht eines Reiters, und eine angepinnte Anlage zeigt nach dem
+     * Neulesen ihrer Mappe wieder die Anlage, nicht ihre E-Mail.
+     */
+    @Test
+    void anAttachmentTabSurvivesRereadingItsFolderAndExportsStaysTheTabsView() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(1).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(0).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 1), "Vorgang 4711");
+        String mailHref = onEdt(() -> browser.entries().get(0).href());
+        String partHref = mailHref + EakteBrowser.PART + 0;
+        String attachment = com.aresstack.spaceharvester.deck.eakte.http.FakeOutlookMessage.ATTACHMENT;
+        DeckContentTabs tabs = onEdt(browser::docTabs);
+        com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle views =
+                (com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle) onEdt(browser::viewToggle);
+
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(mailHref));
+        await(() -> onEdt(() -> browser.partsOf(mailHref).contains(attachment)), "Anlagen geladen");
+        SwingUtilities.invokeAndWait(() -> browser.tree().setSelectionPath(browser.pathOf(partHref)));
+        await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(attachment)),
+                "die Anlage wird gezeigt");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(tabs.front().key).isEqualTo(partHref);
+            tabs.front().pill.pin().doClick();
+        });
+        DeckContentTabs.Tab pinned = onEdt(tabs::front);
+
+        // Die E-Mail in den wiederverwendbaren Reiter, dort „Exporte“; zurück und wieder hin: „Exporte“ bleibt.
+        SwingUtilities.invokeAndWait(() -> {
+            browser.tree().setSelectionPath(browser.pathOf(mailHref));
+            DeckContentTabs.Tab mail = tabs.front();
+            assertThat(mail.key).isEqualTo(mailHref);
+            views.select(EakteBrowser.EXPORTS);
+            tabs.bringToFront(pinned);
+            assertThat(views.selected()).isEqualTo(EakteBrowser.PREVIEW);
+            tabs.bringToFront(mail);
+            assertThat(views.selected()).as("die Sicht des Reiters, auch „Exporte“").isEqualTo(EakteBrowser.EXPORTS);
+            views.select(EakteBrowser.PREVIEW);
+            // Die Mappe neu lesen: die E-Mail steht neu im Baum, ihre Anlagen noch nicht.
+            browser.tree().setSelectionPath(browser.pathOf(mailHref).getParentPath());
+        });
+        SwingUtilities.invokeAndWait(browser::reload);
+        await(() -> onEdt(() -> browser.entries().size() == 1 && browser.partsOf(mailHref).isEmpty()),
+                "Mappe neu gelesen");
+        SwingUtilities.invokeAndWait(() -> tabs.bringToFront(pinned));
+        await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(attachment)),
+                "der Reiter der Anlage zeigt wieder die Anlage");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(tabs.front()).isSameAs(pinned);
+            assertThat(tabs.tabs()).extracting(tab -> tab.key).doesNotHaveDuplicates();
+            assertThat(tabs.tabs().stream().filter(tab -> mailHref.equals(tab.key)).count())
+                    .as("die E-Mail auf dem Weg bekommt keinen weiteren Reiter").isLessThanOrEqualTo(1);
+        });
+    }
+
     /** Angelo 04.12.2026: Jeder Knoten hat seine eigene Seite; eine Mappe zeigt die leere, nie die alte Vorschau. */
     @Test
     void choosingAFolderShowsItsOwnEmptyPageInsteadOfThePreviousPreview() throws Exception {
