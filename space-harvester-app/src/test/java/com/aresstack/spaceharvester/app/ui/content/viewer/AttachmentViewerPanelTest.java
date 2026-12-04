@@ -390,6 +390,52 @@ class AttachmentViewerPanelTest {
         });
     }
 
+    /**
+     * Angelo 04.12.2026: Hat das PDF Text (eigener oder aus der Texterkennung eingebaut), wird der Mauszeiger darüber
+     * zum Text-Cursor, und der Text lässt sich mit der Maus markieren und kopieren. Neben dem Text verschiebt die Maus
+     * weiter den Ausschnitt.
+     */
+    @Test
+    void textInAPdfShowsTheTextCursorAndCanBeSelected() throws Exception {
+        FakeLoader loader = new FakeLoader().file("att-pdf", pdf(1));
+        run(() -> {
+            AttachmentViewerPanel viewer = new AttachmentViewerPanel(
+                    new ReaderAttachment("att-pdf", "Bescheid.pdf", "application/pdf", 3100), loader, null,
+                    Runnable::run);
+            viewer.setSize(700, 900);
+            viewer.doLayout();
+            javax.swing.JComponent canvas = viewer.canvas();
+            // „Seite 1“ steht 72 pt vom linken Rand, Grundlinie 700 pt über dem unteren Rand (A4: 595 × 842 pt).
+            java.awt.Point onText = viewer.screenPoint(80 / 595.0, (842 - 708) / 842.0);
+            java.awt.Point besideText = viewer.screenPoint(0.8, 0.8);
+            java.awt.Point afterText = viewer.screenPoint(0.5, (842 - 708) / 842.0);
+
+            mouse(canvas, java.awt.event.MouseEvent.MOUSE_MOVED, onText);
+            assertThat(canvas.getCursor().getType()).isEqualTo(java.awt.Cursor.TEXT_CURSOR);
+            mouse(canvas, java.awt.event.MouseEvent.MOUSE_MOVED, besideText);
+            assertThat(canvas.getCursor().getType()).isEqualTo(java.awt.Cursor.DEFAULT_CURSOR);
+
+            mouse(canvas, java.awt.event.MouseEvent.MOUSE_PRESSED, viewer.screenPoint(72.5 / 595.0,
+                    (842 - 708) / 842.0));
+            mouse(canvas, java.awt.event.MouseEvent.MOUSE_DRAGGED, afterText);
+            mouse(canvas, java.awt.event.MouseEvent.MOUSE_RELEASED, afterText);
+            assertThat(viewer.selectedText()).isEqualTo("Seite 1");
+
+            mouse(canvas, java.awt.event.MouseEvent.MOUSE_PRESSED, besideText);
+            mouse(canvas, java.awt.event.MouseEvent.MOUSE_RELEASED, besideText);
+            assertThat(viewer.selectedText()).as("ein Klick neben den Text hebt die Markierung auf").isEmpty();
+            viewer.close();
+        });
+    }
+
+    private static void mouse(java.awt.Component target, int id, java.awt.Point at) {
+        int button = id == java.awt.event.MouseEvent.MOUSE_MOVED ? java.awt.event.MouseEvent.NOBUTTON
+                : java.awt.event.MouseEvent.BUTTON1;
+        int modifiers = id == java.awt.event.MouseEvent.MOUSE_MOVED ? 0 : java.awt.event.InputEvent.BUTTON1_DOWN_MASK;
+        target.dispatchEvent(new java.awt.event.MouseEvent(target, id, System.currentTimeMillis(), modifiers, at.x, at.y,
+                1, false, button));
+    }
+
     /** Im Word-Dokument wird der Auszug markiert, unempfindlich gegen Zeilenumbruch und Groß-/Kleinschreibung. */
     @Test
     void aSourcePassageInAWordDocumentIsMarked() throws Exception {

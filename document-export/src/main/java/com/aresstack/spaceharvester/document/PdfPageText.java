@@ -96,6 +96,74 @@ public final class PdfPageText {
     }
 
     /**
+     * Das Zeichen an einer Stelle der gezeigten Seite (Anteil 0…1, oben links = 0/0): der Index des Zeichens, in dessen
+     * Rechteck die Stelle liegt (Rechteck wie {@link #boxes}), sonst -1. Mit {@code nearest} das nächstgelegene Zeichen,
+     * wie beim Ziehen einer Markierung über den Rand einer Zeile hinaus; -1 nur ohne Text.
+     */
+    public int indexAt(double x, double y, float width, float height, boolean nearest) {
+        double px = x * width;
+        double py = y * height;
+        int best = -1;
+        double bestDistance = Double.MAX_VALUE;
+        for (int i = 0; i < positions.size(); i++) {
+            TextPosition at = positions.get(i);
+            if (at == null) {
+                continue;
+            }
+            double h = Math.max(at.getHeightDir(), 1f) * ASCENT;
+            double left = at.getXDirAdj();
+            double top = at.getYDirAdj() - h;
+            double right = left + at.getWidthDirAdj();
+            double bottom = top + h * (1 + DESCENT);
+            if (px >= left && px <= right && py >= top && py <= bottom) {
+                return px > (left + right) / 2 ? i + 1 : i;
+            }
+            if (nearest) {
+                // Zeilen zuerst: senkrechter Abstand zählt stärker als waagrechter.
+                double dy = py < top ? top - py : py > bottom ? py - bottom : 0;
+                double dx = px < left ? left - px : px > right ? px - right : 0;
+                double distance = dy * width + dx;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = px > (left + right) / 2 ? i + 1 : i;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Ob an der Stelle (Anteil der Seite) Text steht, für den Text-Mauszeiger. */
+    public boolean textAt(double x, double y, float width, float height) {
+        return indexAt(x, y, width, height, false) >= 0;
+    }
+
+    /**
+     * Der Text der Zeichen {@code start} bis {@code end} zum Kopieren: wo eine neue Zeile beginnt, ein Zeilenumbruch
+     * statt des Leerzeichens.
+     */
+    public String copy(int start, int end) {
+        StringBuilder copied = new StringBuilder();
+        float baseline = Float.NaN;
+        boolean pending = false;
+        for (int i = Math.max(0, start); i < end && i < text.length(); i++) {
+            TextPosition at = i < positions.size() ? positions.get(i) : null;
+            if (at == null) {
+                pending = true;
+                continue;
+            }
+            if (!Float.isNaN(baseline) && Math.abs(at.getYDirAdj() - baseline) >= SAME_LINE) {
+                copied.append('\n');
+            } else if (pending && !copied.isEmpty()) {
+                copied.append(' ');
+            }
+            pending = false;
+            baseline = at.getYDirAdj();
+            copied.append(text.charAt(i));
+        }
+        return copied.toString();
+    }
+
+    /**
      * Je Zeile ein Viereck um die Zeichen {@code start} bis {@code end} im Koordinatensystem der Seite, wie PDF es für
      * Textmarkierungen verlangt ({@code QuadPoints}): acht Zahlen in der Reihenfolge oben links, oben rechts, unten
      * links, unten rechts. Gedrehter Text und gedrehte Seiten bleiben richtig, denn gerechnet wird mit der Textmatrix

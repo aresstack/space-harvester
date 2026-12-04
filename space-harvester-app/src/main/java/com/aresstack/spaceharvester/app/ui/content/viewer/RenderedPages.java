@@ -24,6 +24,11 @@ interface RenderedPages extends Closeable {
         return null;
     }
 
+    /** Der Text der Seite (ab 0) zum Markieren und Kopieren; {@code null} ohne Textebene. */
+    default SelectableText text(int page) throws IOException {
+        return null;
+    }
+
     /** Eine gefundene Stelle: Seite (ab 0) und ihre Rechtecke als Anteil der Seite. */
     record Passage(int page, List<Rectangle2D> boxes) {
 

@@ -632,6 +632,12 @@ final class EakteBrowser extends JPanel {
 
     /** Zeigt im Vorschaubereich die gewählte Sicht des gezeigten Dokuments. */
     private void showView() {
+        if (PREVIEW.equals(viewToggle.selected()) && shownHref != null && shownHref.equals(recognizedHref)) {
+            // Erkannter Text liegt vor: die Vorschau zeigt jetzt die Kopie mit Textebene (durchsuchbares PDF).
+            recognizedHref = null;
+            previewSelected();
+            return;
+        }
         boolean extracting = extractionShown();
         extraction.actions().setVisible(shownPreview != null);
         if (EXPORTS.equals(viewToggle.selected())) {
@@ -885,6 +891,12 @@ final class EakteBrowser extends JPanel {
         fetchToTemp(entry).thenAccept(file -> SwingUtilities.invokeLater(() -> showPreview(entry, file)));
     }
 
+    /**
+     * Das gezeigte Dokument, zu dem der Text-Reiter gerade Text erkannt hat, den die Vorschau noch nicht zeigt; beim
+     * nächsten Wechsel zur Vorschau baut sie ihn ein.
+     */
+    private String recognizedHref;
+
     private void showPreview(EakteEntry entry, Path file) {
         dropPreview();
         EditorSession opened = editors.open(preview, file.toString(), entry.name());
@@ -895,12 +907,16 @@ final class EakteBrowser extends JPanel {
         shownEditor = editor;
         viewerShows = DeckFileViewer.shows(entry.name());
         editor.readOnlyView(); // ganze Fläche fürs Dokument; gesucht wird nur mit der Lupe des Deck
-        // Der Text-Reiter kümmert sich um die Texterkennung von PDFs ohne Textebene (Angelo 03.12.2026); danach zeigt
-        // auch die Vorschau die erkannte Kopie, damit sich dort Text markieren lässt.
+        // Der Text-Reiter kümmert sich um die Texterkennung von PDFs ohne Textebene (Angelo 03.12.2026). Die Vorschau
+        // baut den erkannten Text erst ein, wenn wieder zu ihr gewechselt wird, und nur wenn er da ist (Angelo
+        // 04.12.2026: durchsuchbares PDF; das Öffnen der Vorschau allein erkennt nichts).
         previewStage.add(new TextRecognitionPane(editor, file, entry.name(), ORIGIN, entry.href(), "E-Akte", opened)
                 .onRecognized(() -> {
                     if (entry.href().equals(shownHref)) {
-                        previewSelected();
+                        recognizedHref = entry.href();
+                        if (PREVIEW.equals(viewToggle.selected())) {
+                            showView();
+                        }
                     }
                 }), opened.location());
         // Gemeinsamer Viewer für lokale Dateien im Deck (wie im Bereich Dateien); Umschalter unten in der Leiste

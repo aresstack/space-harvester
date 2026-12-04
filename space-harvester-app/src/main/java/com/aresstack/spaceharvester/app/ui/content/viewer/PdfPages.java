@@ -75,6 +75,20 @@ final class PdfPages implements RenderedPages {
         return null;
     }
 
+    /** Die Textebene der Seite (vorhanden oder aus der Texterkennung eingebaut); {@code null}, wenn sie leer ist. */
+    @Override
+    public SelectableText text(int page) throws IOException {
+        PdfPageText text = PdfPageText.read(document, page);
+        if (text.isBlank()) {
+            return null;
+        }
+        PDRectangle box = document.getPage(page).getCropBox();
+        // Die Lagen der Zeichen gelten für die gezeigte Seite, also nach /Rotate.
+        boolean turned = document.getPage(page).getRotation() % 180 != 0;
+        return new SelectableText(text, turned ? box.getHeight() : box.getWidth(),
+                turned ? box.getWidth() : box.getHeight());
+    }
+
     @Override
     public void close() throws IOException {
         document.close();
