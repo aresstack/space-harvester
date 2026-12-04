@@ -353,6 +353,15 @@ class SearchViewTest {
     }
 
     @Test
+    void aBatchWithoutNewVisibleHitsStopsLoadingOnItsOwn() {
+        // Angelo 04.12.2026: Mit Filter und einem Treffer lud die Liste Stapel um Stapel, bis nur Abbrechen blieb.
+        assertThat(SearchView.followsOnItsOwn(false, 0, 1)).as("erster Stapel brachte etwas").isTrue();
+        assertThat(SearchView.followsOnItsOwn(false, 1, 1)).as("Stapel ohne neuen sichtbaren Treffer").isFalse();
+        assertThat(SearchView.followsOnItsOwn(false, 0, 0)).as("erster Stapel leer").isFalse();
+        assertThat(SearchView.followsOnItsOwn(true, 1, 5)).as("nach Abbrechen").isFalse();
+    }
+
+    @Test
     void waitingForPagesNeverFetchesTheNextBatchOnItsOwn() throws Exception {
         start(false);
 

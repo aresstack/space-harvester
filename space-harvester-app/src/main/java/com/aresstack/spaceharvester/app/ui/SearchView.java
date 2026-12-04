@@ -334,6 +334,15 @@ public final class SearchView implements View {
      * laden“ lädt die Liste endlos nach, sobald ihr Ende in Sicht kommt (Angelo 30.11.2026, {@code ScrollEnd}).
      */
     private boolean more;
+    /**
+     * Sichtbare Treffer beim Start des laufenden Stapels. Brachte er keinen neuen sichtbaren Treffer, folgt der
+     * nächste nicht mehr von selbst, nur wenn der Benutzer weiterscrollt: Sonst lud eine dünne Liste (wenige Treffer,
+     * Filter auf einen Bereich) Stapel um Stapel, bis die Quelle bei {@code MAX_DEPTH} nichts mehr lieferte (Angelo,
+     * 04.12.2026).
+     */
+    private int shownBeforeBatch;
+    /** Stand des Rollbalkens beim letzten Blick aufs Listenende: Hat er sich bewegt, hat der Benutzer gescrollt. */
+    private int lastScrollValue;
     /** Paketweit für Tests. */
     final HitsModel model = new HitsModel();
     private final JTable table = Comic.table(new JTable(model) {
@@ -491,7 +500,26 @@ public final class SearchView implements View {
         run.addActionListener(e -> submitSearch());
         // Endloses Scrollen: Kommt das Ende der Trefferliste in Sicht, folgt der nächste Stapel.
         com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.watch(hitsScroll, () -> 4 * table.getRowHeight(),
-                this::atListEnd);
+                this::endInSight);
+        // Mausrad am Ende (auch ohne Rollbalken, wenn alles hineinpasst): der Benutzer will weitere Treffer.
+        hitsScroll.addMouseWheelListener(e -> {
+            if (e.getWheelRotation() > 0 && com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.near(hitsScroll,
+                    4 * table.getRowHeight())) {
+                atListEnd();
+            }
+        });
+        // Dasselbe mit der Tastatur: Bild ab, Ende oder Pfeil ab auf der letzten Zeile.
+        table.addKeyListener(new java.awt.event.KeyAdapter() {
+            @Override
+            public void keyPressed(java.awt.event.KeyEvent e) {
+                int key = e.getKeyCode();
+                boolean onward = key == java.awt.event.KeyEvent.VK_PAGE_DOWN || key == java.awt.event.KeyEvent.VK_END
+                        || key == java.awt.event.KeyEvent.VK_DOWN;
+                if (onward && table.getSelectedRow() == table.getRowCount() - 1) {
+                    atListEnd();
+                }
+            }
+        });
         cancel.addActionListener(e -> cancelLoading());
         endState.setFont(Comic.semiBold(13f));
         endState.setForeground(Comic.INK);
@@ -3288,6 +3316,7 @@ public final class SearchView implements View {
         resetTermPages();
         run.setEnabled(false);
         more = false;
+        shownBeforeBatch = 0;
         feedback.clear();
         // Die alte Liste geht; die Funde der Quellen füllen die neue, sobald eine Quelle antwortet.
         model.set(List.of());
@@ -3572,6 +3601,7 @@ public final class SearchView implements View {
         progressId = null;
         // Bis zur Antwort gibt es keinen weiteren Stapel; ein zweiter Klick verwürfe sonst den laufenden.
         nextCursor = null;
+        shownBeforeBatch = table.getRowCount();
         int id = ++request;
         run.setEnabled(false);
         feedback.clear();
@@ -4285,14 +4315,37 @@ public final class SearchView implements View {
     private void updateMore() {
         more = nextCursor != null && progressId == null && neighborsPending != request;
         // Steht das Ende der Liste schon in Sicht (wenige Treffer), folgt der nächste Stapel gleich; nach „Abbrechen“
-        // nicht von selbst, erst wenn der Benutzer weiterscrollt.
-        if (more && !cancelled) {
+        // oder einem Stapel ohne neuen sichtbaren Treffer nicht von selbst, erst wenn der Benutzer weiterscrollt.
+        if (more && followsOnItsOwn()) {
             javax.swing.SwingUtilities.invokeLater(() -> {
                 if (com.aresstack.spaceharvester.app.ui.controls.ScrollEnd.near(hitsScroll,
                         4 * table.getRowHeight())) {
                     atListEnd();
                 }
             });
+        }
+    }
+
+    /** Ob der nächste Stapel ohne Zutun des Benutzers folgen darf: nicht abgebrochen, und der letzte brachte etwas. */
+    private boolean followsOnItsOwn() {
+        return followsOnItsOwn(cancelled, shownBeforeBatch, table.getRowCount());
+    }
+
+    /** Paketweit für Tests: von selbst nur ohne Abbruch und nur, wenn der letzte Stapel sichtbare Treffer brachte. */
+    static boolean followsOnItsOwn(boolean cancelled, int shownBefore, int shownNow) {
+        return !cancelled && shownNow > shownBefore;
+    }
+
+    /**
+     * Das Ende kam in Sicht (Rollbalken oder Größe): Hat der Benutzer gescrollt, immer weiter; änderte sich nur die
+     * Liste selbst, nur wenn der nächste Stapel von selbst folgen darf.
+     */
+    private void endInSight() {
+        int value = hitsScroll.getVerticalScrollBar().getValue();
+        boolean scrolled = value != lastScrollValue;
+        lastScrollValue = value;
+        if (scrolled || followsOnItsOwn()) {
+            atListEnd();
         }
     }
 
