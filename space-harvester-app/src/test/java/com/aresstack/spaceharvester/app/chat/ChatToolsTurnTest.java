@@ -698,6 +698,39 @@ class ChatToolsTurnTest {
         assertThat(tools.claimsWithoutWriting("Der Abschnitt wurde angepasst.")).as("nach dem Schreiben").isFalse();
     }
 
+    @Test
+    void twoWritesInOneAnswerListTheDocumentOnceAndMarkEveryChange() throws Exception {
+        // Angelo 04.12.2026: Dokument in einer Antwort neu angelegt und gefüllt; darunter stand es zweimal, gelb war nur
+        // der zuletzt gefüllte Abschnitt.
+        ChatStore chats = new ChatStore(() -> home.resolve("zwei-schreib-chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Schreib", 1), 1);
+        chats.save(node, chat);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(chats);
+        var tools = new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools(store, chats.folder(node),
+                chat.id(), () -> null, artifact -> { });
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(new AiChat.ToolCall("c1", "dokument_anlegen",
+                        "{\"titel\":\"Erntefibel\",\"text\":\"## Aussaat\\n\\n## Ernte\"}"))),
+                (request, listener) -> listener.toolCalls("", List.of(
+                        new AiChat.ToolCall("c2", "abschnitt_ersetzen", "{\"abschnitt\":\"a1\",\"text\":\"Im April.\"}"),
+                        new AiChat.ToolCall("c3", "abschnitt_ersetzen", "{\"abschnitt\":\"a2\",\"text\":\"Im August.\"}"))),
+                (request, listener) -> {
+                    String answer = "Die Erntefibel steht.\n\nDokument: [Erntefibel](artefakt:D1)";
+                    listener.delta(answer);
+                    listener.completed(answer);
+                }));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Schreib eine Erntefibel", null, null, events,
+                Runnable::run).knowledgeByTools(null).writing(tools).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(events.completed).containsOnlyOnce("artefakt:D1");
+        var written = store.read(chats.folder(node), chat.id(), "D1");
+        assertThat(written.document().section("a2").text()).isEqualTo("Im August.");
+        assertThat(written.current().changed()).containsExactlyInAnyOrder("a1", "a2");
+    }
+
     /** Werkzeuge einer Perspektive ohne eigene Aufrufe, deren offene Arbeit der Test setzt. */
     private static ChatToolset openWork(java.util.function.Supplier<String> unfinished) {
         return new ChatToolset() {
