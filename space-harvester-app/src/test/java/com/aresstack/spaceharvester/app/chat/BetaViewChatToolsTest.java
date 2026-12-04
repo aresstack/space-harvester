@@ -233,11 +233,9 @@ class BetaViewChatToolsTest {
     void afterADayOfAnIncompletePeriodTheRemainingDaysAreNamedUntilNoneIsLeft() throws Exception {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .pageLimit(40));
-        assertThat(tools.unfinished()).as("ohne Erkundung nichts offen").isEmpty();
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\","
                 + "\"bis\":\"03.12.2026\"}")).contains("NICHT GANZ GELESEN").doesNotContain("NOCH OFFEN");
-        assertThat(tools.unfinished()).as("Erkundung läuft: die offenen Tage")
-                .startsWith("NOCH OFFEN aus dem gefragten Zeitraum (3 Tage)");
+        assertThat(tools.unfinished()).as("ohne Schreibumgebung nie etwas offen").isEmpty();
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"))
                 .contains("NOCH OFFEN aus dem gefragten Zeitraum (2 Tage): 02.12.2026, 01.12.2026.",
                         "Beispiele liest du erst, wenn kein Tag mehr offen ist");
@@ -250,9 +248,7 @@ class BetaViewChatToolsTest {
         String read = run(BetaViewChatTools.READ, "{\"treffer\":\"S2-1\"}");
         assertThat(read).doesNotContain("NOCH OFFEN").contains("NOCH ZU LESEN (")
                 .as("das gelesene Beispiel ist erledigt").doesNotContain("S2-1 (");
-        assertThat(tools.unfinished()).as("danach die ungelesenen Beispiele").startsWith("NOCH ZU LESEN (");
-        tools.questionEnded();
-        assertThat(tools.unfinished()).as("mit dem Ende der Frage nichts mehr offen").isEmpty();
+
     }
 
     @Test
@@ -271,6 +267,34 @@ class BetaViewChatToolsTest {
         // Ein späterer Ausschnitt meldet einen gelesenen Typ nicht erneut.
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\"}"))
                 .doesNotContain("S2-1 (");
+    }
+
+    @Test
+    void openWorkIsReportedOnlyAfterTheModelWroteTheTypeListItself(@TempDir Path home) throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        ChatStore chats = new ChatStore(() -> home.resolve(ChatStore.FOLDER));
+        Path folder = chats.folder(new ChatNode("betaview", null, null));
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        DocumentChatTools writing = new DocumentChatTools(new ChatArtifactStore(chats), folder, chat.id(), () -> null,
+                artifact -> { });
+        tools.documents(writing);
+        // Gezielte Frage mit breiter, unvollständiger Suche über mehrere Tage: ohne Schreiben an der Typenliste nichts.
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\","
+                + "\"bis\":\"03.12.2026\",\"report\":\"*\"}")).contains("NICHT GANZ GELESEN");
+        assertThat(tools.unfinished()).isEmpty();
+
+        writing.run(new AiChat.ToolCall("w1", DocumentChatTools.CREATE, "{\"titel\":\""
+                + BetaViewChatTools.TYPE_LIST + "\",\"text\":\"# " + BetaViewChatTools.TYPE_LIST + "\"}"));
+        assertThat(tools.unfinished()).as("Stufe 1: Typenliste angelegt, Tage offen")
+                .startsWith("NOCH OFFEN aus dem gefragten Zeitraum (3 Tage)");
+    }
+
+    @Test
+    void aSplitTypeNameShowsTheFiltersActuallyUsed() {
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"form\":\"CTRL.STATISTIK.TAG\"}"))
+                .contains("Form CTRL", "Extension STATISTIK", "Report TAG").doesNotContain("Form CTRL.STATISTIK");
     }
 
     @Test

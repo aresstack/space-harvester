@@ -698,6 +698,73 @@ class ChatToolsTurnTest {
         assertThat(tools.claimsWithoutWriting("Der Abschnitt wurde angepasst.")).as("nach dem Schreiben").isFalse();
     }
 
+    /** Werkzeuge einer Perspektive ohne eigene Aufrufe, deren offene Arbeit der Test setzt. */
+    private static ChatToolset openWork(java.util.function.Supplier<String> unfinished) {
+        return new ChatToolset() {
+            @Override
+            public List<AiChat.Tool> definitions() {
+                return List.of();
+            }
+
+            @Override
+            public String run(AiChat.ToolCall call) {
+                return "";
+            }
+
+            @Override
+            public String describe(AiChat.ToolCall call) {
+                return "";
+            }
+
+            @Override
+            public String unfinished() {
+                return unfinished.get();
+            }
+        };
+    }
+
+    @Test
+    void withoutOpenWorkOfThePerspectiveTheAnswerGoesThroughUnchanged() throws Exception {
+        // Gezielte Frage (Architekt 04.12.2026): nichts offen, also kein Hinweis und keine zurückgezogene Antwort.
+        ScriptedChat port = new ScriptedChat(List.of((request, listener) -> {
+            listener.delta("S2-1 hat 312, S3-1 hat 301.");
+            listener.completed("S2-1 hat 312, S3-1 hat 301.");
+        }));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Vergleiche", null, null, events, Runnable::run)
+                .withToolset(openWork(() -> ""), "System").start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(port.requests).hasSize(1);
+        assertThat(events.completed).startsWith("S2-1 hat 312, S3-1 hat 301.");
+    }
+
+    @Test
+    void openWorkOfThePerspectiveIsRemindedAtMostOncePerState() throws Exception {
+        // Schritt 2 (04.12.2026): Typenliste mit „noch nicht gelesen“ angelegt und geantwortet. Der Hinweis geht einmal
+        // zurück; bleibt der Stand gleich, gilt die nächste Antwort, sonst liefe es endlos.
+        String open = "NOCH ZU LESEN (1 Beispiel …): S1-30 (BETR.PROTOKOLL.ARP).";
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> {
+                    listener.delta("Typenliste angelegt.");
+                    listener.completed("Typenliste angelegt.");
+                },
+                (request, listener) -> {
+                    listener.delta("Fertig, ARP bleibt offen.");
+                    listener.completed("Fertig, ARP bleibt offen.");
+                }));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Finde die Typen", null, null, events, Runnable::run)
+                .withToolset(openWork(() -> open), "System").start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests).as("einmal erinnert, dann gilt die Antwort").hasSize(2);
+        List<AiChat.Message> reminded = port.requests.get(1).messages();
+        assertThat(reminded.get(reminded.size() - 1).text()).isEqualTo(open);
+        assertThat(reminded.get(reminded.size() - 2).role()).isEqualTo(AiChat.Role.ASSISTANT);
+        assertThat(events.completed).as("die zurückgezogene Antwort sieht der Nutzer nicht")
+                .startsWith("Fertig, ARP bleibt offen.").doesNotContain("Typenliste angelegt.");
+    }
+
     @Test
     void anExplanationOfTheDomainIsNoClaimedChangeWhileWritingIsOn() throws Exception {
         // Angelo 03.12.2026: Mit „Schreiben“ fragte er nach einem Fachverfahren; eine Erklärung mit „wurden …

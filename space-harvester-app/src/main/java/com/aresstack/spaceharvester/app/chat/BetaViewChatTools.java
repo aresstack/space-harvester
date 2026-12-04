@@ -68,8 +68,6 @@ public final class BetaViewChatTools implements ChatToolset {
     }
     /** Die schon gelesenen Typen; ein späterer Ausschnitt meldet sie nicht erneut als ungelesen. */
     private final java.util.Set<String> readTypes = new java.util.HashSet<>();
-    /** Ob in dieser Frage eine Erkundung über mehrere Tage läuft; geschützt über {@link #openDays}. */
-    private boolean exploring;
 
     /**
      * @param session  die beim Senden gewählte, angemeldete Sitzung
@@ -255,18 +253,18 @@ public final class BetaViewChatTools implements ChatToolset {
     @Override
     public void questionEnded() {
         research.questionEnded();
-        synchronized (openDays) {
-            exploring = false;
-        }
     }
 
-    /** Während einer Erkundung: die offenen Tage, danach die ungelesenen Beispiele; sonst nichts. */
+    /**
+     * Nur wenn das Modell in dieser Frage die Typenliste selbst angelegt oder beschrieben hat (Stufe 1): die offenen
+     * Tage, danach die ungelesenen Beispiele. Eine unvollständige Suche über mehrere Tage allein (etwa bei einer
+     * gezielten Frage) löst nichts aus.
+     */
     @Override
     public String unfinished() {
-        synchronized (openDays) {
-            if (!exploring) {
-                return "";
-            }
+        DocumentChatTools docs = documents;
+        if (docs == null || !docs.wrote(TYPE_LIST)) {
+            return "";
         }
         String days = openDaysReminder();
         return (days.isEmpty() ? examplesReminder() : days).strip();
@@ -468,7 +466,6 @@ public final class BetaViewChatTools implements ChatToolset {
             if (days.size() > 1 && incomplete) {
                 openDays.clear();
                 openDays.addAll(days);
-                exploring = true;
                 return "";
             }
             if (days.size() != 1 || !openDays.remove(days.get(0))) {

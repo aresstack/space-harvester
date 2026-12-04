@@ -320,6 +320,13 @@ public final class DocumentChatTools {
         }
     }
 
+    /** Ob dieser Turn das Dokument mit genau diesem Titel angelegt oder geändert hat. */
+    public boolean wrote(String title) {
+        synchronized (touched) {
+            return touched.containsValue(title);
+        }
+    }
+
     /** Ein Satz, der eine Änderung als erledigt meldet („habe … angepasst“, „wurde … ergänzt“). */
     private static final java.util.regex.Pattern CLAIM = java.util.regex.Pattern.compile(
             "\\b(habe|hab|wurde|wurden|ist jetzt|sind jetzt)\\b[^.!?\\n]{0,160}\\b(erstellt|angelegt|geändert|angepasst|"
