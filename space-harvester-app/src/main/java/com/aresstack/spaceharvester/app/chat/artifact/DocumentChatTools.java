@@ -97,17 +97,6 @@ public final class DocumentChatTools {
     public static final String LINK_SCHEME = "artefakt:";
 
     /**
-     * Was die Anzeige an Diagrammen selbst zeichnet (Angelo 04.12.2026): Ohne diesen Satz behauptete das Modell, es
-     * könne draw.io im Chat nicht zeigen, und wich auf Mermaid aus, obwohl die Antwort ```drawio-Blöcke zeichnet
-     * ({@code FlexmarkSwingRenderer}); in Dokumenten gilt dasselbe ({@code ArtifactView}).
-     */
-    public static final String DIAGRAMS = "Diagramme zeichnet die Anzeige selbst, im Chat wie in Dokumenten: ein "
-            + "Codeblock ```mermaid mit Mermaid-Quelltext, ```drawio mit draw.io-XML (<mxfile> oder <mxGraphModel>) "
-            + "oder ```svg mit einem SVG erscheint sofort als Bild. Verlangt der Benutzer draw.io, liefere draw.io-XML "
-            + "in einem ```drawio-Block statt Mermaid oder einer Datei. Behaupte nie, du könntest kein Diagramm zeigen "
-            + "oder draw.io nicht erzeugen. " + DRAWIO_FORM;
-
-    /**
      * Die Form von draw.io-XML, die drawio-java zeichnet (Echttest 04.12.2026: gemma4:12b erfand ohne Vorlage Elemente
      * wie {@code <model>} oder ließ die Seite weg und bekam „INVALID_DIAGRAM“). Geht auch mit jeder Fehlermeldung zu
      * draw.io an das Modell zurück.
@@ -121,6 +110,18 @@ public final class DocumentChatTools {
             + "as=\"geometry\"/></mxCell></root></mxGraphModel> – jedes Element ein mxCell mit eindeutiger id, Kästen "
             + "mit vertex=\"1\" und mxGeometry, Pfeile mit edge=\"1\", source und target; Sonderzeichen in value als "
             + "&amp; &lt; &gt; &quot;.";
+
+    /**
+     * Was die Anzeige an Diagrammen selbst zeichnet (Angelo 04.12.2026): Ohne diesen Satz behauptete das Modell, es
+     * könne draw.io im Chat nicht zeigen, und wich auf Mermaid aus, obwohl die Antwort ```drawio-Blöcke zeichnet
+     * ({@code FlexmarkSwingRenderer}); in Dokumenten gilt dasselbe ({@code ArtifactView}).
+     */
+    public static final String DIAGRAMS = "Diagramme zeichnet die Anzeige selbst, im Chat wie in Dokumenten: ein "
+            + "Codeblock ```mermaid mit Mermaid-Quelltext, ```drawio mit draw.io-XML (<mxfile> oder <mxGraphModel>) "
+            + "oder ```svg mit einem SVG erscheint sofort als Bild. Verlangt der Benutzer draw.io, liefere draw.io-XML "
+            + "in einem ```drawio-Block statt Mermaid oder einer Datei. Behaupte nie, du könntest kein Diagramm zeigen "
+            + "oder draw.io nicht erzeugen. " + DRAWIO_FORM;
+
 
     static final String RULES = """
             Schreibumgebung ist eingeschaltet. Längere Texte, die der Benutzer als Dokument haben möchte (Dokument, \
