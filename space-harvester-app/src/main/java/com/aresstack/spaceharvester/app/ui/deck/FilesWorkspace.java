@@ -86,7 +86,7 @@ import com.aresstack.spaceharvester.app.ui.theme.AppColors;
  * Logik liegen im Anwendungsfall {@link FileBrowser} bzw. {@link EditorSessions}; die Oberfläche hört nur zu (kein
  * Abfragen). Gelesen wird erst, wenn der Bereich zum ersten Mal sichtbar ist; geschrieben nur auf ausdrücklichen Wunsch.
  */
-public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
+public final class FilesWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     /**
      * Stand dieses Bereichs links in der Statuszeile der App (über {@code CommandDeck}): Zustand, Hinweise, Fehler rot
@@ -804,7 +804,7 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
             }
         });
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         session.observe(changed -> SwingUtilities.invokeLater(() -> documentChanged(changed)));
         pills.revalidate();
@@ -1778,5 +1778,16 @@ public final class FilesWorkspace extends JPanel implements DeckBars.FootTools {
         if (browser != null) {
             browser.forward();
         }
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }
