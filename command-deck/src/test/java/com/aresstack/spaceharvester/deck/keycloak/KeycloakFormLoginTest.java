@@ -181,6 +181,42 @@ class KeycloakFormLoginTest {
     }
 
     @Test
+    void theOutcomeNamesTheCookiesTheApplicationSetOnTheReturnButNeverTheirValues() throws Exception {
+        KeycloakFormLogin.Outcome outcome = signIn(PASSWORD);
+
+        assertThat(outcome.cookiesSet()).containsExactly(FakeSupersetOAuth.COOKIE);
+        assertThat(trace).anySatisfy(line -> assertThat(line).contains(FakeSupersetOAuth.CALLBACK)
+                .endsWith("| setzt Cookies: " + FakeSupersetOAuth.COOKIE));
+    }
+
+    @Test
+    void followingAPageOfTheApplicationEndsAtTheFirstAnswerThatDoesNotRedirect() throws Exception {
+        KeycloakFormLogin.Outcome outcome = signIn(PASSWORD);
+
+        KeycloakFormLogin.Landing landing = new KeycloakFormLogin(client, TIMEOUT, trace::add).follow(outcome.next());
+
+        assertThat(landing.landed().getPath()).isEqualTo(FakeSupersetOAuth.WELCOME);
+        assertThat(landing.status()).isEqualTo(OK);
+        assertThat(landing.way()).containsExactly(FakeSupersetOAuth.WELCOME + " → HTTP 200");
+        assertThat(landing.form()).isFalse();
+    }
+
+    @Test
+    void followingAPageThatLeadsToTheFormOfKeycloakEndsThereAndSendsNothing() throws Exception {
+        KeycloakFormLogin.Outcome outcome = signIn(PASSWORD);
+        oauth.expireSessions();
+        keycloak.endSingleSignOn();
+
+        KeycloakFormLogin.Landing landing = new KeycloakFormLogin(client, TIMEOUT, trace::add).follow(outcome.next());
+
+        assertThat(landing.form()).isTrue();
+        assertThat(landing.way()).containsExactly(FakeSupersetOAuth.WELCOME + " → HTTP 302",
+                FakeSupersetOAuth.LOGIN + " → HTTP 302", "localhost" + FakeKeycloak.AUTH + " → HTTP 200");
+        assertThat(keycloak.passwordPosts()).as("das Kennwort ging nur bei der Anmeldung hinaus").isEqualTo(1);
+        assertThat(credentialReads).hasValue(1);
+    }
+
+    @Test
     void anEndlessChainOfRedirectsEnds() {
         application.route(FakeSupersetOAuth.LOGIN,
                 exchange -> redirect(exchange, application.address() + FakeSupersetOAuth.LOGIN));

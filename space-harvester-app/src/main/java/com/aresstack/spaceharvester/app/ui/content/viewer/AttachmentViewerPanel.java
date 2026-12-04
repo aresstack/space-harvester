@@ -694,8 +694,72 @@ public final class AttachmentViewerPanel extends JPanel {
         hover(null);
     }
 
+    /** Text-Cursor über Text der Seite, sonst der gewöhnliche Zeiger. */
+    private void pointerOver(Point point) {
+        Cursors.set(canvas, Cursor.getPredefinedCursor(canvas.textAt(point) ? Cursor.TEXT_CURSOR
+                : Cursor.DEFAULT_CURSOR));
+    }
+
+    /** Kopiert den markierten Text der Seite in die Zwischenablage. */
+    void copySelection() {
+        String selected = canvas.selectedText();
+        if (selected.isEmpty()) {
+            return;
+        }
+        try {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(selected), null);
+        } catch (IllegalStateException | java.awt.HeadlessException e) {
+            // Zwischenablage gerade belegt oder nicht vorhanden: nichts kopiert
+        }
+    }
+
+    /** Der markierte Text der gezeigten Seite; leer ohne Markierung. */
+    String selectedText() {
+        return canvas.selectedText();
+    }
+
+    private void copyMenu(MouseEvent e) {
+        if (canvas.selectedText().isEmpty()) {
+            return;
+        }
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        javax.swing.JMenuItem copy = new javax.swing.JMenuItem(COPY);
+        copy.addActionListener(event -> copySelection());
+        menu.add(copy);
+        menu.show(canvas, e.getX(), e.getY());
+    }
+
+    /** Die Stelle auf dem Schirm zu einer Stelle der gezeigten Seite (Anteil 0…1), für Tests. */
+    Point screenPoint(double x, double y) {
+        return new Point((int) Math.round(canvas.offsetX + x * canvas.imgW * canvas.zoom),
+                (int) Math.round(canvas.offsetY + y * canvas.imgH * canvas.zoom));
+    }
+
+    /** Die Fläche, auf der die Seite liegt (für Tests mit Mausereignissen). */
+    JComponent canvas() {
+        return canvas;
+    }
+
+    /** Eintrag im Kontextmenü der Seite. */
+    static final String COPY = "Kopieren";
+
     private void installKeyBindings() {
         canvas.setFocusable(true);
+        canvas.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("control C"), "copyText");
+        canvas.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("control A"), "selectAllText");
+        canvas.getActionMap().put("copyText", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                copySelection();
+            }
+        });
+        canvas.getActionMap().put("selectAllText", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                canvas.selectAll();
+            }
+        });
         bind("LEFT", "previous", this::previous);
         bind("RIGHT", "next", this::next);
         bind("PLUS", "zoomIn", () -> zoomBy(1.25));
@@ -724,18 +788,41 @@ public final class AttachmentViewerPanel extends JPanel {
             @Override
             public void mousePressed(MouseEvent e) {
                 canvas.requestFocusInWindow();
+                if (SwingUtilities.isRightMouseButton(e) || e.isPopupTrigger()) {
+                    copyMenu(e);
+                    return;
+                }
+                // Über Text markiert die Maus (Angelo 04.12.2026), sonst verschiebt sie den Ausschnitt.
+                if (canvas.startSelection(e.getPoint())) {
+                    return;
+                }
+                canvas.clearSelection();
                 canvas.dragStart = e.getPoint();
                 Cursors.set(canvas, Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    copyMenu(e);
+                    return;
+                }
+                canvas.selecting = false;
                 canvas.dragStart = null;
-                Cursors.set(canvas, Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR));
+                pointerOver(e.getPoint());
+            }
+
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                pointerOver(e.getPoint());
             }
 
             @Override
             public void mouseDragged(MouseEvent e) {
+                if (canvas.selecting) {
+                    canvas.extendSelection(e.getPoint());
+                    return;
+                }
                 if (canvas.dragStart != null) {
                     canvas.offsetX += e.getX() - canvas.dragStart.x;
                     canvas.offsetY += e.getY() - canvas.dragStart.y;
@@ -1492,12 +1579,21 @@ public final class AttachmentViewerPanel extends JPanel {
         renderer.execute(() -> {
             BufferedImage image = null;
             String failure = null;
+            SelectableText text = null;
             try {
                 image = document.render(target, scale);
             } catch (IOException | RuntimeException e) {
                 failure = "Seite " + (target + 1) + " nicht darstellbar: " + (e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage());
             }
+            if (fresh && image != null) {
+                try {
+                    text = document.text(target);
+                } catch (IOException | RuntimeException e) {
+                    text = null; // ohne lesbare Textebene: zeigen ja, markieren nein
+                }
+            }
+            final SelectableText pageText = text;
             final BufferedImage drawn = image;
             final String reason = failure;
             onEdt(() -> {
@@ -1511,6 +1607,7 @@ public final class AttachmentViewerPanel extends JPanel {
                 loaded();
                 if (fresh) {
                     canvas.marks = passage != null && passage.page() == target ? passage.boxes() : List.of();
+                    canvas.text(pageText);
                     canvas.setStaticImage(drawn);
                     if (pendingView != null) {
                         canvas.apply(pendingView);
@@ -1799,6 +1896,8 @@ public final class AttachmentViewerPanel extends JPanel {
 
     /** Dunkle Fläche (wie MainframeMate), einpassen, Zoom am Cursor, verschieben; animierte GIFs laufen. */
     private static final class Canvas extends JPanel {
+        /** Farbe der Textmarkierung, halbdurchsichtig über der Seite. */
+        static final java.awt.Color SELECTION = AppColors.of("app.AttachmentViewerPanel.selection");
         private BufferedImage staticImage;
         private javax.swing.ImageIcon animatedIcon;
         private int imgW;
@@ -1812,6 +1911,83 @@ public final class AttachmentViewerPanel extends JPanel {
         boolean adjusted;
         /** Die markierte Fundstelle als Rechtecke, Anteil der Seite (0…1); leer ohne. */
         List<java.awt.geom.Rectangle2D> marks = List.of();
+        /** Die Textebene der gezeigten Seite; {@code null} ohne (Bild, Scan ohne Texterkennung). */
+        private SelectableText text;
+        /** Anfang und Ende der Markierung in Zeichen; -1 ohne. */
+        private int anchor = -1;
+        private int caret = -1;
+        /** Ob die Maus gerade Text markiert. */
+        boolean selecting;
+        /** Die Markierung als Rechtecke, Anteil der Seite. */
+        private List<java.awt.geom.Rectangle2D> selection = List.of();
+
+        void text(SelectableText pageText) {
+            text = pageText;
+            clearSelection();
+        }
+
+        /** Die Stelle als Anteil der Seite. */
+        private double[] share(Point point) {
+            double w = imgW * zoom;
+            double h = imgH * zoom;
+            return w <= 0 || h <= 0 ? null : new double[] {(point.x - offsetX) / w, (point.y - offsetY) / h};
+        }
+
+        boolean textAt(Point point) {
+            double[] at = share(point);
+            return text != null && at != null && text.textAt(at[0], at[1]);
+        }
+
+        /** Beginnt eine Markierung, wenn an der Stelle Text steht. */
+        boolean startSelection(Point point) {
+            double[] at = share(point);
+            if (text == null || at == null || !text.textAt(at[0], at[1])) {
+                return false;
+            }
+            anchor = text.indexAt(at[0], at[1], true);
+            caret = anchor;
+            selecting = true;
+            selection = List.of();
+            repaint();
+            return true;
+        }
+
+        void extendSelection(Point point) {
+            double[] at = share(point);
+            if (text == null || at == null || anchor < 0) {
+                return;
+            }
+            int index = text.indexAt(at[0], at[1], true);
+            if (index >= 0) {
+                caret = index;
+                selection = text.boxes(anchor, caret);
+                repaint();
+            }
+        }
+
+        void selectAll() {
+            if (text == null) {
+                return;
+            }
+            anchor = 0;
+            caret = Integer.MAX_VALUE;
+            selection = text.boxes(anchor, caret);
+            repaint();
+        }
+
+        void clearSelection() {
+            anchor = -1;
+            caret = -1;
+            selecting = false;
+            if (!selection.isEmpty()) {
+                selection = List.of();
+                repaint();
+            }
+        }
+
+        String selectedText() {
+            return text == null || anchor < 0 || caret < 0 || anchor == caret ? "" : text.copy(anchor, caret);
+        }
 
         Canvas() {
             setBackground(AppColors.of("app.AttachmentViewerPanel.canvas"));
@@ -1956,6 +2132,12 @@ public final class AttachmentViewerPanel extends JPanel {
                     g2.drawImage(animatedIcon.getImage(), x, y, w, h, this);
                 } else {
                     g2.drawImage(staticImage, x, y, w, h, null);
+                }
+                g2.setColor(SELECTION);
+                for (java.awt.geom.Rectangle2D mark : selection) {
+                    g2.fillRect(x + (int) Math.round(mark.getX() * w), y + (int) Math.round(mark.getY() * h),
+                            Math.max(1, (int) Math.round(mark.getWidth() * w)),
+                            Math.max(1, (int) Math.round(mark.getHeight() * h)));
                 }
                 for (java.awt.geom.Rectangle2D mark : marks) {
                     int mx = x + (int) Math.round(mark.getX() * w);

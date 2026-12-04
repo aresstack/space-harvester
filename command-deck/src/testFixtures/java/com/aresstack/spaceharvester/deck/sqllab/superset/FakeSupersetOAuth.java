@@ -26,6 +26,8 @@ public final class FakeSupersetOAuth {
     public static final String ME = "/api/v1/me/";
     public static final String CSRF = "/api/v1/security/csrf_token/";
     public static final String COOKIE = "session";
+    /** Die Seite, zu der der Server nach der Anmeldung leitet. */
+    public static final String WELCOME = "/superset/welcome/";
 
     private static final String EXECUTE = "/api/v1/sqllab/execute/";
     private static final int OK = 200;
@@ -46,6 +48,10 @@ public final class FakeSupersetOAuth {
     private volatile boolean usersAllowed = true;
     private volatile boolean redirectsUnknown;
     private volatile boolean strayGoesToLogin;
+    private volatile boolean pageFirst;
+    private volatile int sessionsToLose;
+    /** Sitzungen, die erst gelten, wenn ihre Seite geladen wurde ({@link #apiNeedsThePageFirst}). */
+    private final Map<String, String> fresh = new ConcurrentHashMap<>();
 
     public FakeSupersetOAuth(FakeSupersetServer superset, FakeKeycloak keycloak) {
         this.superset = superset;
@@ -68,7 +74,24 @@ public final class FakeSupersetOAuth {
             }
             answer(exchange, OK, JSON.std.asString(Map.of("result", csrf)));
         });
+        superset.route(WELCOME, this::welcome);
         superset.guard(this::guarded);
+    }
+
+    /**
+     * Die REST-API erkennt eine neue Sitzung erst, nachdem die Seite geladen wurde, zu der der Server nach der
+     * Anmeldung leitet (der Weg, den ein Browser immer geht).
+     */
+    public void apiNeedsThePageFirst(boolean needed) {
+        pageFirst = needed;
+    }
+
+    /**
+     * So viele der nächsten Anmeldungen verliert der Server gleich wieder: Er leitet nach der Rückkehr zur Seite,
+     * kennt die Sitzung dort aber nicht und schickt erneut zur Anmeldung.
+     */
+    public void loseNextSessions(int count) {
+        sessionsToLose = count;
     }
 
     /** Alle Sitzungen am Server sind abgelaufen. */
@@ -127,9 +150,31 @@ public final class FakeSupersetOAuth {
             return;
         }
         String session = "sitzung-" + numbers.incrementAndGet();
-        signedIn.put(session, who);
+        if (sessionsToLose > 0) {
+            sessionsToLose--;
+        } else {
+            (pageFirst ? fresh : signedIn).put(session, who);
+        }
         exchange.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + session + "; Path=/; HttpOnly");
-        redirect(exchange, superset.address().getRawPath() + "/superset/welcome/");
+        redirect(exchange, superset.address().getRawPath() + WELCOME);
+    }
+
+    /** Die Seite nach der Anmeldung: angemeldet die Seite selbst, sonst weiter zur Anmeldung. */
+    private void welcome(HttpExchange exchange) throws IOException {
+        String id = cookies(exchange).getOrDefault(COOKIE, "");
+        String arrived = fresh.remove(id);
+        if (arrived != null) {
+            signedIn.put(id, arrived);
+        }
+        if (!signedIn.containsKey(id)) {
+            redirect(exchange, superset.address().getRawPath() + LOGIN);
+            return;
+        }
+        byte[] bytes = "<html><body>Willkommen</body></html>".getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+        exchange.sendResponseHeaders(OK, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
     }
 
     private boolean guarded(HttpExchange exchange, FakeSupersetServer.Request request) throws IOException {
