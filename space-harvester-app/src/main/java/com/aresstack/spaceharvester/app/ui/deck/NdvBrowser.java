@@ -272,6 +272,7 @@ final class NdvBrowser extends JPanel {
         tree.onActivate(path -> {
             switch (NdvLibraryTree.item(path)) {
                 case NdvLibraryTree.Library lib -> {
+                    showNoSource();
                     if (lib.name().equals(library)) {
                         tree.expandPath(path);
                     } else {
@@ -279,7 +280,10 @@ final class NdvBrowser extends JPanel {
                     }
                 }
                 case NdvObject object -> open(object);
-                case null, default -> tree.toggle(path);
+                case null, default -> {
+                    showNoSource();
+                    tree.toggle(path);
+                }
             }
         });
         // Der Stern am Objekt wie in den Wissensquellen (Angelo 30.11.2026); Bibliotheken bekommen keinen.
@@ -982,6 +986,29 @@ final class NdvBrowser extends JPanel {
         if (document != null && document.dirty()) {
             document.save();
         }
+    }
+
+    /**
+     * Jeder Knoten hat seine eigene Seite (Angelo 04.12.2026): Bibliotheken und Gruppen haben (noch) keinen Quelltext,
+     * also die leere Seite statt des zuvor geöffneten Objekts. Das Objekt bleibt im gemeinsamen Editor offen (auch mit
+     * ungespeicherten Änderungen); ein Klick darauf im Baum zeigt es wieder.
+     */
+    private void showNoSource() {
+        if (document == null) {
+            return;
+        }
+        document = null;
+        shown = null;
+        announcedRevision = -1;
+        sourceCards.show(sourceStage, HINT);
+        editorToolCards.show(editorTools, HINT);
+        viewSlot.show(null);
+        sideBar.clear();
+        sourceInfo.setText(SOURCE_HINT);
+        sourceInfo.setToolTipText(null);
+        showRelations();
+        updateAddress();
+        showState();
     }
 
     private void show(EditorSession opened) {

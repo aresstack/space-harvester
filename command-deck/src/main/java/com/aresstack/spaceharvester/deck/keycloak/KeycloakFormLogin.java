@@ -67,6 +67,7 @@ public final class KeycloakFormLogin {
     private static final String ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.7";
     private static final String FORM_TYPE = "application/x-www-form-urlencoded";
     private static final String HTML = "html";
+    private static final String SET_COOKIE = "Set-Cookie";
     private static final int OK = 200;
     private static final int[] REDIRECTS = {301, 302, 303, 307, 308};
 
@@ -92,11 +93,25 @@ public final class KeycloakFormLogin {
      * @param credentialsSent ob Benutzer und Kennwort gesendet wurden; {@code false}, wenn die Anwendung oder
      *                        Keycloak schon eine Sitzung hatten oder die Anwendung gar nicht weiterleitet
      * @param identityService der Rechner von Keycloak, leer wenn die Anwendung nicht dorthin weitergeleitet hat
+     * @param cookiesSet      die Namen der Cookies, die diese Antwort gesetzt hat, nie ihre Werte
      */
-    public record Outcome(URI landed, int status, URI next, boolean credentialsSent, String identityService) {
+    public record Outcome(URI landed, int status, URI next, boolean credentialsSent, String identityService,
+                          List<String> cookiesSet) {
     }
 
-    private record Response(URI uri, int status, String location, String contentType, byte[] body) {
+    /**
+     * Wohin eine Seite der Anwendung führt, wenn man ihren Weiterleitungen folgt wie ein Browser.
+     *
+     * @param landed die Adresse der ersten Antwort, die nicht weiterleitet
+     * @param status deren HTTP-Status
+     * @param way    jede Anfrage des Wegs: Pfad (auf einem anderen Server mit Rechner) und HTTP-Status, nie Parameter
+     * @param form   ob der Weg an einem Anmeldeformular von Keycloak endet (dort wird nichts gesendet)
+     */
+    public record Landing(URI landed, int status, List<String> way, boolean form) {
+    }
+
+    private record Response(URI uri, int status, String location, String contentType, byte[] body,
+                            List<String> cookies) {
 
         boolean redirect() {
             return location != null && Arrays.stream(REDIRECTS).anyMatch(code -> code == status);
@@ -176,7 +191,7 @@ public final class KeycloakFormLogin {
             if (atHome && left) {
                 // Die Antwort der Anwendung auf die Rückkehr von Keycloak: Sie hat den Code und legt ihre Sitzung an.
                 return new Outcome(target, response.status(), response.redirect() ? response.next() : null, sent,
-                        identityService);
+                        identityService, response.cookies());
             }
             if (response.redirect()) {
                 URI next = response.next();
@@ -196,7 +211,7 @@ public final class KeycloakFormLogin {
             if (login == null) {
                 if (atHome) {
                     // Die Anwendung antwortet selbst: Sie leitet nicht (mehr) zu Keycloak weiter.
-                    return new Outcome(target, response.status(), null, sent, identityService);
+                    return new Outcome(target, response.status(), null, sent, identityService, response.cookies());
                 }
                 throw new KeycloakLoginException(sent
                         ? "Der Anmeldedienst " + host(target) + " verlangt nach Benutzer und Kennwort einen weiteren "
@@ -219,6 +234,38 @@ public final class KeycloakFormLogin {
         }
         throw new KeycloakLoginException("Die Anmeldung endet nicht: nach " + MAX_STEPS + " Anfragen noch immer eine "
                 + "Weiterleitung" + way(way));
+    }
+
+    /**
+     * Folgt den Weiterleitungen einer Seite der Anwendung, wie ein Browser es nach der Rückkehr von Keycloak tut,
+     * bis eine Antwort nicht mehr weiterleitet. Gesendet werden nur {@code GET}-Anfragen, nie Zugangsdaten: Führt
+     * der Weg zu einem Anmeldeformular von Keycloak, endet er dort. Gilt die Anmeldung bei Keycloak noch, leitet es
+     * ohne Formular zur Anwendung zurück, und der Weg geht dort weiter.
+     *
+     * @param page eine Seite der Anwendung, etwa die, zu der sie nach der Rückkehr weiterleitet
+     */
+    public Landing follow(URI page) throws IOException {
+        Objects.requireNonNull(page, "page");
+        if (!web(page)) {
+            throw new IllegalArgumentException("Die Adresse ist keine Webadresse");
+        }
+        String home = origin(page);
+        List<String> way = new ArrayList<>();
+        URI target = page;
+        for (int step = 0; step < MAX_STEPS; step++) {
+            Response response = send(target, null);
+            way.add((origin(target).equals(home) ? "" : host(target)) + (path(target).isEmpty() ? "/" : path(target))
+                    + " → HTTP " + response.status());
+            if (!response.redirect() || !web(response.next())) {
+                boolean form = response.status() == OK && response.html()
+                        && Jsoup.parse(new String(response.body(), StandardCharsets.UTF_8), target.toString())
+                        .selectFirst(FORM_SELECTOR) != null;
+                return new Landing(target, response.status(), List.copyOf(way), form);
+            }
+            target = response.next();
+        }
+        throw new KeycloakLoginException("Die Seite der Anwendung endet nicht: nach " + MAX_STEPS
+                + " Anfragen noch immer eine Weiterleitung" + way(way));
     }
 
     /** Die Zieladresse des Formulars: nur derselbe Server wie die Seite, und nur über eine sichere Verbindung. */
@@ -287,10 +334,25 @@ public final class KeycloakFormLogin {
         Response result = new Response(target, response.statusCode(),
                 response.headers().firstValue("Location").orElse(null),
                 response.headers().firstValue("Content-Type").orElse(""),
-                response.body() == null ? new byte[0] : response.body());
+                response.body() == null ? new byte[0] : response.body(),
+                cookieNames(response.headers().allValues(SET_COOKIE)));
         trace.accept((form == null ? "GET " : "POST ") + HttpTargets.safe(target) + " → HTTP " + result.status()
-                + (result.redirect() ? " | weiter zu " + HttpTargets.safe(result.next()) : ""));
+                + (result.redirect() ? " | weiter zu " + HttpTargets.safe(result.next()) : "")
+                + (result.cookies().isEmpty() ? "" : " | setzt Cookies: " + String.join(", ", result.cookies())));
         return result;
+    }
+
+    /** Die Namen der gesetzten Cookies, nie ihre Werte oder Attribute. */
+    private static List<String> cookieNames(List<String> setCookieHeaders) {
+        List<String> names = new ArrayList<>();
+        for (String header : setCookieHeaders) {
+            int eq = header.indexOf('=');
+            String name = eq < 0 ? "" : header.substring(0, eq).trim();
+            if (!name.isEmpty() && !names.contains(name)) {
+                names.add(name);
+            }
+        }
+        return List.copyOf(names);
     }
 
     private static boolean web(URI uri) {
