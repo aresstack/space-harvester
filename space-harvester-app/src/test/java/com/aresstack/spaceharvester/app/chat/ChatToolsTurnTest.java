@@ -664,6 +664,82 @@ class ChatToolsTurnTest {
                 .containsExactly("Was ist der Plan?", "Und das Ziel?", "Das war kein Aufruf", "Und jetzt?");
     }
 
+    /**
+     * Angelo 04.12.2026: Zwei doppelt angelegte Dokumente mit gleichem Titel, aus der Leiste in den Chat gezogen. Die
+     * Frage nennt beide mit Kennung, die Systemnachricht ebenso, und die Werkzeuge liefern zu jeder Kennung ihr eigenes
+     * Dokument: Das Modell kann sie unterscheiden und zusammenlegen.
+     */
+    @Test
+    void twoDraggedArtifactsWithTheSameTitleStayDistinguishable() throws Exception {
+        ChatStore chats = new ChatStore(() -> home.resolve("artefakt-chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Schreib", 1), 1);
+        chats.save(node, chat);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(chats);
+        var first = store.createDocument(chats.folder(node), chat.id(), "Gartenfibel", "## Aussaat\n\nIm März.",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+        var second = store.createDocument(chats.folder(node), chat.id(), "Gartenfibel", "## Ernte\n\nIm August.",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+        var tools = new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools(store, chats.folder(node),
+                chat.id(), () -> null, artifact -> { });
+        List<ChatRecord.ArtifactReference> dragged = List.of(
+                new ChatRecord.ArtifactReference(first.id(), false, first.title()),
+                new ChatRecord.ArtifactReference(second.id(), false, second.title()));
+        String question = ChatTurn.withArtifactMarks("Die beiden sind doppelt, leg sie zusammen.", dragged);
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(
+                        new AiChat.ToolCall("c1", "dokument_gliederung", "{\"dokument\":\"" + first.id() + "\"}"),
+                        new AiChat.ToolCall("c2", "dokument_gliederung", "{\"dokument\":\"" + second.id()
+                                + "\"}"))),
+                (request, listener) -> listener.completed("Gelesen.")));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), question, null, null, events, Runnable::run)
+                .knowledgeByTools(null).writing(tools).artifactReferences(dragged).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        AiChat.Request asked = port.requests.get(0);
+        assertThat(asked.messages().get(0).text()).contains(ChatTurn.artifactRules(dragged))
+                .contains("Dokument " + first.id() + " \u201EGartenfibel\u201C")
+                .contains("Dokument " + second.id() + " \u201EGartenfibel\u201C");
+        assertThat(last(asked).text()).contains("(Verweis: Dokument " + first.id())
+                .contains("(Verweis: Dokument " + second.id());
+        List<String> results = port.requests.get(1).messages().stream()
+                .filter(message -> message.role() == AiChat.Role.TOOL).map(AiChat.Message::text).toList();
+        assertThat(results).hasSize(2);
+        assertThat(results.get(0)).contains("Aussaat").doesNotContain("Ernte");
+        assertThat(results.get(1)).contains("Ernte").doesNotContain("Aussaat");
+    }
+
+    /** Ohne „Schreiben“ liest das Modell gezogene Artefakte trotzdem, ändern kann es sie nicht (Codex-Befund #2106). */
+    @Test
+    void draggedArtifactsAreReadableWithoutWriting() throws Exception {
+        ChatStore chats = new ChatStore(() -> home.resolve("artefakt-chats"));
+        ChatNode node = new ChatNode("wiki", null, null);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Lies", 1), 1);
+        chats.save(node, chat);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(chats);
+        var doc = store.createDocument(chats.folder(node), chat.id(), "Gartenfibel", "## Aussaat\n\nIm März.",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+        var reader = new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools(store, chats.folder(node),
+                chat.id(), null, null);
+        List<ChatRecord.ArtifactReference> dragged = List.of(
+                new ChatRecord.ArtifactReference(doc.id(), false, doc.title()));
+        ScriptedChat port = new ScriptedChat(List.of(
+                (request, listener) -> listener.toolCalls("", List.of(
+                        new AiChat.ToolCall("c1", "dokument_gliederung", "{\"dokument\":\"" + doc.id() + "\"}"))),
+                (request, listener) -> listener.completed("Gelesen.")));
+        Events events = new Events();
+        new ChatTurn(workspace, port, "modell", null, List.of(), ChatTurn.withArtifactMarks("Was steht drin?",
+                dragged), null, null, events, Runnable::run).knowledgeByTools(null).artifactReferences(dragged)
+                .artifactReader(reader).start();
+        assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(port.requests.get(0).tools()).extracting(AiChat.Tool::name)
+                .contains("dokument_gliederung", "abschnitt_lesen")
+                .doesNotContain("abschnitt_ersetzen", "dokument_anlegen");
+        assertThat(last(port.requests.get(1)).text()).contains("Aussaat");
+    }
+
     @Test
     void aClaimedChangeWithoutAWritingToolIsRemindedOnceAndThenDone() throws Exception {
         // Angelo 27.11.2026 (Echttest): „habe den Abschnitt angepasst“ ohne einen Aufruf ist keine Änderung.
