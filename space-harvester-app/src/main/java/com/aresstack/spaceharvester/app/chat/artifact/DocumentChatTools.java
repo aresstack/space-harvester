@@ -259,10 +259,10 @@ public final class DocumentChatTools {
         if (subTasks != null) {
             all.add(tool(MERGE, "Führt zwei Dokumente abschnittsweise zusammen: arbeitet die Quelle Abschnitt für "
                     + "Abschnitt in das Ziel ein und prüft, dass keine Aussage verloren geht. Das Ziel bleibt (eine "
-                    + "neue Revision, rückgängig machbar), die Quelle liegt danach im Papierkorb. Nur Dokumente, keine "
+                    + "neue Revision, rückgängig machbar), die Quelle kommt nach Bestätigung des Benutzers in den Papierkorb. Nur Dokumente, keine "
                     + "Bücher oder Grafiken.", "\"ziel\":{\"type\":\"string\",\"description\":\"Kennung des "
                     + "Dokuments, das bleibt, etwa D1\"},\"quelle\":{\"type\":\"string\",\"description\":"
-                    + "\"Kennung des Dokuments, das eingearbeitet und danach entfernt wird, etwa D2\"},\"titel\":"
+                    + "\"Kennung des Dokuments, das eingearbeitet und nach Bestätigung des Benutzers entfernt wird, etwa D2\"},\"titel\":"
                     + "{\"type\":\"string\",\"description\":\"neuer Titel des Ziels, wenn gewünscht\"}",
                     List.of("ziel", "quelle")));
         }
@@ -799,7 +799,8 @@ public final class DocumentChatTools {
 
     /**
      * {@value #MERGE} (ADR 0057): führt die Quelle abschnittsweise in das Ziel, schreibt das Ergebnis als eine Revision
-     * des Ziels, legt danach die Quelle in den Papierkorb und hängt ihre Anhänge unter das Ziel. Ein Abbruch oder ein
+     * des Ziels, legt danach nur nach Bestätigung des Benutzers die Quelle in den Papierkorb und hängt ihre Anhänge
+     * unter das Ziel. Ein Abbruch oder ein
      * gescheiterter Aufruf ändert nichts. Die Antwort ist der Bericht: je Abschnitt der Quelle eine Zeile, die Summen.
      */
     private String merge(JsonNode arguments) {

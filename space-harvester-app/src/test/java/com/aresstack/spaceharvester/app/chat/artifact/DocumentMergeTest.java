@@ -322,11 +322,105 @@ class DocumentMergeTest {
 
         DocumentMerge.Result result = merge(TARGET, source, tasks);
 
+        // Mit Titelzeile wird das Vorwort Text unter dem Titel (Abnahme ADR 0057).
         SectionDocument doc = result.document();
-        assertThat(doc.sections().get(0).level()).isZero();
+        assertThat(doc.sections().get(0).heading()).isEqualTo("Gartenplan");
         assertThat(doc.sections().get(0).text()).isEqualTo("Vorwort ohne Überschrift.");
         assertThat(doc.sections()).extracting(SectionDocument.Section::heading)
-                .containsExactly("", "Gartenplan", "Boden", "Aussaat", "Ernte", "Werkzeug");
+                .containsExactly("Gartenplan", "Boden", "Aussaat", "Ernte", "Werkzeug");
+    }
+
+    @Test
+    void withoutATitleLineAnIntroductionStaysAnIntroductionAtTheVeryFront() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 vorne\nq2 nach a2");
+        String target = TARGET.substring(TARGET.indexOf("## Boden"));
+
+        DocumentMerge.Result result = merge(target, "Vorwort ohne Überschrift.\n\n## Ernte\n\nIm Juli.\n", tasks);
+
+        SectionDocument doc = result.document();
+        assertThat(doc.sections().get(0).level()).isZero();
+        assertThat(doc.sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("", "Boden", "Aussaat", "Ernte", "Werkzeug");
+    }
+
+    @Test
+    void aNewSectionUpFrontComesBelowTheTitleLine() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 vorne\nq2 vorne");
+        DocumentMerge.Result result = merge(TARGET, "## Lage\n\nSüdhang.\n\n### Sonne\n\nAb 9 Uhr.\n", tasks);
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Gartenplan", "Lage", "Sonne", "Boden", "Aussaat", "Werkzeug");
+    }
+
+    @Test
+    void aTopLevelSectionUpFrontStillComesDirectlyBelowTheTitleLine() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 vorne");
+        DocumentMerge.Result result = merge(TARGET, "# Vorwort\n\nGeschrieben im Winter.\n", tasks);
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Gartenplan", "Vorwort", "Boden", "Aussaat", "Werkzeug");
+    }
+
+    /** Ziel mit Unterabschnitten: a1 Titel, a2 Nutzung, a3 Zeiten, a4 Kosten, a5 Anfahrt. */
+    static final String NESTED = """
+            # Vereinsheim
+
+            ## Nutzung
+
+            Für alle Mitglieder.
+
+            ### Zeiten
+
+            Samstags von 10 bis 16 Uhr.
+
+            ### Kosten
+
+            Kostenlos für Mitglieder.
+
+            ## Anfahrt
+
+            Über den Feldweg.
+            """;
+
+    @Test
+    void aNewSectionAfterAParentComesBehindTheParentsSubsections() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 nach a2");
+        DocumentMerge.Result result = merge(NESTED, "## Grillplatz\n\nAb 18 Uhr geschlossen.\n", tasks);
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Vereinsheim", "Nutzung", "Zeiten", "Kosten", "Grillplatz", "Anfahrt");
+    }
+
+    @Test
+    void aDeeperNewSectionStaysDirectlyBehindItsParent() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 nach a2");
+        DocumentMerge.Result result = merge(NESTED, "### Regeln\n\nKein Rauchen.\n", tasks);
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Vereinsheim", "Nutzung", "Regeln", "Zeiten", "Kosten", "Anfahrt");
+    }
+
+    @Test
+    void twoSourceSectionsBehindTheSameParentKeepTheirOrder() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 nach a2\nq2 nach a2");
+        DocumentMerge.Result result = merge(NESTED,
+                "## Grillplatz\n\nAb 18 Uhr geschlossen.\n\n## Spielplatz\n\nFür Kinder bis 12.\n", tasks);
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Vereinsheim", "Nutzung", "Zeiten", "Kosten", "Grillplatz", "Spielplatz", "Anfahrt");
+    }
+
+    @Test
+    void aSourceSectionAndItsSubsectionStayTogether() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 nach a2\nq2 nach a2");
+        DocumentMerge.Result result = merge(NESTED,
+                "## Grillplatz\n\nAb 18 Uhr geschlossen.\n\n### Kohle\n\nBringt jeder selbst mit.\n", tasks);
+        List<SectionDocument.Section> all = result.document().sections();
+        assertThat(all).extracting(SectionDocument.Section::heading)
+                .containsExactly("Vereinsheim", "Nutzung", "Zeiten", "Kosten", "Grillplatz", "Kohle", "Anfahrt");
+        assertThat(all).extracting(SectionDocument.Section::level).containsExactly(1, 2, 3, 3, 2, 3, 2);
     }
 
     @Test
