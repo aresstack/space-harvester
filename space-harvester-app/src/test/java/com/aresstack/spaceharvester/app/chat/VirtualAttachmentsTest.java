@@ -33,6 +33,22 @@ class VirtualAttachmentsTest {
         }
     };
 
+    /** Angelo 04.12.2026: Was der Baum über das Element weiß (Mappen darüber, Angaben), steht vor dem Text. */
+    @Test
+    void whatTheTreeKnowsStandsBeforeTheTextAlsoWhenReadingFails() {
+        VirtualAttachments.Item letter = new VirtualAttachments.Item("Bescheid.pdf", "E-Akte", "/akte/b/Bescheid.pdf",
+                () -> "Text", null, "Pfad: Akte 0815 \u203A Bescheid.pdf\n");
+        assertThat(VirtualAttachments.read(letter))
+                .isEqualTo("Pfad: Akte 0815 \u203A Bescheid.pdf\n\nText des Dokuments:\nText");
+        VirtualAttachments.Item broken = new VirtualAttachments.Item("Bescheid.pdf", "E-Akte", "/akte/b/Bescheid.pdf",
+                () -> {
+                    throw new java.io.IOException("Sitzung abgelaufen");
+                }, null, "Pfad: Akte 0815");
+        assertThat(VirtualAttachments.read(broken)).startsWith("Pfad: Akte 0815").endsWith("Sitzung abgelaufen)");
+        assertThat(VirtualAttachments.read(new VirtualAttachments.Item("a.txt", "FTP", "a", () -> "nur Text")))
+                .isEqualTo("nur Text");
+    }
+
     @Test
     void aDeckItemIsReadLikeAnAttachmentWithTheTextOfItsTextView() {
         AtomicInteger reads = new AtomicInteger();

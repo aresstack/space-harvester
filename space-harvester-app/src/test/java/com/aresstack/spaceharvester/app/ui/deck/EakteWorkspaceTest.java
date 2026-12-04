@@ -422,7 +422,9 @@ class EakteWorkspaceTest {
         await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
         SwingUtilities.invokeAndWait(() -> {
             javax.swing.JPopupMenu menu = browser.contextMenu();
-            assertThat(menu.getComponentCount()).as("Export, Trenner, Link kopieren, Im Browser öffnen").isEqualTo(4);
+            assertThat(menu.getComponentCount())
+                    .as("Export, Trenner, Link kopieren, Im Browser öffnen, Trenner, In neuem Reiter öffnen")
+                    .isEqualTo(6);
             javax.swing.JMenuItem item = (javax.swing.JMenuItem) menu.getComponent(0);
             assertThat(item.getText()).isEqualTo(EakteBrowser.ANNOTATE_FOLDER);
             assertThat(item.getToolTipText()).as("welche Arten der Export annotiert")
@@ -617,6 +619,91 @@ class EakteWorkspaceTest {
                 java.time.Clock.systemUTC());
     }
 
+    /**
+     * ADR 0056 §4 (Angelo 04.12.2026, Reiterregeln vom 02.12.2026): Dokumentreiter über dem Dokument. Ein Klick im Baum
+     * nutzt den wiederverwendbaren Reiter, ein angepinnter wird nie überschrieben, ein offener Knoten kommt nach vorn,
+     * die Sicht gilt je Reiter, „Zurück“ schließt einen gerade in neuem Reiter geöffneten, und nur vorn gibt es einen
+     * Viewer.
+     */
+    @Test
+    void documentTabsFollowTheTabRules() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        String document = onEdt(() -> browser.entries().get(4).href());
+        String folder = onEdt(() -> browser.entries().get(3).href());
+        String other = onEdt(() -> browser.entries().get(2).href());
+        DeckContentTabs tabs = onEdt(browser::docTabs);
+        com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle views =
+                (com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle) onEdt(browser::viewToggle);
+
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(document));
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau des Dokuments");
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(tabs.front().key).isEqualTo(document);
+            assertThat(tabs.front()).as("ein Klick öffnet im wiederverwendbaren Reiter").isSameAs(tabs.reusable());
+            views.select(EakteBrowser.TEXT);
+            tabs.front().pill.pin().doClick();
+            assertThat(tabs.reusable()).as("angepinnt: der nächste Klick öffnet einen neuen").isNull();
+        });
+        DeckContentTabs.Tab pinned = onEdt(tabs::front);
+
+        SwingUtilities.invokeAndWait(() -> browser.show(folder));
+        SwingUtilities.invokeAndWait(() -> {
+            assertThat(tabs.tabs()).hasSize(2);
+            assertThat(pinned.key).as("der angepinnte wird nie überschrieben").isEqualTo(document);
+            assertThat(tabs.front().key).isEqualTo(folder);
+            assertThat(tabs.front()).isSameAs(tabs.reusable());
+            assertThat(browser.shownPreview()).as("die Mappe hat die leere Seite, im Hintergrund kein Viewer")
+                    .isNull();
+            assertThat(browser.viewer()).isNull();
+            views.select(EakteBrowser.PREVIEW);
+            // Ein Knoten, der schon in einem Reiter steht, holt diesen nach vorn.
+            tabs.bringToFront(pinned);
+            assertThat(views.selected()).as("die Sicht gilt je Reiter").isEqualTo(EakteBrowser.TEXT);
+        });
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau wieder da");
+        SwingUtilities.invokeAndWait(() -> {
+            browser.show(folder);
+            assertThat(tabs.tabs()).as("die Mappe stand schon in einem Reiter").hasSize(2);
+            assertThat(tabs.front().key).isEqualTo(folder);
+            assertThat(views.selected()).isEqualTo(EakteBrowser.PREVIEW);
+            tabs.bringToFront(pinned);
+        });
+        await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau des Dokuments");
+
+        // „In neuem Reiter öffnen“: angepinnt vorn; „Zurück“ schließt ihn direkt danach und holt den vorigen zurück.
+        SwingUtilities.invokeAndWait(() -> {
+            tabs.openPinned(other, "Andere Mappe");
+            assertThat(tabs.tabs()).hasSize(3);
+            assertThat(tabs.front().pinned()).isTrue();
+            assertThat(browser.folder()).isEqualTo(other);
+            browser.navigateBack();
+            assertThat(tabs.tabs()).hasSize(2);
+            assertThat(tabs.front()).isSameAs(pinned);
+        });
+        await(() -> onEdt(() -> browser.shownPreview() != null), "zurück beim Dokument");
+        // Nach einem Wechsel schließt „Zurück“ den Reiter nicht mehr.
+        SwingUtilities.invokeAndWait(() -> {
+            tabs.openPinned(other, "Andere Mappe");
+            DeckContentTabs.Tab opened = tabs.front();
+            tabs.bringToFront(pinned);
+            tabs.bringToFront(opened);
+            browser.navigateBack();
+            assertThat(tabs.tabs()).as("kein Schließen mehr nach dem Wechsel").hasSize(3);
+            // Schließen des vorderen Reiters holt den Nachbarn nach vorn; ohne Reiter die leere Seite.
+            for (DeckContentTabs.Tab each : tabs.tabs()) {
+                tabs.close(each);
+            }
+            assertThat(tabs.tabs()).isEmpty();
+            assertThat(browser.shownPreview()).isNull();
+        });
+    }
+
     /** Angelo 04.12.2026: Jeder Knoten hat seine eigene Seite; eine Mappe zeigt die leere, nie die alte Vorschau. */
     @Test
     void choosingAFolderShowsItsOwnEmptyPageInsteadOfThePreviousPreview() throws Exception {
@@ -642,6 +729,54 @@ class EakteWorkspaceTest {
         await(() -> onEdt(() -> browser.entries().size() == 5), "wieder an der Wurzel");
         SwingUtilities.invokeAndWait(() -> browser.selectEntry(document));
         await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau wieder da");
+    }
+
+    /**
+     * Angelo 04.12.2026: Die KI sah weder Aktennummer noch Titel der Knoten. Auswahl und gezogener Anhang nennen Art,
+     * Namen wie im Baum, die Mappen darüber und die Angaben des Servers.
+     */
+    @Test
+    void theChatGetsKindNamesParentFoldersAndServerFactsOfTheChosenNode() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        assertThat(onEdt(() -> browser.chatSelection(true))).isEqualTo(EakteBrowser.CHAT_ROOT);
+
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(1).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(0).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 1), "Vorgang 4711");
+        String folder = onEdt(() -> browser.chatSelection(true));
+        assertThat(folder).contains("Gewählt in der E-Akte: Mappe \u201EVorgang 4711\u201C",
+                "Pfad: Arbeitsvorrat \u203A Vorgang 4711", "1. Mappe \u201EArbeitsvorrat\u201C",
+                "Inhalt (1 Einträge, wie im Baum):",
+                "- Dokument \u201EAnfrage Frachtraum #7 (Kopie).msg\u201C (Typ: Outlook-Nachricht");
+        assertThat(onEdt(() -> browser.chatSelection(false))).doesNotContain("Inhalt");
+
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(browser.entries().get(0).href()));
+        String document = onEdt(() -> browser.chatSelection(true));
+        assertThat(document).contains("Gewählt in der E-Akte: Dokument \u201EAnfrage Frachtraum #7 (Kopie).msg\u201C",
+                EakteBrowser.CHAT_VERBATIM,
+                "Pfad: Arbeitsvorrat \u203A Vorgang 4711 \u203A Anfrage Frachtraum #7 (Kopie).msg",
+                "1. Mappe \u201EArbeitsvorrat\u201C", "2. Mappe \u201EVorgang 4711\u201C",
+                "- Typ: Outlook-Nachricht", "- Objektadresse: " + FakeEakteServer.MESSAGE_ADDRESS, "- Geändert: ")
+                .doesNotContain("ETag", "E-Akte (");
+
+        // Derselbe Kopf steht vor dem Text eines in den Chat gezogenen Dokuments.
+        var item = onEdt(() -> browser.chatItem(browser.tree().getSelectionPath()));
+        assertThat(item.about()).isEqualTo(onEdt(() -> browser.chatSelection(false)));
+
+        // Der Chat-Werkzeugsatz des Bereichs liest dieselbe Auswahl, auch außerhalb des EDT.
+        var tools = new com.aresstack.spaceharvester.app.chat.EakteChatTools(
+                contents -> browser.chatSelection(contents), null);
+        assertThat(tools.run(new com.aresstack.spaceharvester.ai.AiChat.ToolCall("1",
+                com.aresstack.spaceharvester.app.chat.EakteChatTools.SELECTION, "{}")))
+                .contains("Pfad: Arbeitsvorrat \u203A Vorgang 4711 \u203A Anfrage Frachtraum #7 (Kopie).msg");
+        assertThat(tools.viewContext()).contains("2. Mappe \u201EVorgang 4711\u201C");
     }
 
     @Test

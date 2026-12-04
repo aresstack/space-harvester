@@ -208,6 +208,31 @@ final class EakteBrowser extends JPanel {
     /** Solange ein Favorit selbst im Baum wählt: zählt nicht als neue Navigation. */
     private boolean revealing;
 
+    /**
+     * Die Dokumentreiter über dem Dokument (ADR 0056 §4): Ein Klick im Baum öffnet im wiederverwendbaren Reiter, die
+     * Stecknadel oder „In neuem Reiter öffnen“ machen einen, der stehen bleibt. Nur der vordere hält einen Viewer.
+     */
+    private final DeckContentTabs docTabs = new DeckContentTabs(new DeckContentTabs.Owner() {
+        @Override
+        public void reveal(String key, String title, String view) {
+            showTab(key, title, view);
+        }
+
+        @Override
+        public void empty() {
+            emptyTab();
+        }
+
+        @Override
+        public String view() {
+            return viewToggle.selected();
+        }
+    });
+    /** Ein Reiter kommt nach vorn und wählt dafür im Baum: Das ist keine neue Wahl für die Reiter. */
+    private boolean tabSwitching;
+    /** Im Kontextmenü des Baums wurde „In neuem Reiter öffnen“ gewählt. */
+    private boolean openedInNewTab;
+
     EakteBrowser(EakteSession session, EditorSessions editors, DocumentStore preview, EakteFavorites favorites) {
         super(new BorderLayout());
         this.session = session;
@@ -260,6 +285,27 @@ final class EakteBrowser extends JPanel {
             }
             javax.swing.JPopupMenu menu = contextMenu();
             if (menu.getComponentCount() > 0) {
+                // Der Rechtsklick hat den Knoten nur gewählt; erst nach dem Menü zählt er für die Reiter, es sei denn,
+                // er kam in einen neuen Reiter.
+                openedInNewTab = false;
+                menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+                    @Override
+                    public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                    }
+
+                    @Override
+                    public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+                        SwingUtilities.invokeLater(() -> {
+                            if (!openedInNewTab) {
+                                chooseTab();
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+                    }
+                });
                 menu.show(tree, event.getX(), event.getY());
             }
         });
@@ -281,7 +327,10 @@ final class EakteBrowser extends JPanel {
                 + "Confluence-Anhängen), als Text oder als experimentelle Extraktion; „Exporte“ zeigt die "
                 + "annotierten PDFs");
         viewToggle.getAccessibleContext().setAccessibleName("Vorschau, Text, Extraktion oder Exporte");
-        viewToggle.onSelect(view -> showView());
+        viewToggle.onSelect(view -> {
+            docTabs.viewChanged(view);
+            showView();
+        });
         extraction.onSource(this::showSource);
         exports.onStatus(this::report);
         exports.onChange(() -> {
@@ -298,8 +347,13 @@ final class EakteBrowser extends JPanel {
         previewStage.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
         // Seitenleiste wie der Explorer: Kopf mit Überschrift und Filter, unten die gemeinsame Fußleiste; rechts die
         // Arbeitsfläche mit dem Platz für die Leiste mit der Lupe (DeckBars.withFind), beide Leisten auf einer Linie.
+        // Rechts über dem Dokument die Dokumentreiter (ADR 0056 §4); der Baum links bleibt.
+        JPanel documents = new JPanel(new BorderLayout());
+        documents.setOpaque(false);
+        documents.add(docTabs.component(), BorderLayout.NORTH);
+        documents.add(previewStage, BorderLayout.CENTER);
         var split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
-                leftPane(), DeckBars.withFind(previewStage), 300).withDividerToggle();
+                leftPane(), DeckBars.withFind(documents), 300).withDividerToggle();
         add(split, BorderLayout.CENTER);
 
         // Leiste mit der Lupe unter dem Dokument: die Aktionen, mittig die vorhandene Vorschau als Reiter
@@ -411,6 +465,7 @@ final class EakteBrowser extends JPanel {
         javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
         TreePath path = tree.getSelectionPath();
         Object node = path == null ? null : path.getLastPathComponent();
+
         EakteEntry entry = selected();
         String label = node instanceof Folder ? ANNOTATE_FOLDER
                 : entry == null ? null
@@ -429,6 +484,19 @@ final class EakteBrowser extends JPanel {
             menu.add(legal);
         }
         addLinkItems(menu);
+        // Zuletzt „In neuem Reiter öffnen“ (ADR 0056 §4): ein angepinnter Reiter, der nie überschrieben wird.
+        String tabKey = tabKey(node);
+        if (tabKey != null) {
+            if (menu.getComponentCount() > 0) {
+                menu.addSeparator();
+            }
+            javax.swing.JMenuItem newTab = new javax.swing.JMenuItem(DeckContentTabs.OPEN_IN_NEW_TAB);
+            newTab.addActionListener(e -> {
+                openedInNewTab = true;
+                docTabs.openPinned(tabKey, tabTitle(node));
+            });
+            menu.add(newTab);
+        }
         return menu;
     }
 
@@ -715,6 +783,9 @@ final class EakteBrowser extends JPanel {
 
     /** Maustaste Zurück: die vorher gewählte Mappe oder das vorher gewählte Dokument. */
     void navigateBack() {
+        if (docTabs.back()) {
+            return; // ein gerade per „In neuem Reiter öffnen“ geöffneter Reiter schließt (Angelo 02.12.2026)
+        }
         revisit(visits.back());
     }
 
@@ -781,6 +852,9 @@ final class EakteBrowser extends JPanel {
         if (path != null && !revisiting) {
             visits.add(path);
         }
+        if (!popupSelecting) {
+            chooseTab();
+        }
         if (!revealing) {
             navigation++; // eigene Wahl im Baum: ein noch laufender Favorit springt nicht mehr dazwischen
         }
@@ -801,6 +875,89 @@ final class EakteBrowser extends JPanel {
             }
             folderChosen();
         }
+    }
+
+    /** Der Knoten im Baum ist gewählt: Er steht in seinem Reiter oder im wiederverwendbaren (ADR 0056 §4). */
+    private void chooseTab() {
+        if (tabSwitching || disposed) {
+            return;
+        }
+        TreePath path = tree.getSelectionPath();
+        Object node = path == null ? null : path.getLastPathComponent();
+        String key = tabKey(node);
+        if (key != null) {
+            docTabs.chosen(key, tabTitle(node));
+        }
+    }
+
+    /** Der Schlüssel eines Knotens für die Reiter: sein {@code DAV:href}; {@code null} ohne (Wurzel vor der Anmeldung). */
+    private static String tabKey(Object node) {
+        if (node instanceof Folder folder) {
+            return folder.href;
+        }
+        if (node instanceof Doc doc) {
+            return doc.entry.href();
+        }
+        return node instanceof Part part ? part.entry.href() : null;
+    }
+
+    private static String tabTitle(Object node) {
+        if (node instanceof Folder folder) {
+            return label(folder);
+        }
+        if (node instanceof Doc doc) {
+            return doc.entry.name();
+        }
+        return node instanceof Part part ? part.entry.name() : "";
+    }
+
+    /**
+     * Ein Reiter kommt nach vorn: seine Sicht, dann der Knoten auf dem Weg, den der Baum schon nimmt. Steht er nicht mehr
+     * im Baum (neu gelesen), sucht ihn der Weg der Favoriten.
+     */
+    private void showTab(String key, String title, String view) {
+        tabSwitching = true;
+        try {
+            if (view != null && viewToggle.names().contains(view) && !view.equals(viewToggle.selected())) {
+                viewToggle.select(view);
+            }
+            DefaultMutableTreeNode node = nodeOf(key);
+            if (node != null) {
+                choose(node);
+                return;
+            }
+        } finally {
+            tabSwitching = false;
+        }
+        reveal(key, title);
+    }
+
+    /** Ein leerer Reiter vorn oder keiner: keine Auswahl im Baum, die leere Seite. */
+    private void emptyTab() {
+        tabSwitching = true;
+        try {
+            previewDelay.stop();
+            tree.clearSelection();
+            dropPreview();
+        } finally {
+            tabSwitching = false;
+        }
+    }
+
+    /** Der Knoten (Mappe, Dokument, Anlage) mit diesem {@code DAV:href} im Baum, sonst {@code null}. */
+    private DefaultMutableTreeNode nodeOf(String href) {
+        java.util.Enumeration<javax.swing.tree.TreeNode> all = root.depthFirstEnumeration();
+        while (all.hasMoreElements()) {
+            if (all.nextElement() instanceof DefaultMutableTreeNode node && href.equals(tabKey(node))) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    /** Für Tests: die Dokumentreiter. */
+    DeckContentTabs docTabs() {
+        return docTabs;
     }
 
     private void folderChosen() {
@@ -897,6 +1054,10 @@ final class EakteBrowser extends JPanel {
         fetchToTemp(entry).thenAccept(file -> SwingUtilities.invokeLater(() -> {
             if (folderChosenNow()) {
                 return; // inzwischen eine Mappe gewählt: ihre leere Seite bleibt, die späte Vorschau kommt nicht
+            }
+            EakteEntry now = selected();
+            if (now == null || !now.href().equals(entry.href())) {
+                return; // inzwischen anderes gewählt oder ein leerer Reiter vorn: die späte Vorschau kommt nicht
             }
             showPreview(entry, file);
         }));
@@ -1536,7 +1697,132 @@ final class EakteBrowser extends JPanel {
         }
         byte[] attachment = parts.get(entry.href()); // Anlage einer E-Mail: schon im Speicher, nicht vom Server
         return new VirtualAttachments.Item(entry.name(), CHAT_ORIGIN, entry.href(),
-                () -> chatText(entry, attachment), session);
+                () -> chatText(entry, attachment), session, chatNode(node, false));
+    }
+
+    /**
+     * Der im Baum gewählte Knoten für den Chat ({@link #chatNode}); leer ohne Auswahl.
+     *
+     * @param contents auch den Inhalt einer gewählten Mappe, so weit der Baum ihn schon kennt
+     */
+    String chatSelection(boolean contents) {
+        TreePath path = tree.getSelectionPath();
+        return path == null ? "" : chatNode(path.getLastPathComponent(), contents);
+    }
+
+    /**
+     * Was der Baum über einen Knoten weiß, für das Modell (Angelo 04.12.2026: Die KI sah weder Aktennummer noch Titel
+     * der Knoten und erfand Namen): Art, Name genau wie im Baum, die Mappen darüber von oben nach unten mit ihren
+     * Namen und die Angaben, die der Server geliefert hat (dieselben wie im Tooltip). Nichts wird geladen, nichts
+     * erfunden; was der Server nicht liefert, fehlt.
+     */
+    String chatNode(Object node, boolean contents) {
+        if (!(node instanceof DefaultMutableTreeNode treeNode) || (node instanceof Folder folder && folder.isRoot())) {
+            return node instanceof Folder ? CHAT_ROOT : "";
+        }
+        StringBuilder b = new StringBuilder("Gewählt in der E-Akte: ").append(kind(node)).append(" \u201E")
+                .append(nodeName(node)).append("\u201C\n");
+        b.append(CHAT_VERBATIM).append('\n');
+        List<DefaultMutableTreeNode> above = new ArrayList<>();
+        for (javax.swing.tree.TreeNode up = treeNode.getParent(); up != null; up = up.getParent()) {
+            if (!(up instanceof Folder folder && folder.isRoot())) {
+                above.addFirst((DefaultMutableTreeNode) up);
+            }
+        }
+        List<String> names = new ArrayList<>(above.stream().map(EakteBrowser::nodeName).toList());
+        names.add(nodeName(node));
+        b.append("Pfad: ").append(String.join(" \u203A ", names)).append('\n');
+        if (!above.isEmpty()) {
+            b.append("Darüber (von oben nach unten):\n");
+            for (int i = 0; i < above.size(); i++) {
+                b.append(i + 1).append(". ").append(kind(above.get(i))).append(" \u201E")
+                        .append(nodeName(above.get(i))).append('\u201C').append(facts(above.get(i))).append('\n');
+            }
+        }
+        EakteEntry entry = entryOf(node);
+        if (entry != null) {
+            b.append("Angaben des Servers zum gewählten Knoten:\n");
+            String file = fileName(entry);
+            if (!file.isEmpty() && !file.equals(entry.name())) {
+                b.append("- Dateiname: ").append(file).append('\n');
+            }
+            for (String line : detailLines(entry, false)) {
+                b.append("- ").append(line).append('\n');
+            }
+        }
+        if (contents && node instanceof Folder folder) {
+            if (!folder.loaded) {
+                b.append("Inhalt: noch nicht gelesen (wird beim Aufklappen gelesen)\n");
+            } else if (folder.getChildCount() == 0) {
+                b.append("Inhalt: leer\n");
+            } else {
+                b.append("Inhalt (").append(folder.getChildCount()).append(" Einträge, wie im Baum):\n");
+                for (int i = 0; i < folder.getChildCount(); i++) {
+                    Object child = folder.getChildAt(i);
+                    b.append("- ").append(kind(child)).append(" \u201E").append(nodeName(child)).append('\u201C')
+                            .append(facts(child)).append('\n');
+                }
+            }
+        }
+        return b.toString().strip();
+    }
+
+    /** An der Wurzel ist noch nichts gewählt, das eine Akte wäre. */
+    static final String CHAT_ROOT = "Gewählt in der E-Akte: die Wurzel (noch keine Mappe und kein Dokument).";
+    static final String CHAT_VERBATIM = "Namen stehen wörtlich so, wie der Baum sie zeigt (Aktenzeichen inklusive).";
+
+    private static String kind(Object node) {
+        return switch (node) {
+            case Part ignored -> "Anlage der E-Mail";
+            case Doc ignored -> "Dokument";
+            default -> "Mappe";
+        };
+    }
+
+    private static String nodeName(Object node) {
+        return switch (node) {
+            case Part part -> part.entry.name();
+            case Doc doc -> doc.entry.name();
+            case Folder folder -> folder.name;
+            default -> String.valueOf(node);
+        };
+    }
+
+    private static EakteEntry entryOf(Object node) {
+        return switch (node) {
+            case Part part -> part.entry;
+            case Doc doc -> doc.entry;
+            case Folder folder -> folder.entry;
+            default -> null;
+        };
+    }
+
+    /** Die Angaben des Servers in einer Klammer hinter dem Namen; leer ohne. */
+    private static String facts(Object node) {
+        EakteEntry entry = entryOf(node);
+        if (entry == null) {
+            return "";
+        }
+        List<String> lines = detailLines(entry, false);
+        if (entry.folder()) {
+            lines.removeIf(line -> line.startsWith(TYPE));
+        }
+        return lines.isEmpty() ? "" : " (" + String.join("; ", lines) + ")";
+    }
+
+    /** Der letzte Abschnitt der Adresse, dekodiert: der Dateiname, wenn der Anzeigename ohne Endung kommt. */
+    private static String fileName(EakteEntry entry) {
+        String href = entry.href();
+        int hash = href.indexOf('#');
+        if (hash >= 0 || entry.folder()) {
+            return "";
+        }
+        String last = href.endsWith("/") ? "" : href.substring(href.lastIndexOf('/') + 1);
+        try {
+            return java.net.URLDecoder.decode(last.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+            return last;
+        }
     }
 
     /** Liest das Dokument (oder nimmt die Anlage) und gibt den Text der Textansicht; blockiert, nie auf dem EDT. */
@@ -1658,6 +1944,8 @@ final class EakteBrowser extends JPanel {
 
         private String href;
         private final String name;
+        /** Was der Server über die Mappe gemeldet hat; {@code null} an der Wurzel. */
+        private EakteEntry entry;
         private boolean loaded;
         private boolean loading;
         private String error;
@@ -1702,7 +1990,9 @@ final class EakteBrowser extends JPanel {
             List<DefaultMutableTreeNode> next = new ArrayList<>();
             for (EakteEntry entry : entries) {
                 if (entry.folder()) {
-                    next.add(known.getOrDefault(entry.href(), new Folder(entry.href(), entry.name())));
+                    Folder folder = known.getOrDefault(entry.href(), new Folder(entry.href(), entry.name()));
+                    folder.entry = entry;
+                    next.add(folder);
                 } else if (shown.test(entry)) {
                     next.add(new Doc(entry));
                 }
@@ -1772,10 +2062,19 @@ final class EakteBrowser extends JPanel {
         }
     }
 
+    private static final String TYPE = "Typ: ";
+
     /** Typ, Größe, Datum und was der Server sonst noch geliefert hat (nur Vorhandenes). */
     private static String details(EakteEntry entry) {
+            List<String> lines = detailLines(entry, true);
+            return lines.isEmpty() ? null : "<html>" + String.join("<br>", lines.stream()
+                    .map(line -> line.replace("&", "&amp;").replace("<", "&lt;")).toList()) + "</html>";
+        }
+
+    /** Die Angaben wie im Tooltip, je eine Zeile; die Änderungskennung nur mit {@code version}. */
+    private static List<String> detailLines(EakteEntry entry, boolean version) {
             List<String> lines = new ArrayList<>();
-            lines.add("Typ: " + type(entry));
+            lines.add(TYPE + type(entry));
             if (entry.size() >= 0) {
                 lines.add("Größe: " + size(entry.size()));
             }
@@ -1791,11 +2090,10 @@ final class EakteBrowser extends JPanel {
             if (!entry.contentType().isEmpty()) {
                 lines.add("Inhaltsart: " + entry.contentType());
             }
-            if (!entry.etag().isEmpty()) {
+            if (version && !entry.etag().isEmpty()) {
                 lines.add("Version (ETag): " + entry.etag());
             }
-            return lines.isEmpty() ? null : "<html>" + String.join("<br>", lines.stream()
-                    .map(line -> line.replace("&", "&amp;").replace("<", "&lt;")).toList()) + "</html>";
+            return lines;
         }
 
         private static String size(long bytes) {

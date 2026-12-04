@@ -40,18 +40,25 @@ public final class VirtualAttachments {
      * @param owner  die Verbindung bzw. Ablage, aus der es stammt (etwa zwei FTP-Server mit demselben Dataset), damit
      *               gleiche Adressen verschiedener Verbindungen getrennt bleiben; {@code null}, wenn die Adresse allein
      *               eindeutig ist
+     * @param about  was der Baum über das Element weiß und das Modell zum Text braucht (etwa die Mappen darüber und
+     *               die Angaben des Servers), steht vor dem Text; leer ohne
      */
-    public record Item(String name, String origin, String id, Text text, Object owner) {
+    public record Item(String name, String origin, String id, Text text, Object owner, String about) {
 
         public Item {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(origin, "origin");
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(text, "text");
+            about = about == null ? "" : about.strip();
+        }
+
+        public Item(String name, String origin, String id, Text text, Object owner) {
+            this(name, origin, id, text, owner, "");
         }
 
         public Item(String name, String origin, String id, Text text) {
-            this(name, origin, id, text, null);
+            this(name, origin, id, text, null, "");
         }
     }
 
@@ -111,8 +118,20 @@ public final class VirtualAttachments {
         }
     }
 
-    /** Der Text des Elements; scheitert das Lesen, ein Hinweis mit Grund statt einer Ausnahme. */
+    /**
+     * Der Text des Elements, davor was der Baum über es weiß ({@link Item#about()}); scheitert das Lesen, ein Hinweis
+     * mit Grund statt einer Ausnahme, die Angaben aus dem Baum bleiben.
+     */
     static String read(Item item) {
+        return about(item) + body(item);
+    }
+
+    /** Die Angaben aus dem Baum mit Trennzeile zum Text; leer ohne. */
+    private static String about(Item item) {
+        return item.about().isEmpty() ? "" : item.about() + "\n\nText des Dokuments:\n";
+    }
+
+    private static String body(Item item) {
         try {
             String text = item.text().read();
             return text == null ? "" : text;
