@@ -25,6 +25,12 @@ class BetaViewSessionsTest {
         final List<String> calls = new ArrayList<>();
 
         @Override
+        public SelectionMask selectionMask(String favoriteId) {
+            calls.add("mask");
+            return new SelectionMask(favoriteId, List.of());
+        }
+
+        @Override
         public ResultTable search(SearchFilter filter) {
             calls.add("search");
             return new ResultTable(List.of("Titel"), List.of(

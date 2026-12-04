@@ -202,3 +202,19 @@ sofort, weil er Angelo den Podcast bringt.
   Profilen müssen ohne Fehler gelesen und ignoriert werden.
 - **Andere Stränge.** Seiten-Pille und Anhänge im Chat sowie Drag & Drop Baum → Chat ändern `ChatPanel` und
   `Explorer`. Der Bau-Strang holt develop vor jedem Schritt und meldet Überschneidungen dem Architekten.
+
+## Nachtrag (04.12.2026, nach dem Bau)
+
+- **Ein PR statt drei für 3a, 3b und 4.** Die Schritte stehen gemeinsam in PR 2053, ein Commit je Schritt. Grund:
+  Angelo wartete auf den Umbau, und der App-Testlauf war wegen eines Speicherlecks rot. So war nur ein CI-Lauf nötig.
+  Der Architekt hat zugestimmt.
+- **Vorübergehend leerer Suchreiter (nur 3a).** Zwischen 3a und 3b legte ein Aufruf des Bereichs „Suche“ ohne
+  Suchreiter einen leeren Suchreiter „Suche“ an, den die nächste Suche übernahm. Mit 3b ist das entfallen: Ohne
+  Suchreiter bleibt die Seitenansicht, und das Suchfeld bekommt den Fokus.
+- **Laufende Suche und Reiterwahl (`SearchTabHost`).** Die Suchansicht gibt es einmal. Ihr Stand gehört dem
+  zuletzt vorderen Suchreiter und läuft weiter, wenn ein Seitenreiter nach vorn kommt. Ein Wechsel auf einen anderen
+  Suchreiter parkt den Stand des bisherigen und zeigt den gemerkten des neuen. Eine neue Suche öffnet immer einen
+  neuen Suchreiter. Sie überschreibt nie den wiederverwendbaren Seitenreiter und nie einen Suchreiter mit Treffern.
+- **Speicherleck.** App-weite Zuhörerlisten (`AppTimeouts`, `TerminalSettings`, `ToolSymbols`,
+  `SystemFunctionsStore`, `NdvAccessRules`, `ArtifactShelf`) hielten jedes Hauptfenster fest. Ihre Zuhörer halten
+  den Empfänger jetzt nur schwach (`WeakListeners`). Die Schreibmarke der Seitenansicht blinkt nur noch mit Fokus.

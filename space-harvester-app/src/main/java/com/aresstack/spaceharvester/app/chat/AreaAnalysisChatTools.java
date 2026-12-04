@@ -439,4 +439,11 @@ public final class AreaAnalysisChatTools implements ChatToolset {
             base.cancel();
         }
     }
+
+    @Override
+    public void questionEnded() {
+        if (base != null) {
+            base.questionEnded();
+        }
+    }
 }
