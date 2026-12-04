@@ -181,9 +181,7 @@ public final class PageDetailPanel extends JPanel {
     /** Die Karten eines Artefakt-Reiters (ADR 0053 §2). */
     private final ArtifactPage artifactPage;
     /** Die Podcast-Ansicht eines Dokuments (ADR 0053 §3), dieselbe Darstellung wie beim Buch eines Ordners. */
-    private final WritingPodcastView artifactPodcast;
-    /** Für welches Artefakt und welchen Stand die Podcast-Ansicht gebaut ist, {@code null} ohne. */
-    private String artifactPodcastFor;
+    private final ArtifactPodcast artifactPodcast;
     private final StandingTab standing;
     /**
      * „Analysen“ ohne Seite (Wissensquellen-Kopf, Quelle, Space, Ordner): Unterreiter „Begriffe“ (dieselbe Darstellung
@@ -513,8 +511,6 @@ public final class PageDetailPanel extends JPanel {
     private final JPanel readingSourceFoot = footRow();
     /** Podcast-Ansicht des Bereichs: Transkript, Umschalter, Untertitel. */
     private final JPanel areaFoot = footRow();
-    /** Die Leiste unten in der Podcast-Ansicht eines Artefakts: Kopieren links, Untertitel und Minimieren rechts. */
-    private final JPanel artifactPodcastFoot = footRow();
     /** In der Podcast-Ansicht eines Ordners der Platz für „mit Unterseiten“. */
     private final JPanel areaFolderSlot = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0, 0));
     private final JPanel pageFoot = footRow();
@@ -791,19 +787,8 @@ public final class PageDetailPanel extends JPanel {
         });
         artifactPage.chats(chat::chatTitle, chat::openChat);
         artifactPage.onChanged(this::artifactPodcastShown);
-        this.artifactPodcast = new WritingPodcastView(
-                () -> WritingPodcastView.source(context.runtime() == null ? null : context.runtime().workspace()),
-                book -> context.runtime() == null ? List.of() : context.runtime().workspace().bookPodcastParts(book),
-                new SourceUpdatesView.Runner() {
-                    @Override
-                    public <T> void run(java.util.concurrent.Callable<T> work, Consumer<T> onSuccess,
-                                        Consumer<Throwable> onFailure) {
-                        Background.run(work, onSuccess, onFailure);
-                    }
-                });
-        artifactPodcast.podcast().events(context.events()::publish);
-        artifactPodcastFoot.add(Comic.row(artifactPodcast.podcast().transcriptCopy()), BorderLayout.WEST);
-        artifactPodcastFoot.add(artifactPodcast.podcast().footTools(), BorderLayout.EAST);
+        // Die Podcast-Ansicht des Artefakts teilen sich alle Orte (ADR 0056 Schritt 4).
+        this.artifactPodcast = new ArtifactPodcast(context);
         com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore.onPurged(this::artifactPurged);
         footTools.setOpaque(false);
         this.standing = new StandingTab(context::runtime);
@@ -1312,7 +1297,7 @@ public final class PageDetailPanel extends JPanel {
         deck.add(artifactPage.reading(), ARTIFACT_READ_CARD);
         deck.add(artifactPage.attachments(), ARTIFACT_ATTACHMENTS_CARD);
         deck.add(artifactPage.info(), ARTIFACT_INFO_CARD);
-        deck.add(artifactPodcast, ARTIFACT_PODCAST_CARD);
+        deck.add(artifactPodcast.view(), ARTIFACT_PODCAST_CARD);
         add(deck, BorderLayout.CENTER);
         clear();
     }
@@ -1685,8 +1670,7 @@ public final class PageDetailPanel extends JPanel {
      */
     private void artifactShown(boolean shown) {
         com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact = shown ? artifactPage.artifact() : null;
-        boolean speakable = !shown || artifact != null
-                && artifact.kind() != com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Kind.GRAPHIC;
+        boolean speakable = !shown || ArtifactPodcast.speakable(artifact);
         if (tabs.button(READ) != null) {
             tabs.button(READ).setVisible(speakable);
             tabs.button(READ).revalidate();
@@ -1702,55 +1686,12 @@ public final class PageDetailPanel extends JPanel {
         if (!ARTIFACT_CARD.equals(pageCard) || !READ.equals(tabs.selected())) {
             return;
         }
-        com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact = artifactPage.artifact();
-        String project = artifactPage.projectId();
-        // Der Titel zählt mit: Umbenennen behält die Revision, der Podcast nennt aber den neuen Titel.
-        String wanted = artifact == null ? null
-                : project + '\n' + artifact.id() + '\n' + artifact.revision() + '\n' + artifact.title();
-        if (java.util.Objects.equals(wanted, artifactPodcastFor)) {
-            return;
-        }
-        artifactPodcastFor = wanted;
-        if (artifact == null || artifact.kind() == com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Kind.GRAPHIC) {
-            artifactPodcast.show(null);
-            return;
-        }
-        Background.run(() -> writing(project, artifact), book -> {
-            if (java.util.Objects.equals(wanted, artifactPodcastFor)) {
-                artifactPodcast.show(book);
-            }
-        }, failure -> {
-            if (java.util.Objects.equals(wanted, artifactPodcastFor)) {
-                artifactPodcast.show(null);
-            }
-        });
-    }
-
-    /**
-     * Das Schriftstück des Artefakts für den Podcast: immer sein jetziger Text, auch beim Buch, das im Reiter bearbeitet
-     * sein kann; ein Buch behält den Schlüssel seines Ordners. Liest Dateien, nie auf dem EDT.
-     */
-    private com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book writing(String projectId,
-            com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact) {
-        if (artifact.id().startsWith(com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore.BOOK)) {
-            String folder = context.bookArtifacts().folderOf(projectId, artifact.id());
-            if (folder != null) {
-                String name = context.favorites().folder(folder)
-                        .map(com.aresstack.spaceharvester.app.ui.Favorites.Folder::name).orElse(artifact.title());
-                return new com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book(folder, name,
-                        artifact.document().markdown());
-            }
-        }
-        return com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book.document(projectId, artifact.id(),
-                artifact.title(), artifact.document().markdown());
+        artifactPodcast.show(artifactPage.projectId(), artifactPage.artifact());
     }
 
     /** Der Podcast des Artefakts endet sofort, wenn ein anderer Inhalt nach vorn kommt (wie bei der Seite). */
     private void leaveArtifactPodcast() {
-        if (artifactPodcastFor != null) {
-            artifactPodcastFor = null;
-            artifactPodcast.show(null);
-        }
+        artifactPodcast.leave();
     }
 
     /**
@@ -1804,7 +1745,7 @@ public final class PageDetailPanel extends JPanel {
 
     /** Für Tests: die Podcast-Ansicht des Artefakts. */
     WritingPodcastView artifactPodcast() {
-        return artifactPodcast;
+        return artifactPodcast.view();
     }
 
     /** Für Tests: die Karten des Artefakts. */
@@ -4074,7 +4015,7 @@ public final class PageDetailPanel extends JPanel {
         }
         JComponent shown = EXPORT.equals(selected) ? exportFoot
                 : ARTIFACT_CARD.equals(pageCard) ? READING.equals(selected) ? artifactPage.footBar()
-                : READ.equals(selected) ? artifactPodcastFoot : null
+                : READ.equals(selected) ? artifactPodcast.foot() : null
                 : ADVANCED.equals(selected) && wide ? wideAdvancedFoot
                 : ADVANCED.equals(selected) && PAGE.equals(pageCard) ? advancedFoot
                 : READING.equals(selected) && originalFileViewer != null ? originalFileViewer.footer()
