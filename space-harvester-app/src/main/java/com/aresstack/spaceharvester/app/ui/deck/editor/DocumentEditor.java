@@ -413,6 +413,11 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
         CREATED.add(Objects.requireNonNull(observer, "observer"));
     }
 
+    /** Trägt einen Zuhörer von {@link #onCreated} wieder aus. */
+    public static void forgetCreated(Consumer<DocumentEditor> observer) {
+        CREATED.remove(observer);
+    }
+
     /** Meldet, wenn die Sprache wechselt (gewählt oder nach dem Laden erkannt). */
     public void onLanguageChanged(Runnable observer) {
         languageObservers.add(Objects.requireNonNull(observer, "observer"));

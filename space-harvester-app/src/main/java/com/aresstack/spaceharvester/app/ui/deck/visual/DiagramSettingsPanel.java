@@ -98,7 +98,9 @@ public final class DiagramSettingsPanel {
         south.add(feedback, BorderLayout.SOUTH);
         functions.add(south, BorderLayout.SOUTH);
         render();
-        store.onChange(() -> javax.swing.SwingUtilities.invokeLater(this::render));
+        // Schwach gehalten: Der Speicher ist app-weit und hielte sonst jedes Fenster fest.
+        store.onChange(com.aresstack.spaceharvester.app.ui.WeakListeners.of(this,
+                panel -> javax.swing.SwingUtilities.invokeLater(panel::render), store::forget));
     }
 
     /** Ein Zahlenfeld, das beim Verlassen oder mit Enter speichert; Ungültiges stellt den gespeicherten Wert wieder her. */

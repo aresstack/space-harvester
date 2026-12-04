@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
@@ -30,24 +31,35 @@ final class ShownEditor {
 
     ShownEditor(JComponent root) {
         this.root = Objects.requireNonNull(root, "root");
-        // Ein Editor erscheint oder verschwindet (anderer Reiter, anderer Bereich, andere Perspektive).
-        DocumentEditor.onCreated(editor -> editor.addHierarchyListener(event -> {
-            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+        // Ein Editor erscheint oder verschwindet (anderer Reiter, anderer Bereich, andere Perspektive). Beide Listen sind
+        // app-weit; schwach gehalten, damit sie kein geschlossenes Fenster festhalten.
+        DocumentEditor.onCreated(com.aresstack.spaceharvester.app.ui.WeakListeners.consumer(this,
+                (shown, editor) -> editor.addHierarchyListener(event -> {
+                    if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+                        shown.changed();
+                    }
+                }), DocumentEditor::forgetCreated));
+        // Mehrere zu sehen: der, in dem zuletzt gearbeitet wurde.
+        KeyboardFocusManager focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+        Consumer<java.beans.PropertyChangeEvent>[] listener = new Consumer[1];
+        java.beans.PropertyChangeListener[] registered = new java.beans.PropertyChangeListener[1];
+        listener[0] = com.aresstack.spaceharvester.app.ui.WeakListeners.consumer(this, ShownEditor::focusMoved,
+                gone -> focus.removePropertyChangeListener(PERMANENT_FOCUS, registered[0]));
+        registered[0] = listener[0]::accept;
+        focus.addPropertyChangeListener(PERMANENT_FOCUS, registered[0]);
+    }
+
+    private static final String PERMANENT_FOCUS = "permanentFocusOwner";
+
+    private void focusMoved(java.beans.PropertyChangeEvent event) {
+        if (event.getNewValue() instanceof Component component) {
+            Object editor = SwingUtilities.getAncestorOfClass(DocumentEditor.class, component);
+            if (editor instanceof DocumentEditor chosen && chosen != focused
+                    && SwingUtilities.isDescendingFrom(chosen, root)) {
+                focused = chosen;
                 changed();
             }
-        }));
-        // Mehrere zu sehen: der, in dem zuletzt gearbeitet wurde.
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner",
-                event -> {
-                    if (event.getNewValue() instanceof Component component) {
-                        Object editor = SwingUtilities.getAncestorOfClass(DocumentEditor.class, component);
-                        if (editor instanceof DocumentEditor chosen && chosen != focused
-                                && SwingUtilities.isDescendingFrom(chosen, root)) {
-                            focused = chosen;
-                            changed();
-                        }
-                    }
-                });
+        }
     }
 
     /** Der Editor, der gerade zu sehen ist. */
