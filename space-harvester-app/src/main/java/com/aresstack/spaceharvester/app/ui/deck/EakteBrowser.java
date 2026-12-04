@@ -787,6 +787,12 @@ final class EakteBrowser extends JPanel {
             previewDelay.restart();
         } else {
             previewDelay.stop();
+            if (folderChosenNow()) {
+                // Jeder Knoten hat seine eigene Seite (Angelo 04.12.2026): Eine Mappe hat noch keinen Inhalt, also
+                // die leere Seite statt der Vorschau des zuvor gewählten Dokuments. Eine Auswahl, die beim Umbau des
+                // Baums nur kurz wegfällt (kein Pfad), lässt die Vorschau stehen.
+                dropPreview();
+            }
             folderChosen();
         }
     }
@@ -882,7 +888,18 @@ final class EakteBrowser extends JPanel {
         if (entry == null) {
             return;
         }
-        fetchToTemp(entry).thenAccept(file -> SwingUtilities.invokeLater(() -> showPreview(entry, file)));
+        fetchToTemp(entry).thenAccept(file -> SwingUtilities.invokeLater(() -> {
+            if (folderChosenNow()) {
+                return; // inzwischen eine Mappe gewählt: ihre leere Seite bleibt, die späte Vorschau kommt nicht
+            }
+            showPreview(entry, file);
+        }));
+    }
+
+    /** Ob im Baum gerade eine Mappe gewählt ist (sie hat ihre eigene, leere Seite). */
+    private boolean folderChosenNow() {
+        TreePath path = tree.getSelectionPath();
+        return path != null && path.getLastPathComponent() instanceof Folder;
     }
 
     private void showPreview(EakteEntry entry, Path file) {
