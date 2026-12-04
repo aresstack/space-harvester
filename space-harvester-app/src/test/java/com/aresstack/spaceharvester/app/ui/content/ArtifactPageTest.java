@@ -118,7 +118,8 @@ class ArtifactPageTest {
         assertThat(rows).contains("Art=Dokument", "Titel=Gartenfibel", "Stand=1");
         assertThat(rows).as("die Kennung ist intern (UX-Strang)").noneMatch(row -> row.startsWith("Kennung"));
         assertThat(rows).as("ohne gespeicherten Chat keine Chat-Zeile").noneMatch(row -> row.startsWith(ArtifactPage.CHAT));
-        assertThat(page[0].footBar().getComponentCount()).as("Rückgängig, Löschen, Abstand, Formate").isEqualTo(4);
+        assertThat(page[0].footBar().getComponentCount())
+                .as("Kopieren, Abstand, Rückgängig, Löschen, Abstand, Formate").isEqualTo(6);
     }
 
     /** ADR 0058 §6: Die Info-Karte nennt die dauerhaft freigegebenen Chats; „Entfernen“ nimmt die Freigabe zurück. */
