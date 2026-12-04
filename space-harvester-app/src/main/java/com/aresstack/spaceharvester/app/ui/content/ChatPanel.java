@@ -3206,6 +3206,13 @@ public final class ChatPanel extends JPanel {
                 maxTokens);
     }
 
+    /** Ob der KI-Dienst eine zu lange Anfrage still kürzt: Ollama mit {@code num_ctx} weist sie nicht ab. */
+    private boolean truncatesSilently() {
+        AppSettings settings = context.settings();
+        return settings != null && settings.ai() != null
+                && settings.ai().provider() == com.aresstack.spaceharvester.ai.AiProvider.OLLAMA;
+    }
+
     /** Die Zeile „Zusammenfassung“ (Modell, Tokenlänge, Nachdenken) für die Chips „Zusammenfassen“/„Was ist neu?“. */
     private com.aresstack.spaceharvester.ai.AiServiceSettings.ModelUse summaryUse() {
         AppSettings settings = context.settings();
@@ -3322,6 +3329,7 @@ public final class ChatPanel extends JPanel {
         listener.thinkingStarted();
         turn = new ChatTurn(runtime.workspace(), port, modelName, effort, history, question, scope, area, kind,
                 listener, SwingUtilities::invokeLater).budget(() -> chatBudget(true, use))
+                .truncatesSilently(truncatesSilently())
                 .attachments(new com.aresstack.spaceharvester.app.chat.AttachmentChatTools(chatAttachments(chat),
                         imageReader))
                 // Spezialmodelle (Angelo 27.11.2026): Schaubilder über die Zeilen „Bildgenerierung“.

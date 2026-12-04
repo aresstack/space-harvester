@@ -119,6 +119,11 @@ public final class ModelChatTools {
                 drawing.forEach(Thread::interrupt);
                 base.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 

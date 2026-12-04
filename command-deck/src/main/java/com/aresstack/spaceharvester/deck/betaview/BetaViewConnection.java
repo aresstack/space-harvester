@@ -10,6 +10,9 @@ import java.util.List;
  */
 public interface BetaViewConnection {
 
+    /** Die Auswahlmaske des Favoriten, wie der Server sie zeigt ({@code select.action}), nur gelesen. */
+    SelectionMask selectionMask(String favoriteId) throws IOException;
+
     /** Sucht mit der Auswahl und liefert die Trefferliste ({@code select} → {@code result} → {@code showResult}). */
     ResultTable search(SearchFilter filter) throws IOException;
 

@@ -471,6 +471,14 @@ public final class CommandDeck {
         } else if (sent == DeckArea.NDV) {
             extra = new com.aresstack.spaceharvester.app.chat.NdvChatTools(ndv.selected(), ndv::selected);
             rules = com.aresstack.spaceharvester.app.chat.NdvChatTools.rules();
+        } else if (sent == DeckArea.BETAVIEW) {
+            // Wie FTP, JES und NDV: mit angemeldeter Sitzung die lesenden Werkzeuge (ADR 0054); sonst Ansicht und Texte.
+            com.aresstack.spaceharvester.app.chat.BetaViewChatTools tools = betaViewTools();
+            if (tools != null) {
+                extra = tools;
+                rules = com.aresstack.spaceharvester.app.chat.BetaViewChatTools.rules();
+                where += " (" + betaView.selected().profile().label() + ")";
+            }
         } else if (sent == DeckArea.EAKTE) {
             com.aresstack.spaceharvester.application.extraction.DocumentRef document = eakte.shownDocument();
             extra = new com.aresstack.spaceharvester.app.chat.DeadlineChatTools(
@@ -516,6 +524,21 @@ public final class CommandDeck {
                 // Schalter „Aktuelle Seite mitsenden“ aus (Angelo 30.11.2026): Die Ansicht geht nicht von selbst mit.
                 com.aresstack.spaceharvester.app.chat.DeckChatTools.systemMessage(where, about(sent), rules,
                         com.aresstack.spaceharvester.app.chat.DeckChatTools.VIEW_WITHHELD + folderListing));
+    }
+
+    /** Die lesenden BetaView-Werkzeuge für die gewählte Sitzung, wenn sie angemeldet ist; sonst {@code null}. */
+    private com.aresstack.spaceharvester.app.chat.BetaViewChatTools betaViewTools() {
+        com.aresstack.spaceharvester.deck.betaview.BetaViewSession session = betaView.selected();
+        if (session == null
+                || session.state() != com.aresstack.spaceharvester.deck.betaview.ConnectionState.CONNECTED) {
+            return null;
+        }
+        com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewDefaults defaults =
+                com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewDefaults.load();
+        return new com.aresstack.spaceharvester.app.chat.BetaViewChatTools(session, betaView::selected,
+                defaults.favoriteId(), defaults.locale(),
+                "Favorit " + defaults.favoriteId() + ", Sprache " + defaults.locale() + ", Form " + defaults.form()
+                        + ", Extension " + defaults.extension() + ", " + defaults.daysBack() + " Tage zurück");
     }
 
     /**
@@ -565,8 +588,8 @@ public final class CommandDeck {
                     + "kannst nur du.";
             case NDV -> "Command Deck › NDV: Der Chat sieht die Ansicht, sucht Objekte und liest Quelltexte – ändern "
                     + "kannst nur du.";
-            case BETAVIEW -> "Command Deck › BetaView: Der Chat sieht Trefferliste und offenes Dokument und erklärt "
-                    + "sie.";
+            case BETAVIEW -> "Command Deck › BetaView: Der Chat sieht Trefferliste und offenes Dokument, sucht und "
+                    + "liest selbst Listen – ändern kann er nichts.";
             case FILES -> "Command Deck › Dateien: Der Chat sieht den offenen Ordner und liest Dateien darin, auch "
                     + "PDF, Word und Excel – ändern kannst nur du.";
             case EAKTE -> "Command Deck › E-Akte: Der Chat sieht die offene Mappe – ändern kannst nur du.";
@@ -583,7 +606,9 @@ public final class CommandDeck {
             case NDV -> java.util.List.of(action("Ansicht erklären", "Erkläre mir, was ich gerade sehe."),
                     action("Quelltext erklären", "Erkläre mir den offenen Quelltext: Zweck, Ablauf, Aufrufe."));
             case BETAVIEW -> java.util.List.of(action("Ansicht erklären", "Erkläre mir, was ich gerade sehe."),
-                    action("Dokument zusammenfassen", "Fasse das offene Dokument zusammen."));
+                    action("Dokument zusammenfassen", "Fasse das offene Dokument zusammen."),
+                    action("Listentypen erkunden", "Finde heraus, welche Listentypen es in BetaView gibt, und "
+                            + "führe sie in der Typenliste."));
             case FILES -> java.util.List.of(action("Ordner zusammenfassen",
                             "Fasse zusammen, was in diesem Ordner liegt und worum es in den Dateien geht."),
                     action("Auswahl zusammenfassen", "Fasse die ausgewählte Datei zusammen."));
@@ -612,7 +637,8 @@ public final class CommandDeck {
             case NDV -> "Dort sieht er Bibliotheken und Objekte eines Natural Development Servers; offene Objekte "
                     + "stehen als Natural-Quelltext im Editor.";
             case BETAVIEW -> "Dort sucht er Belege und Listen auf einem BetaView-Dokumentserver; Trefferliste und "
-                    + "geöffnete Dokumente stehen in der Ansicht.";
+                    + "geöffnete Dokumente stehen in der Ansicht. BetaView archiviert die Listen des Mainframes, die an "
+                    + "Empfänger in den Fachbereichen gingen; sie zeigen, was an einem Tag fachlich passiert.";
             case FILES -> "Dort sieht er einen Ordner seiner Festplatte oder eines Netzlaufwerks; offene Dateien stehen "
                     + "als Text im Editor.";
             case TERMINAL -> "Dort arbeitet er in einer TN3270-Sitzung.";

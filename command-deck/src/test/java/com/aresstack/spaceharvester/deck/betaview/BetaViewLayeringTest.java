@@ -35,6 +35,22 @@ class BetaViewLayeringTest {
                 .check(classes);
     }
 
+    /**
+     * Der Chat liest nur (ADR 0054, Entscheidung 1): {@link BetaViewResearch} ruft weder an der Sitzung noch an der
+     * Verbindung etwas auf, das merkt, speichert, alle Reiter schließt, herunterlädt oder druckt.
+     */
+    @Test
+    void theResearchOfTheChatOffersNoWritingAction() {
+        java.util.Set<String> writing = java.util.Set.of("bookmark", "bookmarkProposal", "saveSearch", "closeAll",
+                "download", "downloadChoices", "printInfo", "bookmarks");
+        noClasses().that().haveSimpleNameStartingWith("BetaViewResearch")
+                .should().callMethodWhere(com.tngtech.archunit.base.DescribedPredicate.describe("schreibende Aktion",
+                        call -> writing.contains(call.getTarget().getName())
+                                && (call.getTargetOwner().isEquivalentTo(BetaViewSession.class)
+                                || call.getTargetOwner().isEquivalentTo(BetaViewConnection.class))))
+                .check(classes);
+    }
+
     @Test
     void terminalAndBetaViewStayApart() {
         noClasses().that().resideInAPackage("com.aresstack.spaceharvester.deck.betaview..")

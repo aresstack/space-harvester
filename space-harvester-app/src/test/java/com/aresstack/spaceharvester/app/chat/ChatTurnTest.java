@@ -123,6 +123,56 @@ class ChatTurnTest {
     }
 
     @Test
+    void theToolsHearTheEndOfTheQuestionExactlyOnce() throws Exception {
+        // ADR 0054: Am Ende der Frage räumen die Werkzeuge auf (BetaView schließt den eigenen Reiter), auch nach Fehlern.
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: " + home.resolve("data") + "\n");
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+        Workspace workspace = context.runtime().workspace();
+        for (boolean fails : new boolean[] {false, true}) {
+            java.util.concurrent.atomic.AtomicInteger ended = new java.util.concurrent.atomic.AtomicInteger();
+            ChatToolset tools = new ChatToolset() {
+                @Override
+                public List<AiChat.Tool> definitions() {
+                    return List.of();
+                }
+
+                @Override
+                public String run(AiChat.ToolCall call) {
+                    return "";
+                }
+
+                @Override
+                public String describe(AiChat.ToolCall call) {
+                    return "";
+                }
+
+                @Override
+                public void questionEnded() {
+                    ended.incrementAndGet();
+                }
+            };
+            AiChat port = (request, listener) -> {
+                if (fails) {
+                    listener.failed(new AiChatException(AiChatException.Kind.AUTHENTICATION, 401, "HTTP 401", null));
+                } else {
+                    listener.delta("Antwort");
+                    listener.completed("Antwort");
+                }
+                return () -> { };
+            };
+            Events events = new Events();
+            new ChatTurn(workspace, port, "modell", null, List.of(), "Frage", null, "Bereich", events, Runnable::run)
+                    .withToolset(tools, "System").start();
+            assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(ended).as(fails ? "nach Fehler" : "nach Antwort").hasValue(1);
+        }
+    }
+
+    @Test
     void anUnreachableServiceIsAskedAgainWithAVisibleNoteInsteadOfFailing() throws Exception {
         // Angelo 02.12.2026: „SocketTimeoutException“ beendete die Antwort; KI-Fehler nie abbrechen, sondern mit
         // wachsender Pause neu versuchen (30.11.2026). Kam vor dem Abriss schon Text, beginnt die Antwort von vorn.
