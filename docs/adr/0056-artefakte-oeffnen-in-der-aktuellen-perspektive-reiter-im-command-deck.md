@@ -1,6 +1,6 @@
 # ADR 0056: Artefakte öffnen in der aktuellen Perspektive, Reiter durchgängig im Command Deck
 
-- Status: **Angenommen** (04.12.2026). Angelo hat den Fehler am 04.12.2026 um 11:51 MEZ gemeldet und die Richtung
+- Status: **Angenommen und umgesetzt** (04.12.2026, gebauter Stand im Nachtrag am Ende). Angelo hat den Fehler am 04.12.2026 um 11:51 MEZ gemeldet und die Richtung
   vorgegeben. Was nicht sein Wortlaut ist, steht in Abschnitt 7 als Entscheidung des Architekten.
 - Quelle, Angelos Nachricht vom 04.12.2026, 11:51 MEZ: „Ich habe gerade einen Bug im Zusammenhang mit den Artefakten
   beobachtet. Wenn der Chat das Schreibtool verwendet und ein neues Dokument erstellt, dann sagt er ja einen Link und
@@ -210,3 +210,70 @@ Jeder Schritt ist ein eigener PR auf develop und für sich im latest prüfbar.
   Sitzung gelten (Sicht, Verlauf Zurück und Vor), müssen je Reiter sauber getrennt werden.
 - **Fußleiste des Command Deck:** Ihre Werkzeuge hängen an der gezeigten Karte. Steht ein Artefakt-Reiter vorn, zeigt
   sie die Werkzeuge des Artefakts und keine der Verbindung.
+
+## Nachtrag: gebauter Stand (04.12.2026)
+
+Alle fünf Schritte liegen auf develop. Der Architekt hat jeden PR am Diff abgenommen. Dieser Nachtrag hält fest, was
+gebaut wurde und wo der Bau vom Plan abweicht.
+
+### Schritte und PRs
+
+| Schritt | Inhalt | PR |
+|---|---|---|
+| 1 | Artefakt-Reiter im Command Deck, Verteiler | 2090 |
+| 2 | E-Akte: Dokumentreiter | 2094 |
+| 3 | Proving Ground: Artefakt-Reiter | 2096 |
+| 4 | Podcast-Ansicht des Artefakts an allen Orten | 2099 |
+| 5 | NDV | 2101 |
+| 5 | JES-Jobs | 2104 |
+| 5 | OpenMetadata | 2107 |
+
+### Bausteine
+
+- `ui/content/ArtifactPlaces`: der Verteiler hinter `ChatPanel.ArtifactHost`. `open` und `focus` gehen an den Ort der
+  offenen Perspektive, `chat` und `changed` an alle.
+- `ui/content/ArtifactPane`: die öffentliche Fassade um `ArtifactPage` mit den Sichten Leseansicht, Anhänge, Info und
+  seit Schritt 4 Podcast-Ansicht (bei Grafiken ausgeblendet).
+- `ui/content/ArtifactPodcast`: die Podcast-Verdrahtung, aus `PageDetailPanel` verschoben.
+- `ui/deck/DeckArtifacts` und `ui/deck/DeckArtifactTabs`: der Ort des Command Deck und die Artefakt-Reiter in der
+  Kopfzeile eines Bereichs (`DeckBars.HeadTabs`).
+- `ui/deck/ArtifactRow`: die Zeile nur für Artefakte, genutzt von der Übersicht (`DeckHome`) und vom Proving Ground.
+- `ui/deck/DeckContentTabs`: die Reiterregeln vom 02.12.2026 für Inhalte eines Bereichs, über `TabStrip` und
+  `ClosableTab`. Ein Reiter merkt sich nur einen Schlüssel; den Inhalt zeigt der vorhandene Weg des Bereichs.
+
+### Schlüssel der Inhaltsreiter je Bereich
+
+| Bereich | Feld | Schlüssel |
+|---|---|---|
+| E-Akte | `EakteBrowser.docTabs` | Dokument oder Mappe |
+| NDV | `NdvBrowser.sourceTabs` | Ablagepfad Bibliothek/Name.Endung, bei einer Bibliothek ihr Name |
+| JES-Jobs | `FtpJobsView.jobTabs` | Kennung des Jobs |
+| OpenMetadata | `OpenMetadataView.objectTabs` | voll qualifizierter Name, bei Spalten Tabelle, `#` und Spaltenpfad |
+
+### Entscheidungen des Architekten bei der Abnahme
+
+- **Auch eine Mappe der E-Akte steht im Reiter.** Der wiederverwendbare Reiter folgt der Wahl im Baum, gleich ob
+  Dokument oder Mappe. Abschnitt 4 sprach nur von Dokumenten.
+- **Fester Reiter für die eigene Fläche.** Abschnitt 2 und Abschnitt 6 hatten eine Lücke: Eine Zeile, in der nur
+  Artefakt-Reiter stehen (Übersicht, Proving Ground), bot keinen Weg zurück zur eigenen Fläche. Sie hat jetzt links
+  einen festen, nicht schließbaren Reiter („Übersicht“ im Command Deck, „Testprojekt“ im Proving Ground). Er ist nur
+  zu sehen, solange ein Artefakt-Reiter offen ist.
+- **Proving Ground:** Eine Wahl im Baum holt die eigene Fläche nach vorn (`ArtifactRow.showArea`). Die Suche mit der
+  Lupe sucht im vorderen Artefakt, wenn eines vorn steht (`ArtifactRow.shownArtifact`).
+- **Rückfall auf die Leseansicht.** Ein Ort meldet über `ArtifactPlaces.Place.available()`, ob er gerade ein Artefakt
+  zeigen kann. Kann er es nicht, öffnet der Verweis wie bisher in der Perspektive Space Harvester.
+
+### Verhalten, das man kennen muss
+
+- NDV: Ein Reiter eines Objekts stellt beim Nach-vorn-Kommen auch seine Bibliothek wieder her.
+- JES-Jobs: Wird ein Job gelöscht, verschwindet sein Reiter.
+- OpenMetadata: Eine noch nicht gelesene Tabelle bekommt ihren Reiter erst, wenn sie gelesen ist. Ein leerer Reiter
+  nimmt die Auswahl im Baum zurück, eine spät gelesene Tabelle holt dann nichts nach vorn. Steht das Objekt eines
+  Reiters nach „Neu lesen“ nicht mehr im Baum, sagt die Statuszeile, dass es im Baum neu zu öffnen ist.
+- Reiter im Hintergrund halten in keinem Bereich einen Viewer oder Inhalt (RAM-Regel).
+
+### Unverändert
+
+Was unter „Was nicht dazugehört“ steht, ist nicht gebaut: Seitenverweise im Chat führen weiter in die Perspektive
+Space Harvester, die vorhandenen Reiter in Dateien, FTP-Datasets, BetaView und SQL Lab sowie `ReaderTabs` sind nicht
+angefasst. Mission Control bekommt seinen Ort, wenn die Perspektive gebaut wird.
