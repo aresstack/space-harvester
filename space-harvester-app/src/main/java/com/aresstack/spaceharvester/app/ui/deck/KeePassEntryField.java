@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.deck;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Background;
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.access.LoginGuard;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
@@ -11,7 +12,6 @@ import java.util.Optional;
 import javax.swing.BoxLayout;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 /**
@@ -25,7 +25,7 @@ public class KeePassEntryField implements SqlLabLoginField {
     private static final String READING = "Lese KeePass …";
 
     final JComboBox<String> entry = Comic.combo();
-    private final JLabel hint;
+    private final WrappedText hint;
     private final JPanel field = new JPanel();
     private final ServerAccounts accounts;
     private final String login;
@@ -49,7 +49,7 @@ public class KeePassEntryField implements SqlLabLoginField {
         this.stateKey = stateKey;
         this.explanation = explanation;
         this.missing = missing;
-        this.hint = Comic.muted(explanation);
+        this.hint = Comic.hint(explanation);
         entry.setEditable(true);
         field.setOpaque(false);
         field.setLayout(new BoxLayout(field, BoxLayout.Y_AXIS));
