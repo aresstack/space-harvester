@@ -156,6 +156,23 @@ public class OpenAiResponsesApiTest {
     }
 
     @Test
+    public void aCallCutOffByAnIncompleteResponseIsNotExecuted() throws Exception {
+        server.respond(200, "text/event-stream",
+                data("{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_5\","
+                        + "\"call_id\":\"call_5\",\"name\":\"anhang_lesen\",\"arguments\":\"\"}}"),
+                data("{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_5\",\"delta\":\"{\\\"anh\"}"),
+                data("{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
+                        + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"output\":[]}}"));
+        RecordingStreamListener listener = new RecordingStreamListener();
+
+        adapter.stream(new ChatRequest(Collections.singletonList(ChatMessage.user("Lies")), null), listener);
+        listener.awaitTerminal();
+
+        assertEquals(ChatFinishReason.LENGTH, listener.response.finishReason());
+        assertFalse(listener.response.message().hasToolCalls());
+    }
+
+    @Test
     public void textArrivesAsDeltasAndOnlyOnce() throws Exception {
         server.respond(200, "text/event-stream",
                 data("{\"type\":\"response.output_text.delta\",\"delta\":\"Hal\"}"),

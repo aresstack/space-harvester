@@ -63,6 +63,7 @@ final class OpenAiResponsesParser {
      * Einzelereignissen und nicht in {@code response.completed}.
      */
     static final class CallCollector {
+        private static final String DONE = "done";
         private final java.util.LinkedHashMap<String, String[]> calls = new java.util.LinkedHashMap<String, String[]>();
 
         void accept(Event event) {
@@ -70,7 +71,7 @@ final class OpenAiResponsesParser {
                 String key = key(event.item);
                 String[] call = calls.get(key);
                 if (call == null) {
-                    call = new String[] {null, null, ""};
+                    call = new String[] {null, null, "", null};
                     calls.put(key, call);
                 }
                 String callId = OpenAiResponseParser.string(event.item, "call_id");
@@ -81,14 +82,18 @@ final class OpenAiResponsesParser {
                 if (arguments != null && !arguments.isEmpty()) {
                     call[2] = arguments;
                 }
+                if ("response.output_item.done".equals(event.type)) {
+                    call[3] = DONE;
+                }
             } else if (event.itemId != null) {
                 String[] call = calls.get(event.itemId);
                 if (call == null) {
-                    call = new String[] {event.itemId, null, ""};
+                    call = new String[] {event.itemId, null, "", null};
                     calls.put(event.itemId, call);
                 }
                 if (event.arguments != null) {
                     call[2] = event.arguments;
+                    call[3] = DONE;
                 } else if (event.argumentsDelta != null) {
                     call[2] = call[2] + event.argumentsDelta;
                 }
@@ -103,14 +108,19 @@ final class OpenAiResponsesParser {
             return id == null ? "item" : id;
         }
 
-        /** {@code completed} mit den gesammelten Aufrufen, wenn er selbst keine enthält. */
+        /**
+         * {@code completed} mit den gesammelten Aufrufen, wenn er selbst keine enthält. Ein Aufruf zählt nur, wenn
+         * sein Ende gemeldet wurde oder die Antwort regulär fertig ist; bricht sie ab (Länge, Filter), bleibt ein
+         * angefangener Aufruf mit halben Argumenten draußen und wird nicht ausgeführt.
+         */
         ChatResponse complete(ChatResponse completed) {
             if (completed.message().hasToolCalls()) {
                 return completed;
             }
+            boolean regular = completed.finishReason() == ChatFinishReason.STOP;
             List<ChatToolCall> found = new ArrayList<ChatToolCall>();
             for (String[] call : calls.values()) {
-                if (call[1] != null && !call[1].isEmpty()) {
+                if (call[1] != null && !call[1].isEmpty() && (regular || call[3] != null)) {
                     found.add(new ChatToolCall(call[0], call[1], call[2]));
                 }
             }
