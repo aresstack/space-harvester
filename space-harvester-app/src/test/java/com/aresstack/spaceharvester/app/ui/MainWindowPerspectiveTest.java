@@ -278,6 +278,16 @@ class MainWindowPerspectiveTest {
             assertThat(tab.isSelected()).isTrue();
             assertThat(window.artifactPlaces().focus()).isEqualTo(id);
 
+            // Proving Ground (ADR 0056 §6): ebenso als Reiter über der rechten Seite, ohne Wechsel.
+            perspectives.select(Perspectives.PROVING_GROUND);
+            assertThat(window.artifactPlaces().focus()).isNull();
+            window.artifactPlaces().open(id);
+            assertThat(perspectives.isCurrent(Perspectives.PROVING_GROUND)).isTrue();
+            assertThat(window.artifactPlaces().focus()).isEqualTo(id);
+            javax.swing.AbstractButton provingTab = button(visible(window.stage()), "Vermerk Fristverlängerung");
+            assertThat(provingTab).isNotNull();
+            assertThat(provingTab.isSelected()).isTrue();
+
             perspectives.select(Perspectives.HARVESTER);
             assertThat(window.artifactPlaces().focus()).as("die Leseansicht zeigt es noch nicht").isNull();
             window.artifactPlaces().open(id);

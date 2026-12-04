@@ -38,6 +38,14 @@ public final class DeckBars {
      */
     public interface HeadTabs {
 
+        /**
+         * Ob die Zeile mit „Neue Verbindung“ endet (die Bereiche); dann kommen Artefakt-Reiter davor, sonst ans Ende.
+         */
+        default boolean endsWithNewConnection() {
+            return true;
+        }
+
+
         /** Die Zeile mit den Reitern; ihr letztes Element ist „Neue Verbindung“. */
         JPanel headTabs();
 
