@@ -47,6 +47,9 @@ public final class DocumentChatTools {
             DELETE, RENAME, MOVE, GRAPHIC_DRAW, GRAPHIC_CREATE, GRAPHIC_EMBED, GRAPHIC_ELEMENTS, GRAPHIC_READ,
             GRAPHIC_ELEMENT_REPLACE, GRAPHIC_REPLACE);
 
+    /** Das Feld von {@value #CREATE}, mit dem das Modell ein zweites Dokument gleichen Titels ausdrücklich verlangt. */
+    static final String NEW = "neu";
+
     /** Das Schema eines Links auf ein Artefakt in der Chat-Antwort; ein Klick öffnet den Reiter. */
     public static final String LINK_SCHEME = "artefakt:";
 
@@ -58,11 +61,22 @@ public final class DocumentChatTools {
             Regeln:
             - Ist klar, dass geschrieben werden soll, fange sofort mit den Schreibwerkzeugen an. Steht der Inhalt schon \
             in der Nachricht oder im bisherigen Chat, suche nicht erst; suche nur, wenn dir Fakten fehlen.
-            - Neues Dokument: dokument_anlegen mit Titel und, wenn du schon weißt was, einer Gliederung aus Überschriften \
-            (Markdown mit #, ##). Danach jeden Abschnitt einzeln mit abschnitt_ersetzen füllen, ein Aufruf je Abschnitt.
-            - Vorhandenes Dokument ändern: erst dokument_gliederung, dann nur den gemeinten Abschnitt lesen und ändern. \
-            Für ein Wort, eine Zahl oder einen Satz text_ersetzen mit der wörtlichen Stelle. Unbeteiligte Abschnitte \
-            nie anfassen.
+            - Der Normalfall ist, am vorhandenen Dokument weiterzuarbeiten: Hat dieser Chat schon ein Dokument \
+            angelegt (Liste unten, „In diesem Chat angelegt“) oder hat der Benutzer eines geöffnet, gehört jeder \
+            Auftrag zu ändern, zu ergänzen, zu kürzen, zu überarbeiten oder weiterzuschreiben in dieses Dokument, \
+            auch wenn der Benutzer es nicht noch einmal nennt. Ein Dokument wächst über viele Aufträge; lege nie ein \
+            zweites mit demselben Titel oder Thema an und nie eines nur für den neuen Teil.
+            - Vorhandenes Dokument ändern: erst dokument_gliederung, dann nur den gemeinten Abschnitt lesen und ändern \
+            (abschnitt_ersetzen). Für ein Wort, eine Zahl oder einen Satz text_ersetzen mit der wörtlichen Stelle. \
+            Neuer Inhalt kommt mit abschnitt_einfuegen hinter den passenden Abschnitt. Unbeteiligte Abschnitte nie \
+            anfassen.
+            - Neues Dokument nur, wenn dieser Chat noch keines angelegt hat oder der Benutzer ausdrücklich ein \
+            neues, weiteres oder eigenes Dokument verlangt: dokument_anlegen mit Titel und, wenn du schon weißt was, \
+            einer Gliederung aus Überschriften (Markdown mit #, ##). Danach jeden Abschnitt einzeln mit \
+            abschnitt_ersetzen füllen, ein Aufruf je Abschnitt.
+            - Dokumente unter „Andere Dokumente des Projekts“ hat ein anderer Chat angelegt: lesen darfst du sie, \
+            ändern nur, wenn der Benutzer genau dieses Dokument geöffnet hat oder die Änderung daran ausdrücklich \
+            verlangt. Sonst arbeitest du nie von selbst in ihnen weiter.
             - Abschnittskennungen (a1, a2, …) und Dokumentkennungen (D1, …) stammen aus den Werkzeugen; nie raten.
             - abschnitt_ersetzen ersetzt nur den Text unter der Überschrift; die Überschrift ändert ueberschrift_aendern.
             - Möchte der Benutzer eine Grafik (Bild, Schaubild, Diagramm, Skizze, Plan), legst du eine Grafik an, \
@@ -177,10 +191,16 @@ public final class DocumentChatTools {
     private List<AiChat.Tool> documentDefinitions() {
         return List.of(
                 tool(LIST, "Listet die Dokumente dieses Chats mit Kennung, Titel und Umfang.", "{}", List.of()),
-                tool(CREATE, "Legt ein neues Dokument an. Optional mit erstem Text, am besten nur der Gliederung "
-                        + "aus Überschriften; die Abschnitte danach einzeln füllen.",
+                tool(CREATE, "Legt ein neues Dokument an; nur, wenn es noch keines gibt oder der Benutzer "
+                        + "ausdrücklich ein neues verlangt. Ein vorhandenes Dokument wird nie neu angelegt, sondern "
+                        + "mit abschnitt_ersetzen, text_ersetzen und abschnitt_einfuegen geändert. Optional mit "
+                        + "erstem Text, am besten nur der Gliederung aus Überschriften; die Abschnitte danach "
+                        + "einzeln füllen.",
                         "\"titel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\",\"description\":"
-                                + "\"Markdown, etwa die Überschriften der Gliederung\"}", List.of("titel")),
+                                + "\"Markdown, etwa die Überschriften der Gliederung\"},\"" + NEW
+                                + "\":{\"type\":\"boolean\",\"description\":\"true nur, wenn der Benutzer "
+                                + "ausdrücklich ein neues oder weiteres Dokument verlangt hat, obwohl es schon eines "
+                                + "mit diesem Titel gibt\"}", List.of("titel")),
                 tool(OUTLINE, "Zeigt die Gliederung eines Dokuments: je Abschnitt Kennung, Überschrift und "
                         + "Wortzahl.", DOC, List.of()),
                 tool(READ, "Liest einen Abschnitt (Überschrift und Text), so viel, wie in die Anfrage passt; "
@@ -244,12 +264,22 @@ public final class DocumentChatTools {
         StringBuilder out = new StringBuilder(RULES);
         List<ChatArtifact> artifacts = store.list(folder, chatId);
         if (!artifacts.isEmpty()) {
-            out.append("\n\nDokumente dieses Chats:\n").append(listing(artifacts));
+            out.append("\n\n").append(grouped(artifacts));
         }
         ChatArtifact open = focused();
         if (open != null && open.kind() == ChatArtifact.Kind.DOCUMENT) {
             out.append("\n\nDer Benutzer hat gerade ").append(open.id()).append(" „").append(open.title())
                     .append("“ geöffnet. Gliederung:\n").append(outline(open));
+            return out.toString();
+        }
+        // Ohne geöffnetes Dokument ist das einzige gemeint, das dieser Chat angelegt hat: Mit der Gliederung vor
+        // Augen ist Ändern so nah wie Anlegen (Angelo 04.12.2026). Dokumente anderer Chats zieht das nicht heran.
+        List<ChatArtifact> documents = artifacts.stream()
+                .filter(artifact -> artifact.kind() == ChatArtifact.Kind.DOCUMENT && own(artifact)).toList();
+        if (documents.size() == 1) {
+            ChatArtifact only = documents.get(0);
+            out.append("\n\nAn ").append(only.id()).append(" „").append(only.title())
+                    .append("“ wird weitergearbeitet. Gliederung:\n").append(outline(only));
         }
         return out.toString();
     }
@@ -465,13 +495,23 @@ public final class DocumentChatTools {
     private String list() {
         List<ChatArtifact> artifacts = store.list(folder, chatId);
         return artifacts.isEmpty() ? "Dieser Chat hat noch keine Dokumente. Mit dokument_anlegen beginnen."
-                : listing(artifacts);
+                : grouped(artifacts);
     }
 
     private String create(JsonNode arguments) {
         String title = text(arguments, "titel");
         if (title.isEmpty()) {
             return "Fehler: 'titel' fehlt.";
+        }
+        // Angelo 04.12.2026: Auf „ändere …“ legte das Modell ein zweites Dokument mit demselben Titel an; der Aufruf
+        // ging ohne Einwand durch. Jetzt bleibt es beim vorhandenen, außer das Modell verlangt ausdrücklich ein neues.
+        ChatArtifact existing = arguments.path(NEW).asBoolean(false) ? null : sameTitle(title);
+        if (existing != null) {
+            return "Nichts angelegt: Dokument " + existing.id() + " „" + existing.title() + "“ gibt es schon, Stand "
+                    + existing.revision() + ". Gliederung:\n" + outline(existing) + "\nÄndere dieses Dokument: "
+                    + "einen vorhandenen Abschnitt mit " + REPLACE + " oder " + REPLACE_TEXT + ", neuen Inhalt mit "
+                    + INSERT + " (nach = Kennung des Abschnitts davor). Nur wenn der Benutzer ausdrücklich ein "
+                    + "weiteres Dokument mit diesem Titel verlangt hat: " + CREATE + " mit " + NEW + "=true.";
         }
         ChatArtifact created = store.createDocument(folder, chatId, title, raw(arguments, "text"),
                 ChatArtifact.Origin.AI);
@@ -485,6 +525,26 @@ public final class DocumentChatTools {
                 ? ", noch leer. Weiter mit abschnitt_einfuegen ohne 'nach'."
                 : " mit " + sections.size() + " Abschnitten. Gliederung:\n" + outline(created.document())
                 + "\nJetzt die Abschnitte einzeln mit abschnitt_ersetzen füllen.");
+    }
+
+    /**
+     * Ob dieser Chat das Artefakt angelegt hat. Nur daran arbeitet das Modell von selbst weiter; ein Dokument, das
+     * ein anderer Chat des Projekts angelegt hat, zieht keine der Regeln zum Weiterarbeiten heran (Angelo 04.12.2026:
+     * der Chat soll nicht anfangen, alte Dokumente zu überschreiben).
+     */
+    private boolean own(ChatArtifact artifact) {
+        return chatId != null && chatId.equals(artifact.chatId());
+    }
+
+    /**
+     * Das Dokument mit diesem Titel (ohne Groß-/Kleinschreibung und Leerraum am Rand), das dieser Chat angelegt hat,
+     * sonst {@code null}.
+     */
+    private ChatArtifact sameTitle(String title) {
+        return store.list(folder, chatId).stream()
+                .filter(artifact -> artifact.kind() == ChatArtifact.Kind.DOCUMENT && own(artifact)
+                        && artifact.title().strip().equalsIgnoreCase(title))
+                .reduce((first, last) -> last).orElse(null);
     }
 
     private String draw(JsonNode arguments) {
@@ -696,7 +756,7 @@ public final class DocumentChatTools {
             }
             throw new SectionDocument.SectionException(documents.isEmpty()
                     ? "Dieser Chat hat noch kein Dokument. Mit dokument_anlegen beginnen."
-                    : "'dokument' fehlt. Vorhandene Dokumente:\n" + listing(documents));
+                    : "'dokument' fehlt. Vorhandene Dokumente:\n" + grouped(documents));
         }
         ChatArtifact artifact = store.read(folder, chatId, id);
         if (artifact == null) {
@@ -733,6 +793,30 @@ public final class DocumentChatTools {
             touched.put(artifact.id(), artifact.title());
         }
         changed.accept(artifact);
+    }
+
+    /** Über den Artefakten, die dieser Chat angelegt hat ({@link #own}). */
+    static final String OWN = "In diesem Chat angelegt (daran weiterarbeiten):";
+    /** Über den Artefakten anderer Chats des Projekts: lesbar, aber nichts, woran das Modell von selbst schreibt. */
+    static final String FOREIGN = "Andere Dokumente des Projekts (anderer Chat; lesen ja, ändern nur nach Erlaubnis "
+            + "des Benutzers für genau dieses Dokument):";
+
+    /**
+     * Die Liste für das Modell, getrennt nach Herkunft (Angelo 04.12.2026): Die Ablage gehört dem Projekt (ADR 0047),
+     * {@code store.list} liefert also auch, was andere Chats angelegt haben. Ohne die Trennung hieß alles „Dokumente
+     * dieses Chats“.
+     */
+    private String grouped(List<ChatArtifact> artifacts) {
+        List<ChatArtifact> mine = artifacts.stream().filter(this::own).toList();
+        List<ChatArtifact> others = artifacts.stream().filter(artifact -> !own(artifact)).toList();
+        StringBuilder out = new StringBuilder();
+        if (!mine.isEmpty()) {
+            out.append(OWN).append('\n').append(listing(mine));
+        }
+        if (!others.isEmpty()) {
+            out.append(out.isEmpty() ? "" : "\n").append(FOREIGN).append('\n').append(listing(others));
+        }
+        return out.toString();
     }
 
     static String listing(List<ChatArtifact> artifacts) {
