@@ -76,7 +76,10 @@ class ChatSearchParallelLiveTest {
         assertThat(parallel.answer).as("Inbetriebnahme").contains("17.");
         assertThat(parallel.answer.replace(".", "").replace(" ", "")).as("Budget").contains("480000");
         assertThat(parallel.answer).as("Leitung").contains("Brandauer");
-        assertThat(parallel.answer).contains("[1]").contains("[2]").contains("[3]");
+        // Quellennummern vergibt die Freigabe in Abschlussreihenfolge; auch ein ausgewerteter Ablenker bekommt eine
+        // Nummer. Geprüft wird daher, dass die drei Fachseiten als Quellen genannt sind, nicht welche Nummern sie tragen.
+        assertThat(parallel.answer).contains("[").contains("kranich-zeitplan").contains("kranich-finanzen")
+                .contains("kranich-organisation");
         assertThat(parallel.subAgents).isPositive();
     }
 
