@@ -137,8 +137,9 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "Dazu ein Abschnitt „" + SEARCHED + "“. Hast du keine Dokumentwerkzeuge, ist die "
                         + "Schreibumgebung aus: Gib die Typenliste dann in der Antwort und sag dem Benutzer in einem "
                         + "Satz, dass sie mit dem Schalter „Schreiben“ als Dokument bleibt.",
-                "Einen Typ untersuchen (Stufe 2): mit seinen Filterwerten aus der Typenliste gezielt suchen, mit "
-                        + "zeilen=true einzelne Exemplare nehmen, lesen und vergleichen. Fragen nach Tagesablauf und "
+                "Einen Typ untersuchen (Stufe 2): mit seinen Filterwerten aus der Typenliste gezielt suchen; "
+                        + "trifft die Suche nur diesen Typ, zeigt sie seine Generationen einzeln (Datum, Uhrzeit, "
+                        + "Kennung), die du liest und vergleichst. Fragen nach Tagesablauf und "
                         + "Fachbereichen beantwortest du aus der Typenliste (Job, Zeitpunkt, Empfänger je Typ), ohne "
                         + "erneut zu suchen.",
                 "Mit " + READ + " liest du eine Seite einer Liste über ihre Trefferkennung (etwa S1-3); Seite 1 bringt "
@@ -178,8 +179,8 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "die Werte mit Häufigkeit, die Gruppen gleichartiger Treffer (Anzahl, frühester und spätester "
                         + "Zeitstempel, ein Beispieltreffer wie S1-3) und der Text der Ergebnisseite außerhalb der "
                         + "Tabelle (Trefferzahl, Blättern). verdichten_nach wählt die Spalten der Gruppen; ohne Angabe "
-                        + "alle, deren Wert sich nicht in jeder Zeile unterscheidet. zeilen=true liefert die einzelnen "
-                        + "Treffer; " + DeckChatTools.PIECE,
+                        + "alle, deren Wert sich nicht in jeder Zeile unterscheidet. Ergibt sich nur eine Gruppe (ein Typ), "
+                        + "kommen seine Treffer einzeln; zeilen=true liefert immer die einzelnen Treffer; " + DeckChatTools.PIECE,
                         "{\"type\":\"object\",\"properties\":{" + filterFields
                                 + "\"gespeicherte_suche\":{\"type\":\"string\",\"description\":\"Name einer gespeicherten "
                                 + "Suche statt Filter\"},"
@@ -427,8 +428,13 @@ public final class BetaViewChatTools implements ChatToolset {
         BetaViewResearch.Condensed condensed = research.condense(found.id(), by);
         String open = openDays(filter, condensed);
         noteExamples(condensed);
-        return condensed(condensed, applied, from, filter, !openDayList().isEmpty())
-                + (open.isEmpty() ? examplesReminder() : open);
+        String reminder = open.isEmpty() ? examplesReminder() : open;
+        if (condensed.groups().size() == 1 && by.isEmpty()) {
+            // Genau ein Typ (Stufe 2, Architekt 04.12.2026): nichts zu verdichten, die Treffer sind seine
+            // Generationen, und genau die will man einzeln sehen, neueste zuerst.
+            return hits(found, applied, from) + reminder;
+        }
+        return condensed(condensed, applied, from, filter, !openDayList().isEmpty()) + reminder;
     }
 
     /**
@@ -629,6 +635,12 @@ public final class BetaViewChatTools implements ChatToolset {
         if (table.rows().isEmpty()) {
             return head.append("Keine Treffer.").toString();
         }
+        head.append(switch (completeness(table.hints(), table.rows().size())) {
+            case INCOMPLETE -> "NICHT GANZ GELESEN: Die Seite nennt mehr Treffer oder weitere Seiten; die Zeilen unten "
+                    + "sind nicht alle. Mit kleinerem Zeitraum suchen.\n";
+            case COMPLETE -> "Ganz gelesen.\n";
+            case UNKNOWN -> "Ob alle Treffer gelesen sind, zeigt die Seite nicht.\n";
+        });
         head.append("Spalten: Kennung | ").append(String.join(" | ", table.columns())).append('\n');
         List<String> lines = new ArrayList<>();
         for (int i = 0; i < table.rows().size(); i++) {
