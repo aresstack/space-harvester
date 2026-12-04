@@ -485,7 +485,48 @@ public final class ChatTurn {
      */
     public ChatTurn writing(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing) {
         this.writing = writing;
+        if (writing != null) {
+            writing.subTasks(documentSubTasks());
+        }
         return this;
+    }
+
+    /**
+     * Die Unteraufträge für das Zusammenführen von Dokumenten (ADR 0057 §3): dieselben gestreamten Anfragen und derselbe
+     * Vorrat mit der Grenze „Parallele Agenten (intern)“ wie die Auswertung von Treffern (ADR 0055). Beim Wert 1 läuft
+     * ein Auftrag nach dem anderen.
+     */
+    private com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.SubTasks documentSubTasks() {
+        return new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.SubTasks() {
+            @Override
+            public Answer ask(List<AiChat.Message> messages) {
+                if (cancelRequested) {
+                    return Answer.failed(CANCELLED);
+                }
+                SubAgentOutcome outcome = streamSubAgent(messages);
+                return outcome.failure() == null ? Answer.of(outcome.text()) : Answer.failed(outcome.failure());
+            }
+
+            @Override
+            public boolean fits(List<AiChat.Message> messages, String expectedAnswer) {
+                ModelBudget limits = budget();
+                if (limits == null) {
+                    return true;
+                }
+                // Die Anfrage muss ganz hinein und die Antwort ganz in das Ausgabelimit: nichts wird gekürzt.
+                return ChatRoom.left(limits, gauge, messages, List.of(), 1) > 0
+                        && ModelBudget.tokens(expectedAnswer == null ? "" : expectedAnswer) <= limits.answerTokens();
+            }
+
+            @Override
+            public <T> java.util.concurrent.CompletableFuture<T> submit(java.util.function.Supplier<T> work) {
+                try {
+                    return java.util.concurrent.CompletableFuture.supplyAsync(work, subAgentPool());
+                } catch (java.util.concurrent.RejectedExecutionException ended) {
+                    return java.util.concurrent.CompletableFuture.failedFuture(ended);
+                }
+            }
+        };
     }
 
     /**
@@ -3187,7 +3228,20 @@ public final class ChatTurn {
 
     /** Eine Anfrage eines Unteragenten, gestreamt wie jede KI-Anfrage; wartet auf ihr Ende. */
     private String askSubAgent(List<AiChat.Message> messages) {
-        java.util.concurrent.CompletableFuture<String> result = new java.util.concurrent.CompletableFuture<>();
+        SubAgentOutcome outcome = streamSubAgent(messages);
+        if (outcome.failure() != null) {
+            return outcome.failure();
+        }
+        return outcome.text().isBlank() ? "(keine Auswertung)" : outcome.text().strip();
+    }
+
+    /** Ergebnis einer Anfrage eines Unteragenten: der Text, oder {@code failure} (gescheitert, abgebrochen). */
+    private record SubAgentOutcome(String text, String failure) {
+    }
+
+    /** Eine Anfrage eines Unteragenten, gestreamt wie jede KI-Anfrage; wartet auf ihr Ende. */
+    private SubAgentOutcome streamSubAgent(List<AiChat.Message> messages) {
+        java.util.concurrent.CompletableFuture<SubAgentOutcome> result = new java.util.concurrent.CompletableFuture<>();
         AiChat.Task running = port.stream(new AiChat.Request(messages, model, effort), new AiChat.Listener() {
             @Override
             public void delta(String text) {
@@ -3195,17 +3249,18 @@ public final class ChatTurn {
 
             @Override
             public void completed(String text) {
-                result.complete(text == null || text.isBlank() ? "(keine Auswertung)" : text.strip());
+                result.complete(new SubAgentOutcome(text == null ? "" : text, null));
             }
 
             @Override
             public void failed(AiChatException error) {
-                result.complete(SUB_AGENT_FAILED + ": " + describe(error).lines().findFirst().orElse(""));
+                result.complete(new SubAgentOutcome("", SUB_AGENT_FAILED + ": "
+                        + describe(error).lines().findFirst().orElse("")));
             }
 
             @Override
             public void cancelled() {
-                result.complete(CANCELLED);
+                result.complete(new SubAgentOutcome("", CANCELLED));
             }
         });
         subTasks.add(running);
@@ -3217,9 +3272,9 @@ public final class ChatTurn {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             running.cancel();
-            return CANCELLED;
+            return new SubAgentOutcome("", CANCELLED);
         } catch (ExecutionException e) {
-            return SUB_AGENT_FAILED + ".";
+            return new SubAgentOutcome("", SUB_AGENT_FAILED + ".");
         } finally {
             subTasks.remove(running);
         }

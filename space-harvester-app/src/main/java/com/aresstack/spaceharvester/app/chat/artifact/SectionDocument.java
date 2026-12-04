@@ -238,6 +238,17 @@ public record SectionDocument(List<Section> sections, long nextId) {
         return withHeading.split(withoutOwnHeading(fresh, body), position, fresh);
     }
 
+    /**
+     * Setzt {@code text} als Einleitung ohne Überschrift an den Anfang (Zusammenführen, ADR 0057): nur, wenn das
+     * Dokument noch keine Einleitung hat. Überschriften im Text werden eigene Abschnitte danach.
+     */
+    public Change insertIntroduction(String text) {
+        if (!sections.isEmpty() && sections.get(0).level() == 0) {
+            throw new SectionException("Das Dokument hat schon eine Einleitung (" + sections.get(0).id() + ").");
+        }
+        return split(text == null ? "" : text, 0, null);
+    }
+
     public Change delete(String id) {
         int index = index(id);
         List<Section> list = new ArrayList<>(sections);

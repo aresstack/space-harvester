@@ -321,6 +321,26 @@ public final class ChatPanel extends JPanel {
      */
     private final IconButton newChat = new IconButton(ComposerIcons.plus(16), NEW_CHAT);
     private final IconButton deleteChat = new IconButton(Glyph.TRASH, DELETE);
+    /** Titel der Rückfrage, wenn die KI ein Artefakt löschen möchte (jedes Mal einzeln, Angelo 04.12.2026). */
+    static final String DELETE_CONSENT_TITLE = "Löschen durch die KI";
+
+    /** {@link #confirm} vom Thread eines Werkzeugs aus: auf dem EDT gefragt, wartet auf die Antwort. */
+    private boolean confirmOnUi(String title, String question) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return confirm.test(title, question);
+        }
+        boolean[] answer = {false};
+        try {
+            SwingUtilities.invokeAndWait(() -> answer[0] = confirm.test(title, question));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            return false;
+        }
+        return answer[0];
+    }
+
     /** Die „wirklich“-Rückfrage (Ja/Nein) vor dem Löschen; Tests antworten selbst. */
     java.util.function.BiPredicate<String, String> confirm = (title, question) -> Dialogs.confirm(this, title,
             question);
@@ -3481,7 +3501,9 @@ public final class ChatPanel extends JPanel {
                         if (showsArtifactsOf(host, targetNode, turnChat)) {
                             host.changed(changed.id());
                         }
-                    }), runtime.workspace()::composeDiagram));
+                    }), runtime.workspace()::composeDiagram)
+                    // Jedes Löschen durch die KI einzeln bestätigen, roter Knopf (Angelo 04.12.2026).
+                    .deleteConsent((artifact, ask) -> confirmOnUi(DELETE_CONSENT_TITLE, ask)));
         }
         listener.turn = turn;
         send.setText(STOP);

@@ -50,6 +50,8 @@ public final class ChatArtifactStore {
     private static final java.util.Set<Path> PURGED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Jede Kennung eines erwarteten Stands passt: Die Werkzeuge schreiben immer auf den neuesten. */
     public static final long ANY = -1;
+    /** Die Notiz einer Revision, die „Rückgängig“ geschrieben hat. */
+    static final String UNDO_NOTE = "rückgängig";
     /** Die zuletzt offenen Reiter des Chats, eine Kennung je Zeile. */
     private static final String TABS = "offen.txt";
 
@@ -911,7 +913,7 @@ public final class ChatArtifactStore {
                     : new SectionDocument(target.document().sections(),
                     Math.max(target.document().nextId(), now.nextId()));
             ChatArtifact.Revision revision = new ChatArtifact.Revision(current.revision() + 1, target.parent(),
-                    System.currentTimeMillis(), origin, "rückgängig", changed, restored, target.svg());
+                    System.currentTimeMillis(), origin, UNDO_NOTE, changed, restored, target.svg());
             result = store(folder, chatId, current, current.with(revision), changed);
         }
         if (result.success()) {

@@ -64,6 +64,24 @@ class ArtifactShelfTest {
     }
 
     @Test
+    void aFolderHoldsFoldersAndTheAiStillSeesOnlyTheFlatList() {
+        // Angelo 04.12.2026: Ordner und Unterordner nur für den Benutzer; die Artefakte bleiben flach.
+        List<String> live = List.of("D2", "G1", "D1");
+        String outer = ArtifactShelf.createFolder(owner, live, null, "Projekt");
+        String inner = ArtifactShelf.createFolder(owner, live, outer, "Entwürfe");
+        String deepest = ArtifactShelf.createFolder(owner, live, inner, "Alt");
+        assertThat(ArtifactShelf.move(owner, live, Set.of("D1", "D2"), List.of("D1"), inner, -1)).isTrue();
+        assertThat(ArtifactShelf.move(owner, live, Set.of("D1", "D2"), List.of("D2"), deepest, -1)).isTrue();
+        assertThat(ArtifactShelf.move(owner, live, Set.of("D1", "D2"), List.of(inner), null, -1))
+                .as("ein Unterordner samt Inhalt nach oben").isTrue();
+        assertThat(shape(ArtifactShelf.tree(owner, live))).isEqualTo("G1 [Projekt] [Entwürfe]([Alt](D2) D1)");
+        assertThat(ArtifactShelf.move(owner, live, Set.of("D1", "D2"), List.of(inner), outer, 0)).isTrue();
+        assertThat(shape(ArtifactShelf.tree(owner, live))).isEqualTo("G1 [Projekt]([Entwürfe]([Alt](D2) D1))");
+        assertThat(ArtifactShelf.move(owner, live, Set.of("D1", "D2"), List.of(outer), deepest, -1))
+                .as("kein Ordner in seinen eigenen Unterordner").isFalse();
+    }
+
+    @Test
     void removingAFolderOrAnArtifactLetsItsContentMoveUpOneLevel() {
         List<String> live = List.of("D1", "G1", "G2");
         String folder = ArtifactShelf.createFolder(owner, live, null, "A");
