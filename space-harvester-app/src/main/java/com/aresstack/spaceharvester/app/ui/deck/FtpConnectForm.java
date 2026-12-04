@@ -10,6 +10,7 @@ import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.InputFrame;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
 import com.aresstack.spaceharvester.deck.ftp.FtpProfile;
@@ -116,8 +117,9 @@ final class FtpConnectForm extends JPanel {
     final JCheckBox removeFinalNewline = Comic.checkBox("Letzten Zeilenumbruch ausblenden");
     final JComboBox<String> fileEndMarker = hexCombo(TextTransform.FILE_END_PRESETS);
     final JComboBox<String> padding = hexCombo(TextTransform.PADDING_PRESETS);
-    private final JLabel problem = new JLabel(" ");
-    private final JLabel serverState = Comic.muted(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
+    private final WrappedText serverState = Comic.hint(" ");
     private final JPanel advanced = new JPanel(new GridBagLayout());
     private final JLabel advancedToggle = new JLabel();
     private final ServerAccounts accounts;

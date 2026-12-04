@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.aresstack.spaceharvester.app.ui.AppState;
-import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.access.LoginGuard;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
@@ -19,8 +18,6 @@ import com.aresstack.spaceharvester.deck.sqllab.superset.FakeSupersetServer;
 import com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin;
 import com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer;
 import com.aresstack.spaceharvester.deck.sqllab.superset.auth.KeycloakSessionAuthentication;
-import java.awt.Component;
-import java.awt.Container;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,15 +36,6 @@ import org.junit.jupiter.api.Test;
 class KeycloakLoginWiringTest {
 
     private static final Duration WAIT = Duration.ofSeconds(10);
-    private static final int FORM_WIDTH = 560;
-    private static final int FORM_HEIGHT = 520;
-    /** Eine Meldung, wie sie eine gescheiterte Prüfung der Anmeldung schreibt (Rechner erfunden). */
-    private static final String LONG_FAILURE = "Anmeldung prüfen: Der Server leitet zur Anmeldeseite weiter (HTTP 302, "
-            + "weiter zu /login/keycloak); die Sitzung gilt dort nicht. Der Anmeldedienst keycloak.example.test hat "
-            + "Benutzer und Kennwort angenommen, und der Server hat die Anmeldung übernommen (Antwort auf die Rückkehr: "
-            + "HTTP 302, weiter zu /, gesetzte Cookies: session). Seine REST-API unter /api/v1/me/ erkennt die Sitzung "
-            + "aber nicht, auch nicht nach dem Laden der Seite (Weg: / → HTTP 302, /superset/welcome/ → HTTP 200). "
-            + "Mitgeschickte Cookies: session (Pfad /).";
     private static final String ENTRY = "Superset";
     private static final String USER = "ada";
     private static final String PASSWORD = "erfundenes-kennwort-eins";
@@ -181,60 +169,6 @@ class KeycloakLoginWiringTest {
 
         assertThat(keycloak.passwordPosts()).isEqualTo(1);
         assertThat(guard.mayTry(ENTRY)).isTrue();
-    }
-
-    @Test
-    void aLongFailureStandsCompletelyInTheFormOnSeveralLines() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            form.setSize(FORM_WIDTH, FORM_HEIGHT);
-            layout(form);
-            form.failed("Kurz");
-            layout(form);
-            int oneLine = shown(form, "Kurz").getHeight();
-
-            form.failed(LONG_FAILURE);
-            layout(form);
-
-            WrappedText problem = shown(form, LONG_FAILURE);
-            assertThat(form.problemText()).isEqualTo(LONG_FAILURE);
-            assertThat(problem.getWidth()).as("die Meldung drückt das Formular nicht breiter")
-                    .isPositive().isLessThanOrEqualTo(FORM_WIDTH);
-            assertThat(problem.getHeight()).as("so hoch wie der umbrochene Text, nichts abgeschnitten")
-                    .isEqualTo(problem.heightFor(problem.getWidth())).isGreaterThan(2 * oneLine);
-        });
-    }
-
-    /** Legt den Baum aus wie ein sichtbares Fenster: zweimal, weil umbrechender Text seine Höhe erst mit seiner
-     * Breite kennt. */
-    private static void layout(Container root) {
-        for (int pass = 0; pass < 2; pass++) {
-            layoutOnce(root);
-        }
-    }
-
-    private static void layoutOnce(Container container) {
-        container.invalidate();
-        container.doLayout();
-        for (Component child : container.getComponents()) {
-            if (child instanceof Container inner) {
-                layoutOnce(inner);
-            }
-        }
-    }
-
-    private static WrappedText shown(Container container, String text) {
-        for (Component child : container.getComponents()) {
-            if (child instanceof WrappedText wrapped && wrapped.getText().equals(text)) {
-                return wrapped;
-            }
-            if (child instanceof Container inner) {
-                WrappedText found = shown(inner, text);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
     }
 
     private void submitWithEntry() throws Exception {

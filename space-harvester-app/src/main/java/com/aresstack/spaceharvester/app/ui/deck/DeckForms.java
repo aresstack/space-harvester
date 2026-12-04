@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
 import com.aresstack.spaceharvester.app.ui.Comic;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.Insets;
@@ -27,7 +28,7 @@ final class DeckForms {
         c.insets = new Insets(3, 0, 3, 0);
         c.fill = GridBagConstraints.HORIZONTAL;
         c.weightx = 1;
-        if (!(field instanceof JLabel)) {
+        if (!(field instanceof JLabel || field instanceof WrappedText)) {
             field.setFont(Comic.regular(13f));
         }
         panel.add(field, c);

@@ -5,6 +5,7 @@ import static com.aresstack.spaceharvester.app.ui.deck.DeckForms.row;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.metadata.MetadataLogin;
 import com.aresstack.spaceharvester.deck.metadata.MetadataProfile;
 import java.awt.BorderLayout;
@@ -41,7 +42,8 @@ final class OpenMetadataConnectForm extends JPanel {
             Comic.combo(value -> value instanceof MetadataLogin known ? known.label() : "");
     final JCheckBox useProxy = Comic.checkBox("Proxy der App verwenden");
     private final JLabel loginLabel;
-    private final JLabel problem = new JLabel(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
     private final JPanel advanced = new JPanel(new GridBagLayout());
     private final JButton disclosure = Comic.disclosure("Erweitert", "Proxy");
     private final Supplier<List<MetadataLogin>> logins;
