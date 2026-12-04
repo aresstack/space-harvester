@@ -449,6 +449,47 @@ class KeywordSearchDiscoveryTest {
     }
 
     @Test
+    void aPageThatNeverArrivesCurrentKeepsTheCursorOpenOnlyWhileItsFetchRuns() {
+        // Endlos-Nachladen (Angelo 04.12.2026): Jeder Stapel meldete dieselben Seiten wieder als ladend, weil sie nie
+        // aktuell im Cache ankamen; der Cursor blieb offen, und die Liste lud endlos leere Stapel nach.
+        wiki.results("agil", "a", "b");
+        KeywordSearch.Prefetch.Carried[] outcome = {KeywordSearch.Prefetch.Carried.LOADING};
+        KeywordSearch.Prefetch neverCurrent = new KeywordSearch.Prefetch() {
+            @Override
+            public Fill prefetch(AccessContext caller, List<KeywordSearch.Hit> hits) {
+                return new Fill(hits, 0);
+            }
+
+            @Override
+            public Carried carried(AccessContext caller, KeywordSearch.Hit hit) {
+                return outcome[0];
+            }
+        };
+        KeywordSearch search = new KeywordSearch(catalog, access, texts, neverCurrent, 1, ExcerptPriority.off(), 3);
+        KeywordSearch.Query query = KeywordSearch.Query.of("agil");
+
+        KeywordSearch.Results first = search.search(APP, query, null, 50);
+        assertThat(first.loading()).isEqualTo(2);
+        assertThat(first.nextCursor()).isNotNull();
+
+        KeywordSearch.Results whileFetching = search.search(APP, query, first.nextCursor(), 50);
+        assertThat(whileFetching.loading()).isEqualTo(2);
+        assertThat(whileFetching.nextCursor()).isNotNull();
+
+        outcome[0] = KeywordSearch.Prefetch.Carried.LOADED;
+        KeywordSearch.Results loaded = search.search(APP, query, whileFetching.nextCursor(), 50);
+        assertThat(loaded.loading()).isZero();
+        assertThat(loaded.nextCursor()).isNull();
+        assertThat(loaded.complete()).isTrue();
+
+        // Scheiterte der Abruf nach der Rückkehr, endet der Cursor ebenso, das Ergebnis aber mit Lücke.
+        outcome[0] = KeywordSearch.Prefetch.Carried.FAILED;
+        KeywordSearch.Results failed = search.search(APP, query, whileFetching.nextCursor(), 50);
+        assertThat(failed.nextCursor()).isNull();
+        assertThat(failed.complete()).isFalse();
+    }
+
+    @Test
     void withoutSourceWideGrantFindsAreCheckedPerPage() {
         wiki.results("agil", "a", "b");
         AccessGuard perSpace = new AccessGuard((context, scope, kind) -> scope.pageId() != null
