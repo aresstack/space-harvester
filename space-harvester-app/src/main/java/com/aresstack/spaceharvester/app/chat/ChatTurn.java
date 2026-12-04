@@ -618,6 +618,42 @@ public final class ChatTurn {
         return reference.title() + " [" + id + "]";
     }
 
+    /**
+     * Artefakte des Projekts, die der Benutzer mit dieser Frage in den Chat gezogen hat (Angelo 04.12.2026): Die
+     * Systemnachricht nennt sie mit Kennung, damit das Modell bei gleichen Titeln weiß, welche gemeint sind.
+     */
+    public ChatTurn artifactReferences(List<ChatRecord.ArtifactReference> artifacts) {
+        this.artifactReferences = List.copyOf(artifacts);
+        return this;
+    }
+
+    private List<ChatRecord.ArtifactReference> artifactReferences = List.of();
+
+    /** Die Regel für die Systemnachricht zu gezogenen Artefakten. */
+    static String artifactRules(List<ChatRecord.ArtifactReference> artifacts) {
+        StringBuilder b = new StringBuilder("Der Benutzer hat dieser Frage Artefakte des Projekts als Verweise "
+                + "angehängt. Die Kennung (D…, G…, B…) bestimmt das Artefakt eindeutig, auch wenn Titel gleich sind: "
+                + "Spricht er von „diesen“, „beiden“ oder „den angehängten“, meint er genau diese Kennungen. Lies "
+                + "sie mit dokument_gliederung und abschnitt_lesen bzw. grafik_lesen; rate nie eine andere Kennung. "
+                + "Angehängte Artefakte:");
+        for (ChatRecord.ArtifactReference artifact : artifacts) {
+            b.append("\n- ").append(artifact.label());
+        }
+        return b.toString();
+    }
+
+    /** Die Frage samt den Zeilen gezogener Artefakte (Art, Kennung und Titel, kein Inhalt). */
+    public static String withArtifactMarks(String question, List<ChatRecord.ArtifactReference> artifacts) {
+        if (artifacts.isEmpty()) {
+            return question;
+        }
+        StringBuilder b = new StringBuilder(question).append('\n');
+        for (ChatRecord.ArtifactReference artifact : artifacts) {
+            b.append('\n').append(REFERENCE_MARK).append(artifact.label()).append(')');
+        }
+        return b.toString();
+    }
+
     /** Vorsatz einer Verweiszeile in der Frage. */
     public static final String REFERENCE_MARK = "(Verweis: ";
 
@@ -3241,6 +3277,10 @@ public final class ChatTurn {
         }
         if (!references.isEmpty() && custom == null) {
             all = (all == null || all.isBlank() ? "" : all + "\n\n") + referenceRules(references);
+        }
+        // Gezogene Artefakte gelten in jeder Perspektive (Angelo 04.12.2026).
+        if (!artifactReferences.isEmpty()) {
+            all = (all == null || all.isBlank() ? "" : all + "\n\n") + artifactRules(artifactReferences);
         }
         if (extraTools != null && extraRules != null && !extraRules.isBlank()) {
             all = (all == null || all.isBlank() ? "" : all + "\n\n") + extraRules;

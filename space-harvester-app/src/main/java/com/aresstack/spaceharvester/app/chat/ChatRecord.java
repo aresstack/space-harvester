@@ -333,6 +333,29 @@ public record ChatRecord(String id, String title, long createdAt, long modifiedA
     }
 
     /**
+     * Ein Verweis auf ein Artefakt des Projekts (Dokument D…, Grafik G…, Buch B…), das der Benutzer aus der Leiste
+     * „Artefakte“ in den Chat gezogen hat (Angelo 04.12.2026: etwa zwei doppelt angelegte Dokumente zum Zusammenlegen).
+     * Die Kennung ist im Projekt eindeutig, der Titel oft nicht; im Text der Frage steht beides.
+     *
+     * @param id      Kennung des Artefakts, etwa D3
+     * @param graphic ob es eine Grafik ist (sonst Dokument oder Buch)
+     * @param title   Titel, wie die Leiste ihn zeigt
+     */
+    public record ArtifactReference(String id, boolean graphic, String title) {
+
+        public ArtifactReference {
+            Objects.requireNonNull(id, "id");
+            title = title == null || title.isBlank() ? id : title.strip();
+        }
+
+        /** „Dokument D3 „Titel““, „Grafik G1 …“ oder „Buch B1 …“: so steht der Verweis in Frage und Regeln. */
+        public String label() {
+            String kind = graphic ? "Grafik" : id.startsWith("B") ? "Buch" : "Dokument";
+            return kind + " " + id + " \u201E" + title + "\u201C";
+        }
+    }
+
+    /**
      * Eine Quelle einer Antwort, wie sie das Modell als [n] zitieren konnte.
      *
      * @param title    Titel der Seite

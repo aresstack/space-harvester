@@ -1193,6 +1193,52 @@ class ChatPanelTest {
         assertThat(seen).containsExactly(true, true, List.of("Bescheid.pdf", "PGM01.cbl"), true, 2);
     }
 
+    /**
+     * Angelo 04.12.2026: Artefakte aus der Leiste in den Chat ziehen. Sie werden dieselbe Kettenglied-Pille wie Knoten
+     * des Quellenbaums, im Tooltip Art und Kennung; dasselbe Artefakt nur einmal, auch bei gleichem Titel zwei Pillen.
+     */
+    @Test
+    void artifactsDropInAsReferencePills() throws Exception {
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, "space-harvester-app:\n  data-directory: %s\n".formatted(home.resolve("data")));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        ChatRecord.ArtifactReference first = new ChatRecord.ArtifactReference("D2", false, "Fibel");
+        ChatRecord.ArtifactReference second = new ChatRecord.ArtifactReference("D5", false, "Fibel");
+        java.awt.datatransfer.Transferable dragged = new java.awt.datatransfer.Transferable() {
+            @Override
+            public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                return new java.awt.datatransfer.DataFlavor[]{ChatPanel.ARTIFACTS};
+            }
+
+            @Override
+            public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+                return ChatPanel.ARTIFACTS.equals(flavor);
+            }
+
+            @Override
+            public Object getTransferData(java.awt.datatransfer.DataFlavor flavor) {
+                return new ChatPanel.Artifacts(List.of(first, second));
+            }
+        };
+        List<Object> seen = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            ChatPanel panel = new ChatPanel(context);
+            javax.swing.TransferHandler.TransferSupport drop = new javax.swing.TransferHandler.TransferSupport(panel,
+                    dragged);
+            seen.add(panel.getTransferHandler().canImport(drop));
+            seen.add(panel.getTransferHandler().importData(drop));
+            panel.reference(first);
+            seen.add(panel.artifactReferences());
+            List<java.awt.Component> found = new ArrayList<>();
+            collectNamed(panel, "chat.referenceChip", found);
+            seen.add(found.size());
+        });
+        assertThat(seen).containsExactly(true, true, List.of(first, second), 2);
+        assertThat(com.aresstack.spaceharvester.app.chat.ChatTurn.withArtifactMarks("Leg sie zusammen.",
+                List.of(first, second))).isEqualTo("Leg sie zusammen.\n\n(Verweis: Dokument D2 \u201EFibel\u201C)"
+                + "\n(Verweis: Dokument D5 \u201EFibel\u201C)");
+    }
+
     private static void collectNamed(java.awt.Container root, String name, List<java.awt.Component> into) {
         for (java.awt.Component child : root.getComponents()) {
             if (name.equals(child.getName())) {
