@@ -703,7 +703,9 @@ public final class DocumentMerge {
             SectionDocument.Section section = sources.get(number - 1);
             String anchor = placement.kind() == Kind.FRONT ? front : tails.getOrDefault(placement.target(),
                     placement.target());
-            String after = anchor == null ? null : behindDeeper(doc, anchor, section.level());
+            // Nur „nach aX“ springt über die Unterabschnitte von aX; „vorne“ bleibt direkt unter dem Titel.
+            String after = anchor == null || placement.kind() == Kind.FRONT ? anchor
+                    : behindDeeper(doc, anchor, section.level());
             Placed placed = place(doc, after, placement.kind() == Kind.FRONT && after == null, section);
             doc = placed.document();
             touched.addAll(placed.touched());

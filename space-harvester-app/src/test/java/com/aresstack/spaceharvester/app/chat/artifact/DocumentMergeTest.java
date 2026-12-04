@@ -353,6 +353,15 @@ class DocumentMergeTest {
                 .containsExactly("Gartenplan", "Lage", "Sonne", "Boden", "Aussaat", "Werkzeug");
     }
 
+    @Test
+    void aTopLevelSectionUpFrontStillComesDirectlyBelowTheTitleLine() {
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 vorne");
+        DocumentMerge.Result result = merge(TARGET, "# Vorwort\n\nGeschrieben im Winter.\n", tasks);
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Gartenplan", "Vorwort", "Boden", "Aussaat", "Werkzeug");
+    }
+
     /** Ziel mit Unterabschnitten: a1 Titel, a2 Nutzung, a3 Zeiten, a4 Kosten, a5 Anfahrt. */
     static final String NESTED = """
             # Vereinsheim
