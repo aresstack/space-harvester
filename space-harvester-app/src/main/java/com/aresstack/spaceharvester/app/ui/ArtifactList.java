@@ -75,9 +75,6 @@ final class ArtifactList {
     private final IconButtonHolder newFolder = new IconButtonHolder();
     /** Alle gezeigten Artefakte (auch gelöschte) nach Kennung, für Baum und Menü. */
     private final java.util.Map<String, ChatArtifact> byId = new java.util.HashMap<>();
-    /** Hält die Meldung der Ordnung, solange die Liste lebt. */
-    @SuppressWarnings("unused")
-    private final AutoCloseable shelfChanges;
     private final Consumer<ChatArtifactStore.Event> changed = event -> SwingUtilities.invokeLater(this::reload);
     private ChatArtifactStore store;
     private Consumer<String> open = id -> { };
@@ -222,7 +219,9 @@ final class ArtifactList {
         body.setOpaque(false);
         body.add(scroll, LIST_CARD);
         body.add(Comic.scroll(tree.component()), TREE_CARD);
-        shelfChanges = ArtifactShelf.onChange(owner -> SwingUtilities.invokeLater(this::show));
+        // Schwach gehalten: Die Liste ist statisch und hielte sonst jedes Fenster fest.
+        ArtifactShelf.onChange(WeakListeners.consumer(this, (list, owner) -> SwingUtilities.invokeLater(list::show),
+                ArtifactShelf::forget));
     }
 
     /** Der Knopf „Neuer Ordner“, nur im Baum (ohne Gruppieren) zu sehen. */

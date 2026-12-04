@@ -145,17 +145,18 @@ final class ArtifactPage {
         foot.add(formats);
         store.addListener(listener);
         // Zieht der Benutzer links ein Artefakt unter das Dokument (oder heraus), folgen die Anhänge.
-        shelfChanges = com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.onChange(
-                owner -> SwingUtilities.invokeLater(() -> {
-                    if (shown != null) {
-                        renderAttachments();
-                    }
-                }));
+        // Schwach gehalten: Die Liste ist statisch und hielte sonst jedes Fenster fest.
+        com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.onChange(
+                com.aresstack.spaceharvester.app.ui.WeakListeners.consumer(this,
+                        (page, owner) -> SwingUtilities.invokeLater(page::shelfChanged),
+                        com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf::forget));
     }
 
-    /** Hält die Meldung der Ordnung links, solange die Seite lebt. */
-    @SuppressWarnings("unused")
-    private final AutoCloseable shelfChanges;
+    private void shelfChanged() {
+        if (shown != null) {
+            renderAttachments();
+        }
+    }
 
     /** Die Leseansicht des Artefakts. */
     JComponent reading() {

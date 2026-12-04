@@ -81,6 +81,11 @@ public final class ArtifactShelf {
         return () -> LISTENERS.remove(listener);
     }
 
+    /** Trägt einen Zuhörer von {@link #onChange} wieder aus. */
+    public static void forget(Consumer<Path> listener) {
+        LISTENERS.remove(listener);
+    }
+
     /** Ob {@code id} einen Ordner bezeichnet (und kein Artefakt). */
     public static boolean isFolder(String id) {
         return id != null && id.startsWith(FOLDER_PREFIX);
