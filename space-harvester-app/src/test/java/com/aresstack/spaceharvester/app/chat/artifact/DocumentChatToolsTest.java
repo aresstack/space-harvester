@@ -225,7 +225,7 @@ class DocumentChatToolsTest {
         };
         ChatToolset joined = tools.attach(base);
 
-        assertThat(joined.definitions()).hasSize(17);
+        assertThat(joined.definitions()).hasSize(18);
         assertThat(joined.run(new AiChat.ToolCall("1", "suche", "{}"))).isEqualTo("Treffer");
         assertThat(joined.run(new AiChat.ToolCall("2", "dokumente_auflisten", "{}"))).contains("noch keine");
         assertThat(joined.describe(new AiChat.ToolCall("3", "abschnitt_ersetzen", "{}")))
