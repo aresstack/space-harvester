@@ -105,6 +105,43 @@ final class FtpJobsView extends JPanel implements JesChatTools.Access {
     private boolean started;
     private boolean connected;
     private boolean refreshWanted;
+    /**
+     * Die Reiter über dem Spool (ADR 0056 §5, wie die Dokumentreiter der E-Akte): Ein Job öffnet im wiederverwendbaren
+     * Reiter, die Stecknadel oder „In neuem Reiter öffnen“ machen einen, der stehen bleibt. Ein Reiter merkt sich nur die
+     * Job-ID, nie den Spool; nur der vordere hat ihn geladen.
+     */
+    private final DeckContentTabs jobTabs = new DeckContentTabs(new DeckContentTabs.Owner() {
+        @Override
+        public void reveal(String key, String title, String view) {
+            if (!choosing) {
+                showTab(key);
+            }
+        }
+
+        @Override
+        public void empty() {
+            tabSwitching = true;
+            try {
+                table.clearSelection();
+                clearSpool();
+            } finally {
+                tabSwitching = false;
+            }
+        }
+
+        @Override
+        public String view() {
+            return null; // der Spool hat nur eine Sicht
+        }
+    });
+    /** Ein Reiter kommt nach vorn und wählt dafür in der Jobliste: Das ist keine neue Wahl für die Reiter. */
+    private boolean tabSwitching;
+    /** Solange der gewählte Job seinen Reiter sucht: Er ist schon zu sehen, der Reiter wählt nichts nach. */
+    private boolean choosing;
+    /** Solange ein Rechtsklick den Job für sein Kontextmenü wählt: zählt erst, wenn das Menü zugeht. */
+    private boolean popupSelecting;
+    /** Im Kontextmenü wurde „In neuem Reiter öffnen“ gewählt. */
+    private boolean openedInNewTab;
     private JobFilter appliedFilter;
     private CompletableFuture<Void> listReady = CompletableFuture.completedFuture(null);
     private CompletableFuture<Void> jobReady = CompletableFuture.completedFuture(null);
@@ -302,7 +339,12 @@ final class FtpJobsView extends JPanel implements JesChatTools.Access {
         JPanel spoolPanel = new JPanel(new BorderLayout(0, 6));
         spoolPanel.setOpaque(false);
         spoolPanel.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-        spoolPanel.add(detailHead, BorderLayout.NORTH);
+        // Ganz oben die Reiter (ADR 0056 §5), darunter Titel, Werkzeuge und Spool des vorderen Jobs.
+        JPanel tabbedHead = new JPanel(new BorderLayout(0, 4));
+        tabbedHead.setOpaque(false);
+        tabbedHead.add(jobTabs.component(), BorderLayout.NORTH);
+        tabbedHead.add(detailHead, BorderLayout.CENTER);
+        spoolPanel.add(tabbedHead, BorderLayout.NORTH);
         spoolPanel.add(spoolSplit, BorderLayout.CENTER);
         var jobScroll = Comic.scroll(table);
         jobScroll.setPreferredSize(new Dimension(400, 170));
@@ -517,11 +559,43 @@ final class FtpJobsView extends JPanel implements JesChatTools.Access {
         if (!event.isPopupTrigger()) {
             return;
         }
-        int row = table.rowAtPoint(event.getPoint());
+        menuFor(table.rowAtPoint(event.getPoint())).show(table, event.getX(), event.getY());
+    }
+
+    /**
+     * Das Kontextmenü für die Zeile {@code row} (wie die E-Akte): Der Rechtsklick wählt den Job nur; erst wenn das Menü
+     * zugeht, zählt er für die Reiter, es sei denn, er kam in einen neuen Reiter.
+     */
+    JPopupMenu menuFor(int row) {
         if (row >= 0) {
-            table.getSelectionModel().setSelectionInterval(row, row);
+            popupSelecting = true;
+            try {
+                table.getSelectionModel().setSelectionInterval(row, row);
+            } finally {
+                popupSelecting = false;
+            }
         }
-        contextMenu().show(table, event.getX(), event.getY());
+        openedInNewTab = false;
+        JPopupMenu menu = contextMenu();
+        menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+                SwingUtilities.invokeLater(() -> {
+                    if (!openedInNewTab) {
+                        chooseTab(selectedJob());
+                    }
+                });
+            }
+
+            @Override
+            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+            }
+        });
+        return menu;
     }
 
     /** Kontextmenü der Jobliste wie MainframeMate. */
@@ -541,7 +615,64 @@ final class FtpJobsView extends JPanel implements JesChatTools.Access {
         again.setEnabled(connected);
         again.addActionListener(e -> refresh());
         menu.add(again);
+        // Zuletzt „In neuem Reiter öffnen“ (ADR 0056 §5): ein angepinnter Reiter, der nie überschrieben wird.
+        JesJob job = selectedJob();
+        if (job != null) {
+            menu.addSeparator();
+            JMenuItem newTab = new JMenuItem(DeckContentTabs.OPEN_IN_NEW_TAB);
+            newTab.addActionListener(e -> {
+                openedInNewTab = true;
+                jobTabs.openPinned(job.jobId(), tabTitle(job));
+            });
+            menu.add(newTab);
+        }
         return menu;
+    }
+
+    private static String tabTitle(JesJob job) {
+        return job.jobName() + " " + job.jobId();
+    }
+
+    /** Ein Reiter kommt nach vorn: sein Job wird in der Jobliste gewählt und lädt dort seinen Spool wie gewohnt. */
+    private void showTab(String jobId) {
+        tabSwitching = true;
+        try {
+            int index = model.indexOf(jobId);
+            int row = index < 0 ? -1 : table.convertRowIndexToView(index);
+            if (row < 0) {
+                table.clearSelection();
+                clearSpool();
+                owner.status("Job " + jobId + " steht nicht (mehr) in der Jobliste", false);
+                return;
+            }
+            table.getSelectionModel().setSelectionInterval(row, row);
+            table.scrollRectToVisible(table.getCellRect(row, 0, true));
+        } finally {
+            tabSwitching = false;
+        }
+    }
+
+    /** Der gewählte Job kommt in seinen Reiter oder in den wiederverwendbaren; er ist schon zu sehen. */
+    private void chooseTab(JesJob job) {
+        if (job == null) {
+            return;
+        }
+        choosing = true;
+        try {
+            jobTabs.chosen(job.jobId(), tabTitle(job));
+        } finally {
+            choosing = false;
+        }
+    }
+
+    /** Maustaste Zurück: schließt einen gerade per „In neuem Reiter öffnen“ geöffneten Reiter (Angelo 02.12.2026). */
+    boolean back() {
+        return jobTabs.back();
+    }
+
+    /** Für Tests: die Reiter über dem Spool. */
+    DeckContentTabs jobTabs() {
+        return jobTabs;
     }
 
     /** „Spool anzeigen“: die erste Spool-Datei wählen und in den Text springen. */
@@ -563,6 +694,9 @@ final class FtpJobsView extends JPanel implements JesChatTools.Access {
         if (job == null) {
             clearSpool();
             return;
+        }
+        if (!tabSwitching && !popupSelecting) {
+            chooseTab(job);
         }
         info.setText(info(job));
         if (job.jobId().equals(outputJob) && !jobReady.isCompletedExceptionally()) {
@@ -835,6 +969,7 @@ final class FtpJobsView extends JPanel implements JesChatTools.Access {
             return job.jobId();
         }), "Löschen von " + job.jobId() + " fehlgeschlagen – möglicherweise fehlt die Berechtigung", done -> {
             note = done + " gelöscht";
+            jobTabs.forget(done); // der gelöschte Job hat keinen Reiter mehr
             refresh();
         });
     }
