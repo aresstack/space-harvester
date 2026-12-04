@@ -282,7 +282,14 @@ public final class DocumentMerge {
         String flat = spaced(text);
         String blocks = trailingStripped(text);
         Set<String> rows = new LinkedHashSet<>();
+        Set<String> items = new LinkedHashSet<>();
         List<String> all = lines(text);
+        for (String line : all) {
+            Matcher item = ITEM.matcher(line);
+            if (item.matches()) {
+                items.add(spaced(item.group(1)));
+            }
+        }
         boolean[] table = tableRows(all);
         for (int i = 0; i < all.size(); i++) {
             if (table[i] && !SEPARATOR_ROW.matcher(all.get(i)).matches()) {
@@ -296,7 +303,8 @@ public final class DocumentMerge {
                 case BLOCK -> blocks.contains(claim.text());
                 case ROW -> rows.contains(claim.text());
                 case GRAPHIC -> text.contains(claim.text());
-                case ITEM -> flat.contains(claim.text());
+                // Ein ganzer Listenpunkt, nicht nur ein Stück davon: „5 Liter“ steckt auch in „15 Liter“.
+                case ITEM -> items.contains(claim.text());
                 case SENTENCE -> {
                     if (flat.contains(claim.text())) {
                         yield true;
@@ -454,7 +462,14 @@ public final class DocumentMerge {
         List<SectionDocument.Section> sources = source.sections();
         int total = sources.size();
         progress.accept("Führt zusammen, ordnet " + total + (total == 1 ? " Abschnitt" : " Abschnitte") + " zu");
-        Map<Integer, Placement> placements = assign(targetTitle, target, sourceTitle, source, tasks);
+        Map<Integer, Placement> placements = new LinkedHashMap<>(assign(targetTitle, target, sourceTitle, source,
+                tasks));
+        // Die Titelzeile der Quelle (oberste Überschrift ohne Text, wie der Titel) gehört zum Titel des Ziels: Das Ziel
+        // behält seinen Titel, eine zweite Titelzeile mitten im Dokument trüge nichts bei (Echtlauf 04.12.2026).
+        String titleOfTarget = titleSection(target, targetTitle, false);
+        if (titleOfTarget != null && titleSection(source, sourceTitle, true) != null) {
+            placements.put(1, new Placement(Kind.JOIN, titleOfTarget));
+        }
         Set<Integer> fellBack = new LinkedHashSet<>();
         for (int number = 1; number <= total; number++) {
             if (!placements.containsKey(number)) {
@@ -507,6 +522,24 @@ public final class DocumentMerge {
             throw new Aborted("Abgebrochen.");
         }
         return assemble(target, sources, placements, fellBack, pairs, joined);
+    }
+
+    /**
+     * Die Kennung des ersten Abschnitts, wenn er die Titelzeile ist: Ebene 1, und mit {@code empty} ohne Text und mit
+     * der Überschrift gleich dem Titel des Dokuments; sonst {@code null}.
+     */
+    static String titleSection(SectionDocument document, String title, boolean empty) {
+        if (document.sections().isEmpty()) {
+            return null;
+        }
+        SectionDocument.Section first = document.sections().get(0);
+        if (first.level() != 1) {
+            return null;
+        }
+        if (empty && (!first.text().isBlank() || !spaced(first.heading()).equalsIgnoreCase(spaced(title)))) {
+            return null;
+        }
+        return first.id();
     }
 
     private static void report(Consumer<String> progress, int done, int total) {

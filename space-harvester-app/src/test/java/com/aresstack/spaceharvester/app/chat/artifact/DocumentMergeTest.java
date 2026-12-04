@@ -227,6 +227,13 @@ class DocumentMergeTest {
     }
 
     @Test
+    void aListItemMustStandAsAWholeItem() {
+        List<DocumentMerge.Claim> claims = DocumentMerge.claims("- 5 Liter Wasser\n");
+        assertThat(DocumentMerge.missing(claims, "- 15 Liter Wasser")).hasSize(1);
+        assertThat(DocumentMerge.missing(claims, "1. 5 Liter Wasser")).isEmpty();
+    }
+
+    @Test
     void tablesWithoutOuterPipesAreCheckedCellByCell() {
         List<DocumentMerge.Claim> claims = DocumentMerge.claims("Beet | Liter\n--- | ---\nMöhren | 4\nBohnen | 6\n");
         assertThat(claims).extracting(DocumentMerge.Claim::kind).containsOnly(DocumentMerge.ClaimKind.ROW).hasSize(3);
@@ -320,6 +327,20 @@ class DocumentMergeTest {
         assertThat(doc.sections().get(0).text()).isEqualTo("Vorwort ohne Überschrift.");
         assertThat(doc.sections()).extracting(SectionDocument.Section::heading)
                 .containsExactly("", "Gartenplan", "Boden", "Aussaat", "Ernte", "Werkzeug");
+    }
+
+    @Test
+    void theTitleLineOfTheSourceJoinsTheTitleOfTheTarget() {
+        // Echtlauf 04.12.2026: Die Titelzeile der Quelle kam als zweite Überschrift ganz nach vorn.
+        Fake tasks = fake(1);
+        tasks.assignments.add("q1 vorne\nq2 nach a3");
+        DocumentMerge.Result result = DocumentMerge.merge("Gartenplan", SectionDocument.parse(TARGET),
+                "Gartennotizen", SectionDocument.parse("# Gartennotizen\n\n## Ernte\n\nIm Juli.\n"), tasks,
+                text -> { });
+        assertThat(result.document().sections()).extracting(SectionDocument.Section::heading)
+                .containsExactly("Gartenplan", "Boden", "Aussaat", "Ernte", "Werkzeug");
+        assertThat(result.lines().get(0).where()).isEqualTo(new DocumentMerge.Placement(DocumentMerge.Kind.JOIN, "a1"));
+        assertThat(result.lines().get(0).how()).isEqualTo(DocumentMerge.How.KEPT);
     }
 
     @Test
