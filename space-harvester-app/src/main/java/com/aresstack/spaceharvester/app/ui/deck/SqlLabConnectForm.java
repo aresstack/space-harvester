@@ -5,6 +5,7 @@ import static com.aresstack.spaceharvester.app.ui.deck.DeckForms.row;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabLogin;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabProfile;
 import java.awt.BorderLayout;
@@ -43,7 +44,8 @@ final class SqlLabConnectForm extends JPanel {
     private final JLabel loginLabel;
     /** Die Zeilen des gewählten Anmeldeverfahrens ({@link SqlLabLoginField}); leer, wenn es keine braucht. */
     private final JPanel loginRows = new JPanel(new GridBagLayout());
-    private final JLabel problem = new JLabel(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
     private final JPanel advanced = new JPanel(new GridBagLayout());
     private final JButton disclosure = Comic.disclosure("Erweitert", "Proxy");
     private final Supplier<List<SqlLabLogin>> logins;
