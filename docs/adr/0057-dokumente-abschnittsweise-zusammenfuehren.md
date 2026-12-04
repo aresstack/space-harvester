@@ -1,6 +1,6 @@
 # ADR 0057: Zwei Dokumente abschnittsweise zusammenführen
 
-- Status: **Angenommen** (04.12.2026). Was nicht Angelos Wortlaut ist, steht in Abschnitt 8 als Entscheidung des
+- Status: **Angenommen und umgesetzt** (04.12.2026, gebauter Stand im Nachtrag am Ende). Was nicht Angelos Wortlaut ist, steht in Abschnitt 8 als Entscheidung des
   Architekten.
 - Quellen:
   - Angelos Nachricht vom 04.12.2026, 14:05 MEZ: „Gut wäre natürlich auch so eine Art Merge-Tool, dass man irgendwie
@@ -185,3 +185,23 @@ zweite Dokument steht durchgestrichen in der Liste, und die Info-Karte zeigt die
 - **Zu viele Rückfälle.** Formuliert ein Modell gern um, stehen viele Abschnitte untereinander. Der echte Lauf in
   Schritt 4 zeigt, wie oft das vorkommt. Erst danach wird entschieden, ob die Anweisung an den Unterauftrag
   nachgeschärft werden muss.
+
+## Nachtrag: gebauter Stand (04.12.2026)
+
+Gebaut und auf develop mit PR 2108, Nachbesserung aus der Abnahme mit PR 2115. Der Architekt hat beide am Code
+abgenommen. Den echten Lauf mit einem lokalen Modell an zwei erfundenen Dokumenten hat der Bau-Strang gemeldet: drei
+Paare verbunden und alle Aussagen belegt, ein Abschnitt wörtlich übernommen, keiner untereinander gestellt.
+
+- Bausteine: `chat/artifact/DocumentMerge` (Zuordnung, Beleg, Zusammensetzen, ohne Speicher und Oberfläche),
+  das Werkzeug in `DocumentChatTools` mit den Anschlüssen `SubTasks` (Unteraufträge des Chat-Turns) und
+  `DeleteConsent` (rote Bestätigung nach ADR 0058).
+- Die Quelle wird nur gelöscht, wenn sie noch den Stand hat, der eingearbeitet wurde. Wurde sie während des
+  Zusammenführens geändert, bleibt sie, und der Bericht sagt das.
+- Entscheidungen des Architekten bei der Abnahme zum Platz in der Gliederung:
+  - „nach aX“ setzt einen neuen Abschnitt hinter aX und hinter alle direkt folgenden Abschnitte, die tiefer liegen
+    als der neue. Unterabschnitte des Ziels bleiben so unter ihrem Elternabschnitt.
+  - „vorne“ heißt bei einem Ziel mit Titelzeile (erster Abschnitt auf Ebene 1 und der einzige dort) direkt unter dem
+    Titel. Eine Einleitung ohne Überschrift wird dann Text unter dem Titel. Ohne Titelzeile bleibt es bei ganz vorn.
+- Die Titelzeile der Quelle (oberste Überschrift ohne Text, gleich dem Titel der Quelle) geht im Titel des Ziels auf
+  und wird kein eigener Abschnitt. Der Titel der Quelle steht in der Notiz der Revision.
+- Die Zeile „Zusammengeführt“ der Info-Karte folgt „Rückgängig“: Nach dem Zurücknehmen verschwindet sie.
