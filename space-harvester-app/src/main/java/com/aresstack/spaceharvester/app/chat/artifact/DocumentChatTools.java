@@ -43,9 +43,49 @@ public final class DocumentChatTools {
     public static final String GRAPHIC_READ = "grafik_lesen";
     public static final String GRAPHIC_ELEMENT_REPLACE = "grafik_element_ersetzen";
     public static final String GRAPHIC_REPLACE = "grafik_ersetzen";
+    public static final String MERGE = "dokumente_zusammenfuehren";
     private static final Set<String> NAMES = Set.of(LIST, CREATE, OUTLINE, READ, REPLACE, REPLACE_TEXT, INSERT,
             DELETE, RENAME, MOVE, GRAPHIC_DRAW, GRAPHIC_CREATE, GRAPHIC_EMBED, GRAPHIC_ELEMENTS, GRAPHIC_READ,
-            GRAPHIC_ELEMENT_REPLACE, GRAPHIC_REPLACE);
+            GRAPHIC_ELEMENT_REPLACE, GRAPHIC_REPLACE, MERGE);
+
+    /** Die Regel zu {@value #MERGE}, nur wenn das Werkzeug angeboten wird. */
+    static final String MERGE_RULE = "- Sollen zwei Dokumente zu einem werden, rufe dokumente_zusammenfuehren mit "
+            + "ziel und quelle auf; es geht alle Abschnitte selbst durch und prüft, dass nichts fehlt. Kopiere nie "
+            + "selbst Abschnitte von einem Dokument ins andere. Gib danach die Summen aus seiner Antwort in ein bis "
+            + "zwei Sätzen weiter.";
+
+    /**
+     * Der Anschluss an die Unteraufträge des Chat-Turns (ADR 0057 §3, ADR 0055): gestreamte Anfragen an das Chat-Modell,
+     * die Prüfung, ob eine Anfrage samt Antwort ganz in das Modell passt, und der gemeinsame Vorrat mit der Grenze
+     * „Parallele Agenten (intern)“.
+     */
+    public interface SubTasks {
+        /** Die Antwort einer Anfrage; {@code failure} nennt, warum es keine gibt (gescheitert, abgebrochen). */
+        record Answer(String text, String failure) {
+            public static Answer of(String text) {
+                return new Answer(text == null ? "" : text, null);
+            }
+
+            public static Answer failed(String failure) {
+                return new Answer("", failure == null || failure.isBlank() ? "Der Modellaufruf ist gescheitert."
+                        : failure);
+            }
+        }
+
+        /** Eine gestreamte Anfrage an das Chat-Modell; wartet auf ihr Ende. */
+        Answer ask(List<AiChat.Message> messages);
+
+        /** Ob {@code messages} und eine Antwort so lang wie {@code expectedAnswer} vollständig in eine Anfrage passen. */
+        boolean fits(List<AiChat.Message> messages, String expectedAnswer);
+
+        /** Führt {@code work} im Vorrat der Unteraufträge aus. */
+        <T> java.util.concurrent.CompletableFuture<T> submit(Supplier<T> work);
+
+        /** Ob der Benutzer die Antwort gestoppt hat; dann wird nichts geschrieben und nichts gelöscht. */
+        default boolean cancelled() {
+            return false;
+        }
+    }
 
     /** Das Feld von {@value #CREATE}, mit dem das Modell ein zweites Dokument gleichen Titels ausdrücklich verlangt. */
     static final String NEW = "neu";
@@ -109,6 +149,8 @@ public final class DocumentChatTools {
     public static final String QUOTE_REFERENCE = "Bezug:";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final java.time.format.DateTimeFormatter CHANGED =
+            java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm", java.util.Locale.GERMAN);
     private static final String DOC = "\"dokument\":{\"type\":\"string\",\"description\":\"Kennung des Dokuments, "
             + "etwa D1; leer lassen, wenn der Benutzer gerade eines geöffnet hat\"}";
     private static final String SECTION = "\"abschnitt\":{\"type\":\"string\",\"description\":\"Kennung des "
@@ -125,6 +167,23 @@ public final class DocumentChatTools {
     private final Map<String, String> touched = new LinkedHashMap<>();
     /** Je Dokument die Abschnitte, die dieser Turn geschrieben hat; jede weitere Revision markiert sie mit. */
     private final Map<String, java.util.Set<String>> written = new java.util.HashMap<>();
+    /** Die Unteraufträge des Turns; {@code null}: kein {@value #MERGE}. */
+    private volatile SubTasks subTasks;
+    /**
+     * Die Bestätigung jedes einzelnen Löschens durch die KI (Angelo 04.12.2026: jedes Mal ein roter Knopf, keine
+     * dauerhafte Freigabe); ohne sie löscht die KI nichts.
+     */
+    private volatile DeleteConsent deleteConsent = (artifact, question) -> false;
+
+    /**
+     * Fragt vor jedem Löschen eines Artefakts durch die KI den Benutzer, jedes Mal einzeln (Angelo 04.12.2026: roter
+     * Knopf, keine Generalerlaubnis). Läuft auf dem Thread des Werkzeugs und wartet auf die Antwort.
+     */
+    @FunctionalInterface
+    public interface DeleteConsent {
+        /** {@code true} nur, wenn der Benutzer genau dieses Löschen bestätigt hat. */
+        boolean allows(ChatArtifact artifact, String question);
+    }
 
     /**
      * @param focus   die Kennung des Artefakts, das der Benutzer gerade offen hat, oder {@code null}
@@ -148,6 +207,18 @@ public final class DocumentChatTools {
         this.chatId = chatId;
         this.focus = focus == null ? () -> null : focus;
         this.changed = changed == null ? artifact -> { } : changed;
+    }
+
+    /** Die Bestätigung jedes Löschens durch die KI; {@code null} heißt: nie löschen. */
+    public DocumentChatTools deleteConsent(DeleteConsent consent) {
+        this.deleteConsent = consent == null ? (artifact, question) -> false : consent;
+        return this;
+    }
+
+    /** Schließt die Unteraufträge des Chat-Turns an; erst dann gibt es {@value #MERGE}. */
+    public DocumentChatTools subTasks(SubTasks tasks) {
+        this.subTasks = tasks;
+        return this;
     }
 
     public static boolean handles(String name) {
@@ -185,6 +256,16 @@ public final class DocumentChatTools {
                 + "selbst.", DOC + "," + SECTION
                 + ",\"grafik\":{\"type\":\"string\",\"description\":\"Kennung der Grafik, etwa G1\"}",
                 List.of("grafik")));
+        if (subTasks != null) {
+            all.add(tool(MERGE, "Führt zwei Dokumente abschnittsweise zusammen: arbeitet die Quelle Abschnitt für "
+                    + "Abschnitt in das Ziel ein und prüft, dass keine Aussage verloren geht. Das Ziel bleibt (eine "
+                    + "neue Revision, rückgängig machbar), die Quelle liegt danach im Papierkorb. Nur Dokumente, keine "
+                    + "Bücher oder Grafiken.", "\"ziel\":{\"type\":\"string\",\"description\":\"Kennung des "
+                    + "Dokuments, das bleibt, etwa D1\"},\"quelle\":{\"type\":\"string\",\"description\":"
+                    + "\"Kennung des Dokuments, das eingearbeitet und danach entfernt wird, etwa D2\"},\"titel\":"
+                    + "{\"type\":\"string\",\"description\":\"neuer Titel des Ziels, wenn gewünscht\"}",
+                    List.of("ziel", "quelle")));
+        }
         return all;
     }
 
@@ -252,6 +333,7 @@ public final class DocumentChatTools {
             case GRAPHIC_EMBED -> "Grafik wird eingebunden";
             case GRAPHIC_ELEMENTS, GRAPHIC_READ -> "Grafik wird gelesen";
             case GRAPHIC_ELEMENT_REPLACE, GRAPHIC_REPLACE -> "Grafik wird geändert";
+            case MERGE -> "Führt Dokumente zusammen …";
             default -> "Werkzeug";
         };
     }
@@ -262,6 +344,9 @@ public final class DocumentChatTools {
      */
     public String rules() {
         StringBuilder out = new StringBuilder(RULES);
+        if (subTasks != null) {
+            out.append('\n').append(MERGE_RULE);
+        }
         List<ChatArtifact> artifacts = store.list(folder, chatId);
         if (!artifacts.isEmpty()) {
             out.append("\n\n").append(grouped(artifacts));
@@ -324,6 +409,7 @@ public final class DocumentChatTools {
                         + " ersetzt", svg -> SvgElements.replace(svg, text(arguments, "element"),
                         raw(arguments, "svg")));
                 case GRAPHIC_REPLACE -> changeGraphic(arguments, "SVG ersetzt", svg -> wholeSvg(raw(arguments, "svg")));
+                case MERGE -> merge(arguments);
                 default -> "Unbekanntes Werkzeug.";
             };
         } catch (SectionDocument.SectionException invalid) {
@@ -709,6 +795,166 @@ public final class DocumentChatTools {
             return doc.replaceText(section.id(), section.text().isEmpty() ? reference
                     : section.text() + "\n\n" + reference);
         });
+    }
+
+    /**
+     * {@value #MERGE} (ADR 0057): führt die Quelle abschnittsweise in das Ziel, schreibt das Ergebnis als eine Revision
+     * des Ziels, legt danach die Quelle in den Papierkorb und hängt ihre Anhänge unter das Ziel. Ein Abbruch oder ein
+     * gescheiterter Aufruf ändert nichts. Die Antwort ist der Bericht: je Abschnitt der Quelle eine Zeile, die Summen.
+     */
+    private String merge(JsonNode arguments) {
+        SubTasks tasks = subTasks;
+        if (tasks == null) {
+            return "Fehler: Zusammenführen geht nur im Chat mit eingeschaltetem „Schreiben“.";
+        }
+        String targetId = text(arguments, "ziel");
+        String sourceId = text(arguments, "quelle");
+        if (targetId.isEmpty() || sourceId.isEmpty()) {
+            return "Fehler: 'ziel' und 'quelle' angeben (Kennungen aus dokumente_auflisten, etwa D1 und D2).";
+        }
+        ChatArtifact target = mergeable(targetId);
+        ChatArtifact source = mergeable(sourceId);
+        if (target.id().equalsIgnoreCase(source.id())) {
+            return "Fehler: Ziel und Quelle sind dasselbe Dokument (" + target.id() + "). Zwei verschiedene angeben.";
+        }
+        DocumentMerge.Result result;
+        try {
+            result = DocumentMerge.merge(target.title(), target.document(), source.title(), source.document(), tasks,
+                    com.aresstack.spaceharvester.app.chat.ToolProgress::report);
+        } catch (DocumentMerge.Aborted aborted) {
+            return "Nicht zusammengeführt, nichts wurde geändert: " + aborted.getMessage();
+        }
+        if (tasks.cancelled()) {
+            return "Nicht zusammengeführt, nichts wurde geändert: Abgebrochen.";
+        }
+        String sums = result.sums();
+        String note = DocumentMerge.NOTE_PREFIX + "mit " + source.id() + " „" + source.title() + "“: " + sums;
+        // Nur auf den Stand, von dem die Zusammenführung ausging: Hat jemand dazwischen geschrieben, bleibt alles.
+        ChatArtifactStore.WriteResult written = store.edit(folder, chatId, target.id(), target.revision(),
+                ChatArtifact.Origin.AI, note, List::of,
+                doc -> new SectionDocument.Change(result.document(), result.touched()));
+        if (!written.success()) {
+            return "Nicht zusammengeführt, nichts wurde geändert: " + written.reason();
+        }
+        remember(target.id(), result.touched());
+        ChatArtifact merged = written.artifact();
+        String title = text(arguments, "titel");
+        if (!title.isEmpty() && !title.equals(merged.title())) {
+            ChatArtifactStore.WriteResult renamed = store.rename(folder, chatId, target.id(), title);
+            if (renamed.success()) {
+                merged = renamed.artifact();
+            }
+        }
+        // Die Anhänge der Quelle vor dem Löschen merken, danach unter das Ziel hängen (ADR 0057 §5).
+        java.nio.file.Path owner = store.owner(folder, chatId);
+        Set<String> present = new java.util.HashSet<>();
+        store.list(folder, chatId).forEach(artifact -> present.add(artifact.id()));
+        List<String> attachments = owner == null ? List.of()
+                : ArtifactShelf.attachments(owner, source.id(), present::contains);
+        // Jedes Löschen nur nach eigener Bestätigung (Angelo 04.12.2026); abgelehnt bleibt die Quelle, das Ziel auch.
+        String question = "Soll " + source.id() + " „" + source.title() + "“ (" + source.document().sections().size()
+                + " Abschnitte, " + source.document().words() + " Wörter, zuletzt geändert "
+                + CHANGED.format(java.time.Instant.ofEpochMilli(source.current().at())
+                .atZone(java.time.ZoneId.systemDefault())) + ") wirklich gelöscht werden? Es steht vollständig in "
+                + merged.id() + " „" + merged.title() + "“ und geht in den Papierkorb (bis zum nächsten Start "
+                + "wiederherstellbar).";
+        // Nur den Stand der Quelle löschen, der eingearbeitet wurde: Wer sie dazwischen geändert hat, behält sie.
+        ChatArtifact now = store.read(folder, chatId, source.id());
+        boolean unchanged = now != null && now.revision() == source.revision();
+        boolean allowed = false;
+        if (unchanged) {
+            try {
+                allowed = deleteConsent.allows(source, question);
+            } catch (RuntimeException failed) {
+                allowed = false;
+            }
+        }
+        ChatArtifactStore.WriteResult deleted = allowed && !tasks.cancelled()
+                ? store.delete(folder, chatId, source.id(), source.revision()) : null;
+        boolean gone = deleted != null && deleted.success();
+        int moved = 0;
+        if (gone && !attachments.isEmpty()) {
+            List<ChatArtifact> left = store.list(folder, chatId);
+            List<String> live = new ArrayList<>(left.stream().map(ChatArtifact::id).toList());
+            java.util.Collections.reverse(live);
+            List<String> holders = left.stream().filter(artifact -> artifact.kind() == ChatArtifact.Kind.DOCUMENT)
+                    .map(ChatArtifact::id).toList();
+            if (ArtifactShelf.move(owner, live, holders, attachments, target.id(), -1)) {
+                moved = attachments.size();
+            }
+        }
+        if (gone) {
+            synchronized (touched) {
+                touched.remove(source.id());
+            }
+        }
+        report(merged);
+        return mergeReport(merged, source, result, !unchanged ? Removal.CHANGED : !allowed ? Removal.DECLINED
+                : gone ? Removal.DELETED : Removal.FAILED, moved);
+    }
+
+    /** Ein Dokument, das sich zusammenführen lässt; Bücher und Grafiken werden mit klarer Meldung abgelehnt. */
+    private ChatArtifact mergeable(String id) {
+        ChatArtifact artifact = store.read(folder, chatId, id);
+        if (artifact == null) {
+            throw new SectionDocument.SectionException("Dokument '" + id + "' gibt es in diesem Chat nicht. Mit "
+                    + LIST + " nachsehen.");
+        }
+        if (artifact.kind() != ChatArtifact.Kind.DOCUMENT) {
+            throw new SectionDocument.SectionException(artifact.id() + " ist eine Grafik; zusammenführen lassen sich "
+                    + "nur Dokumente.");
+        }
+        if (artifact.id().startsWith(ChatArtifactStore.BOOK)) {
+            throw new SectionDocument.SectionException(artifact.id() + " ist ein Buch; zusammenführen lassen sich nur "
+                    + "Dokumente.");
+        }
+        return artifact;
+    }
+
+    /** Der Bericht an das Modell (ADR 0057 §6). */
+    /** Was mit der Quelle nach dem Schreiben geschah. */
+    enum Removal { DELETED, DECLINED, CHANGED, FAILED }
+
+    static String mergeReport(ChatArtifact target, ChatArtifact source, DocumentMerge.Result result, Removal removal,
+                              int attachments) {
+        StringBuilder out = new StringBuilder("Zusammengeführt: ").append(source.id()).append(" „")
+                .append(source.title()).append("“ in ").append(target.id()).append(" „").append(target.title())
+                .append("“, jetzt Stand ").append(target.revision()).append(".\n");
+        for (DocumentMerge.Line line : result.lines()) {
+            out.append(DocumentMerge.SOURCE_PREFIX).append(line.source()).append(" „").append(line.heading())
+                    .append("“ → ");
+            DocumentMerge.Placement where = line.where();
+            switch (where.kind()) {
+                case JOIN -> out.append("zu ").append(where.target());
+                case AFTER -> out.append("neuer Abschnitt ").append(line.placedAs()).append(" hinter ")
+                        .append(where.target());
+                case FRONT -> out.append("ganz vorn (").append(line.placedAs()).append(')');
+                case END -> out.append("ans Ende (").append(line.placedAs()).append("), die Zuordnung fehlte");
+            }
+            out.append(": ").append(switch (line.how()) {
+                case VERBATIM -> "wörtlich übernommen";
+                case JOINED -> "verbunden, " + line.proven() + " von " + line.claims() + " Aussagen belegt"
+                        + (line.reason().isEmpty() ? "" : " (" + line.reason() + ")");
+                case STACKED -> "untereinander gestellt (" + line.reason() + ")";
+                case KEPT -> "ohne Modell übernommen (" + line.reason() + ")";
+            }).append('\n');
+        }
+        out.append("Summe: ").append(result.sums()).append(".\n");
+        out.append(switch (removal) {
+            case DELETED -> source.id() + " „" + source.title() + "“ liegt im Papierkorb (bis zum nächsten Start "
+                    + "wiederherstellbar).";
+            case DECLINED -> source.id() + " „" + source.title() + "“ bleibt erhalten: Der Benutzer hat das Löschen "
+                    + "nicht bestätigt. Lösche es nicht auf anderem Weg.";
+            case CHANGED -> source.id() + " „" + source.title() + "“ bleibt erhalten: Es wurde während des "
+                    + "Zusammenführens geändert, die neue Fassung ist nicht eingearbeitet.";
+            case FAILED -> source.id() + " ließ sich nicht in den Papierkorb legen; es steht noch da.";
+        });
+        if (attachments > 0) {
+            out.append(' ').append(attachments).append(attachments == 1 ? " Anhang steht" : " Anhänge stehen")
+                    .append(" jetzt unter ").append(target.id()).append('.');
+        }
+        out.append("\nGib dem Benutzer die Summe in ein bis zwei Sätzen weiter.");
+        return out.toString();
     }
 
     private String withDocument(JsonNode arguments, Function<SectionDocument, String> reading) {
