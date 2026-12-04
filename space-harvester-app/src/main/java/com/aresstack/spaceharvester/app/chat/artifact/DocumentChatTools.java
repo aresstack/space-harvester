@@ -404,22 +404,38 @@ public final class DocumentChatTools {
 
     /** {@code base} samt den Schreibwerkzeugen. */
     public ChatToolset attach(ChatToolset base) {
+        return attach(base, NAMES);
+    }
+
+    /** Die Werkzeuge, die nur lesen: auflisten, Gliederung, Abschnitt, Grafik-Elemente und SVG. */
+    private static final Set<String> READING = Set.of(LIST, OUTLINE, READ, GRAPHIC_ELEMENTS, GRAPHIC_READ);
+
+    /**
+     * {@code base} samt nur den lesenden Werkzeugen (ohne Schreibumgebung, Angelo 04.12.2026: gezogene Artefakte muss
+     * das Modell lesen können, etwa um doppelte zu finden); ändern geht damit nicht.
+     */
+    public ChatToolset attachReading(ChatToolset base) {
+        return attach(base, READING);
+    }
+
+    private ChatToolset attach(ChatToolset base, Set<String> names) {
         return new ChatToolset() {
             @Override
             public List<AiChat.Tool> definitions() {
                 List<AiChat.Tool> all = new ArrayList<>(base.definitions());
-                all.addAll(DocumentChatTools.this.definitions());
+                DocumentChatTools.this.definitions().stream().filter(tool -> names.contains(tool.name()))
+                        .forEach(all::add);
                 return all;
             }
 
             @Override
             public String run(AiChat.ToolCall call) {
-                return handles(call.name()) ? DocumentChatTools.this.run(call) : base.run(call);
+                return names.contains(call.name()) ? DocumentChatTools.this.run(call) : base.run(call);
             }
 
             @Override
             public String describe(AiChat.ToolCall call) {
-                return handles(call.name()) ? DocumentChatTools.describe(call.name()) : base.describe(call);
+                return names.contains(call.name()) ? DocumentChatTools.describe(call.name()) : base.describe(call);
             }
 
             @Override
