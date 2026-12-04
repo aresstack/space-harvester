@@ -149,6 +149,60 @@ class OpenMetadataWorkspaceTest {
     }
 
     @Test
+    void objectTabsFollowTheTabRules() throws Exception {
+        build();
+        OpenMetadataView view = connect();
+        NavigationTree tree = view.browser().tree();
+        expand(tree, FakeOpenMetadataServer.WAREHOUSE);
+        await(() -> onEdt(() -> OpenMetadataObjectBrowser.rows(tree).contains("lagerdb")), "Datenbank");
+        expand(tree, "lagerdb");
+        await(() -> onEdt(() -> OpenMetadataObjectBrowser.rows(tree).contains("bestand")), "Schema");
+        expand(tree, "bestand");
+        await(() -> onEdt(() -> OpenMetadataObjectBrowser.rows(tree).contains("artikel")), "Tabellen");
+        DeckContentTabs tabs = onEdt(view::objectTabs);
+
+        // „+“, während eine Tabelle noch liest: Ihre späte Antwort holt keinen Reiter nach vorn.
+        SwingUtilities.invokeAndWait(() -> {
+            Object table = node(tree, "artikel");
+            tree.setSelectionPath(new TreePath(((javax.swing.tree.DefaultMutableTreeNode) table).getPath()));
+            view.browser().activate(tree, (DefaultTreeModel) tree.getModel(), table);
+            tabs.plus();
+        });
+        await(() -> onEdt(() -> tree.isExpanded(new javax.swing.tree.TreePath(
+                ((javax.swing.tree.DefaultMutableTreeNode) node(tree, "artikel")).getPath()))), "Tabelle gelesen");
+        assertThat(onEdt(() -> tabs.front().key)).isNull();
+        assertThat(onEdt(() -> tabs.tabs().stream().map(tab -> tab.title).toList())).doesNotContain("artikel");
+        assertThat(onEdt(() -> view.details().titleText())).as("rechts steht nichts").isBlank();
+        assertThat(onEdt(tree::getSelectionPath)).as("ein leerer Reiter hat keine Auswahl").isNull();
+
+        // Ein Klick nach dem anderen: derselbe wiederverwendbare Reiter.
+        activate(view, tree, "artikel");
+        await(() -> onEdt(() -> view.details().table().getRowCount() == 3), "Spalten rechts");
+        activate(view, tree, "bestand");
+        assertThat(onEdt(tabs::tabs)).hasSize(1);
+        assertThat(onEdt(() -> tabs.front().title)).isEqualTo("bestand");
+
+        // „In neuem Reiter öffnen“ zuletzt im Kontextmenü: angepinnt vorn, rechts die Tabelle.
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JPopupMenu menu = view.browser().menuFor(tree, (DefaultTreeModel) tree.getModel(),
+                    node(tree, "artikel"));
+            javax.swing.JMenuItem last = (javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 1);
+            assertThat(last.getText()).isEqualTo(DeckContentTabs.OPEN_IN_NEW_TAB);
+            last.doClick();
+        });
+        assertThat(onEdt(tabs::tabs)).hasSize(2);
+        assertThat(onEdt(() -> tabs.front().pinned())).isTrue();
+        assertThat(onEdt(() -> view.details().titleText())).isEqualTo("artikel");
+
+        // Zurück direkt danach schließt ihn; der Reiter davor zeigt sein Schema wieder.
+        SwingUtilities.invokeAndWait(workspace::navigateBack);
+        assertThat(onEdt(tabs::tabs)).hasSize(1);
+        assertThat(onEdt(() -> view.details().titleText())).isEqualTo("bestand");
+
+        assertThat(fake.requests()).allMatch(request -> "GET".equals(request.method()));
+    }
+
+    @Test
     void anUnreachableServerShowsTheFormWithTheReason() throws Exception {
         build();
         String address = fake.address().toString();
