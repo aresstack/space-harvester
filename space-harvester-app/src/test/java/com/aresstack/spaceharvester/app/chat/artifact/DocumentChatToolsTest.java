@@ -121,7 +121,7 @@ class DocumentChatToolsTest {
                 .containsExactly("a3");
 
         assertThat(tools.footer()).containsOnlyOnce("artefakt:D1");
-        call("dokument_anlegen", "{\"titel\":\"Gartenfibel\"}");
+        call("dokument_anlegen", "{\"titel\":\"Gartenfibel\",\"neu\":true}");
         assertThat(tools.footer()).as("gleicher Titel: eine Zeile, auf das zuletzt geschriebene")
                 .containsOnlyOnce("[Gartenfibel]").contains("artefakt:D2").doesNotContain("artefakt:D1");
         call("abschnitt_ersetzen", "{\"dokument\":\"D1\",\"abschnitt\":\"a2\",\"text\":\"Lose.\"}");
@@ -132,6 +132,49 @@ class DocumentChatToolsTest {
         String answer = "Fertig.\n\nDokument: [Gartenfibel](artefakt:D1)";
         assertThat(answer + tools.footer(answer)).as("schon verlinkt: nicht noch einmal darunter")
                 .containsOnlyOnce("artefakt:D1");
+    }
+
+    @Test
+    void aDocumentOfThisChatIsChangedInsteadOfCreatedAgain() {
+        // Angelo 04.12.2026: Auf „ändere …“ legte der Chat ein zweites Dokument mit demselben Namen an.
+        call("dokument_anlegen", "{\"titel\":\"Gartenfibel\",\"text\":\"## Boden\\n\\nLocker.\"}");
+
+        String again = call("dokument_anlegen", "{\"titel\":\" gartenfibel \",\"text\":\"## Ernte\\n\\nIm Juli.\"}");
+        assertThat(again).startsWith("Nichts angelegt").contains("D1 „Gartenfibel“").contains("a1 ## Boden")
+                .contains("abschnitt_einfuegen").contains("neu=true");
+        assertThat(store.list(folder, chatId)).as("kein zweites Dokument").hasSize(1);
+        assertThat(store.read(folder, chatId, "D1").revision()).as("das vorhandene bleibt, wie es war").isEqualTo(1);
+
+        assertThat(tools.rules()).as("der Normalfall steht vor dem Anlegen")
+                .contains("Der Normalfall ist, am vorhandenen Dokument weiterzuarbeiten")
+                .contains(DocumentChatTools.OWN + "\nD1 Dokument „Gartenfibel“ (1 Abschnitte, 1 Wörter)")
+                .doesNotContain(DocumentChatTools.FOREIGN)
+                .contains("An D1 „Gartenfibel“ wird weitergearbeitet. Gliederung:\na1 ## Boden");
+        assertThat(tools.rules().indexOf("Der Normalfall ist")).isLessThan(tools.rules().indexOf("Neues Dokument nur"));
+
+        assertThat(call("dokument_anlegen", "{\"titel\":\"Gartenfibel\",\"neu\":true}"))
+                .as("ausdrücklich verlangt").contains("Dokument D2");
+        assertThat(call("dokument_anlegen", "{\"titel\":\"Einkaufsliste\"}")).as("anderer Titel").contains("D3");
+    }
+
+    @Test
+    void aDocumentOfAnotherChatIsNeverPulledIn() {
+        // Angelo 04.12.2026: Der Chat soll nicht anfangen, alte Dokumente zu überschreiben. Ein Dokument, das ein
+        // anderer Chat angelegt hat, lenkt weder den Aufruf um, noch steht es als Arbeitsdokument in den Regeln.
+        store.projects(project -> home.resolve("projekt"));
+        store.chatProject("anderer-chat", null);
+        store.createDocument(folder, "anderer-chat", "Gartenfibel", "## Boden\n\nLocker.", ChatArtifact.Origin.AI);
+
+        assertThat(tools.rules()).contains(DocumentChatTools.FOREIGN + "\nD1 Dokument „Gartenfibel“")
+                .doesNotContain(DocumentChatTools.OWN).doesNotContain("wird weitergearbeitet");
+        assertThat(call("dokumente_auflisten", "{}")).startsWith(DocumentChatTools.FOREIGN);
+        assertThat(call("dokument_anlegen", "{\"titel\":\"Gartenfibel\"}")).as("eigenes Dokument, kein Umlenken")
+                .contains("Dokument D2");
+        assertThat(store.read(folder, chatId, "D1").revision()).isEqualTo(1);
+        assertThat(call("dokumente_auflisten", "{}")).as("eigenes und fremdes getrennt")
+                .contains(DocumentChatTools.OWN + "\nD2 Dokument").contains(DocumentChatTools.FOREIGN + "\nD1 Dokument");
+        assertThat(call("abschnitt_lesen", "{\"abschnitt\":\"a1\"}")).as("ohne Angabe fragt das Werkzeug nach")
+                .contains("'dokument' fehlt");
     }
 
     @Test
