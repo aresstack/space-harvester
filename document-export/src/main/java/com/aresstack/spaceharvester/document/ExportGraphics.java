@@ -207,6 +207,53 @@ public final class ExportGraphics {
         return graphic;
     }
 
+    /**
+     * The drawn draw.io diagram of a fence (Angelo 04.12.2026: draw.io everywhere like Mermaid), drawn with drawio-java
+     * ({@link DrawioDiagramRenderer}) and rasterized by the SVG renderer; {@code null} (then reported, the fence stays
+     * code) when there is no SVG renderer or the diagram cannot be drawn.
+     */
+    public Graphic drawio(String code) {
+        String key = "drawio:" + code;
+        Graphic cached = decoded.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        BufferedImage image = null;
+        String reason = "kein SVG-Zeichner";
+        if (svg != null) {
+            try {
+                image = svg.render(DrawioDiagramRenderer.toSvg(code), SVG_WIDTH);
+                reason = "nicht darstellbar";
+            } catch (DrawioDiagramRenderer.Unsupported e) {
+                reason = e.getMessage();
+            } catch (RuntimeException | LinkageError e) {
+                reason = "nicht darstellbar (" + e.getClass().getSimpleName() + ")";
+            }
+        }
+        Graphic graphic = image == null ? null : graphic(image);
+        if (graphic == null) {
+            problems.add("draw.io-Diagramm: " + reason + ", als Quelltext übernommen");
+            return null;
+        }
+        decoded.put(key, graphic);
+        return graphic;
+    }
+
+    /** The drawn diagram of a fence: Mermaid or draw.io; {@code null} for any other fence or when it cannot be drawn. */
+    public Graphic fence(String info, String code) {
+        String language = info == null ? "" : info.trim().split("\\s+")[0];
+        if ("mermaid".equalsIgnoreCase(language)) {
+            return mermaid(code);
+        }
+        return DrawioDiagramRenderer.isDrawioFence(info, code) ? drawio(code) : null;
+    }
+
+    /** Whether a fence is drawn as a diagram ({@link #fence}): Mermaid or draw.io. */
+    public static boolean isDiagramFence(String info, String code) {
+        String language = info == null ? "" : info.trim().split("\\s+")[0];
+        return "mermaid".equalsIgnoreCase(language) || DrawioDiagramRenderer.isDrawioFence(info, code);
+    }
+
     /** Whether {@code src} is an address this export resolves (so the writers try it instead of keeping it as link). */
     public boolean knows(String src) {
         String address = src == null ? "" : src.trim();

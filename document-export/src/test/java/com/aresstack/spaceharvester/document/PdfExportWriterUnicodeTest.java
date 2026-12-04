@@ -35,4 +35,18 @@ class PdfExportWriterUnicodeTest {
                     .allMatch(name -> name.contains("DejaVu"));
         }
     }
+
+    @Test
+    void aDrawioFenceBecomesAPictureInsteadOfCode() throws IOException {
+        ExportGraphics graphics = ExportGraphics.rendering();
+        ExportDocumentNode root = new ExportDocumentNode("Architektur", "Vorher\n\n```drawio\n"
+                + OfflineRenderersTest.PAGELESS_MXFILE + "\n```\n\nNachher", List.of());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        new PdfExportWriter(graphics).write(root, out);
+        try (PDDocument document = Loader.loadPDF(out.toByteArray())) {
+            String text = new PDFTextStripper().getText(document);
+            assertThat(text).contains("Vorher", "Nachher").doesNotContain("mxCell");
+        }
+        assertThat(graphics.problems()).isEmpty();
+    }
 }

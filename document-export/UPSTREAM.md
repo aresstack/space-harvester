@@ -25,7 +25,7 @@ Stand `aresstack/enterprise-ai-client@7b719e31007edf8888dca60986bff238d01e7608` 
 | `ExportGraphics` | `proasteion/exedra/…/exedra/document/ExportGraphics.java` |
 | `MermaidImageRenderer` | `proasteion/exedra/…/exedra/ui/markdown/MermaidImageRenderer.java` |
 | `AresStackMermaidImageRenderer` | `proasteion/exedra/…/exedra/ui/markdown/AresStackMermaidImageRenderer.java` (nur Paketzeile) |
-| `DrawioDiagramRenderer` | `proasteion/emporion/holkas/source-confluence/…/confluence/DrawioDiagramRenderer.java` (Adapter auf drawio-java wie upstream, Stand wie `enterprise-ai-sources/UPSTREAM.sha256`; Klasse, `toSvg` und `Unsupported` öffentlich, damit der Core sie ohne die Quellenkopie nutzt; 30 s statt 20 s und die Nebenläufigkeitsvorgabe von drawio-java, weil er auch im Dienst läuft. Das Lesen der `mxfile`-Daten (`parse`, `graphModel`, `plainText`) steht seit drawio-java#16 in `DrawioGraph`, ADR 0018) |
+| `DrawioDiagramRenderer` | `proasteion/emporion/holkas/source-confluence/…/confluence/DrawioDiagramRenderer.java` (Adapter auf drawio-java wie upstream, Stand wie `enterprise-ai-sources/UPSTREAM.sha256`; Klasse, `toSvg` und `Unsupported` öffentlich, damit der Core sie ohne die Quellenkopie nutzt; 30 s statt 20 s und die Nebenläufigkeitsvorgabe von drawio-java, weil er auch im Dienst läuft. Das Lesen der `mxfile`-Daten (`parse`, `graphModel`, `plainText`) steht seit drawio-java#16 in `DrawioGraph`, ADR 0018. Neu: `isDrawioFence` erkennt draw.io-Codeblöcke für Chat und Export, `withPage` legt ein `<mxfile>` ohne `<diagram>` in eine Seite) |
 | `SvgImageRenderer` | `proasteion/exedra/…/exedra/ui/markdown/SvgImageRenderer.java` (nur Paketzeile) |
 | `ExportDocumentNode` | `astu/acropolis/…/acropolis/knowledge/ExportDocumentNode.java` |
 | `ExportImage` | `astu/acropolis/…/acropolis/knowledge/ExportImage.java` (nur Javadoc) |
@@ -40,6 +40,9 @@ Stand `aresstack/enterprise-ai-client@7b719e31007edf8888dca60986bff238d01e7608` 
   `rendering()` die beiden Renderer oben, so nutzt es der Core). Ohne Renderer bleibt Mermaid
   Code und SVG gilt als nicht darstellbar; beides steht in `problems()`. Neu sind `with(List<ExportImage>)` und
   `forget()`, damit ein langer Export nur die Bilder des aktuellen Kapitels im Speicher hält.
+  Neu sind `drawio(code)`, `fence(info, code)` und `isDiagramFence(…)` (Angelo 04.12.2026): ein ```drawio-Block
+  wird wie Mermaid gezeichnet (drawio-java über `DrawioDiagramRenderer`, gerastert mit dem SVG-Renderer), Word und PDF
+  nutzen sie; der Markdown-Export lässt draw.io als Text (ADR 0012).
 - **DocxExportWriter**: Kapitel lassen sich einzeln in Baumreihenfolge übergeben (`open(…)`, `Chapters.chapter(…)`,
   `finish(…)`); `write(root, out)` bleibt und nutzt denselben Weg. Der Inhalt jedes Kapitels verlässt das
   POI-Dokument nach dem Kapitel als XML in eine temporäre Datei und kommt beim Schreiben an seine Stelle zurück
@@ -48,7 +51,7 @@ Stand `aresstack/enterprise-ai-client@7b719e31007edf8888dca60986bff238d01e7608` 
   Zeitstempel der Archiveinträge. Kein `ExportWriter`-Interface (es gibt nur das Word-Format).
 - **MarkdownExportWriter**: wohin eine Abbildung geht, entscheidet `FigureLinks` (Standard `EMBEDDED` wie upstream als
   `data:`-URI; das Format `markdown-package` legt sie als Datei ab und verlinkt relativ, ADR 0018).
-- **MarkdownDocxRenderer**: `isMermaid` liegt hier statt in `PdfExportWriter`. Links `#<anker>` springen zur
+- **MarkdownDocxRenderer**: `isMermaid` liegt hier statt in `PdfExportWriter`. Diagrammblöcke (Mermaid und draw.io) über `ExportGraphics.fence`. Links `#<anker>` springen zur
   Textmarke des Kapitels (`bookmark(…)`); inline `<br>` (Zeilenumbruch in Tabellenzellen konvertierter
   Confluence-Seiten) wird ein Zeilenumbruch statt Text; eine leere Kopfzeile (Confluence-Tabelle ohne Kopf) entfällt.
 
@@ -61,6 +64,7 @@ Stand `aresstack/enterprise-ai-client@7b719e31007edf8888dca60986bff238d01e7608` 
   Tabelle nicht dargestellt“ statt „[Bild: …]“. Inline `<br>` und leere Kopfzeile wie im Word-Renderer. Lange Wörter
   werden in linearer statt quadratischer Zeit umbrochen (ein Wort mit 200 000 Zeichen dauerte sonst Minuten).
   Feste Dateikennung vom Aufrufer, kein Datum; Ersteller „Space Harvester“.
+  Diagrammblöcke (Mermaid und draw.io) über `ExportGraphics.fence`.
 - **MarkdownExportWriter**: Kapitel einzeln (`chapter(title, anchor, markdown, images, depth)`), mit
   `<a id="…"></a>` vor der Überschrift als Ziel von Links `#<anker>`; Leerzeilen im Inhalt (Codeblöcke) bleiben. Ein
   unbekanntes Bild, das keine Webadresse ist, wird „Abbildung nicht verfügbar“ und gemeldet (wie in Word und PDF;
