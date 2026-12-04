@@ -89,6 +89,59 @@ class WritingLiveTest {
     }
 
     @Test
+    void followUpsKeepWorkingOnTheOneDocumentInsteadOfCreatingAnother() throws Exception {
+        // Angelo 04.12.2026: „Der Normalfall ist, dass er ein Dokument ändert“; der Chat legte bei Änderungswünschen
+        // stattdessen neue Dokumente mit demselben Namen an. Jeder Folgeauftrag muss im einen Dokument landen.
+        Workspace workspace = start();
+        ChatStore chats = new ChatStore(() -> home.resolve("data").resolve(ChatStore.FOLDER));
+        ChatNode node = new ChatNode("handbuch", null, null);
+        Path folder = chats.folder(node);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        ChatArtifactStore store = new ChatArtifactStore(chats);
+
+        Turn first = turn(workspace, store, folder, chat.id(), List.of(), "Schreib mir ein kurzes Dokument "
+                + "„Gartenfibel“ über Bohnen im Kleingarten mit den Abschnitten Boden, Aussaat und Ernte, je zwei bis "
+                + "drei Sätze.");
+        assertThat(store.list(folder, chat.id())).as("ein Dokument angelegt").hasSize(1);
+        String id = store.list(folder, chat.id()).get(0).id();
+        List<ChatRecord.Message> history = new ArrayList<>(List.of(ChatRecord.Message.user(first.question, 1),
+                ChatRecord.Message.assistant(first.answer, false, 2)));
+        List<String> followUps = List.of(
+                "Ergänze noch einen Abschnitt über Schädlinge, zwei bis drei Sätze.",
+                "Schreib den Teil zum Boden ausführlicher, etwa doppelt so lang.",
+                "Füge noch etwas zum Gießen hinzu.",
+                "Mach die Einleitung zur Aussaat lockerer im Ton.",
+                "Überarbeite die Gartenfibel: Am Ende soll ein kurzes Fazit stehen.");
+        List<String> report = new ArrayList<>();
+        int stamp = 3;
+        for (String followUp : followUps) {
+            long revision = store.read(folder, chat.id(), id).revision();
+            // Ein Zug, den das Modell abbricht (etwa finish_reason=LENGTH), zählt hier nicht: Er schreibt nichts und
+            // kommt wie in der App nicht in den Verlauf. Geprüft wird, wohin die geschriebenen Änderungen gehen.
+            Turn next = turn(workspace, store, folder, chat.id(), history, followUp, true);
+            if (next.answer != null) {
+                history.add(ChatRecord.Message.user(followUp, stamp++));
+                history.add(ChatRecord.Message.assistant(next.answer, false, stamp++));
+            }
+            List<ChatArtifact> documents = store.list(folder, chat.id()).stream()
+                    .filter(artifact -> artifact.kind() == ChatArtifact.Kind.DOCUMENT).toList();
+            report.add("[live] Folgeauftrag „" + followUp + "“: Dokumente " + documents.stream()
+                    .map(artifact -> artifact.id() + " „" + artifact.title() + "“").toList() + ", " + id + " Stand "
+                    + revision + " → " + store.read(folder, chat.id(), id).revision() + ", Aufrufe " + next.calls
+                    + (next.answer == null ? ", Zug abgebrochen" : ""));
+            System.out.println(report.get(report.size() - 1));
+        }
+        ChatArtifact after = store.read(folder, chat.id(), id);
+        System.out.println("[live] Dokument am Ende (Stand " + after.revision() + "):\n" + after.content());
+        assertThat(report).as("kein Folgeauftrag legt ein Dokument an").noneMatch(line -> line.contains(
+                DocumentChatTools.CREATE));
+        assertThat(store.list(folder, chat.id())).as("es bleibt bei dem einen Dokument").hasSize(1);
+        assertThat(after.content().toLowerCase(Locale.ROOT)).as("die Ergänzungen stehen im einen Dokument")
+                .contains("schädling", "gieß");
+    }
+
+    @Test
     void aFlyerEmbedsTheExistingGraphicAndTheAnswerOnlyLinksIt() throws Exception {
         // Angelo 27.11.2026: Flyer mit vorhandener Grafik; die Antwort verweist nur, sie wiederholt nichts.
         Workspace workspace = start();
@@ -159,6 +212,12 @@ class WritingLiveTest {
 
     private Turn turn(Workspace workspace, ChatArtifactStore store, Path folder, String chatId,
                       List<ChatRecord.Message> history, String question) throws Exception {
+        return turn(workspace, store, folder, chatId, history, question, false);
+    }
+
+    /** @param lenient ein gescheiterter Zug bricht den Test nicht ab; seine Antwort ist dann {@code null} */
+    private Turn turn(Workspace workspace, ChatArtifactStore store, Path folder, String chatId,
+                      List<ChatRecord.Message> history, String question, boolean lenient) throws Exception {
         List<String> calls = new CopyOnWriteArrayList<>();
         Events events = new Events(calls);
         AiChat port = new AiChat() {
@@ -175,7 +234,9 @@ class WritingLiveTest {
         long seconds = (System.nanoTime() - started) / 1_000_000_000L;
         System.out.println("[live] Frage: " + question + "\n[live] Aufrufe: " + calls + "\n[live] Antwort: "
                 + events.completed);
-        assertThat(events.failed).isNull();
+        if (!lenient) {
+            assertThat(events.failed).isNull();
+        }
         return new Turn(question, events.completed, calls, seconds);
     }
 
