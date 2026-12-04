@@ -10,6 +10,7 @@ import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.InputFrame;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
 import com.aresstack.spaceharvester.deck.ndv.NdvProfile;
@@ -55,8 +56,9 @@ final class NdvConnectForm extends JPanel {
     final PlaceholderField host = new PlaceholderField(22, "aus dem KeePass-Eintrag");
     final PlaceholderField library = new PlaceholderField(12, "leer = Bibliotheksliste");
     final javax.swing.JCheckBox useProxy = new javax.swing.JCheckBox(PROXY_TEXT);
-    private final JLabel problem = new JLabel(" ");
-    private final JLabel serverState = Comic.muted(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
+    private final WrappedText serverState = Comic.hint(" ");
     private final JPanel advanced = new JPanel(new GridBagLayout());
     private final JLabel advancedToggle = new JLabel();
     private final ServerAccounts accounts;
