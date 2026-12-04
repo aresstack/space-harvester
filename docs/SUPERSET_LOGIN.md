@@ -58,6 +58,13 @@ Kennwort an …“ (mit dem Rechner des Anmeldedienstes), „Prüfe die Anmeldun
 
 Vor der ersten schreibenden Anfrage kommt `GET /api/v1/security/csrf_token/` dazu.
 
+Verlangt die REST-API in Schritt 5 eine Anmeldung, obwohl Superset sie in Schritt 4 übernommen hat (Weiterleitung
+zur Startseite), geht die App den Weg weiter, den ein Browser an dieser Stelle geht: Sie lädt die Seite, zu der
+Superset nach der Rückkehr leitet, folgt deren Weiterleitungen und fragt die REST-API danach einmal neu. Schickt
+die Seite erneut zur Anmeldung und kennt Keycloak den Benutzer noch, leitet es ohne Formular zurück, und die
+Sitzung entsteht dabei neu. Zeigt Keycloak sein Formular erneut, wird nichts gesendet. Benutzer und Kennwort
+gehen auf diesem Weg nie ein zweites Mal hinaus.
+
 **Was aus HTML gelesen wird:** genau ein Wert, die Zieladresse (`action`) des Formulars `kc-form-login` in der
 Anmeldeseite von Schritt 2, mit jsoup. Sie trägt Werte, die Keycloak je Anmeldeversuch neu vergibt (`session_code`,
 `execution`, `tab_id`) und nur in dieser Seite nennt; ohne sie gibt es Schritt 3 nicht. Sonst wird aus keiner Seite
@@ -78,7 +85,8 @@ die App daran, dass Keycloak dieses Formular nach Schritt 3 erneut zeigt.
 - Weiterleitungen folgt die App einzeln und höchstens 20-mal. Jeder Server bekommt nur seine eigenen Cookies
   (RFC 6265); Cookies stehen nur im Arbeitsspeicher der Verbindung und sind nach dem Trennen verworfen.
 - Im Log (`command-deck.sqllab.login`) steht je Anfrage eine Zeile mit Methode, Rechner, Pfad, den Namen der
-  Parameter und dem HTTP-Status. Zugangsdaten, Codes, Cookies und CSRF-Token stehen in keinem Log und keiner Meldung.
+  Parameter, dem HTTP-Status und den Namen der Cookies, die die Antwort setzt. Zugangsdaten, Codes, die Werte von
+  Cookies und CSRF-Token stehen in keinem Log und keiner Meldung.
 - Anmeldung und REST-API treten mit derselben Kennung (`User-Agent`) auf, wie ein Browser.
 - Läuft die Sitzung bei Superset ab, geht die App den Weg einmal neu. Gilt die Anmeldung bei Keycloak noch, gelingt
   das ohne Kennwort; sonst werden Benutzer und Kennwort frisch gelesen und einmal gesendet. Scheitert das, meldet
@@ -95,19 +103,27 @@ die App daran, dass Keycloak dieses Formular nach Schritt 3 erneut zeigt.
 | „… zeigt kein Anmeldeformular von Keycloak“ | Superset leitet zu einem Dienst weiter, der kein Keycloak-Formular zeigt |
 | „Der Server hat unter /login/keycloak nicht zu einem Anmeldedienst weitergeleitet …“ | Der Server meldet nicht über Keycloak an, oder der Anbieter heißt dort anders |
 | „… hat Benutzer und Kennwort angenommen, aber der Server hat danach keine Sitzung angelegt …“ | Keycloak kennt den Benutzer, Superset lässt ihn nicht zu (Superset leitet nach der Rückkehr wieder zur Anmeldeseite) |
-| „… und der Server hat die Anmeldung übernommen …. Seine REST-API unter … erkennt die Sitzung aber nicht.“ | Superset hat angemeldet (Weiterleitung zur Startseite), die REST-API unter der genannten Adresse antwortet aber nicht als angemeldet |
+| „… und der Server hat die Anmeldung übernommen …. Seine REST-API unter … erkennt die Sitzung aber nicht, auch nicht nach dem Laden der Seite …“ | Superset hat angemeldet (Weiterleitung zur Startseite), die REST-API unter der genannten Adresse antwortet aber nicht als angemeldet, auch nicht nach dem Weg eines Browsers |
 | „Das Zertifikat des Servers wurde nicht als vertrauenswürdig erkannt“ | Die Zertifizierungsstelle fehlt im TLS-Vertrauen der App |
 
 Meldungen zu einem unerwarteten Weg nennen am Ende die besuchten Stationen („Weg: Rechner/Pfad → HTTP-Status“), ohne
 Parameter.
+
+Die Meldung zur nicht erkannten Sitzung nennt alles, was der Server an dieser Stelle geantwortet hat: wohin die
+REST-API weiterleitet („weiter zu …“, mit den Namen der Parameter), welche Cookies die Antwort auf die Rückkehr
+gesetzt hat und welche die Anfrage an die REST-API trug (jeweils nur die Namen, nie Werte), und den Weg der Seite
+danach. Im Formular steht die Meldung vollständig und umbrochen.
 
 ## Stand der Erprobung
 
 Geprüft ist der Weg mit automatischen Tests gegen nachgebaute Server (Superset mit OAuth-Anbieter, Keycloak mit
 Anmeldeformular). Aus einer echten Umgebung belegt sind die Schritte 1 bis 4: die Weiterleitung zur Anmeldeseite,
 das Formular `kc-form-login`, die Annahme von Benutzer und Kennwort, die Rückkehr mit Code zu
-`/oauth-authorized/keycloak` und die Weiterleitung von Superset zur Startseite. Schritt 5 und die Liste der
-Datenbanken sind dort noch zu zeigen.
+`/oauth-authorized/keycloak` und die Weiterleitung von Superset zur Startseite. Schritt 5 ist dort noch nicht
+gelungen: Die REST-API hat die Anfrage direkt nach der Rückkehr zur Anmeldung weitergeleitet, obwohl der
+Cookie-Speicher der App für die dort gesetzten Cookies dasselbe sendet wie ein Browser (als Test festgehalten). Die
+Ursache ist nicht belegt; seither geht die App an dieser Stelle den Weg des Browsers weiter und nennt in der
+Meldung, was der Server geantwortet hat. Die Liste der Datenbanken ist dort noch zu zeigen.
 
 ## Wiederverwendung
 

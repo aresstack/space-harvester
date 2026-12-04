@@ -29,6 +29,11 @@ public final class SessionCookies extends CookieHandler {
         return target != null && !jar.header(target).isEmpty();
     }
 
+    /** Name und Pfad der Cookies, die an {@code target} gingen, nie ihr Wert (für die Diagnose). */
+    public List<String> namesFor(URI target) {
+        return target == null ? List.of() : jar.describe(target);
+    }
+
     @Override
     public Map<String, List<String>> get(URI uri, Map<String, List<String>> requestHeaders) {
         if (uri == null) {

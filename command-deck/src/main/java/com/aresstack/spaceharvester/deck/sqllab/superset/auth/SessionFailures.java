@@ -1,10 +1,12 @@
 package com.aresstack.spaceharvester.deck.sqllab.superset.auth;
 
+import com.aresstack.spaceharvester.deck.http.HttpTargets;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabException;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabException.Reason;
 import com.aresstack.spaceharvester.superset.client.ApiException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.URI;
 import java.net.http.HttpTimeoutException;
 import java.security.cert.CertificateException;
 import java.util.Locale;
@@ -24,6 +26,8 @@ final class SessionFailures {
     private static final int FORBIDDEN = 403;
     private static final int NOT_FOUND = 404;
     private static final int FIRST_SERVER_ERROR = 500;
+    /** Nur zum Auflösen einer Weiterleitung ohne Rechner; steht in keiner Meldung. */
+    private static final String RELATIVE_BASE = "https://relative.invalid";
 
     /**
      * Die Worte eines Verfahrens für eine abgelehnte Anmeldung.
@@ -54,7 +58,7 @@ final class SessionFailures {
         if (status >= FIRST_REDIRECT && status < FIRST_CLIENT_ERROR) {
             if (sentToLogin(failed)) {
                 return rejected.apply(doing + ": Der Server leitet zur Anmeldeseite weiter (HTTP " + status
-                        + "); " + wording.sentToLogin());
+                        + ", weiter zu " + target(failed) + "); " + wording.sentToLogin());
             }
             // Kein Urteil über die Anmeldung: Die Adresse stimmt nicht (etwa http statt https oder ein Unterpfad fehlt).
             return new SqlLabException(Reason.UNREACHABLE, doing + ": Der Server leitet weiter statt zu antworten "
@@ -86,9 +90,30 @@ final class SessionFailures {
     }
 
     private static boolean sentToLogin(ApiException failed) {
-        String target = failed.getResponseHeaders() == null ? ""
+        return location(failed).toLowerCase(Locale.ROOT).contains(SessionReplies.LOGIN_MARK);
+    }
+
+    private static String location(ApiException failed) {
+        return failed.getResponseHeaders() == null ? ""
                 : failed.getResponseHeaders().firstValue(SessionReplies.LOCATION).orElse("");
-        return target.toLowerCase(Locale.ROOT).contains(SessionReplies.LOGIN_MARK);
+    }
+
+    /**
+     * Wohin die Antwort weiterleitet, für eine Meldung: Pfad und nur die Namen der Parameter, bei einer Adresse auf
+     * einem genannten Rechner auch dieser; nie Werte von Parametern.
+     */
+    private static String target(ApiException failed) {
+        String location = location(failed).trim();
+        try {
+            URI uri = URI.create(location.replace(" ", "%20"));
+            if (uri.getHost() != null) {
+                return HttpTargets.safe(uri);
+            }
+            String safe = HttpTargets.safe(URI.create(RELATIVE_BASE).resolve(uri));
+            return safe.substring(RELATIVE_BASE.length());
+        } catch (IllegalArgumentException unreadable) {
+            return "einer unlesbaren Adresse";
+        }
     }
 
     /** Der Rumpf war kein JSON; Abbruch, Frist und TLS gehen vor (sie sind kein Urteil über die Anmeldung). */
