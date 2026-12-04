@@ -98,7 +98,8 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.",
                 "Gibt es im Chat das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), lies es zuerst. "
                         + "Fragen nach Tagesablauf, Jobs und Empfängern beantwortest du allein daraus, ohne in BetaView "
-                        + "zu suchen: alle Abschnitte lesen, jeden Typ nennen, in derselben Antwort. Für Fragen zu einem Typ (etwa zwei "
+                        + "zu suchen: das ganze Dokument lesen (" + DocumentChatTools.READ + " ohne abschnitt), jeden Typ "
+                        + "nennen, in derselben Antwort. Für Fragen zu einem Typ (etwa zwei "
                         + "Generationen vergleichen) nimm aus der Gliederung den Abschnitt, dessen Beispiel-Titel zur "
                         + "Frage passt, lies ihn und suche mit seinen Filterwerten und zeilen=true.");
     }

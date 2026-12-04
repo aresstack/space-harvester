@@ -182,8 +182,8 @@ public final class DocumentChatTools {
                 tool(OUTLINE, "Zeigt die Gliederung eines Dokuments: je Abschnitt Kennung, Überschrift und "
                         + "Wortzahl.", DOC, List.of()),
                 tool(READ, "Liest einen Abschnitt (Überschrift und Text), so viel, wie in die Anfrage passt; "
-                        + "lange Abschnitte mit versatz weiterlesen.", DOC + "," + SECTION
-                        + ",\"versatz\":{\"type\":\"integer\",\"minimum\":0}", List.of("abschnitt")),
+                        + "ohne abschnitt das ganze Dokument mit allen Abschnitten. Langes mit versatz weiterlesen.",
+                        DOC + "," + SECTION + ",\"versatz\":{\"type\":\"integer\",\"minimum\":0}", List.of()),
                 tool(REPLACE, "Ersetzt den Text eines Abschnitts; die Überschrift bleibt. Unterüberschriften im "
                         + "Text werden eigene neue Abschnitte.", DOC + "," + SECTION
                         + ",\"text\":{\"type\":\"string\",\"description\":\"neuer Text in Markdown, ohne die "
@@ -613,16 +613,18 @@ public final class DocumentChatTools {
      * {@code versatz}, wie beim Lesen einer Seite ({@code ChatTools.read}).
      */
     static String read(SectionDocument document, String id, int offset) {
-        SectionDocument.Section section = document.section(id);
-        String text = section.markdown().strip();
+        boolean whole = id == null || id.isBlank();
+        SectionDocument.Section section = whole ? null : document.section(id);
+        String text = whole ? document.markdown().strip() : section.markdown().strip();
         int room = ChatRoom.chars();
         if (room == 0) {
             return ChatRoom.FULL;
         }
         int from = Math.min(offset, text.length());
         int to = ModelBudget.fit(text, from, room);
-        StringBuilder b = new StringBuilder("Abschnitt ").append(section.id())
-                .append(section.level() == 0 ? " (Einleitung)" : ", Ebene " + section.level());
+        StringBuilder b = new StringBuilder(whole ? "Ganzes Dokument, alle Abschnitte"
+                : "Abschnitt " + section.id()
+                        + (section.level() == 0 ? " (Einleitung)" : ", Ebene " + section.level()));
         if (from > 0 || to < text.length()) {
             b.append(", Zeichen ").append(from).append(" bis ").append(to).append(" von ").append(text.length());
         }
