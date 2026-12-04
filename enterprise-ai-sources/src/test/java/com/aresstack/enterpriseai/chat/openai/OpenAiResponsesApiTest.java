@@ -117,6 +117,62 @@ public class OpenAiResponsesApiTest {
     }
 
     @Test
+    public void aCallOnlyInTheSingleEventsIsStillDelivered() throws Exception {
+        // Angelo 04.12.2026: über /responses kam kein Aufruf an. Ein Dienst, der den Aufruf nur in den Einzelereignissen
+        // und nicht in response.completed führt, darf ihn nicht verlieren.
+        server.respond(200, "text/event-stream",
+                data("{\"type\":\"response.reasoning_text.delta\",\"delta\":\"Use anhang_lesen.\"}"),
+                data("{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\","
+                        + "\"call_id\":\"call_3\",\"name\":\"anhang_lesen\",\"arguments\":\"\"}}"),
+                data("{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_1\",\"delta\":\"{\\\"anhang\\\":\"}"),
+                data("{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_1\",\"delta\":\"\\\"a.md\\\"}\"}"),
+                data("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}"));
+        RecordingStreamListener listener = new RecordingStreamListener();
+
+        adapter.stream(new ChatRequest(Collections.singletonList(ChatMessage.user("Lies den Anhang")), null),
+                listener);
+        listener.awaitTerminal();
+
+        assertEquals(ChatFinishReason.TOOL_CALLS, listener.response.finishReason());
+        ChatToolCall call = listener.response.message().toolCalls().get(0);
+        assertEquals("call_3", call.id());
+        assertEquals("anhang_lesen", call.name());
+        assertEquals("{\"anhang\":\"a.md\"}", call.argumentsJson());
+    }
+
+    @Test
+    public void aCallInTheFinishedItemEventCountsWithoutArgumentDeltas() throws Exception {
+        server.respond(200, "text/event-stream",
+                data("{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_2\","
+                        + "\"call_id\":\"call_4\",\"name\":\"anhang_lesen\",\"arguments\":\"{}\"}}"),
+                data("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}"));
+        RecordingStreamListener listener = new RecordingStreamListener();
+
+        adapter.stream(new ChatRequest(Collections.singletonList(ChatMessage.user("Lies")), null), listener);
+        listener.awaitTerminal();
+
+        assertEquals("call_4", listener.response.message().toolCalls().get(0).id());
+        assertEquals("{}", listener.response.message().toolCalls().get(0).argumentsJson());
+    }
+
+    @Test
+    public void aCallCutOffByAnIncompleteResponseIsNotExecuted() throws Exception {
+        server.respond(200, "text/event-stream",
+                data("{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_5\","
+                        + "\"call_id\":\"call_5\",\"name\":\"anhang_lesen\",\"arguments\":\"\"}}"),
+                data("{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_5\",\"delta\":\"{\\\"anh\"}"),
+                data("{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
+                        + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"output\":[]}}"));
+        RecordingStreamListener listener = new RecordingStreamListener();
+
+        adapter.stream(new ChatRequest(Collections.singletonList(ChatMessage.user("Lies")), null), listener);
+        listener.awaitTerminal();
+
+        assertEquals(ChatFinishReason.LENGTH, listener.response.finishReason());
+        assertFalse(listener.response.message().hasToolCalls());
+    }
+
+    @Test
     public void textArrivesAsDeltasAndOnlyOnce() throws Exception {
         server.respond(200, "text/event-stream",
                 data("{\"type\":\"response.output_text.delta\",\"delta\":\"Hal\"}"),
@@ -199,6 +255,40 @@ public class OpenAiResponsesApiTest {
         listener.awaitTerminal();
 
         assertEquals(ChatErrorKind.TRANSPORT, listener.error.kind());
+    }
+
+    @Test
+    public void aRequestWithImagesStillGoesToChatCompletions() {
+        // Angelo 04.12.2026: Der Server lehnte input_image über /responses mit HTTP 400 ab, image_url über
+        // /chat/completions wertete er aus.
+        server.respond(200, "application/json", "{\"choices\":[{\"index\":0,\"finish_reason\":\"stop\","
+                + "\"message\":{\"role\":\"assistant\",\"content\":\"Eine Collage\"}}]}");
+
+        assertEquals("Eine Collage", adapter.complete(new ChatRequest(Collections.singletonList(
+                ChatMessage.userWithImages("Was ist zu sehen?", Collections.singletonList(
+                        new com.aresstack.enterpriseai.astu.chat.ChatImage("image/png", new byte[] {1, 2, 3})))),
+                null)).content());
+        assertEquals("/v1/chat/completions", server.lastRequest().uri.getPath());
+        JsonObject body = JsonParser.parseString(server.lastRequest().bodyText()).getAsJsonObject();
+        assertTrue(body.has("messages"));
+        assertTrue(server.lastRequest().bodyText().contains("image_url"));
+        assertFalse(body.has("input"));
+    }
+
+    @Test
+    public void withTheImageSwitchImagesGoToResponsesToo() {
+        OpenAiCompatibleChatAdapter images = new OpenAiCompatibleChatAdapter(OpenAiCompatibleChatConfig.builder(
+                server.baseUrl(), "gpt-oss").readTimeoutMillis(10000).responsesApi(true).responsesApiImages(true)
+                .build());
+        server.respond(200, "application/json", "{\"status\":\"completed\",\"output\":[{\"type\":\"message\","
+                + "\"content\":[{\"type\":\"output_text\",\"text\":\"Eine Collage\"}]}]}");
+
+        assertEquals("Eine Collage", images.complete(new ChatRequest(Collections.singletonList(
+                ChatMessage.userWithImages("Was ist zu sehen?", Collections.singletonList(
+                        new com.aresstack.enterpriseai.astu.chat.ChatImage("image/png", new byte[] {1, 2, 3})))),
+                null)).content());
+        assertEquals("/v1/responses", server.lastRequest().uri.getPath());
+        assertTrue(server.lastRequest().bodyText().contains("input_image"));
     }
 
     @Test
