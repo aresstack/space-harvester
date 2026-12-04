@@ -34,6 +34,12 @@ public interface ChatToolset {
      */
     default void documents(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing) {}
 
+    /**
+     * Was nach dem Stand der Werkzeuge in dieser Frage noch offen ist (etwa ungelesene Beispiele einer Erkundung), als
+     * Hinweis für das Modell; leer, wenn nichts offen ist. Will das Modell vorher antworten, bekommt es den Hinweis.
+     */
+    default String unfinished() { return ""; }
+
     /** Bricht laufende Arbeit ab (Stopp im Chat). */
     default void cancel() {
     }

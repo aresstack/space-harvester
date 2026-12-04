@@ -68,6 +68,8 @@ public final class BetaViewChatTools implements ChatToolset {
     }
     /** Die schon gelesenen Typen; ein späterer Ausschnitt meldet sie nicht erneut als ungelesen. */
     private final java.util.Set<String> readTypes = new java.util.HashSet<>();
+    /** Ob in dieser Frage eine Erkundung über mehrere Tage läuft; geschützt über {@link #openDays}. */
+    private boolean exploring;
 
     /**
      * @param session  die beim Senden gewählte, angemeldete Sitzung
@@ -102,8 +104,8 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "Fragen nach Tagesablauf, Jobs und Empfängern beantwortest du allein daraus, ohne in BetaView "
                         + "zu suchen: das ganze Dokument lesen (" + DocumentChatTools.READ + " ohne abschnitt), jeden Typ "
                         + "nennen, in derselben Antwort. Für Fragen zu einem Typ (etwa zwei "
-                        + "Generationen vergleichen) nimm aus der Gliederung den Abschnitt, dessen Beispiel-Titel zur "
-                        + "Frage passt, lies ihn und suche mit seinen Filterwerten und zeilen=true.");
+                        + "Generationen vergleichen) nimm aus der ganzen Typenliste den Typ, dessen Beispiel zur Frage "
+                        + "passt, und suche mit seinen Filterwerten.");
     }
 
     /** Das ausführliche Vorgehen aus ADR 0054, als Teil der Ausgabe von {@value #OVERVIEW}. */
@@ -130,8 +132,8 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "für das behaupten, was abgesucht ist. Dass die Typenliste geführt ist, sagst du nur, wenn "
                         + "du sie mit den Dokumentwerkzeugen wirklich angelegt oder geändert hast.",
                 "Die Typenliste ist das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.CREATE + ", danach "
-                        + "abschnittsweise ändern). Je Typ ein Abschnitt, Überschrift form.extension.report und ein "
-                        + "Name: die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); Job und "
+                        + "abschnittsweise ändern). Je Typ ein Abschnitt, Überschrift form.extension.report (wie am "
+                        + "Zeilenanfang der Verdichtung); darin die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); Job und "
                         + "Uhrzeit der Generationen aus der Verdichtung; nach dem Lesen, was die Liste ist und an wen "
                         + "sie geht (Empfänger). "
                         + "Dazu ein Abschnitt „" + SEARCHED + "“. Hast du keine Dokumentwerkzeuge, ist die "
@@ -253,6 +255,21 @@ public final class BetaViewChatTools implements ChatToolset {
     @Override
     public void questionEnded() {
         research.questionEnded();
+        synchronized (openDays) {
+            exploring = false;
+        }
+    }
+
+    /** Während einer Erkundung: die offenen Tage, danach die ungelesenen Beispiele; sonst nichts. */
+    @Override
+    public String unfinished() {
+        synchronized (openDays) {
+            if (!exploring) {
+                return "";
+            }
+        }
+        String days = openDaysReminder();
+        return (days.isEmpty() ? examplesReminder() : days).strip();
     }
 
     // ---- Werkzeuge ----
@@ -272,9 +289,9 @@ public final class BetaViewChatTools implements ChatToolset {
             // An erster Stelle: Die Typen sind schon erkundet. Wer den Typ zur Frage sucht, findet ihn dort mit seinen
             // Filterwerten, nicht über die Beispielmuster der Installation (die bleiben dann weg).
             b.append("Die Typenliste gibt es schon, Dokument ").append(typeList).append('\n')
-                    .append("Der Typ zur Frage steht dort mit Form, Extension und Report: den passenden Abschnitt (")
-                    .append(DocumentChatTools.READ).append(") oder die ganze Liste (").append(DocumentChatTools.READ)
-                    .append(" ohne abschnitt) lesen und genau mit diesen Filterwerten suchen.\n\n");
+                    .append("Der Typ zur Frage steht dort mit Form, Extension, Report und dem Titel seines Beispiels: ")
+                    .append("die ganze Liste lesen (").append(DocumentChatTools.READ)
+                    .append(" ohne abschnitt) und genau mit diesen Filterwerten suchen.\n\n");
         }
         b.append("BetaView-Verbindung: ").append(overview.connection()).append('\n');
         b.append("\nEin Listentyp ist Form + Extension + Report (eine Liste heißt form.extension.report, ohne Report "
@@ -451,6 +468,7 @@ public final class BetaViewChatTools implements ChatToolset {
             if (days.size() > 1 && incomplete) {
                 openDays.clear();
                 openDays.addAll(days);
+                exploring = true;
                 return "";
             }
             if (days.size() != 1 || !openDays.remove(days.get(0))) {
@@ -701,6 +719,7 @@ public final class BetaViewChatTools implements ChatToolset {
      */
     static String condensed(BetaViewResearch.Condensed condensed, String applied, int from, SearchFilter filter,
             boolean daysOpen) {
+        boolean types = condensed.basis() == BetaViewResearch.Basis.TYPE;
         StringBuilder head = new StringBuilder("Suche ").append(condensed.searchId()).append(" · Filter: ")
                 .append(applied).append('\n');
         head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
@@ -762,8 +781,14 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "noch nicht in der Typenliste „" + TYPE_LIST + "“ steht, trägst du dort mit "
                         + DocumentChatTools.CREATE + " bzw. " + DocumentChatTools.INSERT + " ein.\n");
         List<String> lines = new ArrayList<>();
+        String heading = "";
         for (BetaViewResearch.Group group : condensed.groups()) {
-            StringBuilder line = new StringBuilder(String.join(" | ", group.key())).append(" · ").append(group.count())
+            // Ein Typ heißt form.extension.report: genau so lautet die Überschrift seines Abschnitts in der Typenliste.
+            String name = String.join(types ? "." : " | ", group.key());
+            if (types && heading.isEmpty()) {
+                heading = name;
+            }
+            StringBuilder line = new StringBuilder(name).append(" · ").append(group.count())
                     .append(" Treffer");
             if (!group.earliest().isEmpty()) {
                 line.append(" · ").append(group.earliest().equals(group.latest()) ? group.earliest()
@@ -777,6 +802,11 @@ public final class BetaViewChatTools implements ChatToolset {
                         : group.exampleHit());
             }
             lines.add(line.toString());
+        }
+        if (!heading.isEmpty() && !incomplete) {
+            head.append("Überschrift eines Abschnitts der Typenliste ist der Typ, wie er hier am Zeilenanfang steht, "
+                    + "etwa „## ").append(heading).append("“; den Namen (Titel des Beispiels) trägst du nach dem Lesen "
+                    + "darunter ein.\n");
         }
         return rows(head.toString(), lines, from, "Gruppe");
     }
@@ -932,9 +962,30 @@ public final class BetaViewChatTools implements ChatToolset {
         SearchFilter.Status status = new SearchFilter.Status(text(s, "online"), text(s, "notiz"), text(s, "gelesen"),
                 text(s, "archiv"), text(s, "verarbeitung"), text(s, "loeschen"), text(s, "listenstatus"),
                 text(s, "reload"));
-        return new SearchFilter(fav.isEmpty() ? favorite : fav, locale, period(a), text(a, "form"),
-                text(a, "extension"), text(a, "report"), text(a, "jobname"), text(a, "ordner"), text(a, "reiter"),
+        String[] type = typeFields(text(a, "form"), text(a, "extension"), text(a, "report"));
+        return new SearchFilter(fav.isEmpty() ? favorite : fav, locale, period(a), type[0],
+                type[1], type[2], text(a, "jobname"), text(a, "ordner"), text(a, "reiter"),
                 text(a, "titel"), false, text(a, "empfaenger"), status);
+    }
+
+    /**
+     * Form, Extension und Report; steht in form ein ganzer Typname wie in der Typenliste (form.extension.report, auch
+     * mit Namen dahinter), wird er in die drei Felder geteilt, soweit diese nicht eigens angegeben sind.
+     */
+    static String[] typeFields(String form, String extension, String report) {
+        String head = form.strip();
+        int space = head.indexOf(' ');
+        if (space > 0) {
+            head = head.substring(0, space);
+        }
+        if (head.indexOf('.') < 0) {
+            return new String[] {form, extension, report};
+        }
+        String[] parts = head.split("\\.", -1);
+        String ext = parts.length > 1 ? parts[1] : "";
+        String rep = parts.length > 2 ? parts[2] : "";
+        return new String[] {parts[0], extension.isEmpty() ? ext : extension,
+                report.isEmpty() ? rep : report};
     }
 
     private static SearchFilter.Period period(JsonNode a) {

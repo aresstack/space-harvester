@@ -112,7 +112,7 @@ class BetaViewChatToolsTest {
         assertThat(overview.lines().skip(1).findFirst().orElse("")).as("an erster Stelle die Typenliste")
                 .startsWith("Die Typenliste gibt es schon, Dokument D1 „" + BetaViewChatTools.TYPE_LIST + "“");
         assertThat(overview).as("mit Gliederung und Weg zu den Filterwerten")
-                .contains("## FORD.MAHNUNG.MA1 Mahnliste Stufe 1", "mit Form, Extension und Report",
+                .contains("## FORD.MAHNUNG.MA1 Mahnliste Stufe 1", "mit Form, Extension, Report und dem Titel seines Beispiels",
                         DocumentChatTools.READ + " ohne abschnitt");
         assertThat(overview).as("keine Beispielmuster, mit denen das Modell am Typ vorbeisucht")
                 .doesNotContain("Bekannte Muster dieser Installation", "APZF – Produktion (Format)");
@@ -143,7 +143,7 @@ class BetaViewChatToolsTest {
                 "Ganz gelesen: Die Seite nennt 30, gelesen sind 30.",
                 "- Form: 4 verschiedene: ZAHL ×26", "- Extension: ",
                 "BELEG ×14", "Gruppen über Form, Extension, Report (der Listentyp", "8 Gruppen",
-                "ZAHL | BELEG | BUB · 14 Treffer · 03.12.2026 07:05 bis 03.12.2026 16:50 · Jobname BUCHB01 · Beispiel: S1-",
+                "ZAHL.BELEG.BUB · 14 Treffer · 03.12.2026 07:05 bis 03.12.2026 16:50 · Jobname BUCHB01 · Beispiel: S1-",
                 "neueste Generation");
         assertThat(found).doesNotContain("open.action");
 
@@ -233,8 +233,11 @@ class BetaViewChatToolsTest {
     void afterADayOfAnIncompletePeriodTheRemainingDaysAreNamedUntilNoneIsLeft() throws Exception {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .pageLimit(40));
+        assertThat(tools.unfinished()).as("ohne Erkundung nichts offen").isEmpty();
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\","
                 + "\"bis\":\"03.12.2026\"}")).contains("NICHT GANZ GELESEN").doesNotContain("NOCH OFFEN");
+        assertThat(tools.unfinished()).as("Erkundung läuft: die offenen Tage")
+                .startsWith("NOCH OFFEN aus dem gefragten Zeitraum (3 Tage)");
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"))
                 .contains("NOCH OFFEN aus dem gefragten Zeitraum (2 Tage): 02.12.2026, 01.12.2026.",
                         "Beispiele liest du erst, wenn kein Tag mehr offen ist");
@@ -247,6 +250,9 @@ class BetaViewChatToolsTest {
         String read = run(BetaViewChatTools.READ, "{\"treffer\":\"S2-1\"}");
         assertThat(read).doesNotContain("NOCH OFFEN").contains("NOCH ZU LESEN (")
                 .as("das gelesene Beispiel ist erledigt").doesNotContain("S2-1 (");
+        assertThat(tools.unfinished()).as("danach die ungelesenen Beispiele").startsWith("NOCH ZU LESEN (");
+        tools.questionEnded();
+        assertThat(tools.unfinished()).as("mit dem Ende der Frage nichts mehr offen").isEmpty();
     }
 
     @Test
@@ -254,6 +260,9 @@ class BetaViewChatToolsTest {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .pageLimit(40));
         String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
+        assertThat(day).as("der Typ so, wie die Überschrift in der Typenliste lautet")
+                .contains("FORD.MAHNUNG.MA1 · ", "Überschrift eines Abschnitts der Typenliste ist der Typ, wie er hier "
+                        + "am Zeilenanfang steht, etwa „## CTRL.STATISTIK.TAG“");
         assertThat(day).contains("NOCH ZU LESEN (8 Beispiele für Empfänger und Zweck in der Typenliste): S1-1 (",
                 "(ZAHL.BELEG.BUB · Job BUCHB01 · Uhrzeit 07:05 bis 16:50)", "(FORD.MAHNUNG.MA1 · Job MAHN01 · Uhrzeit 06:30)");
         String first = run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}");
@@ -265,13 +274,22 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void aWholeTypeNameInFormIsSplitIntoItsFields() {
+        assertThat(BetaViewChatTools.typeFields("FORD.MAHNUNG.MA1", "", "")).containsExactly("FORD", "MAHNUNG", "MA1");
+        assertThat(BetaViewChatTools.typeFields("FORD.MAHNUNG.MA1 Mahnliste Stufe 1", "MAHNUNG", ""))
+                .containsExactly("FORD", "MAHNUNG", "MA1");
+        assertThat(BetaViewChatTools.typeFields("KRED.ZINSEN.", "", "")).containsExactly("KRED", "ZINSEN", "");
+        assertThat(BetaViewChatTools.typeFields("APZF", "BK18*", "*A")).containsExactly("APZF", "BK18*", "*A");
+    }
+
+    @Test
     void periodsGoDownToHoursAndMasksPassThrough() throws Exception {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .now(java.time.LocalDateTime.of(2026, 12, 3, 23, 30)));
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"letzte\",\"anzahl\":2,\"einheit\":\"stunden\"}"))
-                .contains("Zeitraum letzte 2 Stunden", "Gelesen: 1 Zeile", "CTRL | STATISTIK | TAG");
+                .contains("Zeitraum letzte 2 Stunden", "Gelesen: 1 Zeile", "CTRL.STATISTIK.TAG");
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"heute\",\"extension\":\"PROT%KOLL\"}"))
-                .contains("Extension PROT%KOLL", "BETR | PROTOKOLL | FEP", "BETR | PROTOKOLL | ARP");
+                .contains("Extension PROT%KOLL", "BETR.PROTOKOLL.FEP", "BETR.PROTOKOLL.ARP");
     }
 
     @Test

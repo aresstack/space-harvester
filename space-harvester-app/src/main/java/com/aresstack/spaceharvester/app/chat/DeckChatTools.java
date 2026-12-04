@@ -100,6 +100,11 @@ public final class DeckChatTools implements ChatToolset {
     }
 
     @Override
+    public String unfinished() {
+        return extra == null ? "" : extra.unfinished();
+    }
+
+    @Override
     public void modelSelected(String model) {
         if (extra != null) extra.modelSelected(model);
     }

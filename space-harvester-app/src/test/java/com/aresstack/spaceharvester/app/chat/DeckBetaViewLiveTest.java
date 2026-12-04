@@ -93,46 +93,108 @@ class DeckBetaViewLiveTest {
     private static final String DUNNING_FORM = "FORD";
     private static final Pattern HIT = Pattern.compile("\"treffer\"\\s*:\\s*\"([^\"]+)\"");
 
+    /** Die Typenliste in der Form, die das Modell in Schritt 2 schreibt (Läufe vom 04.12.2026 auf 07d03746/f94341c1). */
     private static final String TYPE_LIST = """
             # BetaView-Typenliste
 
-            ## ZAHL.BELEG.BUB Buchungsbeleg
-            Filter: form ZAHL, extension BELEG, report BUB. Beispiel: Buchungsbeleg. Job BUCHB01, Uhrzeit 07:05 bis 16:50 (14-mal am Tag). Empfänger: FACHBEREICH ZAHLUNG.
+            ## ZAHL.BELEG.BUB
 
-            ## CTRL.STATISTIK.TAG Statistik Tageslauf
-            Filter: form CTRL, extension STATISTIK, report TAG. Beispiel: Statistik Tageslauf. Job STAT02, Uhrzeit 22:15. Empfänger: CONTROLLING.
+            - Filter: Form=ZAHL, Extension=BELEG, Report=BUB
+            - Beispiel: Buchungsbeleg
+            - Job: BUCHB01, Uhrzeit 07:05 bis 16:50 (14-mal am Tag)
+            - Empfänger: FACHBEREICH ZAHLUNG
+            - Zweck: Buchungsbeleg
 
-            ## FORD.MAHNUNG.MA1 Mahnliste Stufe 1
-            Filter: form FORD, extension MAHNUNG, report MA1. Beispiel: Mahnliste Stufe 1. Job MAHN01, Uhrzeit 06:30. Empfänger: FORDERUNGSMANAGEMENT.
+            ## CTRL.STATISTIK.TAG
 
-            ## BETR.PROTOKOLL.ARP Archivierungsprotokoll
-            Filter: form BETR, extension PROTOKOLL, report ARP. Beispiel: Archivierungsprotokoll. Job ARCH01, Uhrzeit 01:15 (jeden zweiten Tag). Empfänger: RECHENZENTRUM BETRIEB.
+            - Filter: Form=CTRL, Extension=STATISTIK, Report=TAG
+            - Beispiel: Statistik Tageslauf
+            - Job: STAT02, Uhrzeit 22:15
+            - Empfänger: CONTROLLING
+            - Zweck: Statistik Tageslauf
 
-            ## ZAHL.KONTO.KTA Kontoauszug
-            Filter: form ZAHL, extension KONTO, report KTA. Beispiel: Kontoauszug. Job KONTO01, Uhrzeit 07:15 bis 16:15 (10-mal am Tag). Empfänger: FACHBEREICH ZAHLUNG.
+            ## FORD.MAHNUNG.MA1
 
-            ## ZAHL.JOURNAL.BUJ Buchungsjournal
-            Filter: form ZAHL, extension JOURNAL, report BUJ. Beispiel: Buchungsjournal. Job BUCHJ01, Uhrzeit 05:10. Empfänger: FACHBEREICH ZAHLUNG.
+            - Filter: Form=FORD, Extension=MAHNUNG, Report=MA1
+            - Beispiel: Mahnliste Stufe 1
+            - Job: MAHN01, Uhrzeit 06:30
+            - Empfänger: FORDERUNGSMANAGEMENT
+            - Zweck: Mahnliste Stufe 1
 
-            ## BETR.PROTOKOLL.FEP Fehlerprotokoll Nachtlauf
-            Filter: form BETR, extension PROTOKOLL, report FEP. Beispiel: Fehlerprotokoll Nachtlauf. Job NACHT01, Uhrzeit 03:45. Empfänger: RECHENZENTRUM BETRIEB.
+            ## BETR.PROTOKOLL.ARP
 
-            ## ZAHL.LASTRUECK.LSR Lastschriftrueckgaben
-            Filter: form ZAHL, extension LASTRUECK, report LSR. Beispiel: Lastschriftrueckgaben. Job LAST01, Uhrzeit 09:40. Empfänger: FACHBEREICH ZAHLUNG.
+            - Filter: Form=BETR, Extension=PROTOKOLL, Report=ARP
+            - Beispiel: Archivierungsprotokoll
+            - Job: ARCH01, Uhrzeit 01:15 (jeden zweiten Tag)
+            - Empfänger: RECHENZENTRUM BETRIEB
+            - Zweck: Archivierungsprotokoll
 
-            ## KRED.ZINSEN. Zinsabrechnung
-            Filter: form KRED, extension ZINSEN, report leer. Beispiel: Zinsabrechnung. Job ZINS01, Uhrzeit 05:50 (selten). Empfänger: FACHBEREICH KREDIT.
+            ## ZAHL.KONTO.KTA
 
-            ## FORD.MAHNUNG.MA2 Mahnliste Stufe 2
-            Filter: form FORD, extension MAHNUNG, report MA2. Beispiel: Mahnliste Stufe 2. Job MAHN02, Uhrzeit 06:35 (selten). Empfänger: FORDERUNGSMANAGEMENT.
+            - Filter: Form=ZAHL, Extension=KONTO, Report=KTA
+            - Beispiel: Kontoauszug
+            - Job: KONTO01, Uhrzeit 07:15 bis 16:15 (10-mal am Tag)
+            - Empfänger: FACHBEREICH ZAHLUNG
+            - Zweck: Kontoauszug
 
-            ## PERS.KOSTEN.PKL Personalkostenliste
-            Filter: form PERS, extension KOSTEN, report PKL. Beispiel: Personalkostenliste. Job PERS01, Uhrzeit 04:20 (selten). Empfänger: PERSONALABTEILUNG.
+            ## ZAHL.JOURNAL.BUJ
 
-            ## CTRL.STATISTIK.WOCHE Wochenstatistik
-            Filter: form CTRL, extension STATISTIK, report WOCHE. Beispiel: Wochenstatistik. Job STATW01, Uhrzeit 23:00 (einmal in der Woche). Empfänger: CONTROLLING.
+            - Filter: Form=ZAHL, Extension=JOURNAL, Report=BUJ
+            - Beispiel: Buchungsjournal
+            - Job: BUCHJ01, Uhrzeit 05:10
+            - Empfänger: FACHBEREICH ZAHLUNG
+            - Zweck: Buchungsjournal
+
+            ## BETR.PROTOKOLL.FEP
+
+            - Filter: Form=BETR, Extension=PROTOKOLL, Report=FEP
+            - Beispiel: Fehlerprotokoll Nachtlauf
+            - Job: NACHT01, Uhrzeit 03:45
+            - Empfänger: RECHENZENTRUM BETRIEB
+            - Zweck: Fehlerprotokoll Nachtlauf
+
+            ## ZAHL.LASTRUECK.LSR
+
+            - Filter: Form=ZAHL, Extension=LASTRUECK, Report=LSR
+            - Beispiel: Lastschriftrueckgaben
+            - Job: LAST01, Uhrzeit 09:40
+            - Empfänger: FACHBEREICH ZAHLUNG
+            - Zweck: Lastschriftrueckgaben
+
+            ## KRED.ZINSEN.
+
+            - Filter: Form=KRED, Extension=ZINSEN, Report=
+            - Beispiel: Zinsabrechnung
+            - Job: ZINS01, Uhrzeit 05:50 (selten)
+            - Empfänger: FACHBEREICH KREDIT
+            - Zweck: Zinsabrechnung
+
+            ## FORD.MAHNUNG.MA2
+
+            - Filter: Form=FORD, Extension=MAHNUNG, Report=MA2
+            - Beispiel: Mahnliste Stufe 2
+            - Job: MAHN02, Uhrzeit 06:35 (selten)
+            - Empfänger: FORDERUNGSMANAGEMENT
+            - Zweck: Mahnliste Stufe 2
+
+            ## PERS.KOSTEN.PKL
+
+            - Filter: Form=PERS, Extension=KOSTEN, Report=PKL
+            - Beispiel: Personalkostenliste
+            - Job: PERS01, Uhrzeit 04:20 (selten)
+            - Empfänger: PERSONALABTEILUNG
+            - Zweck: Personalkostenliste
+
+            ## CTRL.STATISTIK.WOCHE
+
+            - Filter: Form=CTRL, Extension=STATISTIK, Report=WOCHE
+            - Beispiel: Wochenstatistik
+            - Job: STATW01, Uhrzeit 23:00 (einmal in der Woche)
+            - Empfänger: CONTROLLING
+            - Zweck: Wochenstatistik
 
             ## Abgesuchte Ausschnitte
+
             Die letzten 7 Tage, jeder Tag einzeln, jeweils ganz gelesen.
             """;
 
