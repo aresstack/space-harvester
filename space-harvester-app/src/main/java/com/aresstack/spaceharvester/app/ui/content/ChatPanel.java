@@ -837,6 +837,12 @@ public final class ChatPanel extends JPanel {
                 list.references().forEach(this::reference);
             }
         });
+        // Artefakte aus der Leiste „Artefakte“ (Angelo 04.12.2026): Verweis mit Kennung, gleiche Pille.
+        fromApp.put(ARTIFACTS, dropped -> {
+            if (dropped instanceof Artifacts list) {
+                list.artifacts().forEach(this::reference);
+            }
+        });
         fromApp.put(com.aresstack.spaceharvester.app.chat.VirtualAttachments.FLAVOR, dropped -> {
             if (dropped instanceof com.aresstack.spaceharvester.app.chat.VirtualAttachments.Drop drop) {
                 drop.items().forEach(this::attach);
@@ -1680,7 +1686,8 @@ public final class ChatPanel extends JPanel {
      */
     private void showQuickActions() {
         quickActions.forEach(chips::remove);
-        quickActionsShown = !quickActions.isEmpty() && attachments.isEmpty() && references.isEmpty();
+        quickActionsShown = !quickActions.isEmpty() && attachments.isEmpty() && references.isEmpty()
+                && artifactReferences.isEmpty();
         if (quickActionsShown) {
             int at = chips.getComponentZOrder(pagePill) + 1;
             for (JComponent action : quickActions) {
@@ -2844,6 +2851,68 @@ public final class ChatPanel extends JPanel {
 
     static final String REFERENCE = "Verweis auf Wissensquelle";
 
+    /** Format der aus der Leiste „Artefakte“ gezogenen Artefakte (nur innerhalb der App). */
+    public static final java.awt.datatransfer.DataFlavor ARTIFACTS =
+            new java.awt.datatransfer.DataFlavor(Artifacts.class, "Verweise auf Artefakte");
+
+    /** Die gezogenen Artefakte als Verweise, in der Reihenfolge der Leiste. */
+    public record Artifacts(List<com.aresstack.spaceharvester.app.chat.ChatRecord.ArtifactReference> artifacts) {
+
+        public Artifacts {
+            artifacts = List.copyOf(artifacts);
+        }
+    }
+
+    static final String ARTIFACT_REFERENCE = "Verweis auf Artefakt";
+
+    /** Vorgemerkte Artefakt-Verweise (Angelo 04.12.2026); sie gehen mit der nächsten Frage hinaus. */
+    private final List<com.aresstack.spaceharvester.app.chat.ChatRecord.ArtifactReference> artifactReferences =
+            new ArrayList<>();
+
+    /**
+     * Merkt ein Artefakt als Verweis vor: dieselbe Pille mit Kettenglied wie ein Knoten des Quellenbaums, im Tooltip Art,
+     * Kennung und Titel. Dasselbe Artefakt nur einmal.
+     */
+    void reference(com.aresstack.spaceharvester.app.chat.ChatRecord.ArtifactReference artifact) {
+        if (artifact == null || artifactReferences.stream().anyMatch(known -> known.id().equals(artifact.id()))) {
+            return;
+        }
+        artifactReferences.add(artifact);
+        com.aresstack.spaceharvester.app.ui.controls.QuoteChip chip =
+                new com.aresstack.spaceharvester.app.ui.controls.QuoteChip("chat.referenceChip",
+                        new com.aresstack.spaceharvester.app.ui.controls.LinkIcon(),
+                        artifact.title(), ARTIFACT_REFERENCE + ": " + artifact.label(), "Verweis entfernen");
+        artifactChips.put(artifact, mountChip(chip, chip.removeButton(), () -> {
+            artifactReferences.remove(artifact);
+            artifactChips.remove(artifact);
+        }));
+        showQuickActions();
+        editor.requestFocusInWindow();
+    }
+
+    private final java.util.Map<com.aresstack.spaceharvester.app.chat.ChatRecord.ArtifactReference, JPanel>
+            artifactChips = new java.util.HashMap<>();
+
+    /**
+     * Wirft vorgemerkte Artefakt-Verweise weg (Wechsel des Projekts): Kennungen gelten je Projekt, D1 im neuen wäre ein
+     * anderes Dokument als die Pille zeigt.
+     */
+    private void dropArtifactReferences() {
+        if (artifactReferences.isEmpty()) {
+            return;
+        }
+        artifactChips.values().forEach(chips::remove);
+        artifactChips.clear();
+        artifactReferences.clear();
+        showChips();
+        showQuickActions();
+    }
+
+    /** Die vorgemerkten Artefakt-Verweise. */
+    List<com.aresstack.spaceharvester.app.chat.ChatRecord.ArtifactReference> artifactReferences() {
+        return List.copyOf(artifactReferences);
+    }
+
     /**
      * Merkt einen Knoten des Quellenbaums als Verweis vor (Angelo 02.12.2026): dieselbe Pille wie ein Dateianhang,
      * gekürzt mit „…“, aber mit Kettenglied statt Büroklammer, weil es ein Link auf eine interne Wissensquelle ist und
@@ -3331,6 +3400,7 @@ public final class ChatPanel extends JPanel {
         // liest das Modell mit anhang_lesen, auch in späteren Fragen dieses Chats.
         List<Path> attached = List.copyOf(attachments);
         List<ChatRecord.Reference> referenced = List.copyOf(references);
+        List<ChatRecord.ArtifactReference> artifactsReferenced = List.copyOf(artifactReferences);
         if (again != null) {
             // Erneut versuchen / Bearbeiten: Die Frage samt allem danach fällt weg, sie geht mit ihren eigenen Anhängen
             // und Verweisen von dort neu hinaus; Eingabefeld und Pillen bleiben, wie sie sind.
@@ -3344,18 +3414,21 @@ public final class ChatPanel extends JPanel {
             dropRowsFrom(again.row());
             attached = existingFiles(again.question().attachments());
             referenced = again.question().references();
+            artifactsReferenced = again.question().artifacts();
         }
         question = com.aresstack.spaceharvester.app.chat.AttachmentChatTools.withMarks(question, attached,
                 chatAttachments(chat));
         // Verweise aus dem Baum ebenso nur mit Titel und Kennung (Angelo 02.12.2026).
         question = com.aresstack.spaceharvester.app.chat.ChatTurn.withReferenceMarks(question, referenced);
+        // Artefakte aus der Leiste (Angelo 04.12.2026): Art, Kennung und Titel, damit gleiche Titel unterscheidbar sind.
+        question = com.aresstack.spaceharvester.app.chat.ChatTurn.withArtifactMarks(question, artifactsReferenced);
         java.util.function.Function<Path, String> imageReader = imageReader(runtime, question);
         // Nur die Seite statt der Auswahl samt Unterseiten ist ein eigener Bereich.
         String scopeKey = custom != null ? custom.scopeKey() : scopeKey(node, scope != resolved);
         addAreaMark(lastQuestion(chat), area, scopeKey);
         long now = System.currentTimeMillis();
         ChatRecord.Message askedNow = ChatRecord.Message.user(question, now, area, scopeKey,
-                attached.stream().map(Path::toString).toList(), referenced);
+                attached.stream().map(Path::toString).toList(), referenced, artifactsReferenced);
         addBubble(BubbleSide.RIGHT, bubbles.getUserBackground(), bubbles.getUserForeground(), "Du", askedNow);
         bottom.jump(); // die eigene Frage steht unten, die Antwort darunter rollt wieder mit
         if (home == null) {
@@ -3396,6 +3469,7 @@ public final class ChatPanel extends JPanel {
         listener.thinkingStarted();
         turn = new ChatTurn(runtime.workspace(), port, modelName, effort, history, question, scope, area, kind,
                 listener, SwingUtilities::invokeLater).budget(() -> chatBudget(true, use))
+                .artifactReferences(artifactsReferenced)
                 .truncatesSilently(truncatesSilently())
                 .attachments(new com.aresstack.spaceharvester.app.chat.AttachmentChatTools(chatAttachments(chat),
                         imageReader))
@@ -3486,6 +3560,11 @@ public final class ChatPanel extends JPanel {
             listener.browserTools = web.tools();
         }
         // Schreibumgebung (Composer-Schalter „Schreiben“, ADR 0045): die Schreibwerkzeuge auf den Artefakten des Chats.
+        if (!writeOn && !artifactsReferenced.isEmpty() && artifacts != null) {
+            // Gezogene Artefakte liest das Modell auch ohne „Schreiben“, nur ändern geht nicht (Angelo 04.12.2026).
+            turn.artifactReader(new com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools(artifacts,
+                    targetNode, target.id(), null, null));
+        }
         if (writeOn) {
             // Fokus und Öffnen gelten nur, solange die Mitte noch den Chat dieses Zugs zeigt (Chatwechsel im Lauf).
             ArtifactHost host = artifactHost;
@@ -3513,6 +3592,8 @@ public final class ChatPanel extends JPanel {
         editor.setText("");
         attachments.clear();
         references.clear();
+        artifactReferences.clear();
+        artifactChips.clear();
         hideQuoteOverlay();
         earlyImages.clear();
         chips.removeAll();
@@ -5160,6 +5241,8 @@ public final class ChatPanel extends JPanel {
      */
     private void projectsChanged() {
         if (!projectOfChat().equals(projects.active().id())) {
+            // Gezogene Artefakte gehören zum alten Projekt (Kennungen je Projekt).
+            dropArtifactReferences();
             // Eine laufende Antwort schreibt ihren Chat zu Ende ({@link #open} lässt sie nur los).
             List<ChatRecord> saved = inActiveProject(store.list(stored()));
             open(saved.isEmpty() ? freshChat(null) : saved.get(0), store.folder(stored()));

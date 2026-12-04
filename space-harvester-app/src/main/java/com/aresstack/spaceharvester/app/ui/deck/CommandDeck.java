@@ -855,6 +855,11 @@ public final class CommandDeck {
                     eakte.navigateForward();
                 }
             }
+            case OPENMETADATA -> {
+                if (back) {
+                    openMetadata.navigateBack(); // nur der gerade neu geöffnete Reiter, sonst kein Verlauf
+                }
+            }
             default -> {
                 // Home und SQL Lab haben keinen Verlauf; das Terminal belegt die Seitentasten selbst mit F-Tasten
                 // (Einstellungen › Maus).

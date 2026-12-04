@@ -174,6 +174,11 @@ final class ArtifactList {
                 folderId -> SwingUtilities.invokeLater(this::reload));
         tree = new com.aresstack.spaceharvester.app.ui.controls.FolderTree<>(new Shape(), new ShelfActions());
         tree.keepContentOnRemove();
+        // Artefakte in den Chat ziehen (Angelo 04.12.2026): als Verweis mit Kennung, Ordner nicht.
+        tree.exportAlso(com.aresstack.spaceharvester.app.ui.content.ChatPanel.ARTIFACTS,
+                nodes -> chatArtifacts(nodes.stream().filter(node -> node instanceof ArtifactShelf.Entry)
+                        .map(node -> byId.get(node.id())).toList()));
+        installChatDrag();
         tree.component().getAccessibleContext().setAccessibleName("Artefakte");
         tree.setCellRenderer(new TreeRow());
         tree.component().addMouseListener(new MouseAdapter() {
@@ -377,6 +382,64 @@ final class ArtifactList {
             count++;
         }
         return group + " (" + count + ")";
+    }
+
+    /**
+     * Die Artefakte als Verweise für den Chat ({@link com.aresstack.spaceharvester.app.ui.content.ChatPanel#ARTIFACTS});
+     * {@code null}, wenn keines dabei ist (gelöschte und unbekannte fallen weg).
+     */
+    com.aresstack.spaceharvester.app.ui.content.ChatPanel.Artifacts chatArtifacts(List<ChatArtifact> artifacts) {
+        List<com.aresstack.spaceharvester.app.chat.ChatRecord.ArtifactReference> references = artifacts.stream()
+                .filter(java.util.Objects::nonNull)
+                .filter(artifact -> !trashed.contains(artifact.id()))
+                .map(artifact -> new com.aresstack.spaceharvester.app.chat.ChatRecord.ArtifactReference(
+                        artifact.id(), artifact.kind() == ChatArtifact.Kind.GRAPHIC, artifact.title()))
+                .toList();
+        return references.isEmpty() ? null
+                : new com.aresstack.spaceharvester.app.ui.content.ChatPanel.Artifacts(references);
+    }
+
+    /** Die Liste nach Art: gewählte Artefakte lassen sich in den Chat ziehen (wie aus dem Baum). */
+    private void installChatDrag() {
+        list.setTransferHandler(new javax.swing.TransferHandler() {
+            @Override
+            public int getSourceActions(JComponent component) {
+                return COPY;
+            }
+
+            @Override
+            protected java.awt.datatransfer.Transferable createTransferable(JComponent component) {
+                com.aresstack.spaceharvester.app.ui.content.ChatPanel.Artifacts artifacts =
+                        chatArtifacts(list.getSelectedValuesList());
+                if (artifacts == null) {
+                    return null;
+                }
+                return new java.awt.datatransfer.Transferable() {
+                    @Override
+                    public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                        return new java.awt.datatransfer.DataFlavor[]{
+                                com.aresstack.spaceharvester.app.ui.content.ChatPanel.ARTIFACTS};
+                    }
+
+                    @Override
+                    public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+                        return com.aresstack.spaceharvester.app.ui.content.ChatPanel.ARTIFACTS.equals(flavor);
+                    }
+
+                    @Override
+                    public Object getTransferData(java.awt.datatransfer.DataFlavor flavor)
+                            throws java.awt.datatransfer.UnsupportedFlavorException {
+                        if (!isDataFlavorSupported(flavor)) {
+                            throw new java.awt.datatransfer.UnsupportedFlavorException(flavor);
+                        }
+                        return artifacts;
+                    }
+                };
+            }
+        });
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            list.setDragEnabled(true);
+        }
     }
 
     private String kindGroup(ChatArtifact artifact) {
