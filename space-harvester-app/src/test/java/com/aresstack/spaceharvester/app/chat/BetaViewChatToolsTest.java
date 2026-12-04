@@ -141,6 +141,17 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void twoGenerationsOfATypeReadDifferentPages() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40).now(java.time.LocalDateTime.of(2026, 12, 3, 23, 59)));
+        String found = run(BetaViewChatTools.SEARCH, "{\"form\":\"FORD\",\"extension\":\"MAHNUNG\","
+                + "\"report\":\"MA1\",\"zeilen\":true}");
+        assertThat(found).contains("S1-1 | 03.12.2026", "S1-2 | 02.12.2026");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}")).contains("OFFENE POSTEN       312");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-2\"}")).contains("OFFENE POSTEN       301");
+    }
+
+    @Test
     void completenessIsNeverSilentlyAssumed() {
         assertThat(BetaViewChatTools.completeness(List.of("Treffer 1 - 30 von 30"), 30))
                 .isEqualTo(BetaViewChatTools.Completeness.COMPLETE);
