@@ -52,7 +52,7 @@ class DocumentChatToolsTest {
                 "dokumente_auflisten", "dokument_anlegen", "dokument_gliederung", "abschnitt_lesen",
                 "abschnitt_ersetzen", "text_ersetzen", "abschnitt_einfuegen", "abschnitt_loeschen",
                 "ueberschrift_aendern", "abschnitt_verschieben", "grafik_anlegen", "grafik_elemente", "grafik_lesen",
-                "grafik_element_ersetzen", "grafik_ersetzen", "grafik_einbinden");
+                "grafik_element_ersetzen", "grafik_ersetzen", "grafik_einbinden", "artefakt_loeschen");
         assertThat(tools.definitions()).allSatisfy(tool -> assertThat(tool.parametersSchemaJson()).startsWith("{\"type\""));
     }
 

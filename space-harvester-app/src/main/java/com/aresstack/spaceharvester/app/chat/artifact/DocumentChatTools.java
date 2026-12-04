@@ -44,9 +44,10 @@ public final class DocumentChatTools {
     public static final String GRAPHIC_ELEMENT_REPLACE = "grafik_element_ersetzen";
     public static final String GRAPHIC_REPLACE = "grafik_ersetzen";
     public static final String MERGE = "dokumente_zusammenfuehren";
+    public static final String REMOVE = "artefakt_loeschen";
     private static final Set<String> NAMES = Set.of(LIST, CREATE, OUTLINE, READ, REPLACE, REPLACE_TEXT, INSERT,
             DELETE, RENAME, MOVE, GRAPHIC_DRAW, GRAPHIC_CREATE, GRAPHIC_EMBED, GRAPHIC_ELEMENTS, GRAPHIC_READ,
-            GRAPHIC_ELEMENT_REPLACE, GRAPHIC_REPLACE, MERGE);
+            GRAPHIC_ELEMENT_REPLACE, GRAPHIC_REPLACE, MERGE, REMOVE);
 
     /** Die Regel zu {@value #MERGE}, nur wenn das Werkzeug angeboten wird. */
     static final String MERGE_RULE = "- Sollen zwei Dokumente zu einem werden, rufe dokumente_zusammenfuehren mit "
@@ -97,7 +98,7 @@ public final class DocumentChatTools {
             - Ist klar, dass geschrieben werden soll, fange sofort mit den Schreibwerkzeugen an. Steht der Inhalt schon \
             in der Nachricht oder im bisherigen Chat, suche nicht erst; suche nur, wenn dir Fakten fehlen.
             - Der Normalfall ist, am vorhandenen Dokument weiterzuarbeiten: Hat dieser Chat schon ein Dokument \
-            angelegt (Liste unten, „In diesem Chat angelegt“) oder hat der Benutzer eines geöffnet, gehört jeder \
+            angelegt (Liste unten, „In diesem Chat angelegt oder für ihn freigegeben“) oder hat der Benutzer eines geöffnet, gehört jeder \
             Auftrag zu ändern, zu ergänzen, zu kürzen, zu überarbeiten oder weiterzuschreiben in dieses Dokument, \
             auch wenn der Benutzer es nicht noch einmal nennt. Ein Dokument wächst über viele Aufträge; lege nie ein \
             zweites mit demselben Titel oder Thema an und nie eines nur für den neuen Teil.
@@ -180,6 +181,38 @@ public final class DocumentChatTools {
         boolean allows(ChatArtifact artifact, String question);
     }
 
+    /** Die Wahl des Benutzers, bevor die KI ein fremdes Artefakt ändert (ADR 0058 §3). */
+    public enum Permission {
+        /** „Einmal erlauben“: dieses Artefakt bis zum Ende der laufenden Antwort. */
+        ONCE,
+        /** „Immer erlauben“: der Chat steht danach in der Liste der Freigaben am Artefakt. */
+        ALWAYS,
+        /** „Abbrechen“: nichts ändern, in dieser Antwort nicht noch einmal fragen. */
+        NO
+    }
+
+    /**
+     * Fragt, bevor die KI ein Artefakt ändert, das dieser Chat weder angelegt hat noch dauerhaft ändern darf (ADR 0058
+     * §3, Angelo 04.12.2026: „wie bei der Websuche kurz so ein Freigabe-Button“). Läuft auf dem Thread des Werkzeugs und
+     * wartet ohne Zeitlimit auf die Antwort; {@code null} heißt nicht ändern.
+     */
+    @FunctionalInterface
+    public interface WriteConsent {
+        Permission ask(ChatArtifact artifact, String question);
+    }
+
+    /** Ohne Rückfrage-Fläche ändert die KI nichts Fremdes (ADR 0058 §3: ist der Chat nicht zu sehen, nicht ändern). */
+    private volatile WriteConsent writeConsent = (artifact, question) -> Permission.NO;
+    /**
+     * Je Artefakt die eine Frage dieser Antwort (ADR 0058 §3): Gleichzeitige Aufrufe für dasselbe Artefakt warten auf
+     * dieselbe Antwort; „Einmal erlauben“ und „Abbrechen“ gelten bis zum Ende der Antwort. Die Werkzeuge entstehen je
+     * Antwort neu, die nächste Antwort fragt also wieder.
+     */
+    private final Map<String, java.util.concurrent.CompletableFuture<Permission>> permissions =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** Der Name eines Chats (für die Rückfragen); {@code null}, wenn es ihn nicht mehr gibt. */
+    private volatile Function<String, String> chatTitles = id -> null;
+
     /**
      * @param focus   die Kennung des Artefakts, das der Benutzer gerade offen hat, oder {@code null}
      * @param changed bekommt jedes angelegte oder geänderte Artefakt (die Ansicht öffnet seinen Reiter)
@@ -207,6 +240,18 @@ public final class DocumentChatTools {
     /** Die Bestätigung jedes Löschens durch die KI; {@code null} heißt: nie löschen. */
     public DocumentChatTools deleteConsent(DeleteConsent consent) {
         this.deleteConsent = consent == null ? (artifact, question) -> false : consent;
+        return this;
+    }
+
+    /** Die Rückfrage vor dem Ändern fremder Artefakte; {@code null} heißt: nie Fremdes ändern. */
+    public DocumentChatTools writeConsent(WriteConsent consent) {
+        this.writeConsent = consent == null ? (artifact, question) -> Permission.NO : consent;
+        return this;
+    }
+
+    /** Die Namen der Chats für die Rückfragen (Ersteller eines Artefakts). */
+    public DocumentChatTools chatTitles(Function<String, String> titles) {
+        this.chatTitles = titles == null ? id -> null : titles;
         return this;
     }
 
@@ -251,6 +296,11 @@ public final class DocumentChatTools {
                 + "selbst.", DOC + "," + SECTION
                 + ",\"grafik\":{\"type\":\"string\",\"description\":\"Kennung der Grafik, etwa G1\"}",
                 List.of("grafik")));
+        all.add(tool(REMOVE, "Löscht ein Dokument oder eine Grafik, etwa ein doppeltes. Vor jedem Löschen fragt die "
+                + "App den Benutzer; erst nach seiner Bestätigung geht es in den Papierkorb (bis zum nächsten Start "
+                + "wiederherstellbar). Je Aufruf eine Kennung. Bücher lassen sich nicht löschen.",
+                "\"kennung\":{\"type\":\"string\",\"description\":\"Kennung des Dokuments oder der Grafik, etwa D2 "
+                        + "oder G1\"}", List.of("kennung")));
         if (subTasks != null) {
             all.add(tool(MERGE, "Führt zwei Dokumente abschnittsweise zusammen: arbeitet die Quelle Abschnitt für "
                     + "Abschnitt in das Ziel ein und prüft, dass keine Aussage verloren geht. Das Ziel bleibt (eine "
@@ -329,6 +379,7 @@ public final class DocumentChatTools {
             case GRAPHIC_ELEMENTS, GRAPHIC_READ -> "Grafik wird gelesen";
             case GRAPHIC_ELEMENT_REPLACE, GRAPHIC_REPLACE -> "Grafik wird geändert";
             case MERGE -> "Führt Dokumente zusammen …";
+            case REMOVE -> "Löschen wird bestätigt";
             default -> "Werkzeug";
         };
     }
@@ -405,6 +456,7 @@ public final class DocumentChatTools {
                         raw(arguments, "svg")));
                 case GRAPHIC_REPLACE -> changeGraphic(arguments, "SVG ersetzt", svg -> wholeSvg(raw(arguments, "svg")));
                 case MERGE -> merge(arguments);
+                case REMOVE -> remove(text(arguments, "kennung"));
                 default -> "Unbekanntes Werkzeug.";
             };
         } catch (SectionDocument.SectionException invalid) {
@@ -609,12 +661,157 @@ public final class DocumentChatTools {
     }
 
     /**
-     * Ob dieser Chat das Artefakt angelegt hat. Nur daran arbeitet das Modell von selbst weiter; ein Dokument, das
-     * ein anderer Chat des Projekts angelegt hat, zieht keine der Regeln zum Weiterarbeiten heran (Angelo 04.12.2026:
-     * der Chat soll nicht anfangen, alte Dokumente zu überschreiben).
+     * Ob dieser Chat das Artefakt ohne Frage ändern darf: Er hat es angelegt oder ist dauerhaft dafür freigegeben (ADR
+     * 0058 §2). Die eine Stelle für diese Frage; nur an solchen Artefakten arbeitet das Modell von selbst weiter
+     * (Angelo 04.12.2026: der Chat soll nicht anfangen, alte Dokumente zu überschreiben). Eine spätere Gliederung der
+     * Rechte ändert nur diese Stelle.
      */
     private boolean own(ChatArtifact artifact) {
-        return chatId != null && chatId.equals(artifact.chatId());
+        return chatId != null && (chatId.equals(artifact.chatId())
+                || artifact.granted(chatId, ChatArtifact.Right.WRITE));
+    }
+
+    /**
+     * Prüft vor einem ändernden Aufruf, ob dieser Chat {@code artifact} ändern darf (ADR 0058 §3); {@code null} heißt
+     * ja, sonst die Meldung an das Modell. Bei einem fremden Artefakt fragt die App den Benutzer genau einmal je
+     * Artefakt und Antwort; weitere Aufrufe, auch gleichzeitige, warten auf diese eine Antwort.
+     */
+    private String refusal(ChatArtifact artifact) {
+        if (own(artifact)) {
+            return null;
+        }
+        String key = artifact.id().toUpperCase(java.util.Locale.ROOT);
+        java.util.concurrent.CompletableFuture<Permission> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<Permission> asked = permissions.putIfAbsent(key, mine);
+        Permission permission;
+        if (asked == null) {
+            try {
+                permission = writeConsent.ask(artifact, writeQuestion(artifact));
+            } catch (RuntimeException failed) {
+                permission = null;
+            }
+            permission = permission == null ? Permission.NO : permission;
+            if (permission == Permission.ALWAYS) {
+                ChatArtifactStore.WriteResult granted = store.grant(folder, chatId, artifact.id(), chatId,
+                        ChatArtifact.Right.WRITE);
+                if (!granted.success()) {
+                    // Nicht eingetragen: Für diese Antwort gilt die Erlaubnis trotzdem, die nächste fragt wieder.
+                    permission = Permission.ONCE;
+                }
+            }
+            mine.complete(permission);
+        } else {
+            try {
+                permission = asked.get();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                permission = Permission.NO;
+            } catch (java.util.concurrent.ExecutionException failed) {
+                permission = Permission.NO;
+            }
+        }
+        if (permission != Permission.NO) {
+            return null;
+        }
+        return "Nicht geändert: Der Benutzer hat nicht erlaubt, dass dieser Chat " + artifact.id() + " „"
+                + artifact.title() + "“ ändert. Lege kein Ersatzdokument und keine Kopie an und schreibe den Inhalt "
+                + "nicht anderswohin. Sage dem Benutzer in einem Satz, dass nichts geändert wurde.";
+    }
+
+    /** Der Satz der gelben Blase: welches Artefakt dieser Chat ändern möchte und woher es stammt (ADR 0058 §3). */
+    private String writeQuestion(ChatArtifact artifact) {
+        return "Dieser Chat möchte " + (artifact.kind() == ChatArtifact.Kind.GRAPHIC ? "die Grafik " : "das Dokument ")
+                + artifact.id() + " „" + artifact.title() + "“ ändern. Es stammt " + origin(artifact) + ".";
+    }
+
+    /** Woher ein Artefakt stammt, für die Rückfragen: aus dem Chat „…“ oder ohne Ersteller. */
+    private String origin(ChatArtifact artifact) {
+        String creator = artifact.chatId();
+        if (creator == null || creator.isBlank()) {
+            return "ohne Ersteller (vor der Freigabe angelegt)";
+        }
+        String name;
+        try {
+            name = chatTitles.apply(creator);
+        } catch (RuntimeException failed) {
+            name = null;
+        }
+        return name == null || name.isBlank() ? "aus einem Chat, den es nicht mehr gibt" : "aus dem Chat „" + name + "“";
+    }
+
+    /**
+     * {@value #REMOVE} (ADR 0058 §4): jedes Löschen nur nach eigener roter Bestätigung, auch beim eigenen oder
+     * freigegebenen Artefakt; nichts wird gemerkt. Bestätigt geht es in den Papierkorb wie über den Knopf der Ansicht.
+     */
+    private String remove(String id) {
+        if (id.isEmpty()) {
+            return "Fehler: 'kennung' fehlt (etwa D2 oder G1, aus " + LIST + ").";
+        }
+        ChatArtifact artifact = store.read(folder, chatId, id);
+        if (artifact == null) {
+            return "Fehler: '" + id + "' gibt es in diesem Projekt nicht. Mit " + LIST + " nachsehen.";
+        }
+        if (artifact.id().startsWith(ChatArtifactStore.BOOK)) {
+            return "Nicht gelöscht: " + artifact.id() + " „" + artifact.title() + "“ ist ein Buch; Bücher entstehen "
+                    + "nicht im Chat und lassen sich hier nicht löschen. Der Benutzer kann es in der Liste "
+                    + "„Artefakte“ selbst löschen.";
+        }
+        boolean allowed;
+        try {
+            allowed = deleteConsent.allows(artifact, deleteQuestion(artifact));
+        } catch (RuntimeException failed) {
+            allowed = false;
+        }
+        if (!allowed) {
+            return "Nicht gelöscht: Der Benutzer hat das Löschen von " + artifact.id() + " „" + artifact.title()
+                    + "“ nicht bestätigt. Lösche es nicht auf anderem Weg.";
+        }
+        ChatArtifactStore.WriteResult deleted = store.delete(folder, chatId, artifact.id());
+        if (!deleted.success()) {
+            return "Fehler: " + deleted.reason();
+        }
+        synchronized (touched) {
+            touched.remove(artifact.id());
+        }
+        // Die Ansicht erfährt es über den Speicher (wie beim Knopf der Ansicht); der Reiter schließt sich dort.
+        return "Gelöscht: " + artifact.id() + " „" + artifact.title() + "“ liegt im Papierkorb (bis zum nächsten "
+                + "Start wiederherstellbar).";
+    }
+
+    /**
+     * Der Text der roten Blase (ADR 0058 §4): Kennung, Titel, Art, Umfang, letzte Änderung und Ersteller, damit sich
+     * Doppelte gleichen Titels unterscheiden lassen; bei einer Grafik die Dokumente, die sie einbinden.
+     */
+    private String deleteQuestion(ChatArtifact artifact) {
+        boolean graphic = artifact.kind() == ChatArtifact.Kind.GRAPHIC;
+        StringBuilder out = new StringBuilder("Soll ").append(graphic ? "die Grafik " : "das Dokument ")
+                .append(artifact.id()).append(" „").append(artifact.title()).append("“ (");
+        if (graphic) {
+            int elements;
+            try {
+                elements = SvgElements.list(artifact.current().svg()).size();
+            } catch (RuntimeException unreadable) {
+                elements = 0;
+            }
+            out.append(elements).append(" Elemente");
+        } else {
+            out.append(artifact.document().sections().size()).append(" Abschnitte, ")
+                    .append(artifact.document().words()).append(" Wörter");
+        }
+        out.append(", zuletzt geändert ").append(CHANGED.format(java.time.Instant.ofEpochMilli(artifact.current().at())
+                .atZone(java.time.ZoneId.systemDefault()))).append(", ").append(origin(artifact))
+                .append(") gelöscht werden?");
+        if (graphic) {
+            List<String> users = store.list(folder, chatId).stream()
+                    .filter(each -> each.kind() == ChatArtifact.Kind.DOCUMENT
+                            && GraphicReferences.ids(each.document().markdown()).contains(artifact.id()))
+                    .map(each -> each.id() + " „" + each.title() + "“").toList();
+            if (!users.isEmpty()) {
+                out.append(" Eingebunden in ").append(String.join(", ", users)).append('.');
+            }
+        }
+        out.append(" Es geht in den Papierkorb und ist bis zum nächsten Start wiederherstellbar.");
+        return out.toString();
     }
 
     /**
@@ -710,6 +907,10 @@ public final class DocumentChatTools {
     /** Ändert das SVG einer Grafik auf den neuesten Stand; die Ansicht zeigt die Grafik danach. */
     private String changeGraphic(JsonNode arguments, String note, java.util.function.UnaryOperator<String> change) {
         ChatArtifact graphic = graphic(arguments);
+        String refused = refusal(graphic);
+        if (refused != null) {
+            return refused;
+        }
         ChatArtifactStore.WriteResult result = store.changeSvg(folder, chatId, graphic.id(), ChatArtifactStore.ANY,
                 ChatArtifact.Origin.AI, note, change);
         if (!result.success()) {
@@ -785,6 +986,11 @@ public final class DocumentChatTools {
         ChatArtifact source = mergeable(sourceId);
         if (target.id().equalsIgnoreCase(source.id())) {
             return "Fehler: Ziel und Quelle sind dasselbe Dokument (" + target.id() + "). Zwei verschiedene angeben.";
+        }
+        // Das Zusammenführen ändert das Ziel (ADR 0058 §5): dafür gilt die Freigabe, vor der Arbeit.
+        String refused = refusal(target);
+        if (refused != null) {
+            return refused;
         }
         DocumentMerge.Result result;
         try {
@@ -924,6 +1130,10 @@ public final class DocumentChatTools {
     private String edit(JsonNode arguments, String note,
                         Function<SectionDocument, SectionDocument.Change> operation) {
         ChatArtifact artifact = document(arguments);
+        String refused = refusal(artifact);
+        if (refused != null) {
+            return refused;
+        }
         // Die Meldung an das Modell nennt nur, was dieser Aufruf geändert hat; markiert bleibt alles dieser Antwort.
         // Beides läuft unter dem Schloss des Speichers: Gleichzeitige Aufrufe (parallele Werkzeuge) sehen einander.
         List<List<String>> own = new java.util.ArrayList<>(1);
@@ -1025,11 +1235,11 @@ public final class DocumentChatTools {
         changed.accept(artifact);
     }
 
-    /** Über den Artefakten, die dieser Chat angelegt hat ({@link #own}). */
-    static final String OWN = "In diesem Chat angelegt (daran weiterarbeiten):";
+    /** Über den Artefakten, die dieser Chat angelegt hat oder dauerhaft ändern darf ({@link #own}, ADR 0058 §1). */
+    static final String OWN = "In diesem Chat angelegt oder für ihn freigegeben (daran weiterarbeiten):";
     /** Über den Artefakten anderer Chats des Projekts: lesbar, aber nichts, woran das Modell von selbst schreibt. */
-    static final String FOREIGN = "Andere Dokumente des Projekts (anderer Chat; lesen ja, ändern nur nach Erlaubnis "
-            + "des Benutzers für genau dieses Dokument):";
+    static final String FOREIGN = "Andere Dokumente des Projekts (Lesen frei; vor dem Ändern fragt die App den "
+            + "Benutzer, nur für genau das Dokument, das er nennt oder geöffnet hat):";
 
     /**
      * Die Liste für das Modell, getrennt nach Herkunft (Angelo 04.12.2026): Die Ablage gehört dem Projekt (ADR 0047),

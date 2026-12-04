@@ -3497,7 +3497,7 @@ public final class ChatPanel extends JPanel {
                         if (showsArtifactsOf(host, targetNode, turnChat)) {
                             host.changed(changed.id());
                         }
-                    }), runtime.workspace()::composeDiagram));
+                    }), runtime.workspace()::composeDiagram).chatTitles(this::chatTitle));
         }
         listener.turn = turn;
         send.setText(STOP);
@@ -3695,6 +3695,55 @@ public final class ChatPanel extends JPanel {
         @Override
         public void confirmDeletion(String title, String description, java.util.function.Consumer<Boolean> answer) {
             ask(title, description, DELETE_APPROVE, DELETE_REJECT, true, answer);
+        }
+
+        /**
+         * Die Rückfrage vor dem Ändern eines fremden Artefakts (ADR 0058 §3): die gelbe Blase der Websuche mit genau
+         * „Einmal erlauben“, „Immer erlauben“ und „Abbrechen“; kein „Immer verbieten“.
+         */
+        @Override
+        public void askWritePermission(String title, String description, java.util.function.Consumer<
+                com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission> answer) {
+            if (approvalsEnded || detached) {
+                answer.accept(null);
+                return;
+            }
+            com.aresstack.spaceharvester.app.chat.browser.ChatApprovalPrompt.Handle[] shown = {null};
+            java.util.function.Consumer<com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome> clicked =
+                    new java.util.function.Consumer<>() {
+                        private boolean answered;
+
+                        @Override
+                        public void accept(com.aresstack.enterpriseai.astu.approval.ApprovalDecision.Outcome outcome) {
+                            if (answered) {
+                                return;
+                            }
+                            answered = true;
+                            approvals.remove(this);
+                            var permission = switch (outcome) {
+                                case APPROVED -> com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
+                                        .Permission.ONCE;
+                                case APPROVED_ALWAYS -> com.aresstack.spaceharvester.app.chat.artifact
+                                        .DocumentChatTools.Permission.ALWAYS;
+                                case REJECTED -> com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
+                                        .Permission.NO;
+                                default -> null;
+                            };
+                            if (shown[0] != null) {
+                                shown[0].close(permission != null && permission
+                                                != com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
+                                                .Permission.NO,
+                                        permission == null ? CONSENT_ENDED : switch (permission) {
+                                            case ONCE -> APPROVE_ONCE_TEXT;
+                                            case ALWAYS -> APPROVE_ALWAYS_TEXT;
+                                            case NO -> REJECT_TEXT;
+                                        });
+                            }
+                            answer.accept(permission);
+                        }
+                    };
+            approvals.add(clicked);
+            shown[0] = showApproval(title, description, true, false, clicked);
         }
 
         private void ask(String title, String description, String approve, String reject, boolean dangerous,

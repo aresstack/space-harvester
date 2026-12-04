@@ -209,6 +209,18 @@ public final class ChatTurn {
         }
 
         /**
+         * Die Rückfrage, bevor die KI ein Artefakt ändert, das dieser Chat weder angelegt hat noch dauerhaft ändern darf
+         * (ADR 0058 §3): die gelbe Blase der Websuche mit „Einmal erlauben“, „Immer erlauben“ und „Abbrechen“.
+         * {@code answer} bekommt die Wahl, oder {@code null}, wenn die Frage ohne Antwort endet (Stopp, Chat
+         * verlassen). Ohne Fläche endet sie sofort ohne Antwort.
+         */
+        default void askWritePermission(String title, String description,
+                java.util.function.Consumer<com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission>
+                        answer) {
+            answer.accept(null);
+        }
+
+        /**
          * Fortschritt der Arbeit vor der Antwort, für den Balken der Gedankenblase: {@code done} gelesene Seiten von
          * {@code total} gefundenen und gelesenen Seiten dieses Turns; beide wachsen, keine feste Höchstzahl.
          */
@@ -495,7 +507,8 @@ public final class ChatTurn {
     public ChatTurn writing(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing) {
         this.writing = writing;
         if (writing != null) {
-            writing.subTasks(documentSubTasks()).deleteConsent((artifact, ask) -> deletionConsent(ask));
+            writing.subTasks(documentSubTasks()).deleteConsent((artifact, ask) -> deletionConsent(ask))
+                    .writeConsent((artifact, ask) -> writePermission(ask));
         }
         return this;
     }
@@ -524,6 +537,40 @@ public final class ChatTurn {
             return Boolean.TRUE.equals(answer.get()) && !cancelRequested;
         } catch (InterruptedException | ExecutionException e) {
             return false;
+        } finally {
+            consenting = null;
+            Thread.interrupted();
+        }
+    }
+
+    /** Titel der Rückfrage, wenn die KI ein fremdes Artefakt ändern möchte (ADR 0058 §3). */
+    static final String WRITE_PERMISSION_TITLE = "Bestätigung nötig";
+
+    /**
+     * Fragt im Verlauf dieser Antwort, ob die KI ein fremdes Artefakt ändern darf, und wartet ohne Zeitlimit auf den
+     * Klick (ADR 0058 §3). Stopp, ein geschlossener Chat oder keine Antwort heißen: nicht ändern.
+     */
+    private com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission writePermission(
+            String description) {
+        var refused = com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.Permission.NO;
+        if (cancelRequested) {
+            return refused;
+        }
+        java.util.concurrent.CompletableFuture<com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools
+                .Permission> answer = new java.util.concurrent.CompletableFuture<>();
+        consenting = Thread.currentThread();
+        try {
+            ui.execute(() -> {
+                try {
+                    listener.askWritePermission(WRITE_PERMISSION_TITLE, description, answer::complete);
+                } catch (RuntimeException e) {
+                    answer.complete(null);
+                }
+            });
+            var chosen = answer.get();
+            return chosen == null || cancelRequested ? refused : chosen;
+        } catch (InterruptedException | ExecutionException e) {
+            return refused;
         } finally {
             consenting = null;
             Thread.interrupted();
