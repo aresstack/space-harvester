@@ -468,7 +468,9 @@ public final class AppRuntime implements AutoCloseable {
                     .withLoadTimeout(ai.loadTimeout()).withRetries(ai.retries())
                     .withLoadPollInterval(ai.loadPollInterval()).withStepThinking(ai.stepThinking())
                     .withParallel(ai.parallel()).withEmbeddingBatch(ai.embeddingBatch())
-                    .withResponsesApi(ai.responsesApi());
+                    // Ohne Eintrag an (Angelo 04.12.2026), Bilder nur mit eigenem Häkchen über /responses.
+                    .withResponsesApi(!Boolean.FALSE.equals(ai.responsesApi()))
+                    .withResponsesApiImages(ai.responsesApiImages());
         } catch (IllegalArgumentException e) {
             LOG.log(System.Logger.Level.WARNING, "KI-Dienst nicht nutzbar: {0}", e.getMessage());
             return AiServiceSettings.NONE;

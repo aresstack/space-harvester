@@ -65,7 +65,10 @@ import java.util.List;
  * @param embeddingBatch            Texte je Embedding-Anfrage ({@code embedding-batch}) als Text oder leer
  * @param recognition               Zeile „Texterkennung“ ({@code recognition-*}): Texterkennung von PDFs ohne Textebene;
  *                                  ohne Modell keine Texterkennung
- * @param responsesApi              Häkchen „Responses-Schnittstelle verwenden“ ({@code responses-api}); {@code null}: aus
+ * @param responsesApi              Häkchen „Responses-Schnittstelle verwenden“ ({@code responses-api}); {@code null}: an
+ *                                  (Standard, Angelo 04.12.2026), nur „aus“ steht in der Datei
+ * @param responsesApiImages        Häkchen „Bilder über die Responses-Schnittstelle“ ({@code responses-api-images});
+ *                                  {@code null}: aus, Bilder gehen an {@code /chat/completions}
  */
 public record AiDraft(String baseUrl, String chatModel, String embeddingModel, String embeddingDimensions,
                       Duration timeout, List<String> externalProcessingSources, String rerankModel,
@@ -76,7 +79,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                       Use summary, Use summaryPlan, Use podcast, Use imagePlan, Use deadline,
                       AiServiceSettings.Speech speech, Use diagnosis, Boolean diagnosisEnabled,
                       AiServiceSettings.Timeouts timeouts, Use sourceCode, String embeddingBatch,
-                      Use recognition, Boolean responsesApi) {
+                      Use recognition, Boolean responsesApi, Boolean responsesApiImages) {
 
     /**
      * Eingaben einer eigenen Modellzeile (Modell, Tokenlänge, Nachdenken) als Text, wie die Felder sie zeigen; leer
@@ -187,11 +190,12 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
         timeouts = timeouts == null ? AiServiceSettings.Timeouts.DEFAULT : timeouts;
         sourceCode = sourceCode == null ? Use.EMPTY : sourceCode;
         recognition = recognition == null ? Use.EMPTY : recognition;
-        // Aus ist die Vorgabe und steht nicht in der Datei.
-        responsesApi = Boolean.TRUE.equals(responsesApi) ? Boolean.TRUE : null;
+        // An ist die Vorgabe und steht nicht in der Datei; bei den Bildern ist es aus.
+        responsesApi = Boolean.FALSE.equals(responsesApi) ? Boolean.FALSE : null;
+        responsesApiImages = Boolean.TRUE.equals(responsesApiImages) ? Boolean.TRUE : null;
     }
 
-    /** Ohne Häkchen „Responses-Schnittstelle verwenden“. */
+    /** Ohne Angaben zur Responses-Schnittstelle: die Vorgaben (Text an, Bilder aus). */
     public AiDraft(String baseUrl, String chatModel, String embeddingModel, String embeddingDimensions,
                    Duration timeout, List<String> externalProcessingSources, String rerankModel,
                    String chunkTokens, String chunkOverlapSentences, String visionModel, String chatMaxTokens,
@@ -205,17 +209,27 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chunkTokens, chunkOverlapSentences, visionModel, chatMaxTokens, provider, contextTokens, loadTimeout,
                 retries, loadPollInterval, stepThinking, parallel, visionMaxTokens, imageModel, imageMaxTokens,
                 visionThinking, imageThinking, summary, summaryPlan, podcast, imagePlan, deadline, speech, diagnosis,
-                diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition, null);
+                diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition, null, null);
     }
 
-    /** Dieselben Eingaben mit Häkchen „Responses-Schnittstelle verwenden“ ({@code null} oder {@code false}: aus). */
+    /** Dieselben Eingaben mit Häkchen „Bilder über die Responses-Schnittstelle“ ({@code null} oder {@code false}: aus). */
+    public AiDraft withResponsesApiImages(Boolean responsesApiImages) {
+        return new AiDraft(baseUrl, chatModel, embeddingModel, embeddingDimensions, timeout,
+                externalProcessingSources, rerankModel, chunkTokens, chunkOverlapSentences, visionModel,
+                chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
+                visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
+                podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch,
+                recognition, responsesApi, responsesApiImages);
+    }
+
+    /** Dieselben Eingaben mit Häkchen „Responses-Schnittstelle verwenden“ ({@code null} oder {@code true}: an). */
     public AiDraft withResponsesApi(Boolean responsesApi) {
         return new AiDraft(baseUrl, chatModel, embeddingModel, embeddingDimensions, timeout,
                 externalProcessingSources, rerankModel, chunkTokens, chunkOverlapSentences, visionModel,
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch,
-                recognition, responsesApi);
+                recognition, responsesApi, responsesApiImages);
     }
 
     /** Ohne Zeile „Texterkennung“. */
@@ -453,7 +467,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 Use.of(settings.deadline()), settings.speech(), Use.of(settings.diagnosis().use()),
                 settings.diagnosis().enabled(), settings.timeouts(), Use.of(settings.sourceCode()),
                 settings.embeddingBatch() == null ? null : String.valueOf(settings.embeddingBatch()),
-                Use.of(settings.recognition()), settings.responsesApi());
+                Use.of(settings.recognition()), settings.responsesApi(), settings.responsesApiImages());
     }
 
     /**
@@ -466,7 +480,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderem Vision-Modell. */
@@ -476,7 +490,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderem Ausgabelimit des Text-Modells. */
@@ -486,7 +500,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Modelle mit anderem Dienst und anderen Freigaben (Reiter „KI-Dienst“). */
@@ -496,7 +510,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben für eine andere Art von Dienst. */
@@ -506,7 +520,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Kontextlänge bei Ollama. */
@@ -516,7 +530,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Ladefrist bei Ollama (Sekunden). */
@@ -526,7 +540,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Zahl an Wiederholungen. */
@@ -536,7 +550,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderem Abstand der Frage nach dem Laden (Sekunden). */
@@ -546,7 +560,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Ob der Dienst ein Ollama-Server ist. */
@@ -566,6 +580,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 && imageThinking == null && summary.empty() && summaryPlan.empty() && podcast.empty()
                 && imagePlan.empty() && deadline.empty() && speech.automatic() && diagnosis.empty()
                 && sourceCode.empty() && recognition.empty() && responsesApi == null
+                && responsesApiImages == null
                 && diagnosisEnabled == null && timeouts.empty();
     }
 
@@ -603,7 +618,8 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                     || imageModel != null || imageMaxTokens != null || visionThinking != null
                     || imageThinking != null || !summary.empty() || !summaryPlan.empty() || !podcast.empty()
                     || !imagePlan.empty() || !deadline.empty() || !speech.automatic() || !diagnosis.empty()
-                    || !sourceCode.empty() || !recognition.empty() || responsesApi != null) {
+                    || !sourceCode.empty() || !recognition.empty() || responsesApi != null
+                    || responsesApiImages != null) {
                 problems.add("Die Basisadresse des KI-Dienstes fehlt.");
             }
         } else if (looksLikeKey(baseUrl)) {
@@ -740,7 +756,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Bildgenerierung (Modell und Ausgabelimit). */
@@ -750,7 +766,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderen eigenen Zeilen für Zusammenfassung, Plan und Podcast. */
@@ -760,7 +776,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Zeile „Bildgenerierung – Plan“. */
@@ -770,7 +786,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Sprachausgabe für Podcast und Vorlesen. */
@@ -780,7 +796,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Zeile „Fristen“. */
@@ -790,7 +806,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Zeile „Quellcode“. */
@@ -800,7 +816,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Zeile „Texterkennung“. */
@@ -810,7 +826,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch,
-                recognition, responsesApi);
+                recognition, responsesApi, responsesApiImages);
     }
 
     /** Dieselben Eingaben mit anderer Zeile „Diagnose“: Schalter „Diagnose per KI“ und Modell. */
@@ -820,7 +836,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, enabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Die Zeile „Diagnose“ für den Core. */
@@ -835,7 +851,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     /** Die Kontextlänge als Zahl oder {@code null}, wenn leer oder ungültig. */
@@ -900,7 +916,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary,
                 summaryPlan, podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     private static Integer number(String text) {
@@ -965,6 +981,10 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
         if (responsesApi != null) {
             yaml.append(inner).append(AiServiceSettings.RESPONSES_API).append(": ").append(responsesApi).append('\n');
         }
+        if (responsesApiImages != null) {
+            yaml.append(inner).append(AiServiceSettings.RESPONSES_API_IMAGES).append(": ").append(responsesApiImages)
+                    .append('\n');
+        }
         seconds(yaml, inner, AiServiceSettings.SUMMARY_TIMEOUT, timeouts.summary());
         seconds(yaml, inner, AiServiceSettings.LABEL_TIMEOUT, timeouts.label());
         seconds(yaml, inner, AiServiceSettings.EXPANSION_TIMEOUT, timeouts.expansion());
@@ -1023,7 +1043,7 @@ public record AiDraft(String baseUrl, String chatModel, String embeddingModel, S
                 chatMaxTokens, provider, contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel,
                 visionMaxTokens, imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan,
                 podcast, imagePlan, deadline, speech, diagnosis, diagnosisEnabled, timeouts, sourceCode, embeddingBatch, recognition,
-                responsesApi);
+                responsesApi, responsesApiImages);
     }
 
     private static String digits(Integer value) {

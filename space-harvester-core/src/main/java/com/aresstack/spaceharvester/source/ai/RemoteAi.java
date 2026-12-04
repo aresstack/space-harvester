@@ -1277,7 +1277,8 @@ public final class RemoteAi {
                 .userAgent(userAgent)
                 .connectTimeoutMillis(timeoutMillis)
                 .readTimeoutMillis(timeoutMillis)
-                .responsesApi(Boolean.TRUE.equals(settings.responsesApi()));
+                .responsesApi(Boolean.TRUE.equals(settings.responsesApi()))
+                .responsesApiImages(Boolean.TRUE.equals(settings.responsesApiImages()));
         if (settings.apiKey() != null) {
             config.bearerToken(OpenAiCompatibleChatConfig.TokenSource.fixed(settings.apiKey()));
         }
