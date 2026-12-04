@@ -148,6 +148,58 @@ class WritingLiveTest {
         assertThat(events.completed).contains("Schreiben").doesNotContain("artefakt:");
     }
 
+    /**
+     * Angelo 04.12.2026: Zwei doppelt angelegte Dokumente mit gleichem Titel, aus der Leiste in den Chat gezogen. Das
+     * Modell liest beide über ihre Kennung (ohne „Schreiben“, nur Lesewerkzeuge) und nennt richtig, welches was enthält.
+     */
+    @Test
+    void twoDraggedDocumentsWithTheSameTitleAreToldApart() throws Exception {
+        Workspace workspace = start();
+        ChatStore chats = new ChatStore(() -> home.resolve("data").resolve(ChatStore.FOLDER));
+        ChatNode node = new ChatNode("handbuch", null, null);
+        Path folder = chats.folder(node);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        ChatArtifactStore store = new ChatArtifactStore(chats);
+        ChatArtifact sowing = store.createDocument(folder, chat.id(), "Gartenfibel", "## Aussaat\n\nBohnen legt man "
+                + "Mitte Mai, fünf Zentimeter tief.", ChatArtifact.Origin.AI);
+        ChatArtifact harvest = store.createDocument(folder, chat.id(), "Gartenfibel", "## Ernte\n\nBohnen pflückt "
+                + "man ab Mitte Juli alle zwei Tage.", ChatArtifact.Origin.AI);
+        List<ChatRecord.ArtifactReference> dragged = List.of(
+                new ChatRecord.ArtifactReference(sowing.id(), false, sowing.title()),
+                new ChatRecord.ArtifactReference(harvest.id(), false, harvest.title()));
+        String question = ChatTurn.withArtifactMarks("Die beiden angehängten Dokumente heißen gleich. Welches "
+                + "behandelt die Ernte und welches die Aussaat? Antworte mit den Kennungen.", dragged);
+        List<String> calls = new CopyOnWriteArrayList<>();
+        Events events = new Events(calls);
+        AiChat port = new AiChat() {
+            @Override
+            public Task stream(Request request, Listener listener) {
+                return workspace.aiChat().stream(request, listener);
+            }
+        };
+        long started = System.nanoTime();
+        new ChatTurn(workspace, port, model(), null, List.of(), question, null, null, events, Runnable::run)
+                .knowledgeByTools(null).artifactReferences(dragged)
+                .artifactReader(new DocumentChatTools(store, folder, chat.id(), null, null)).start();
+        assertThat(events.done.await(15, TimeUnit.MINUTES)).isTrue();
+        System.out.println("[live] Frage: " + question + "\n[live] Aufrufe: " + calls + "\n[live] Antwort: "
+                + events.completed + "\n[live] Dauer: " + (System.nanoTime() - started) / 1_000_000_000L + " s");
+        assertThat(events.failed).isNull();
+        assertThat(calls).as("liest die Dokumente selbst").isNotEmpty();
+        String answer = events.completed;
+        int harvestAt = answer.indexOf(harvest.id());
+        int sowingAt = answer.indexOf(sowing.id());
+        assertThat(harvestAt).as("nennt " + harvest.id()).isGreaterThanOrEqualTo(0);
+        assertThat(sowingAt).as("nennt " + sowing.id()).isGreaterThanOrEqualTo(0);
+        // Jede Kennung steht näher bei ihrem Thema als beim anderen.
+        String lower = answer.toLowerCase(Locale.ROOT);
+        assertThat(Math.abs(lower.indexOf("ernte") - harvestAt))
+                .as("Ernte gehört zu " + harvest.id()).isLessThan(Math.abs(lower.indexOf("ernte") - sowingAt));
+        assertThat(Math.abs(lower.indexOf("aussaat") - sowingAt))
+                .as("Aussaat gehört zu " + sowing.id()).isLessThan(Math.abs(lower.indexOf("aussaat") - harvestAt));
+    }
+
     private static String sectionWith(SectionDocument document, String heading) {
         return document.sections().stream()
                 .filter(section -> section.heading().toLowerCase(Locale.ROOT).contains(heading))
