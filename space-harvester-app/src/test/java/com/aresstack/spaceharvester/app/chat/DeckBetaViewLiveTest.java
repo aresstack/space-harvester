@@ -32,7 +32,7 @@ import org.junit.jupiter.api.io.TempDir;
  * zwölf Listentypen über sieben Tage, eine breite Suche zeigt auf ihrer Ergebnisseite nur einen Teil davon und nennt
  * außerhalb der Tabelle die Trefferzahl. Das Modell muss durch Zerschneiden alle Typen finden, sie in die Typenliste
  * (Dokument-Artefakt) schreiben und die abgesuchten Ausschnitte nennen. Läuft nur mit
- * {@code -PchatLiveOllama=http://localhost:11434} [{@code -PchatLiveModel=gemma4:12b}]; in der CI übersprungen.
+ * {@code -PchatLiveOllama=http://localhost:11434} [{@code -PchatLiveModel=gemma4:12b}] [{@code -PchatLiveContext=32768}]; in der CI übersprungen.
  * Schlägt er fehl, werden die Werkzeugtexte verbessert, nicht der Test.
  */
 @EnabledIfSystemProperty(named = "chat.live.ollama", matches = "https?://.+")
@@ -77,7 +77,9 @@ class DeckBetaViewLiveTest {
                     provider: ollama
                     base-url: %s
                     chat-model: %s
-                """.formatted(System.getProperty("chat.live.ollama"), model));
+                    context-tokens: %s
+                """.formatted(System.getProperty("chat.live.ollama"), model,
+                System.getProperty("chat.live.context", "32768")));
         Workspace workspace = TerminalMaskFixture.workspace(context);
         LocalDateTime now = LocalDateTime.now();
         fake = new FakeBetaViewServer(FakeBetaViewServer.manyTypes(now.toLocalDate())).pageLimit(PAGE)
@@ -119,7 +121,7 @@ class DeckBetaViewLiveTest {
         String typeList = documents.stream().filter(d -> d.title().contains("Typenliste")).map(ChatArtifact::content)
                 .findFirst().orElse("");
         System.out.println("[live] Frage: " + QUESTION);
-        System.out.println("[live] Modell " + model + ", Anfragen " + port.requests.size() + ", Werkzeuge "
+        System.out.println("[live] Modell " + model + ", Kontext " + System.getProperty("chat.live.context", "32768") + ", Anfragen " + port.requests.size() + ", Werkzeuge "
                 + events.using);
         System.out.println("[live] Typenliste:\n" + typeList);
         System.out.println("[live] Antwort: " + events.completed + (events.failed == null ? ""
