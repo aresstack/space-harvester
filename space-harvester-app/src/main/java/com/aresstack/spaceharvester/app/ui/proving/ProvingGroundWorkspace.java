@@ -603,7 +603,12 @@ public final class ProvingGroundWorkspace extends JPanel {
         tools.add(run);
         tools.add(stop);
         content.add(DeckBars.head(title, tools), BorderLayout.NORTH);
-        content.add(offer, BorderLayout.CENTER);
+        // Über der rechten Seite die Artefakt-Zeile (ADR 0056 §6), nur sichtbar, solange ein Artefakt-Reiter offen ist.
+        JPanel stageArea = new JPanel(new BorderLayout());
+        stageArea.setOpaque(false);
+        stageArea.add(offer, BorderLayout.CENTER);
+        artifactRow = new com.aresstack.spaceharvester.app.ui.deck.ArtifactRow(stageArea);
+        content.add(stageArea, BorderLayout.CENTER);
         JPanel help = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         help.setOpaque(false);
         for (String[] each : new String[][] {{STEPS, HELP_STEPS}, {HOOKS, HELP_HOOKS},
@@ -635,6 +640,19 @@ public final class ProvingGroundWorkspace extends JPanel {
                 : dataDirectory.get().resolve("proving-ground");
         folder.path(start);
         open(start);
+    }
+
+    /** Die Artefakt-Zeile über der rechten Seite (ADR 0056 §6). */
+    private final com.aresstack.spaceharvester.app.ui.deck.ArtifactRow artifactRow;
+
+    /**
+     * Der Ort der Artefakte im Proving Ground (ADR 0056 §6): Ein Verweis im Chat öffnet das Artefakt als Reiter über
+     * der rechten Seite; die Perspektive wechselt nicht. Einmal beim Aufbau der App, auf dem EDT.
+     */
+    public com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place artifacts(
+            com.aresstack.spaceharvester.app.ui.content.ChatPanel chat, java.util.function.Consumer<String> status,
+            java.util.function.Supplier<Path> output, Runnable reveal, java.util.function.BooleanSupplier active) {
+        return artifactRow.place(chat, findBar, viewTabs.bar(), status, output, reveal, active);
     }
 
     /** Die Perspektive mit dieser Arbeitsfläche. */

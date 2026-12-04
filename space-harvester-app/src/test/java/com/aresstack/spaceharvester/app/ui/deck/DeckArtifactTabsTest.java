@@ -201,12 +201,55 @@ class DeckArtifactTabsTest {
         String chat = store.projectChat("garten");
         ChatArtifact note = store.createDocument(null, chat, "Notiz", "# Notiz\n\nGießen.", ChatArtifact.Origin.AI);
         AtomicInteger revealed = new AtomicInteger();
-        DeckArtifacts host = new DeckArtifacts(store, () -> DeckArea.HOME, area -> null, text -> { },
+        DeckArtifacts host = new DeckArtifacts(store, () -> null, text -> { },
                 revealed::incrementAndGet, () -> true);
         host.chat(null, chat);
         assertThat(host.available()).isFalse();
         host.open(note.id());
         assertThat(host.focus()).isNull();
         assertThat(revealed.get()).isZero();
+    }
+
+    @Test
+    void anArtifactRowAboveAnyWorkspaceIsAPlaceAndHiddenWithoutTabs() throws Exception {
+        // ADR 0056 §6 (Proving Ground): dieselbe Zeile wie in der Übersicht, nur sichtbar mit Reiter.
+        ChatArtifactStore store = store();
+        String chat = store.projectChat("garten");
+        ChatArtifact note = store.createDocument(null, chat, "Testnotiz", "# Testnotiz\n\nLogin prüfen.",
+                ChatArtifact.Origin.AI);
+        edt(() -> {
+            javax.swing.JPanel area = new javax.swing.JPanel(new java.awt.BorderLayout());
+            javax.swing.JLabel steps = new javax.swing.JLabel("Schritte");
+            area.add(steps, java.awt.BorderLayout.CENTER);
+            ArtifactRow row = new ArtifactRow(area);
+            com.aresstack.spaceharvester.app.ui.FindBar findBar =
+                    new com.aresstack.spaceharvester.app.ui.FindBar(() -> area);
+            javax.swing.JLabel stepTools = new javax.swing.JLabel("Umschalter");
+            findBar.tools(stepTools);
+            var place = row.place(store, () -> new ArtifactPane(store, text -> { }, () -> null), findBar, stepTools,
+                    text -> { }, () -> { }, () -> true);
+            place.chat(null, chat);
+            assertThat(place.available()).isTrue();
+            assertThat(visibleIn(row.headTabs(), area)).as("ohne Reiter keine Zeile").isFalse();
+            place.open(note.id());
+            assertThat(visibleIn(row.headTabs(), area)).isTrue();
+            assertThat(place.focus()).isEqualTo(note.id());
+            assertThat(SwingUtilities.isDescendingFrom(row.tabs().pane().toggle(), findBar)).isTrue();
+            assertThat(visibleIn(steps, area)).as("die Schritte liegen verdeckt darunter").isFalse();
+            row.tabs().close(row.tabs().front());
+            assertThat(visibleIn(row.headTabs(), area)).isFalse();
+            assertThat(visibleIn(steps, area)).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(stepTools, findBar)).isTrue();
+        });
+    }
+
+    /** Ob {@code part} samt allen Eltern bis {@code top} sichtbar ist. */
+    private static boolean visibleIn(Component part, Component top) {
+        for (Component up = part; up != null && up != top; up = up.getParent()) {
+            if (!up.isVisible()) {
+                return false;
+            }
+        }
+        return true;
     }
 }

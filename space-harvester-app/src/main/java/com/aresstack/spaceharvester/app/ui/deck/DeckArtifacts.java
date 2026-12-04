@@ -10,7 +10,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -27,19 +26,18 @@ import java.util.function.Supplier;
 final class DeckArtifacts implements com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place {
 
     private final ChatArtifactStore store;
-    private final Supplier<DeckArea> area;
-    private final Function<DeckArea, DeckArtifactTabs> tabsOf;
+    /** Die Artefakt-Reiter des gezeigten Bereichs; {@code null}, wenn er keine Reiterzeile hat. */
+    private final Supplier<DeckArtifactTabs> shown;
     private final Consumer<String> status;
     private final Runnable reveal;
     private final BooleanSupplier active;
     private Path folder;
     private String chatId;
 
-    DeckArtifacts(ChatArtifactStore store, Supplier<DeckArea> area, Function<DeckArea, DeckArtifactTabs> tabsOf,
-                  Consumer<String> status, Runnable reveal, BooleanSupplier active) {
+    DeckArtifacts(ChatArtifactStore store, Supplier<DeckArtifactTabs> shown, Consumer<String> status,
+                  Runnable reveal, BooleanSupplier active) {
         this.store = Objects.requireNonNull(store, "store");
-        this.area = Objects.requireNonNull(area, "area");
-        this.tabsOf = Objects.requireNonNull(tabsOf, "tabsOf");
+        this.shown = Objects.requireNonNull(shown, "shown");
         this.status = status == null ? text -> { } : status;
         this.reveal = reveal == null ? () -> { } : reveal;
         this.active = active == null ? () -> true : active;
@@ -48,7 +46,7 @@ final class DeckArtifacts implements com.aresstack.spaceharvester.app.ui.content
     /** Ob der gezeigte Bereich eine Reiterzeile hat; ohne öffnet der Verweis wie in einer Perspektive ohne Ort. */
     @Override
     public boolean available() {
-        return tabsOf.apply(area.get()) != null;
+        return shown.get() != null;
     }
 
     @Override
@@ -68,7 +66,7 @@ final class DeckArtifacts implements com.aresstack.spaceharvester.app.ui.content
         if (artifact == null) {
             return;
         }
-        DeckArtifactTabs tabs = tabsOf.apply(area.get());
+        DeckArtifactTabs tabs = shown.get();
         if (tabs == null) {
             return;
         }
@@ -92,7 +90,7 @@ final class DeckArtifacts implements com.aresstack.spaceharvester.app.ui.content
 
     @Override
     public String focus() {
-        DeckArtifactTabs tabs = chatId == null ? null : tabsOf.apply(area.get());
+        DeckArtifactTabs tabs = chatId == null ? null : shown.get();
         DeckArtifactTabs.Tab front = tabs == null ? null : tabs.front();
         if (front == null) {
             return null;

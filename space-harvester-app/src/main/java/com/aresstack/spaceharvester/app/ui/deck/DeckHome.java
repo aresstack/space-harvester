@@ -51,9 +51,7 @@ final class DeckHome extends JPanel implements DeckBars.HeadTabs {
     private final List<Tile> tiles;
     private final List<JLabel> statusLabels = new ArrayList<>();
     private final List<JComponent> cards = new ArrayList<>();
-    private final JPanel artifactPills = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
-    private final javax.swing.ButtonGroup artifactGroup = new javax.swing.ButtonGroup();
-    private final JPanel artifactHead;
+    private final ArtifactRow artifactRow;
 
     DeckHome(List<Tile> tiles, Consumer<DeckArea> open) {
         super(new BorderLayout());
@@ -112,10 +110,7 @@ final class DeckHome extends JPanel implements DeckBars.HeadTabs {
         add(scroll, BorderLayout.CENTER);
         // Die Übersicht hat keine Kopfzeile; dieselbe Zeile wie in den Bereichen erscheint nur, solange dort ein
         // Artefakt-Reiter offen ist (ADR 0056 §2).
-        artifactPills.setOpaque(false);
-        artifactHead = DeckBars.head(artifactPills, null);
-        artifactHead.setVisible(false);
-        add(artifactHead, BorderLayout.NORTH);
+        artifactRow = new ArtifactRow(this);
 
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
@@ -231,18 +226,16 @@ final class DeckHome extends JPanel implements DeckBars.HeadTabs {
 
     @Override
     public JPanel headTabs() {
-        return artifactPills;
+        return artifactRow.headTabs();
     }
 
     @Override
     public javax.swing.ButtonGroup headTabGroup() {
-        return artifactGroup;
+        return artifactRow.headTabGroup();
     }
 
     @Override
     public void artifactTabsShown(boolean any) {
-        artifactHead.setVisible(any);
-        revalidate();
-        repaint();
+        artifactRow.artifactTabsShown(any);
     }
 }

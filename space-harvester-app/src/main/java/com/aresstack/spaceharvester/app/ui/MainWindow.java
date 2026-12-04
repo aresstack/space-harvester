@@ -940,6 +940,14 @@ public final class MainWindow implements AppContext.Navigator {
         provingGround = new com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace(context::keePass,
                 context::dataDirectory);
         perspectives.add(provingGround.perspective());
+        if (artifactPlaces != null) {
+            // ADR 0056 §6: Artefakt-Verweise öffnen im Proving Ground als Reiter über der rechten Seite.
+            artifactPlaces.place(Perspectives.PROVING_GROUND, provingGround.artifacts(chatSidebar.chat(),
+                    text -> context.events().publish(new StatusMessageEvent(text, ARTIFACT_STATUS_MS,
+                            Severity.INFO)),
+                    context::exportDirectory, this::revealDeckArtifact,
+                    () -> perspectives != null && perspectives.isCurrent(Perspectives.PROVING_GROUND)));
+        }
         // „Mit dem Chat erzeugen“ im Gherkin-Vorschlag einer Testsitzung: die Frage geht in diesen Chat
         provingGround.chat(question -> {
             sideOpen(true, SIDE_CHAT);
@@ -2429,7 +2437,8 @@ public final class MainWindow implements AppContext.Navigator {
     private static final int ARTIFACT_STATUS_MS = 4000;
 
     /**
-     * Ein Artefakt-Verweis öffnet im Command Deck (ADR 0056 §1): Stehen die Einstellungen über dem Deck, gehen sie zu;
+     * Ein Artefakt-Verweis öffnet im Command Deck oder im Proving Ground (ADR 0056 §1, §6): Stehen die Einstellungen
+     * über der Perspektive, gehen sie zu;
      * aus der großen Chat-Ansicht wird wieder die Leiste, damit der Reiter zu sehen ist.
      */
     private void revealDeckArtifact() {

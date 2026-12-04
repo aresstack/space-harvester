@@ -701,7 +701,7 @@ public final class CommandDeck {
             artifactTabs.put(each, new DeckArtifactTabs((JPanel) areaView(each), head, store, panes,
                     findBars.get(each), tools));
         }
-        return new DeckArtifacts(store, () -> area, artifactTabs::get, status, reveal, active);
+        return new DeckArtifacts(store, () -> artifactTabs.get(area), status, reveal, active);
     }
 
     /** Die Artefakt-Reiter von {@code which}; {@code null}, solange kein Ort gesetzt ist (für Tests). */
