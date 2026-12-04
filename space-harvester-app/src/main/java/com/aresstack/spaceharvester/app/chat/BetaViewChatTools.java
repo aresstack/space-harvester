@@ -98,7 +98,7 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.",
                 "Gibt es im Chat das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), lies es zuerst. "
                         + "Fragen nach Tagesablauf, Jobs und Empfängern beantwortest du allein daraus, ohne in BetaView "
-                        + "zu suchen, und vollständig in derselben Antwort. Für Fragen zu einem Typ (etwa zwei "
+                        + "zu suchen: alle Abschnitte lesen, jeden Typ nennen, in derselben Antwort. Für Fragen zu einem Typ (etwa zwei "
                         + "Generationen vergleichen) suchst du mit seinen Filterwerten aus der Typenliste und "
                         + "zeilen=true.");
     }
@@ -515,8 +515,9 @@ public final class BetaViewChatTools implements ChatToolset {
             return "\nNOCH ZU LESEN (" + pending.size() + (pending.size() == 1 ? " Beispiel" : " Beispiele")
                     + " für Empfänger und Zweck in der Typenliste): " + String.join("; ", pending) + ". Lies sie "
                     + "jetzt mit " + READ + ", eines nach dem anderen, und ergänze jeweils den Abschnitt des Typs um "
-                    + "Empfänger, Zweck, Job und Uhrzeit (wie hier genannt); erst antworten, wenn keines mehr offen "
-                    + "ist.";
+                    + "Empfänger, Zweck, Job und Uhrzeit (wie hier genannt). Empfänger und Zweck nur aus dem "
+                    + "gelesenen Beispiel, nie geraten; bis dahin steht dort „noch nicht gelesen“. Erst antworten, "
+                    + "wenn keines mehr offen ist.";
         }
     }
 
