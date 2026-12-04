@@ -180,6 +180,7 @@ public final class SettingsView implements View {
     /** Bereich „NDV“: Natural-Blockfarben im Editor (wie MainframeMate). */
     final NdvSettingsPanel ndv = new NdvSettingsPanel();
     final NdvAnalysisSettingsPanel ndvAnalysis = new NdvAnalysisSettingsPanel();
+    private com.aresstack.spaceharvester.app.ui.deck.visual.DiagramSettingsPanel diagramSettings;
     final GlossaryRulesEditor glossaryRules;
     /** Bereich „Bibliotheken“: die ausgelieferten Open-Source-Bibliotheken mit Lizenz. */
     final LibrariesView libraries = new LibrariesView();
@@ -457,6 +458,8 @@ public final class SettingsView implements View {
                 Comic.plate(BrowserSettingsPanel.CHANGES_HEADING, Comic.RED, browser.changes()),
                 Comic.plate(SESSION_HEADING, Comic.PETROL, session.component())));
         var deck = new com.aresstack.spaceharvester.app.ui.deck.visual.DiagramSettingsPanel();
+        // Im Feld gehalten: Der Speicher der Systemfunktionen hält das Panel nur schwach (WeakListeners).
+        diagramSettings = deck;
         page(DIAGRAMS, Comic.column(
                 Comic.plate(com.aresstack.spaceharvester.app.ui.deck.visual.DiagramSettingsPanel.DIAGRAM_HEADING,
                         Comic.BLUE, deck.diagramComponent()),
