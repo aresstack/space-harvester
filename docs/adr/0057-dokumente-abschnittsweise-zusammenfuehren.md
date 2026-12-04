@@ -16,7 +16,7 @@
   [ADR 0055](0055-chat-wertet-suchtreffer-parallel-aus.md) (Unteraufträge, Grenze „Parallele Agenten (intern)“).
 - Frühere Festlegungen, die bleiben: Das Modell bekommt ein Dokument nie als Ganzes (ADR 0045 §3); KI-Aufrufe immer
   gestreamt; nichts wird gekürzt an das Modell gegeben; keine festen Budgets; etablierte Bausteine statt Eigenbau;
-  neue Felder in gespeicherten Records sind verboten (#1737).
+  neue Zahlenfelder in gespeicherten Records machen alte Dateien unlesbar (#1737).
 - Tickets: Die Suche in space-harvester am 04.12.2026 ergab kein Ticket zum Zusammenführen von Dokumenten.
 
 ## Ausgangslage (develop, 04.12.2026, am Code geprüft)
@@ -96,9 +96,14 @@ Zustand „verbunden, aber etwas fehlt“ kann nicht gespeichert werden.
   Änderung der KI markiert. „Rückgängig“ stellt das Ziel wieder her, wie es vorher war.
 - Erst nach dem Schreiben geht die Quelle in den Papierkorb (Angelo: nur das gemeinsame Dokument bleibt). Sie ist dort
   bis zum nächsten Start wiederherstellbar.
+- Geändert am 04.12.2026 durch [ADR 0058](0058-schreibfreigaben-fuer-artefakte-und-loeschen-mit-bestaetigung.md),
+  Abschnitt 5 (Angelo, 14:21 MEZ: jedes Löschen durch die KI braucht eine eigene Bestätigung mit rotem Knopf): Vor dem
+  Papierkorb erscheint die rote Bestätigung. Lehnt der Nutzer ab, bleibt die Quelle mit ihren Anhängen erhalten, das
+  zusammengeführte Ziel bleibt. Für das Ändern des Ziels gilt die Schreibfreigabe aus ADR 0058, Abschnitt 3.
 - Bricht der Nutzer ab oder scheitert ein Aufruf, wird nichts geschrieben und nichts gelöscht.
 - In der Ordnung des Nutzers (`ArtifactShelf`) bleibt das Ziel, wo es ist. Die Anhänge der Quelle wandern unter das
-  Ziel. Eingebundene Grafiken bleiben gültig, weil die Prüfung nach Abschnitt 4 ihre Verweise wörtlich verlangt.
+  Ziel, sobald die Quelle gelöscht ist. Eingebundene Grafiken bleiben gültig, weil die Prüfung nach Abschnitt 4 ihre
+  Verweise wörtlich verlangt.
 
 ### 6. Was der Nutzer sieht
 
@@ -158,8 +163,9 @@ Ein PR auf develop. Die Teile bauen aufeinander auf und sind einzeln nicht nutzb
 - Eine fehlende Zahl gilt als fehlende Aussage. Tabellenzeile, Listenpunkt und Codeblock müssen wörtlich bleiben.
 - Passt ein Paar nicht in eine Anfrage, gibt es keinen Modellaufruf.
 - Genau eine neue Revision am Ziel, „Rückgängig“ stellt den alten Stand her. Die Quelle liegt erst nach dem Schreiben
-  im Papierkorb. Abbruch oder Fehler ändern nichts.
-- Die Anhänge der Quelle stehen danach unter dem Ziel.
+  und nach der roten Bestätigung (ADR 0058) im Papierkorb. Abbruch oder Fehler ändern nichts.
+- Die Anhänge der Quelle stehen nach dem Löschen unter dem Ziel. Ohne Bestätigung bleiben Quelle und Anhänge, wo sie
+  sind.
 - Wert 1 bei „Parallele Agenten (intern)“ ergibt dasselbe Ergebnis wie ein höherer Wert.
 - Bücher, Grafiken und zweimal dasselbe Dokument werden mit einer klaren Meldung abgelehnt.
 
