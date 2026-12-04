@@ -918,6 +918,14 @@ class ChatToolsTurnTest {
         assertThat(tools.claimsWithoutWriting("Die Grafik ist jetzt um den Pfeil ergänzt.")).isTrue();
         assertThat(tools.claimsWithoutWriting("Der Bericht wurde aktualisiert.")).isTrue();
         assertThat(tools.claimsWithoutWriting("Die Skizze wurde ergänzt.")).isTrue();
+        // Echttest 04.12.2026 (gemma4:12b): drei Meldungen ohne einen Aufruf, keine wurde erkannt.
+        assertThat(tools.claimsWithoutWriting("Der Abschnitt über das Gießen wurde dem Dokument „Gartenfibel“ "
+                + "hinzugefügt.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Die Einleitung zur Aussaat im Dokument „Gartenfibel“ wurde in einem "
+                + "lockereren Ton formuliert.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Ich habe den Abschnitt zum Boden ausführlicher gestaltet.")).isTrue();
+        assertThat(tools.claimsWithoutWriting("Ich habe die Antwort diesmal kürzer formuliert.")).isFalse();
+        assertThat(tools.claimsWithoutWriting("Die Frist wurde 2019 erweitert.")).isFalse();
         assertThat(tools.claimsWithoutWriting("Bestandssätze wurden nachts aktualisiert.")).isFalse();
         assertThat(tools.claimsWithoutWriting("Die Sperrsätze wurden gelöscht. Danach folgt der Abschnitt Lager."))
                 .as("das Artefakt steht in einem anderen Satz").isFalse();
