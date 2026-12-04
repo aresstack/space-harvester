@@ -597,6 +597,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ComicDivider.GRIP_MAX` | `36` | fest | Invariante/Darstellung | im Code belassen |
 | `DeckHome.MAX_COLUMNS` | `3` | fest | Invariante/Darstellung | im Code belassen |
 | `DiagramLabels.CACHE_SIZE` | `1000` | fest | Cache-Aufbewahrung | einstellbar |
+| `DiagramSources.MAX_PROBLEM_CHARS` | `600` | fest | Invariante/Darstellung | im Code belassen: nur die Länge der Mermaid-Fehlermeldung in der Blase und im Hinweis an das Modell, nie das Diagramm selbst |
 | `DocumentPane.MAX_PILL` | `28` | fest | Invariante/Darstellung | im Code belassen |
 | `DoubleShiftShortcut.MAX_INTERVAL_MS` | `500` | fest | Invariante/Darstellung | im Code belassen |
 | `DoubleShiftShortcut.MAX_PRESS_MS` | `500` | fest | Invariante/Darstellung | im Code belassen |
