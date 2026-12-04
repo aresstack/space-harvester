@@ -40,6 +40,57 @@ class ProvingGroundWorkspaceTest {
     }
 
     @Test
+    void aChoiceInTheTreeBringsBackTheStepsWhileTheArtifactTabStaysOpen() throws Exception {
+        // ADR 0056 §6, Architekt 04.12.2026: der Baum steht neben dem Artefakt; eine Wahl darin zeigt die Schritte.
+        TestCase recorded = new TestCase("Anmelden", List.of(TestStep.navigate("p", "{{start}}")));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/login.jsonl"));
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("anmeldung", "Anmeldung",
+                        List.of(TestCaseEntry.of("login", "Anmelden", "anmeldung/login.jsonl"))))), directory);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(
+                new com.aresstack.spaceharvester.app.chat.ChatStore(() -> directory.resolve("chats")));
+        store.projects(id -> directory.resolve("projekte").resolve(id).resolve("artefakte"));
+        String chat = store.projectChat("pruefstand");
+        var note = store.createDocument(null, chat, "Testnotiz", "# Testnotiz\n\nLogin prüfen.",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 3);
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> workspace.get().steps().getRowCount() == 1);
+        javax.swing.JTable steps = find(workspace.get(), javax.swing.JTable.class);
+        SwingUtilities.invokeAndWait(() -> {
+            var place = workspace.get().artifacts(store);
+            place.chat(null, chat);
+            assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get()))
+                    .as("ohne Artefakt-Reiter kein fester Reiter").isFalse();
+            place.open(note.id());
+            assertThat(visibleIn(steps, workspace.get())).as("das Artefakt verdeckt die Schritte").isFalse();
+            assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get())).isTrue();
+            tree.setSelectionRow(1);
+            tree.setSelectionRow(2);
+            assertThat(visibleIn(steps, workspace.get())).as("die Wahl im Baum zeigt die Schritte").isTrue();
+            assertThat(workspace.get().artifactRow().home().isSelected()).isTrue();
+            assertThat(place.focus()).as("das Artefakt steht nicht mehr vorn").isNull();
+            assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get()))
+                    .as("der Artefakt-Reiter bleibt offen, also auch die Zeile").isTrue();
+        });
+    }
+
+    /** Ob {@code part} samt allen Eltern bis {@code top} sichtbar ist. */
+    private static boolean visibleIn(java.awt.Component part, java.awt.Component top) {
+        for (java.awt.Component up = part; up != null && up != top; up = up.getParent()) {
+            if (!up.isVisible()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Test
     void theProjectTreeAndTheStepsOfTheChosenTestCaseAreShown() throws Exception {
         TestCase recorded = new TestCase("Anmelden", List.of(TestStep.navigate("p", "{{start}}"),
                 TestStep.assertText("p", "#status", "Angemeldet", false)));

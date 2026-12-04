@@ -221,7 +221,7 @@ class DeckArtifactTabsTest {
             javax.swing.JPanel area = new javax.swing.JPanel(new java.awt.BorderLayout());
             javax.swing.JLabel steps = new javax.swing.JLabel("Schritte");
             area.add(steps, java.awt.BorderLayout.CENTER);
-            ArtifactRow row = new ArtifactRow(area);
+            ArtifactRow row = new ArtifactRow(area, "Testprojekt", "Die Schritte");
             com.aresstack.spaceharvester.app.ui.FindBar findBar =
                     new com.aresstack.spaceharvester.app.ui.FindBar(() -> area);
             javax.swing.JLabel stepTools = new javax.swing.JLabel("Umschalter");
@@ -236,7 +236,18 @@ class DeckArtifactTabsTest {
             assertThat(place.focus()).isEqualTo(note.id());
             assertThat(SwingUtilities.isDescendingFrom(row.tabs().pane().toggle(), findBar)).isTrue();
             assertThat(visibleIn(steps, area)).as("die Schritte liegen verdeckt darunter").isFalse();
+            // Der feste Reiter links zeigt die eigene Fläche wieder; der Artefakt-Reiter bleibt stehen.
+            assertThat(visibleIn(row.home(), area)).isTrue();
+            DeckArtifactTabs.Tab open = row.tabs().front();
+            row.home().doClick();
+            assertThat(visibleIn(steps, area)).isTrue();
+            assertThat(row.tabs().tabs()).containsExactly(open);
+            assertThat(row.tabs().front()).isNull();
+            assertThat(SwingUtilities.isDescendingFrom(stepTools, findBar)).isTrue();
+            open.pill.doClick();
+            assertThat(visibleIn(steps, area)).isFalse();
             row.tabs().close(row.tabs().front());
+            assertThat(row.home().isSelected()).as("der feste Reiter kommt nach vorn").isTrue();
             assertThat(visibleIn(row.headTabs(), area)).isFalse();
             assertThat(visibleIn(steps, area)).isTrue();
             assertThat(SwingUtilities.isDescendingFrom(stepTools, findBar)).isTrue();

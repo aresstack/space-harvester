@@ -110,7 +110,8 @@ final class DeckHome extends JPanel implements DeckBars.HeadTabs {
         add(scroll, BorderLayout.CENTER);
         // Die Übersicht hat keine Kopfzeile; dieselbe Zeile wie in den Bereichen erscheint nur, solange dort ein
         // Artefakt-Reiter offen ist (ADR 0056 §2).
-        artifactRow = new ArtifactRow(this);
+        artifactRow = new ArtifactRow(this, "Übersicht",
+                "Die Übersicht der Bereiche; die Artefakt-Reiter bleiben offen");
 
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {

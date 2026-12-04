@@ -974,6 +974,11 @@ final class EakteBrowser extends JPanel {
         return null;
     }
 
+    /** Für Tests: der Reiter, dessen Knoten gerade erst gesucht wird; {@code null} ohne. */
+    String pendingTab() {
+        return pendingTab;
+    }
+
     /** Für Tests: die Dokumentreiter. */
     DeckContentTabs docTabs() {
         return docTabs;
@@ -1060,6 +1065,7 @@ final class EakteBrowser extends JPanel {
     private void previewChosen() {
         EakteEntry entry = selected();
         if (entry != null && shownPreview != null && entry.href().equals(shownHref)) {
+            partsListed(entry); // schon gezeigt: ein gesuchter Anlagen-Reiter findet seine Anlage trotzdem
             return;
         }
         previewSelected();
@@ -1129,6 +1135,7 @@ final class EakteBrowser extends JPanel {
             viewer.onMailAttachment(attachment -> selectPart(entry, attachment.index()));
         }
         previewStage.add(fileViewer, VIEWER_CARD);
+        partsListed(entry);
         if (!DeckFileViewer.shows(entry.name()) && PREVIEW.equals(viewToggle.selected())) {
             viewToggle.select(TEXT); // etwa Outlook-Nachrichten: dafür hat der Viewer keine Vorschau, der Text schon
         }
@@ -1147,11 +1154,30 @@ final class EakteBrowser extends JPanel {
             return;
         }
         addParts(doc, viewer.mail().get().attachments());
-        if (pendingTab != null && pendingTab.startsWith(mail.href() + PART)) {
-            DefaultMutableTreeNode part = nodeOf(pendingTab);
-            if (part != null) {
-                choose(part); // der Reiter der Anlage zeigt die Anlage, nicht ihre E-Mail
-            }
+        pendingPart(mail);
+    }
+
+    /** Stehen die Anlagen der E-Mail {@code mail} schon im Baum, nicht erst auf ihr Lesen warten. */
+    private void partsListed(EakteEntry mail) {
+        Doc doc = docNode(mail.href());
+        if (doc != null && doc.getChildCount() > 0) {
+            pendingPart(mail);
+        }
+    }
+
+    /**
+     * Die Anlagen der E-Mail {@code mail} stehen im Baum: Wird gerade der Reiter einer ihrer Anlagen gesucht, zeigt er
+     * die Anlage; gibt es sie nicht mehr, bleibt die E-Mail, und ein eigener Klick auf sie zählt wieder.
+     */
+    private void pendingPart(EakteEntry mail) {
+        if (pendingTab == null || !pendingTab.startsWith(mail.href() + PART)) {
+            return;
+        }
+        DefaultMutableTreeNode part = nodeOf(pendingTab);
+        if (part != null) {
+            choose(part); // der Reiter der Anlage zeigt die Anlage, nicht ihre E-Mail
+        } else {
+            pendingTab = null;
         }
     }
 
@@ -1588,11 +1614,13 @@ final class EakteBrowser extends JPanel {
         if (root.href == null) {
             report(new StatusNote("„" + name + "“: Die E-Akte ist noch nicht angemeldet", StatusNote.Tone.WARNING,
                     null, null));
+            pendingTab = null;
             return;
         }
         if (!EakteLink.within(href, root.href)) {
             report(new StatusNote("„" + name + "“ liegt nicht unter der WebDAV-Wurzel dieser Verbindung",
                     StatusNote.Tone.ERROR, null, null));
+            pendingTab = null;
             return;
         }
         report(StatusNote.plain("Öffne „" + name + "“ …"));
@@ -1623,6 +1651,7 @@ final class EakteBrowser extends JPanel {
                 return;
             }
         }
+        pendingTab = null; // nichts gefunden: ein späterer eigener Klick bekommt wieder seinen Reiter
         boolean hidden = listing.getOrDefault(folder.href, List.of()).stream()
                 .anyMatch(entry -> EakteLink.same(entry.href(), href));
         report(new StatusNote(hidden ? "„" + name + "“ ist durch „Titel filtern …“ ausgeblendet"

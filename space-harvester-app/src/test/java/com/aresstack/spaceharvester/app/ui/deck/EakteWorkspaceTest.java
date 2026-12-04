@@ -759,6 +759,19 @@ class EakteWorkspaceTest {
         SwingUtilities.invokeAndWait(() -> tabs.bringToFront(pinned));
         await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(attachment)),
                 "der Reiter der Anlage zeigt wieder die Anlage");
+        // Eine Anlage, die es nicht mehr gibt, und eine Adresse ohne Eintrag: Danach zählt ein eigener Klick wieder.
+        SwingUtilities.invokeAndWait(() -> tabs.openPinned(mailHref + EakteBrowser.PART + 9, "Verschwundene Anlage"));
+        await(() -> onEdt(() -> browser.pendingTab() == null), "die fehlende Anlage gibt den Weg frei");
+        SwingUtilities.invokeAndWait(() -> tabs.openPinned(mailHref + "-gibt-es-nicht", "Verschwunden"));
+        await(() -> onEdt(() -> browser.pendingTab() == null), "der erfolglose Weg gibt ihn frei");
+        SwingUtilities.invokeAndWait(() -> {
+            browser.tree().setSelectionPath(browser.pathOf(mailHref).getParentPath());
+            browser.tree().setSelectionPath(browser.pathOf(mailHref));
+            assertThat(tabs.front().key).as("ein eigener Klick auf die E-Mail bekommt ihren Reiter").isEqualTo(mailHref);
+        });
+        SwingUtilities.invokeAndWait(() -> tabs.bringToFront(pinned));
+        await(() -> onEdt(() -> browser.shownEntry() != null && browser.shownEntry().name().equals(attachment)),
+                "wieder die Anlage");
         SwingUtilities.invokeAndWait(() -> {
             assertThat(tabs.front()).isSameAs(pinned);
             assertThat(tabs.tabs()).extracting(tab -> tab.key).doesNotHaveDuplicates();

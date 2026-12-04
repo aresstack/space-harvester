@@ -396,7 +396,13 @@ public final class ProvingGroundWorkspace extends JPanel {
         folder.onChange(this::open);
         tree.setRootVisible(false);
         tree.setCellRenderer(new NodeRenderer());
-        tree.addTreeSelectionListener(event -> selected());
+        tree.addTreeSelectionListener(event -> {
+            // Der Baum steht neben dem Artefakt: eine Wahl darin zeigt wieder die Schritte (Architekt, 04.12.2026).
+            if (this.artifactRow != null) {
+                this.artifactRow.showArea();
+            }
+            selected();
+        });
         tree.renaming(node -> node instanceof DefaultMutableTreeNode each && each.getUserObject() instanceof Node shown
                 && shown.kind() != Kind.GLUE);
         tree.onPopup(event -> {
@@ -607,7 +613,8 @@ public final class ProvingGroundWorkspace extends JPanel {
         JPanel stageArea = new JPanel(new BorderLayout());
         stageArea.setOpaque(false);
         stageArea.add(offer, BorderLayout.CENTER);
-        artifactRow = new com.aresstack.spaceharvester.app.ui.deck.ArtifactRow(stageArea);
+        artifactRow = new com.aresstack.spaceharvester.app.ui.deck.ArtifactRow(stageArea, "Testprojekt",
+                "Die Schritte des gewählten Testfalls; die Artefakt-Reiter bleiben offen");
         content.add(stageArea, BorderLayout.CENTER);
         JPanel help = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         help.setOpaque(false);
@@ -643,7 +650,7 @@ public final class ProvingGroundWorkspace extends JPanel {
     }
 
     /** Die Artefakt-Zeile über der rechten Seite (ADR 0056 §6). */
-    private final com.aresstack.spaceharvester.app.ui.deck.ArtifactRow artifactRow;
+    private com.aresstack.spaceharvester.app.ui.deck.ArtifactRow artifactRow;
 
     /**
      * Der Ort der Artefakte im Proving Ground (ADR 0056 §6): Ein Verweis im Chat öffnet das Artefakt als Reiter über
@@ -653,6 +660,19 @@ public final class ProvingGroundWorkspace extends JPanel {
             com.aresstack.spaceharvester.app.ui.content.ChatPanel chat, java.util.function.Consumer<String> status,
             java.util.function.Supplier<Path> output, Runnable reveal, java.util.function.BooleanSupplier active) {
         return artifactRow.place(chat, findBar, viewTabs.bar(), status, output, reveal, active);
+    }
+
+    /** Wie {@link #artifacts}, mit einem Artefaktspeicher ohne Chat (Tests). */
+    com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place artifacts(
+            com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore store) {
+        return artifactRow.place(store,
+                () -> new com.aresstack.spaceharvester.app.ui.content.ArtifactPane(store, text -> { }, () -> null),
+                findBar, viewTabs.bar(), text -> { }, () -> { }, () -> true);
+    }
+
+    /** Für Tests: die Artefakt-Zeile. */
+    com.aresstack.spaceharvester.app.ui.deck.ArtifactRow artifactRow() {
+        return artifactRow;
     }
 
     /** Die Perspektive mit dieser Arbeitsfläche. */

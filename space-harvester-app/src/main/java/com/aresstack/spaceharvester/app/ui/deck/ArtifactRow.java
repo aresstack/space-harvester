@@ -1,5 +1,7 @@
 package com.aresstack.spaceharvester.app.ui.deck;
 
+import com.aresstack.enterpriseai.ui.comic.control.ComposerToggleButton;
+import com.aresstack.enterpriseai.ui.comic.theme.ResearchUiPalette;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import javax.swing.ButtonGroup;
@@ -8,7 +10,8 @@ import javax.swing.JPanel;
 /**
  * Eine Reiterzeile nur für Artefakte, für Orte ohne eigene Kopfzeile mit Reitern (ADR 0056 §2 und §6): die Übersicht
  * des Command Deck und der Proving Ground. Sie steht oben über der Arbeitsfläche und ist nur sichtbar, solange ein
- * Artefakt-Reiter offen ist; sie sieht aus wie die Kopfzeilen der Bereiche.
+ * Artefakt-Reiter offen ist; sie sieht aus wie die Kopfzeilen der Bereiche. Links steht ein fester Reiter für die
+ * eigene Fläche des Ortes (Architekt, 04.12.2026): Ein Klick zeigt sie wieder, die Artefakt-Reiter bleiben stehen.
  */
 public final class ArtifactRow implements DeckBars.HeadTabs {
 
@@ -16,12 +19,25 @@ public final class ArtifactRow implements DeckBars.HeadTabs {
     private final ButtonGroup group = new ButtonGroup();
     private final JPanel head;
     private final JPanel area;
+    /** Der feste, nicht schließbare Reiter der eigenen Fläche, etwa „Übersicht“ oder „Testprojekt“. */
+    private final ComposerToggleButton home;
     private DeckArtifactTabs tabs;
 
-    /** Setzt die (unsichtbare) Zeile oben in {@code area}; dort muss {@link BorderLayout#NORTH} frei sein. */
-    public ArtifactRow(JPanel area) {
+    /**
+     * Setzt die (unsichtbare) Zeile oben in {@code area}; dort muss {@link BorderLayout#NORTH} frei sein.
+     *
+     * @param homeLabel die Beschriftung des festen Reiters der eigenen Fläche
+     * @param homeTip   sein Tooltip
+     */
+    public ArtifactRow(JPanel area, String homeLabel, String homeTip) {
         this.area = area;
         pills.setOpaque(false);
+        home = new ComposerToggleButton(null, homeLabel, homeTip);
+        home.setAccent(ResearchUiPalette.SECONDARY_SURFACE);
+        group.add(home);
+        pills.add(home);
+        // Vorn, solange kein Artefakt-Reiter vorn steht: Schließt der vordere, kommt dieser Reiter zurück.
+        home.setSelected(true);
         head = DeckBars.head(pills, null);
         head.setVisible(false);
         area.add(head, BorderLayout.NORTH);
@@ -50,7 +66,7 @@ public final class ArtifactRow implements DeckBars.HeadTabs {
     /** Wie {@link #place(com.aresstack.spaceharvester.app.ui.content.ChatPanel,
      * com.aresstack.spaceharvester.app.ui.FindBar, javax.swing.JComponent, java.util.function.Consumer,
      * java.util.function.Supplier, Runnable, java.util.function.BooleanSupplier)}, mit eigener Ansicht (Tests). */
-    com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place place(
+    public com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place place(
             com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore store,
             java.util.function.Supplier<com.aresstack.spaceharvester.app.ui.content.ArtifactPane> panes,
             com.aresstack.spaceharvester.app.ui.FindBar findBar, javax.swing.JComponent areaTools,
@@ -58,6 +74,18 @@ public final class ArtifactRow implements DeckBars.HeadTabs {
         tabs = new DeckArtifactTabs(area, this, store, panes, findBar, areaTools);
         DeckArtifactTabs placed = tabs;
         return new DeckArtifacts(store, () -> placed, status, reveal, active);
+    }
+
+    /** Holt die eigene Fläche nach vorn; die Artefakt-Reiter bleiben stehen. */
+    public void showArea() {
+        if (!home.isSelected()) {
+            home.setSelected(true); // die Gruppe wählt den Artefakt-Reiter ab, der gibt die Fläche frei
+        }
+    }
+
+    /** Der feste Reiter der eigenen Fläche (für Tests). */
+    public javax.swing.AbstractButton home() {
+        return home;
     }
 
     /** Die Artefakt-Reiter, sobald die Zeile ein Ort ist (für Tests). */
@@ -73,6 +101,11 @@ public final class ArtifactRow implements DeckBars.HeadTabs {
     @Override
     public ButtonGroup headTabGroup() {
         return group;
+    }
+
+    @Override
+    public boolean endsWithNewConnection() {
+        return false;
     }
 
     @Override
