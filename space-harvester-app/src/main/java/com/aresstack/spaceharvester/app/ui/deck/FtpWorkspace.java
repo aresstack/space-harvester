@@ -467,6 +467,8 @@ public final class FtpWorkspace extends JPanel implements DeckBars.FootTools, De
         FtpSessionView view = selected == null ? null : viewOf.get(selected);
         if (view != null && FtpSessionView.DATASETS.equals(view.view())) {
             view.datasets().back();
+        } else if (view != null && FtpSessionView.JOBS.equals(view.view())) {
+            view.jobs().back();
         }
     }
 
