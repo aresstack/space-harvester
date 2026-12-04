@@ -67,14 +67,15 @@ class ChatSearchParallelLiveTest {
                     + " s; Werkzeuge " + run.using);
             System.out.println("[live] Antwort (" + run.agents + "): " + run.answer);
         }
-        for (Run run : List.of(single, parallel)) {
-            assertThat(run.failed).isNull();
-            assertThat(run.answer).as("Inbetriebnahme").contains("17.");
-            assertThat(run.answer.replace(".", "").replace(" ", "")).as("Budget").contains("480000");
-            assertThat(run.answer).as("Leitung").contains("Brandauer");
-            assertThat(run.answer).contains("[");
-        }
+        // Der Lauf mit 1 ist der Vergleich (bisheriges Verhalten) und wird nur gemeldet; die Abnahme gilt dem Lauf
+        // mit Unteragenten: alle drei Angaben mit Quellennummern.
+        assertThat(single.failed).isNull();
         assertThat(single.subAgents).isZero();
+        assertThat(parallel.failed).isNull();
+        assertThat(parallel.answer).as("Inbetriebnahme").contains("17.");
+        assertThat(parallel.answer.replace(".", "").replace(" ", "")).as("Budget").contains("480000");
+        assertThat(parallel.answer).as("Leitung").contains("Brandauer");
+        assertThat(parallel.answer).contains("[1]").contains("[2]").contains("[3]");
         assertThat(parallel.subAgents).isPositive();
     }
 
