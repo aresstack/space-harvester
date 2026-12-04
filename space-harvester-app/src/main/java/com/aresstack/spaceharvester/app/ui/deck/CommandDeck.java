@@ -481,8 +481,18 @@ public final class CommandDeck {
             }
         } else if (sent == DeckArea.EAKTE) {
             com.aresstack.spaceharvester.application.extraction.DocumentRef document = eakte.shownDocument();
-            extra = new com.aresstack.spaceharvester.app.chat.DeadlineChatTools(
-                    () -> stillShown.getAsBoolean() ? document : null, eakte.analyses());
+            // Auswahl mit Art, Namen wie im Baum, Mappen darüber und Angaben des Servers (Angelo 04.12.2026).
+            // Gebunden an die Verbindung beim Senden: nach einem Wechsel nie Namen einer anderen Akte.
+            com.aresstack.spaceharvester.deck.eakte.EakteSession asked = eakte.selected();
+            extra = new com.aresstack.spaceharvester.app.chat.EakteChatTools(contents -> {
+                if (eakte.selected() != asked) {
+                    return com.aresstack.spaceharvester.app.chat.EakteChatTools.OTHER_CONNECTION;
+                }
+                EakteBrowser browser = eakte.browser(asked);
+                return browser == null ? "" : browser.chatSelection(contents);
+            }, new com.aresstack.spaceharvester.app.chat.DeadlineChatTools(
+                    () -> stillShown.getAsBoolean() ? document : null, eakte.analyses()));
+            rules = com.aresstack.spaceharvester.app.chat.EakteChatTools.rules();
         } else if (sent == DeckArea.SQLLAB) {
             // Nur Katalog (Metadaten) und Entwürfe der gerade gewählten Verbindung; die Sitzung selbst, über die der
             // Nutzer ausführt, bekommt der Chat nicht in die Hand.

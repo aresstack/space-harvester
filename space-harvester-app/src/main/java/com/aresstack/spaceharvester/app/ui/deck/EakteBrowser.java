@@ -1536,7 +1536,132 @@ final class EakteBrowser extends JPanel {
         }
         byte[] attachment = parts.get(entry.href()); // Anlage einer E-Mail: schon im Speicher, nicht vom Server
         return new VirtualAttachments.Item(entry.name(), CHAT_ORIGIN, entry.href(),
-                () -> chatText(entry, attachment), session);
+                () -> chatText(entry, attachment), session, chatNode(node, false));
+    }
+
+    /**
+     * Der im Baum gewählte Knoten für den Chat ({@link #chatNode}); leer ohne Auswahl.
+     *
+     * @param contents auch den Inhalt einer gewählten Mappe, so weit der Baum ihn schon kennt
+     */
+    String chatSelection(boolean contents) {
+        TreePath path = tree.getSelectionPath();
+        return path == null ? "" : chatNode(path.getLastPathComponent(), contents);
+    }
+
+    /**
+     * Was der Baum über einen Knoten weiß, für das Modell (Angelo 04.12.2026: Die KI sah weder Aktennummer noch Titel
+     * der Knoten und erfand Namen): Art, Name genau wie im Baum, die Mappen darüber von oben nach unten mit ihren
+     * Namen und die Angaben, die der Server geliefert hat (dieselben wie im Tooltip). Nichts wird geladen, nichts
+     * erfunden; was der Server nicht liefert, fehlt.
+     */
+    String chatNode(Object node, boolean contents) {
+        if (!(node instanceof DefaultMutableTreeNode treeNode) || (node instanceof Folder folder && folder.isRoot())) {
+            return node instanceof Folder ? CHAT_ROOT : "";
+        }
+        StringBuilder b = new StringBuilder("Gewählt in der E-Akte: ").append(kind(node)).append(" \u201E")
+                .append(nodeName(node)).append("\u201C\n");
+        b.append(CHAT_VERBATIM).append('\n');
+        List<DefaultMutableTreeNode> above = new ArrayList<>();
+        for (javax.swing.tree.TreeNode up = treeNode.getParent(); up != null; up = up.getParent()) {
+            if (!(up instanceof Folder folder && folder.isRoot())) {
+                above.addFirst((DefaultMutableTreeNode) up);
+            }
+        }
+        List<String> names = new ArrayList<>(above.stream().map(EakteBrowser::nodeName).toList());
+        names.add(nodeName(node));
+        b.append("Pfad: ").append(String.join(" \u203A ", names)).append('\n');
+        if (!above.isEmpty()) {
+            b.append("Darüber (von oben nach unten):\n");
+            for (int i = 0; i < above.size(); i++) {
+                b.append(i + 1).append(". ").append(kind(above.get(i))).append(" \u201E")
+                        .append(nodeName(above.get(i))).append('\u201C').append(facts(above.get(i))).append('\n');
+            }
+        }
+        EakteEntry entry = entryOf(node);
+        if (entry != null) {
+            b.append("Angaben des Servers zum gewählten Knoten:\n");
+            String file = fileName(entry);
+            if (!file.isEmpty() && !file.equals(entry.name())) {
+                b.append("- Dateiname: ").append(file).append('\n');
+            }
+            for (String line : detailLines(entry, false)) {
+                b.append("- ").append(line).append('\n');
+            }
+        }
+        if (contents && node instanceof Folder folder) {
+            if (!folder.loaded) {
+                b.append("Inhalt: noch nicht gelesen (wird beim Aufklappen gelesen)\n");
+            } else if (folder.getChildCount() == 0) {
+                b.append("Inhalt: leer\n");
+            } else {
+                b.append("Inhalt (").append(folder.getChildCount()).append(" Einträge, wie im Baum):\n");
+                for (int i = 0; i < folder.getChildCount(); i++) {
+                    Object child = folder.getChildAt(i);
+                    b.append("- ").append(kind(child)).append(" \u201E").append(nodeName(child)).append('\u201C')
+                            .append(facts(child)).append('\n');
+                }
+            }
+        }
+        return b.toString().strip();
+    }
+
+    /** An der Wurzel ist noch nichts gewählt, das eine Akte wäre. */
+    static final String CHAT_ROOT = "Gewählt in der E-Akte: die Wurzel (noch keine Mappe und kein Dokument).";
+    static final String CHAT_VERBATIM = "Namen stehen wörtlich so, wie der Baum sie zeigt (Aktenzeichen inklusive).";
+
+    private static String kind(Object node) {
+        return switch (node) {
+            case Part ignored -> "Anlage der E-Mail";
+            case Doc ignored -> "Dokument";
+            default -> "Mappe";
+        };
+    }
+
+    private static String nodeName(Object node) {
+        return switch (node) {
+            case Part part -> part.entry.name();
+            case Doc doc -> doc.entry.name();
+            case Folder folder -> folder.name;
+            default -> String.valueOf(node);
+        };
+    }
+
+    private static EakteEntry entryOf(Object node) {
+        return switch (node) {
+            case Part part -> part.entry;
+            case Doc doc -> doc.entry;
+            case Folder folder -> folder.entry;
+            default -> null;
+        };
+    }
+
+    /** Die Angaben des Servers in einer Klammer hinter dem Namen; leer ohne. */
+    private static String facts(Object node) {
+        EakteEntry entry = entryOf(node);
+        if (entry == null) {
+            return "";
+        }
+        List<String> lines = detailLines(entry, false);
+        if (entry.folder()) {
+            lines.removeIf(line -> line.startsWith(TYPE));
+        }
+        return lines.isEmpty() ? "" : " (" + String.join("; ", lines) + ")";
+    }
+
+    /** Der letzte Abschnitt der Adresse, dekodiert: der Dateiname, wenn der Anzeigename ohne Endung kommt. */
+    private static String fileName(EakteEntry entry) {
+        String href = entry.href();
+        int hash = href.indexOf('#');
+        if (hash >= 0 || entry.folder()) {
+            return "";
+        }
+        String last = href.endsWith("/") ? "" : href.substring(href.lastIndexOf('/') + 1);
+        try {
+            return java.net.URLDecoder.decode(last.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+            return last;
+        }
     }
 
     /** Liest das Dokument (oder nimmt die Anlage) und gibt den Text der Textansicht; blockiert, nie auf dem EDT. */
@@ -1658,6 +1783,8 @@ final class EakteBrowser extends JPanel {
 
         private String href;
         private final String name;
+        /** Was der Server über die Mappe gemeldet hat; {@code null} an der Wurzel. */
+        private EakteEntry entry;
         private boolean loaded;
         private boolean loading;
         private String error;
@@ -1702,7 +1829,9 @@ final class EakteBrowser extends JPanel {
             List<DefaultMutableTreeNode> next = new ArrayList<>();
             for (EakteEntry entry : entries) {
                 if (entry.folder()) {
-                    next.add(known.getOrDefault(entry.href(), new Folder(entry.href(), entry.name())));
+                    Folder folder = known.getOrDefault(entry.href(), new Folder(entry.href(), entry.name()));
+                    folder.entry = entry;
+                    next.add(folder);
                 } else if (shown.test(entry)) {
                     next.add(new Doc(entry));
                 }
@@ -1772,10 +1901,19 @@ final class EakteBrowser extends JPanel {
         }
     }
 
+    private static final String TYPE = "Typ: ";
+
     /** Typ, Größe, Datum und was der Server sonst noch geliefert hat (nur Vorhandenes). */
     private static String details(EakteEntry entry) {
+            List<String> lines = detailLines(entry, true);
+            return lines.isEmpty() ? null : "<html>" + String.join("<br>", lines.stream()
+                    .map(line -> line.replace("&", "&amp;").replace("<", "&lt;")).toList()) + "</html>";
+        }
+
+    /** Die Angaben wie im Tooltip, je eine Zeile; die Änderungskennung nur mit {@code version}. */
+    private static List<String> detailLines(EakteEntry entry, boolean version) {
             List<String> lines = new ArrayList<>();
-            lines.add("Typ: " + type(entry));
+            lines.add(TYPE + type(entry));
             if (entry.size() >= 0) {
                 lines.add("Größe: " + size(entry.size()));
             }
@@ -1791,11 +1929,10 @@ final class EakteBrowser extends JPanel {
             if (!entry.contentType().isEmpty()) {
                 lines.add("Inhaltsart: " + entry.contentType());
             }
-            if (!entry.etag().isEmpty()) {
+            if (version && !entry.etag().isEmpty()) {
                 lines.add("Version (ETag): " + entry.etag());
             }
-            return lines.isEmpty() ? null : "<html>" + String.join("<br>", lines.stream()
-                    .map(line -> line.replace("&", "&amp;").replace("<", "&lt;")).toList()) + "</html>";
+            return lines;
         }
 
         private static String size(long bytes) {
