@@ -23,6 +23,8 @@ import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -169,7 +171,8 @@ class WritingLiveTest {
                 new ChatRecord.ArtifactReference(sowing.id(), false, sowing.title()),
                 new ChatRecord.ArtifactReference(harvest.id(), false, harvest.title()));
         String question = ChatTurn.withArtifactMarks("Die beiden angehängten Dokumente heißen gleich. Welches "
-                + "behandelt die Ernte und welches die Aussaat? Antworte mit den Kennungen.", dragged);
+                + "behandelt die Ernte und welches die Aussaat? Antworte in genau zwei Zeilen: „Aussaat: <Kennung>“ und "
+                + "„Ernte: <Kennung>“.", dragged);
         List<String> calls = new CopyOnWriteArrayList<>();
         Events events = new Events(calls);
         AiChat port = new AiChat() {
@@ -188,17 +191,17 @@ class WritingLiveTest {
         assertThat(events.failed).isNull();
         assertThat(calls).as("liest die Dokumente selbst").isNotEmpty();
         String answer = events.completed;
-        int harvestAt = answer.indexOf(harvest.id());
-        int sowingAt = answer.indexOf(sowing.id());
-        assertThat(harvestAt).as("nennt " + harvest.id()).isGreaterThanOrEqualTo(0);
-        assertThat(sowingAt).as("nennt " + sowing.id()).isGreaterThanOrEqualTo(0);
-        // Jede Kennung steht näher bei ihrem Thema als beim anderen.
-        String lower = answer.toLowerCase(Locale.ROOT);
-        assertThat(Math.abs(lower.indexOf("ernte") - harvestAt))
-                .as("Ernte gehört zu " + harvest.id()).isLessThan(Math.abs(lower.indexOf("ernte") - sowingAt));
-        assertThat(Math.abs(lower.indexOf("aussaat") - sowingAt))
-                .as("Aussaat gehört zu " + sowing.id()).isLessThan(Math.abs(lower.indexOf("aussaat") - harvestAt));
+        assertThat(idOnLineWith(answer, "aussaat")).as("Aussaat gehört zu " + sowing.id()).isEqualTo(sowing.id());
+        assertThat(idOnLineWith(answer, "ernte")).as("Ernte gehört zu " + harvest.id()).isEqualTo(harvest.id());
     }
+
+    /** Die Kennung, die in derselben Antwortzeile wie das Thema steht (Format „Thema: Kennung“). */
+    private static String idOnLineWith(String answer, String topic) {
+        return answer.lines().filter(line -> line.toLowerCase(Locale.ROOT).contains(topic))
+                .map(ARTIFACT_ID::matcher).filter(Matcher::find).map(Matcher::group).findFirst().orElse(null);
+    }
+
+    private static final Pattern ARTIFACT_ID = Pattern.compile("\\b[DGB]\\d+\\b");
 
     private static String sectionWith(SectionDocument document, String heading) {
         return document.sections().stream()
