@@ -144,6 +144,11 @@ public final class ChatPanel extends JPanel {
     static final String STOP = "Stopp";
     static final String NO_RUNTIME = "Keine Laufzeit: Der Chat braucht eine gestartete Wissensquelle";
     static final String NO_CHAT_MODEL = "Kein Chat-Modell: unter Einstellungen › KI ein Text-Modell wählen";
+    /** Solange der API-Key vor dem Senden erneut aus KeePass gelesen wird. */
+    static final String READING_KEY = "API-Key des KI-Dienstes wird aus KeePass gelesen …";
+    /** Wenn KeePass auch beim erneuten Lesen keinen API-Key liefert; die Frage bleibt im Eingabefeld. */
+    static final String KEEPASS_LOCKED = "KeePass ist gesperrt oder nicht erreichbar: ohne den API-Key aus KeePass "
+            + "lehnt der KI-Dienst ab. KeePass entsperren und erneut senden.";
     static final String RENAME = "Umbenennen";
     static final String DELETE = "Chat löschen";
     static final String DELETE_ALL = "Alle Chats löschen";
@@ -300,6 +305,8 @@ public final class ChatPanel extends JPanel {
     private final JLabel chatName = new JLabel();
     private final IconButton titleAi = new IconButton(Glyph.SPARKLE, "Chat-Titel mit KI erzeugen").compact();
     private boolean titlePending;
+    /** Ob der API-Key gerade vor dem Senden erneut aus KeePass gelesen wird. */
+    private boolean readingKey;
     /** Der Name beim Umbenennen an Ort und Stelle. */
     private final JTextField chatNameEditor = new JTextField();
     private final JPanel nameHolder = new JPanel(new BorderLayout());
@@ -3240,6 +3247,28 @@ public final class ChatPanel extends JPanel {
      */
     private void submit(String question, PageSelection scope, String area, ChatTurn.Kind kind, ToolScope custom,
                         com.aresstack.spaceharvester.ai.AiServiceSettings.ModelUse use) {
+        if (turn == null && send.isEnabled() && context.aiKeyMissingFromKeePass()) {
+            // KeePass war beim Start (oder letzten Lesen) gesperrt: nie ohne Anmeldung senden, sondern den Key erneut
+            // lesen und danach dieselbe Frage senden (Angelo 04.12.2026: nach dem Entsperren half nur ein Neustart).
+            // Eingabefeld, Anhänge und „Erneut versuchen“ bleiben bis dahin unberührt.
+            if (!readingKey) {
+                readingKey = true;
+                status.setText(READING_KEY);
+                String asked = question;
+                PageSelection within = scope;
+                String where = area;
+                context.reload(() -> {
+                    readingKey = false;
+                    if (context.aiKeyMissingFromKeePass()) {
+                        status.setText(KEEPASS_LOCKED);
+                        return;
+                    }
+                    status.setText(" ");
+                    submit(asked, within, where, kind, custom, use);
+                });
+            }
+            return;
+        }
         Resend again = resending;
         resending = null;
         if (turn != null || !send.isEnabled()) {

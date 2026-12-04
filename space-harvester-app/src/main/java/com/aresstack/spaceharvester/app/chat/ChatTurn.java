@@ -263,6 +263,8 @@ public final class ChatTurn {
     private final Executor ui;
     private final StringBuilder received = new StringBuilder();
     private volatile boolean cancelRequested;
+    /** Die Ablehnung, nach der dieser Turn ohne Werkzeuge weiterlief; ihre Begründung gehört in jede Folgemeldung. */
+    private volatile AiChatException toolsRejected;
     private volatile boolean closed;
     private volatile AiChat.Task task;
     private volatile ProgressiveSearch search;
@@ -1192,7 +1194,11 @@ public final class ChatTurn {
     private void runWithSearch() {
         // Nur wenn Werkzeuge gewollt waren (eine Frage): „Was ist neu?“ läuft absichtlich ohne Werkzeuge.
         if (attachments != null && toolsAsked) {
-            finish(() -> listener.failed(NO_ATTACHMENT_TOOLS));
+            // Mit der Begründung des Dienstes: „keine Werkzeuge“ ist sonst nur eine Vermutung (Angelo 04.12.2026).
+            AiChatException rejected = toolsRejected;
+            String message = rejected == null ? NO_ATTACHMENT_TOOLS
+                    : NO_ATTACHMENT_TOOLS + "\n" + describe(rejected);
+            finish(() -> listener.failed(message));
             return;
         }
         ChatKnowledge.Context context;
@@ -1744,6 +1750,7 @@ public final class ChatTurn {
                 if (round == 0 && nothingYet && error.kind() == AiChatException.Kind.INVALID_REQUEST) {
                     // Der Dienst lehnt Werkzeuge ab: für dieses Modell merken und still auf die Suche zurückfallen.
                     WITHOUT_TOOLS.add(model);
+                    toolsRejected = error;
                     if (webSearch != null) {
                         // Ohne Werkzeuge keine Websuche: nie still ohne sie antworten (Angelo 27.11.2026).
                         finish(() -> listener.failed(NO_WEB_TOOLS + "\nTechnische Ursache: " + describe(error)));

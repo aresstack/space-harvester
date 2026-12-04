@@ -779,6 +779,16 @@ public final class AppContext {
         }, saved -> reload(done), failed);
     }
 
+    /**
+     * Ob der API-Key des KI-Dienstes aus KeePass kommen soll, beim letzten Lesen aber keiner kam (KeePass gesperrt oder
+     * nicht erreichbar). Dann ginge jede KI-Anfrage ohne Anmeldung hinaus; {@link #reload} liest ihn erneut.
+     */
+    public boolean aiKeyMissingFromKeePass() {
+        AppSettings current = settings;
+        return current != null && current.aiAccess().fromKeePass() && current.ai() != null
+                && current.ai().provider() != com.aresstack.spaceharvester.ai.AiProvider.OLLAMA && !keePassKeyRead;
+    }
+
     /** Ob ein API-Key für den KI-Dienst vorliegt: im Tresor oder für diese Sitzung. */
     public boolean aiKeyAvailable() {
         AppSettings current = settings;
