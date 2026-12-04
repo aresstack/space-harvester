@@ -132,6 +132,15 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void theTimeOfAGroupIsItsClockTimeWithinOneDay() {
+        assertThat(BetaViewChatTools.when("03.12.2026 07:05", "03.12.2026 16:50")).isEqualTo("Uhrzeit 07:05 bis 16:50");
+        assertThat(BetaViewChatTools.when("03.12.2026 06:30", "03.12.2026 06:30")).isEqualTo("Uhrzeit 06:30");
+        assertThat(BetaViewChatTools.when("01.12.2026 06:30", "03.12.2026 06:30"))
+                .isEqualTo("01.12.2026 06:30 bis 03.12.2026 06:30");
+        assertThat(BetaViewChatTools.when("", "")).isEmpty();
+    }
+
+    @Test
     void completenessIsNeverSilentlyAssumed() {
         assertThat(BetaViewChatTools.completeness(List.of("Treffer 1 - 30 von 30"), 30))
                 .isEqualTo(BetaViewChatTools.Completeness.COMPLETE);
@@ -202,7 +211,8 @@ class BetaViewChatToolsTest {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .pageLimit(40));
         String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
-        assertThat(day).contains("NOCH ZU LESEN (8 Beispiele für Empfänger und Zweck in der Typenliste): S1-1 (");
+        assertThat(day).contains("NOCH ZU LESEN (8 Beispiele für Empfänger und Zweck in der Typenliste): S1-1 (",
+                "(ZAHL.BELEG.BUB · Job BUCHB01 · Uhrzeit 07:05 bis 16:50)", "(FORD.MAHNUNG.MA1 · Job MAHN01 · Uhrzeit 06:30)");
         String first = run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}");
         assertThat(first).as("die Eigenschaften tragen den Empfänger").contains("Empfänger: ")
                 .contains("NOCH ZU LESEN (7 Beispiele");

@@ -59,7 +59,11 @@ public final class BetaViewChatTools implements ChatToolset {
      * Die Typen aus ganz gelesenen Ausschnitten, deren Beispiel (neueste Generation, Trefferkennung) noch nicht gelesen
      * ist; geschützt über {@link #openDays}. Ohne gelesenes Beispiel fehlen Empfänger und Zweck in der Typenliste.
      */
-    private final java.util.LinkedHashMap<String, String> unreadExamples = new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<String, Example> unreadExamples = new java.util.LinkedHashMap<>();
+
+    /** Das Beispiel eines Typs mit Jobnamen und Zeitpunkt seiner Generationen aus der Verdichtung. */
+    private record Example(String hit, List<String> jobs, String when) {
+    }
     /** Die schon gelesenen Typen; ein späterer Ausschnitt meldet sie nicht erneut als ungelesen. */
     private final java.util.Set<String> readTypes = new java.util.HashSet<>();
 
@@ -91,7 +95,9 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "vielen gleichartigen Treffer sind Generationen desselben Typs. Du liest nur.",
                 "Bevor du in BetaView suchst (Listentypen erkunden, Listen finden, vergleichen), rufe " + OVERVIEW
                         + " auf: Er nennt Filter, Zeiträume und das Vorgehen, dem du dann folgst. Nenne in der "
-                        + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.");
+                        + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.",
+                "Gibt es im Chat das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), beantworte "
+                        + "Fragen nach Tagesablauf, Jobs und Empfängern daraus, ohne in BetaView zu suchen.");
     }
 
     /** Das ausführliche Vorgehen aus ADR 0054, als Teil der Ausgabe von {@value #OVERVIEW}. */
@@ -119,8 +125,9 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "du sie mit den Dokumentwerkzeugen wirklich angelegt oder geändert hast.",
                 "Die Typenliste ist das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.CREATE + ", danach "
                         + "abschnittsweise ändern). Je Typ ein Abschnitt, Überschrift form.extension.report und ein "
-                        + "Name: die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); nach dem "
-                        + "Lesen, was die Liste ist, welcher Job sie erzeugt, an wen sie geht und wann sie entsteht. "
+                        + "Name: die Filterwerte, mit denen man genau diesen Typ wiederfindet (form, extension, report); ein Beispiel (Titel, Zeitstempel); Job und "
+                        + "Uhrzeit der Generationen aus der Verdichtung; nach dem Lesen, was die Liste ist und an wen "
+                        + "sie geht (Empfänger). "
                         + "Dazu ein Abschnitt „" + SEARCHED + "“. Hast du keine Dokumentwerkzeuge, ist die "
                         + "Schreibumgebung aus: Gib die Typenliste dann in der Antwort und sag dem Benutzer in einem "
                         + "Satz, dass sie mit dem Schalter „Schreiben“ als Dokument bleibt.",
@@ -442,17 +449,37 @@ public final class BetaViewChatTools implements ChatToolset {
             for (BetaViewResearch.Group group : condensed.groups()) {
                 String type = String.join(".", group.key());
                 if (!group.exampleHit().isEmpty() && !readTypes.contains(type)) {
-                    unreadExamples.putIfAbsent(type, group.exampleHit());
+                    unreadExamples.putIfAbsent(type, new Example(group.exampleHit(), group.jobNames(),
+                            when(group.earliest(), group.latest())));
                 }
             }
         }
+    }
+
+    /**
+     * Wann die Generationen eines Ausschnitts entstanden: die Uhrzeit oder Uhrzeitspanne, wenn alle am selben Tag
+     * liegen (für den Tagesablauf), sonst die ganze Zeitspanne.
+     */
+    static String when(String earliest, String latest) {
+        if (earliest.isEmpty()) {
+            return "";
+        }
+        int space = earliest.indexOf(' ');
+        boolean sameDay = space > 0 && latest.indexOf(' ') == space
+                && earliest.substring(0, space).equals(latest.substring(0, space));
+        if (!sameDay) {
+            return earliest.equals(latest) || latest.isEmpty() ? earliest : earliest + " bis " + latest;
+        }
+        String from = earliest.substring(space + 1);
+        String to = latest.substring(space + 1);
+        return from.equals(to) ? "Uhrzeit " + from : "Uhrzeit " + from + " bis " + to;
     }
 
     /** Ein gelesener Treffer erledigt den Typ, dessen Beispiel er ist. */
     private void exampleRead(String hit) {
         synchronized (openDays) {
             unreadExamples.entrySet().removeIf(entry -> {
-                if (entry.getValue().equalsIgnoreCase(hit)) {
+                if (entry.getValue().hit().equalsIgnoreCase(hit)) {
                     readTypes.add(entry.getKey());
                     return true;
                 }
@@ -471,11 +498,22 @@ public final class BetaViewChatTools implements ChatToolset {
                 return "";
             }
             List<String> pending = new ArrayList<>();
-            unreadExamples.forEach((type, hit) -> pending.add(hit + " (" + type + ")"));
+            unreadExamples.forEach((type, example) -> {
+                List<String> about = new ArrayList<>();
+                about.add(type);
+                if (!example.jobs().isEmpty()) {
+                    about.add("Job " + String.join(", ", example.jobs()));
+                }
+                if (!example.when().isEmpty()) {
+                    about.add(example.when());
+                }
+                pending.add(example.hit() + " (" + String.join(" · ", about) + ")");
+            });
             return "\nNOCH ZU LESEN (" + pending.size() + (pending.size() == 1 ? " Beispiel" : " Beispiele")
-                    + " für Empfänger und Zweck in der Typenliste): " + String.join(", ", pending) + ". Lies sie "
-                    + "jetzt mit " + READ + ", eines nach dem anderen, und ergänze jeweils den Abschnitt des Typs; "
-                    + "erst antworten, wenn keines mehr offen ist.";
+                    + " für Empfänger und Zweck in der Typenliste): " + String.join("; ", pending) + ". Lies sie "
+                    + "jetzt mit " + READ + ", eines nach dem anderen, und ergänze jeweils den Abschnitt des Typs um "
+                    + "Empfänger, Zweck, Job und Uhrzeit (wie hier genannt); erst antworten, wenn keines mehr offen "
+                    + "ist.";
         }
     }
 
