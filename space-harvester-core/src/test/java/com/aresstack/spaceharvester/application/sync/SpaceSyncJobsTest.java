@@ -170,7 +170,8 @@ class SpaceSyncJobsTest {
         // Angelo 04.12.2026 (SharePoint): Ohne Generation legte die Änderungssuche nur einen Ausgangspunkt fest und
         // bestätigte eine Generation ohne Inventur; der Bestand stand grün, Ordner fehlten im Katalog.
         source.listingChanges();
-        JobStatus accepted = syncs.catchUp("wiki", "DOC", "client:a", null);
+        JobStatus accepted = syncs.catchUp("wiki", "DOC", "client:a", null, SyncMode.SYNC_CACHE,
+                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, null, true);
         runQueued();
 
         SpaceSyncJobs.SyncJob done = syncs.status(accepted.id(), "client:a");

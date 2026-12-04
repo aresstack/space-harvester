@@ -106,8 +106,9 @@ class ParitySharePointTest {
             var folder = harvester.navigation().children(harvester.caller(), "parity", "parity", library.pageId(),
                     null).pages().stream().filter(node -> node.title().equals("Betrieb")).findFirst().orElseThrow();
 
-            JobStatus catchUp = harvester.await(harvester.syncs().catchUp("parity", "parity", Harvester.OWNER, null)
-                    .id(), Duration.ofSeconds(60));
+            JobStatus catchUp = harvester.await(harvester.syncs().catchUp("parity", "parity", Harvester.OWNER, null,
+                    com.aresstack.spaceharvester.application.sync.SyncMode.SYNC_CACHE,
+                    com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, null, true).id(), Duration.ofSeconds(60));
             assertThat(catchUp.state()).isEqualTo(JobState.COMPLETED);
 
             var holdings = harvester.holdings().overview(harvester.caller(), "parity", "parity");
