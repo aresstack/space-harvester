@@ -239,6 +239,24 @@ class SearchHitPrefetchTest {
     }
 
     @Test
+    void aPendingPageOfAnEarlierBatchLoadsOnlyWhileItsFetchRuns() throws Exception {
+        // Endlos-Nachladen (Angelo 04.12.2026): Eine Seite ohne Version im Fund wird nie „aktuell“; fragte jeder Stapel
+        // sie wieder an, bliebe sie für immer ladend und der Cursor offen.
+        try (Visible visible = new Visible()) {
+            KeywordSearch.Hit page = hit("5", null);
+            KeywordSearch.Prefetch.Fill fill = visible.prefetch.prefetch(APP, List.of(page));
+            assertThat(fill.pending()).containsExactly(page);
+            assertThat(visible.prefetch.stillLoading(APP, page)).isTrue();
+
+            visible.release.countDown();
+            eventually(() -> visible.prefetch.progress(fill.progressId()).orElseThrow().done());
+
+            assertThat(visible.prefetch.stillLoading(APP, page)).isFalse();
+            assertThat(visible.prefetch.current(page)).isFalse();
+        }
+    }
+
+    @Test
     void delegatedUsersStartNoJob() throws Exception {
         AccessContext user = AccessContext.endUser("u", "app", new UserCredential("wiki", "t"));
         try (Visible visible = new Visible()) {

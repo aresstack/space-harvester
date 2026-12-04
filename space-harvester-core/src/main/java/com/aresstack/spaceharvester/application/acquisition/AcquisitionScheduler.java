@@ -385,6 +385,17 @@ public final class AcquisitionScheduler implements AutoCloseable {
         }
     }
 
+    /** Ob die Seite gerade wartet, lädt oder auf ihren nächsten Versuch wartet; nach dem Ende ihres Abrufs nicht mehr. */
+    public boolean holds(PageKey key) {
+        Objects.requireNonNull(key, "key");
+        lock.lock();
+        try {
+            return entries.containsKey(key);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Lage des Vordergrunds: Parallelität und was dort wartet. */
     public int foregroundBacklog() {
         lock.lock();

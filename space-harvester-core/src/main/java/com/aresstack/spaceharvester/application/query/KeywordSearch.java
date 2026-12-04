@@ -880,8 +880,11 @@ public class KeywordSearch {
             Set<PageKey> seen = new HashSet<>();
             toLoad.forEach(hit -> seen.add(new PageKey(hit.sourceId(), hit.pageId())));
             for (Hit hit : position.pending()) {
+                // Nur was noch lädt: Eine Seite, deren Abruf endete, ohne aktuell im Cache zu liegen (gescheitert,
+                // Quelle ohne Versionen), hielte den Cursor sonst ewig offen, und die Liste lüde endlos leere Stapel.
                 if (sourceIds.contains(hit.sourceId()) && !unavailable.contains(hit.sourceId())
-                        && allowsPrefetch(hit.sourceId()) && seen.add(new PageKey(hit.sourceId(), hit.pageId()))) {
+                        && allowsPrefetch(hit.sourceId()) && prefetch.stillLoading(caller, hit)
+                        && seen.add(new PageKey(hit.sourceId(), hit.pageId()))) {
                     toLoad.add(hit);
                 }
             }
@@ -1588,6 +1591,16 @@ public class KeywordSearch {
          */
         default boolean current(Hit hit) {
             return false;
+        }
+
+        /**
+         * Ob eine Seite, die ein früherer Stapel derselben Suche noch lud ({@link Fill#pending()}), weiter auf ihr Laden
+         * wartet. Nur dann fragt der nächste Stapel sie wieder ab und meldet sie wieder als ladend; ist ihr Abruf
+         * inzwischen beendet, liegt sie im Cache (der Volltextindex findet sie) oder ließ sich nicht laden. Sonst
+         * hielte eine Seite, die nie aktuell im Cache ankommt, den Cursor für immer offen. Standard: ja.
+         */
+        default boolean stillLoading(AccessContext caller, Hit hit) {
+            return true;
         }
 
         /** Lage des Vordergrunds für die {@link CandidateSelectionStrategy}. */

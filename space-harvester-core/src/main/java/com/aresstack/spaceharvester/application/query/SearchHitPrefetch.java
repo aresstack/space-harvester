@@ -188,6 +188,19 @@ public final class SearchHitPrefetch implements KeywordSearch.Prefetch, AutoClos
         return cached.isPresent() && hit.version().equals(cached.get());
     }
 
+    /**
+     * Technische Aufrufer: Ihre Abrufe laden über die Rückkehr der Suche hinaus weiter; die Seite lädt also nur noch,
+     * solange der Planer sie führt. Delegierte Benutzer: Ihre wartenden Abrufe entfielen nach {@code wait}, der nächste
+     * Stapel fragt sie darum wie bisher wieder an.
+     */
+    @Override
+    public boolean stillLoading(AccessContext caller, KeywordSearch.Hit hit) {
+        if (scheduler == null) {
+            return false;
+        }
+        return caller.credential() != null || scheduler.holds(new PageKey(hit.sourceId(), hit.pageId()));
+    }
+
     @Override
     public CandidateSelectionStrategy.Capacity capacity() {
         return scheduler == null ? CandidateSelectionStrategy.Capacity.DEFAULT

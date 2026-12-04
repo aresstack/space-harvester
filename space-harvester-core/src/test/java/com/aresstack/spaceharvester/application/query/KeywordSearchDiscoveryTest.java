@@ -449,6 +449,40 @@ class KeywordSearchDiscoveryTest {
     }
 
     @Test
+    void aPageThatNeverArrivesCurrentKeepsTheCursorOpenOnlyWhileItsFetchRuns() {
+        // Endlos-Nachladen (Angelo 04.12.2026): Jeder Stapel meldete dieselben Seiten wieder als ladend, weil sie nie
+        // aktuell im Cache ankamen; der Cursor blieb offen, und die Liste lud endlos leere Stapel nach.
+        wiki.results("agil", "a", "b");
+        boolean[] fetching = {true};
+        KeywordSearch.Prefetch neverCurrent = new KeywordSearch.Prefetch() {
+            @Override
+            public Fill prefetch(AccessContext caller, List<KeywordSearch.Hit> hits) {
+                return new Fill(hits, 0);
+            }
+
+            @Override
+            public boolean stillLoading(AccessContext caller, KeywordSearch.Hit hit) {
+                return fetching[0];
+            }
+        };
+        KeywordSearch search = new KeywordSearch(catalog, access, texts, neverCurrent, 1, ExcerptPriority.off(), 3);
+        KeywordSearch.Query query = KeywordSearch.Query.of("agil");
+
+        KeywordSearch.Results first = search.search(APP, query, null, 50);
+        assertThat(first.loading()).isEqualTo(2);
+        assertThat(first.nextCursor()).isNotNull();
+
+        KeywordSearch.Results whileFetching = search.search(APP, query, first.nextCursor(), 50);
+        assertThat(whileFetching.loading()).isEqualTo(2);
+        assertThat(whileFetching.nextCursor()).isNotNull();
+
+        fetching[0] = false;
+        KeywordSearch.Results afterwards = search.search(APP, query, whileFetching.nextCursor(), 50);
+        assertThat(afterwards.loading()).isZero();
+        assertThat(afterwards.nextCursor()).isNull();
+    }
+
+    @Test
     void withoutSourceWideGrantFindsAreCheckedPerPage() {
         wiki.results("agil", "a", "b");
         AccessGuard perSpace = new AccessGuard((context, scope, kind) -> scope.pageId() != null
