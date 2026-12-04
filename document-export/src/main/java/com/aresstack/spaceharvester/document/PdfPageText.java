@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.document;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
@@ -14,8 +15,8 @@ import java.util.List;
 /**
  * Der Text einer PDF-Seite mit der Lage jedes Zeichens: PDFBox liest in Lesereihenfolge, zwischen Wörtern, Zeilen und
  * Absätzen steht je ein Leerzeichen ohne Lage. Aus einem Zeichenbereich werden Rechtecke je Zeile, entweder als Anteil
- * der Seite für die Vorschau ({@link #boxes}) oder im Koordinatensystem der Seite für Kommentare im PDF
- * ({@link #quads}).
+ * der gezeigten Seite für die Vorschau ({@link #boxes}, nach {@code /Rotate}) oder im Koordinatensystem der Seite für
+ * Kommentare im PDF ({@link #quads}).
  *
  * <p>Aus der Vorschau der App hierher verschoben ({@code PdfPages.PageText}), damit Vorschau und annotierter Export
  * ({@link PdfAnnotator}) dieselben Stellen treffen.</p>
@@ -28,17 +29,28 @@ public final class PdfPageText {
     private static final double ASCENT = 1.2;
     /** Tiefe unter der Grundlinie, als Anteil der Höhe darüber. */
     private static final double DESCENT = 0.25;
+    /** Eine volle Drehung in Grad. */
+    private static final int FULL_TURN = 360;
+    /** Eine Vierteldrehung in Grad. */
+    private static final int QUARTER_TURN = 90;
 
     private final String text;
     private final List<TextPosition> positions;
     private final float cropX;
     private final float cropY;
+    private final float cropWidth;
+    private final float cropHeight;
+    /** Drehung der Seite beim Zeigen ({@code /Rotate}), im Uhrzeigersinn: 0, 90, 180 oder 270. */
+    private final int rotation;
 
-    private PdfPageText(String text, List<TextPosition> positions, float cropX, float cropY) {
+    private PdfPageText(String text, List<TextPosition> positions, PDRectangle crop, int rotation) {
         this.text = text;
         this.positions = positions;
-        this.cropX = cropX;
-        this.cropY = cropY;
+        this.cropX = crop.getLowerLeftX();
+        this.cropY = crop.getLowerLeftY();
+        this.cropWidth = crop.getWidth();
+        this.cropHeight = crop.getHeight();
+        this.rotation = Math.floorMod(rotation, FULL_TURN);
     }
 
     /** Liest die Seite {@code page} (0-basiert). */
@@ -47,8 +59,8 @@ public final class PdfPageText {
         reader.setStartPage(page + 1);
         reader.setEndPage(page + 1);
         reader.getText(document);
-        PDRectangle crop = document.getPage(page).getCropBox();
-        return new PdfPageText(reader.text.toString(), reader.positions, crop.getLowerLeftX(), crop.getLowerLeftY());
+        PDPage shown = document.getPage(page);
+        return new PdfPageText(reader.text.toString(), reader.positions, shown.getCropBox(), shown.getRotation());
     }
 
     /** Der Text der Seite; jedes Zeichen hat eine Lage, eingefügte Trenner sind Leerzeichen ohne. */
@@ -61,8 +73,21 @@ public final class PdfPageText {
         return text.isBlank();
     }
 
-    /** Je Zeile ein Rechteck um die Zeichen {@code start} bis {@code end}, als Anteil der Seite (oben links = 0/0). */
-    public List<Rectangle2D> boxes(int start, int end, float width, float height) {
+    /** Breite der gezeigten Seite in Punkt (nach {@code /Rotate}). */
+    public float shownWidth() {
+        return rotation % (2 * QUARTER_TURN) == 0 ? cropWidth : cropHeight;
+    }
+
+    /** Höhe der gezeigten Seite in Punkt (nach {@code /Rotate}). */
+    public float shownHeight() {
+        return rotation % (2 * QUARTER_TURN) == 0 ? cropHeight : cropWidth;
+    }
+
+    /**
+     * Je Zeile ein Rechteck um die Zeichen {@code start} bis {@code end}, als Anteil der gezeigten Seite (nach
+     * {@code /Rotate}, oben links = 0/0), so wie {@code PDFRenderer} sie zeichnet.
+     */
+    public List<Rectangle2D> boxes(int start, int end) {
         List<Rectangle2D> boxes = new ArrayList<>();
         Rectangle2D line = null;
         float baseline = Float.NaN;
@@ -71,9 +96,7 @@ public final class PdfPageText {
             if (at == null) {
                 continue;
             }
-            double h = Math.max(at.getHeightDir(), 1f) * ASCENT;
-            Rectangle2D box = new Rectangle2D.Double(at.getXDirAdj(), at.getYDirAdj() - h, at.getWidthDirAdj(),
-                    h * (1 + DESCENT));
+            Rectangle2D box = glyph(at);
             if (line != null && Math.abs(at.getYDirAdj() - baseline) < SAME_LINE) {
                 line.add(box);
             } else {
@@ -87,6 +110,8 @@ public final class PdfPageText {
         if (line != null) {
             boxes.add(line);
         }
+        double width = shownWidth();
+        double height = shownHeight();
         List<Rectangle2D> share = new ArrayList<>();
         for (Rectangle2D box : boxes) {
             share.add(new Rectangle2D.Double(box.getX() / width, box.getY() / height, box.getWidth() / width,
@@ -96,45 +121,124 @@ public final class PdfPageText {
     }
 
     /**
-     * Das Zeichen an einer Stelle der gezeigten Seite (Anteil 0…1, oben links = 0/0): der Index des Zeichens, in dessen
-     * Rechteck die Stelle liegt (Rechteck wie {@link #boxes}), sonst -1. Mit {@code nearest} das nächstgelegene Zeichen,
-     * wie beim Ziehen einer Markierung über den Rand einer Zeile hinaus; -1 nur ohne Text.
+     * Das Zeichen an einer Stelle der gezeigten Seite (Anteil 0…1, oben links = 0/0): der Index vor dem Zeichen, in
+     * dessen Rechteck die Stelle liegt (Rechteck wie {@link #boxes}), oder hinter ihm, wenn die Stelle in seiner
+     * hinteren Hälfte liegt; sonst -1. Mit {@code nearest} das nächstgelegene Zeichen, wie beim Ziehen einer
+     * Markierung über den Rand einer Zeile hinaus; -1 nur ohne Text. Ein Zeichen aus mehreren Einheiten (Ligatur
+     * „fi“, Zeichen außerhalb der Grundebene) wird nie geteilt.
      */
-    public int indexAt(double x, double y, float width, float height, boolean nearest) {
-        double px = x * width;
-        double py = y * height;
+    public int indexAt(double x, double y, boolean nearest) {
+        double px = x * shownWidth();
+        double py = y * shownHeight();
         int best = -1;
         double bestDistance = Double.MAX_VALUE;
         for (int i = 0; i < positions.size(); i++) {
             TextPosition at = positions.get(i);
-            if (at == null) {
+            if (at == null || (i > 0 && positions.get(i - 1) == at)) {
                 continue;
             }
-            double h = Math.max(at.getHeightDir(), 1f) * ASCENT;
-            double left = at.getXDirAdj();
-            double top = at.getYDirAdj() - h;
-            double right = left + at.getWidthDirAdj();
-            double bottom = top + h * (1 + DESCENT);
-            if (px >= left && px <= right && py >= top && py <= bottom) {
-                return px > (left + right) / 2 ? i + 1 : i;
+            Rectangle2D box = glyph(at);
+            // In der hinteren Hälfte, in Schreibrichtung auf der gezeigten Seite gemessen.
+            double[] direction = shownDirection(at);
+            boolean behind = (px - box.getCenterX()) * direction[0] + (py - box.getCenterY()) * direction[1] > 0;
+            if (box.contains(px, py)) {
+                return behind ? after(i) : i;
             }
             if (nearest) {
                 // Zeilen zuerst: senkrechter Abstand zählt stärker als waagrechter.
-                double dy = py < top ? top - py : py > bottom ? py - bottom : 0;
-                double dx = px < left ? left - px : px > right ? px - right : 0;
-                double distance = dy * width + dx;
+                double dy = py < box.getMinY() ? box.getMinY() - py : Math.max(0, py - box.getMaxY());
+                double dx = px < box.getMinX() ? box.getMinX() - px : Math.max(0, px - box.getMaxX());
+                double distance = dy * shownWidth() + dx;
                 if (distance < bestDistance) {
                     bestDistance = distance;
-                    best = px > (left + right) / 2 ? i + 1 : i;
+                    best = behind ? after(i) : i;
                 }
             }
         }
         return best;
     }
 
-    /** Ob an der Stelle (Anteil der Seite) Text steht, für den Text-Mauszeiger. */
-    public boolean textAt(double x, double y, float width, float height) {
-        return indexAt(x, y, width, height, false) >= 0;
+    /** Die Schreibrichtung des Zeichens auf der gezeigten Seite (y nach unten). */
+    private double[] shownDirection(TextPosition at) {
+        Matrix matrix = at.getTextMatrix();
+        double du = matrix.getScaleX();
+        double dv = matrix.getShearY();
+        return switch (rotation) {
+            case QUARTER_TURN -> new double[] {dv, du};
+            case 2 * QUARTER_TURN -> new double[] {-du, dv};
+            case 3 * QUARTER_TURN -> new double[] {-dv, -du};
+            default -> new double[] {du, -dv};
+        };
+    }
+
+    /** Der Index hinter dem Zeichen, das bei {@code i} beginnt (alle Einheiten derselben Glyphe übersprungen). */
+    private int after(int i) {
+        int next = i + 1;
+        while (next < positions.size() && positions.get(next) == positions.get(i)) {
+            next++;
+        }
+        return next;
+    }
+
+    /**
+     * Das Rechteck eines Zeichens auf der gezeigten Seite in Punkt (oben links = 0/0): aus der Textmatrix, damit
+     * gedrehter Text und gedrehte Seiten ({@code /Rotate}) dort liegen, wo {@code PDFRenderer} sie zeichnet.
+     */
+    private Rectangle2D glyph(TextPosition at) {
+        Matrix matrix = at.getTextMatrix();
+        double originX = matrix.getTranslateX();
+        double originY = matrix.getTranslateY();
+        double ux = matrix.getScaleX();
+        double uy = matrix.getShearY();
+        double length = Math.hypot(ux, uy);
+        if (length == 0) {
+            ux = 1;
+            uy = 0;
+        } else {
+            ux /= length;
+            uy /= length;
+        }
+        double width = at.getWidthDirAdj();
+        double above = Math.max(at.getHeightDir(), 1f) * ASCENT;
+        double below = above * DESCENT;
+        Rectangle2D box = null;
+        for (double along : new double[] {0, width}) {
+            for (double across : new double[] {above, -below}) {
+                double u = originX + ux * along - uy * across;
+                double v = originY + uy * along + ux * across;
+                double sx;
+                double sy;
+                switch (rotation) {
+                    case QUARTER_TURN -> {
+                        sx = v;
+                        sy = u;
+                    }
+                    case 2 * QUARTER_TURN -> {
+                        sx = cropWidth - u;
+                        sy = v;
+                    }
+                    case 3 * QUARTER_TURN -> {
+                        sx = cropHeight - v;
+                        sy = cropWidth - u;
+                    }
+                    default -> {
+                        sx = u;
+                        sy = cropHeight - v;
+                    }
+                }
+                if (box == null) {
+                    box = new Rectangle2D.Double(sx, sy, 0, 0);
+                } else {
+                    box.add(sx, sy);
+                }
+            }
+        }
+        return box;
+    }
+
+    /** Ob an der Stelle (Anteil der gezeigten Seite) Text steht, für den Text-Mauszeiger. */
+    public boolean textAt(double x, double y) {
+        return indexAt(x, y, false) >= 0;
     }
 
     /**

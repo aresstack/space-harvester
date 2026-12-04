@@ -68,8 +68,7 @@ final class PdfPages implements RenderedPages {
             PdfPageText text = PdfPageText.read(document, page);
             int[] found = Passages.locate(text.text(), excerpt, -1, -1);
             if (found != null) {
-                PDRectangle box = document.getPage(page).getCropBox();
-                return new Passage(page, text.boxes(found[0], found[1], box.getWidth(), box.getHeight()));
+                return new Passage(page, text.boxes(found[0], found[1]));
             }
         }
         return null;
@@ -82,11 +81,7 @@ final class PdfPages implements RenderedPages {
         if (text.isBlank()) {
             return null;
         }
-        PDRectangle box = document.getPage(page).getCropBox();
-        // Die Lagen der Zeichen gelten für die gezeigte Seite, also nach /Rotate.
-        boolean turned = document.getPage(page).getRotation() % 180 != 0;
-        return new SelectableText(text, turned ? box.getHeight() : box.getWidth(),
-                turned ? box.getWidth() : box.getHeight());
+        return new SelectableText(text);
     }
 
     @Override

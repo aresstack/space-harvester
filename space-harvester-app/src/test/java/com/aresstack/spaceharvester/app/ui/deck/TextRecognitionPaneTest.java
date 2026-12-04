@@ -154,4 +154,20 @@ class TextRecognitionPaneTest {
         assertThat(pane.messageText()).contains(TextRecognitionPane.NOT_RELEASED);
         assertThat(pane.actionText()).isEqualTo(TextRecognitionPane.RELEASE_AND_START);
     }
+
+    @Test
+    void releaseWithdrawnBeforeTheTabIsShownIsNotGrantedAgain() throws Exception {
+        connect(true);
+        Pane pane = pane();
+        await(pane::barShown);
+        connect(false);
+
+        show(pane);
+        Thread.sleep(300);
+
+        assertThat(reads).as("von selbst nie freigeben").hasValue(0);
+        assertThat(pane.running()).isFalse();
+        assertThat(pane.messageText()).contains(TextRecognitionPane.NOT_RELEASED);
+        assertThat(pane.actionText()).isEqualTo(TextRecognitionPane.RELEASE_AND_START);
+    }
 }

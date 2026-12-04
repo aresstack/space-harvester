@@ -190,15 +190,16 @@ class TextRecognitionPane extends JPanel {
     }
 
     /**
-     * @param auto ob die Erkennung von selbst starten darf, sobald der Reiter zu sehen ist (Seiten ohne Text, Modell
-     *             eingestellt, KI-Freigabe da, noch nichts erkannt)
+     * @param auto die Erkennung, die von selbst startet, sobald der Reiter zu sehen ist (Seiten ohne Text, Modell
+     *             eingestellt, KI-Freigabe da, noch nichts erkannt); {@code null}, wenn nichts von selbst startet. Sie
+     *             gibt nie frei, das tut nur der Kreispfeil.
      */
     private record State(boolean visible, String message, boolean error, String action, boolean enabled,
-                         Runnable onAction, boolean auto) {
-        static final State HIDDEN = new State(false, " ", false, START, false, () -> { }, false);
+                         Runnable onAction, Runnable auto) {
+        static final State HIDDEN = new State(false, " ", false, START, false, () -> { }, null);
 
         State(boolean visible, String message, boolean error, String action, boolean enabled, Runnable onAction) {
-            this(visible, message, error, action, enabled, onAction, false);
+            this(visible, message, error, action, enabled, onAction, null);
         }
     }
 
@@ -220,7 +221,7 @@ class TextRecognitionPane extends JPanel {
             String pages = info.get().getProperty("pages", "");
             return new State(true, "Text aus der Texterkennung" + (model.isBlank() ? "" : " (" + model + ")")
                     + (pages.isBlank() ? "" : ", " + pagesLabel(pages)) + ". Lesefehler sind möglich, bitte am "
-                    + "Original prüfen.", false, AGAIN, recognition.available(), () -> start(bytes, true));
+                    + "Original prüfen.", false, AGAIN, recognition.available(), () -> start(bytes, true, true));
         }
         List<Integer> pages;
         try {
@@ -238,7 +239,8 @@ class TextRecognitionPane extends JPanel {
         }
         boolean released = released();
         return new State(true, released ? which : which + " " + NOT_RELEASED, false,
-                released ? START : RELEASE_AND_START, true, () -> start(bytes, false), released);
+                released ? START : RELEASE_AND_START, true, () -> start(bytes, false, true),
+                released ? () -> start(bytes, false, false) : null);
     }
 
     private void show(State state) {
@@ -260,10 +262,19 @@ class TextRecognitionPane extends JPanel {
 
     /** Erkennt von selbst, wenn der Reiter zu sehen ist und der geprüfte Stand es erlaubt; je Reiter einmal. */
     private void startIfDue() {
-        if (state.auto() && !started && !running && isShowing()) {
-            started = true;
-            state.onAction().run();
+        if (state.auto() == null || started || running || !isShowing()) {
+            return;
         }
+        if (!released()) {
+            // Seit dem Prüfen zurückgenommen: nichts erkennen, nur sagen, dass der Kreispfeil freigibt (ADR 0028).
+            message.setText(message.getText() + " " + NOT_RELEASED);
+            action.setToolTipText(RELEASE_AND_START);
+            action.getAccessibleContext().setAccessibleName(RELEASE_AND_START);
+            state = new State(state.visible(), message.getText(), false, RELEASE_AND_START, true, state.onAction());
+            return;
+        }
+        started = true;
+        state.auto().run();
     }
 
     /** Seiten als Text: „Seite 2“ oder „Seiten 1, 3, 4“. */
@@ -277,7 +288,10 @@ class TextRecognitionPane extends JPanel {
         return release.isPresent() && release.get().mayProcess(sourceId, pageId);
     }
 
-    private void start(byte[] bytes, boolean again) {
+    /**
+     * @param grant ob fehlende KI-Freigabe erteilt wird: nur beim Klick auf den Kreispfeil, nie beim Start von selbst
+     */
+    private void start(byte[] bytes, boolean again, boolean grant) {
         Optional<TextRecognition> service = DocumentTexts.recognition();
         if (service.isEmpty() || running) {
             return;
@@ -295,6 +309,9 @@ class TextRecognitionPane extends JPanel {
             String failure = null;
             try {
                 if (!released()) {
+                    if (!grant) {
+                        throw new CancellationException();
+                    }
                     release();
                 }
                 if (again) {
