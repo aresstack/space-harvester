@@ -316,6 +316,11 @@ public final class ContentView implements View {
         tools.repaint();
     }
 
+    /** Der Ort der Artefakte in der Perspektive Space Harvester: die Reiter der Leseansicht (ADR 0056 §1). */
+    public ChatPanel.ArtifactHost readerArtifacts() {
+        return artifactHost;
+    }
+
     /** Für Tests: die Artefakt-Reiter für den Chat. */
     ReaderArtifacts artifactHost() {
         return artifactHost;

@@ -911,6 +911,20 @@ public final class MainWindow implements AppContext.Navigator {
             // Die Pille „aktuelle Seite“ folgt der offenen Datei (Angelo 01.12.2026).
             commandDeck.onShownEditor(chatSidebar.chat()::toolScopeChanged);
         }
+        // ADR 0056: Ein Artefakt-Verweis im Chat öffnet dort, wo der Nutzer gerade ist; im Command Deck als Reiter im
+        // gezeigten Bereich, ohne Wechsel der Perspektive. Perspektiven ohne eigenen Ort nehmen die Leseansicht.
+        if (commandDeck != null) {
+            com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces artifactPlaces =
+                    new com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces(content.readerArtifacts(),
+                            () -> perspectives == null || perspectives.current() == null ? null
+                                    : perspectives.current().id());
+            artifactPlaces.place(Perspectives.COMMAND_DECK, commandDeck.artifacts(chatSidebar.chat(),
+                    text -> context.events().publish(new StatusMessageEvent(text, ARTIFACT_STATUS_MS,
+                            Severity.INFO)),
+                    context::exportDirectory, this::revealDeckArtifact,
+                    () -> perspectives != null && perspectives.isCurrent(Perspectives.COMMAND_DECK)));
+            chatSidebar.chat().artifactHost(artifactPlaces);
+        }
         // Ein Quellen-Link soll die Seite zeigen: die große Ansicht wird wieder zur Leiste.
         chatSidebar.chat().onSourceOpened(() -> {
             if (chatLarge) {
@@ -2402,6 +2416,20 @@ public final class MainWindow implements AppContext.Navigator {
             searchView.heading.leading(null);
             content.restoreDocumentNavigation();
         }
+    }
+
+    /** Wie lange „angelegt“ oder „geändert“ für ein Artefakt in der Statuszeile steht. */
+    private static final int ARTIFACT_STATUS_MS = 4000;
+
+    /**
+     * Ein Artefakt-Verweis öffnet im Command Deck (ADR 0056 §1): Stehen die Einstellungen über dem Deck, gehen sie zu;
+     * aus der großen Chat-Ansicht wird wieder die Leiste, damit der Reiter zu sehen ist.
+     */
+    private void revealDeckArtifact() {
+        if (settingsOver != null) {
+            leaveSettings();
+        }
+        revealWorkspace();
     }
 
     /** „Zurück“ der Einstellungen: dorthin, woher sie kamen, auch in eine andere Perspektive. */

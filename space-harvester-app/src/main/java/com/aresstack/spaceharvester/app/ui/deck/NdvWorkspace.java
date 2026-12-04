@@ -30,7 +30,7 @@ import javax.swing.SwingUtilities;
  * Bibliotheken, Objekte und Quelltext ({@link NdvBrowser}), unten Zustand und Aktionen. Die Sitzungen gehören dem
  * Anwendungsfall {@link NdvSessions}; Wechsel des Bereichs oder der Perspektive trennen nichts und laden nichts.
  */
-public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
+public final class NdvWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     /**
      * Stand dieses Bereichs links in der Statuszeile der App (über {@code CommandDeck}): Zustand, Hinweise, Fehler rot
@@ -211,7 +211,7 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
         pill.addActionListener(e -> select(session));
         DeckCredentials.menu(pill, this::editCredentials);
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         java.util.function.Consumer<NdvSession> observer = changed -> SwingUtilities.invokeLater(() -> changed(changed));
         observers.put(session, observer);
@@ -536,5 +536,16 @@ public final class NdvWorkspace extends JPanel implements DeckBars.FootTools {
         if (browser != null) {
             browser.navigateForward();
         }
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }

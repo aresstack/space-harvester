@@ -31,6 +31,51 @@ public final class DeckBars {
     private DeckBars() {
     }
 
+    /**
+     * Die Reiterzeile in der Kopfleiste eines Bereichs (ADR 0056 §2): Hier stehen die Verbindungen, dahinter die
+     * Artefakt-Reiter ({@link DeckArtifactTabs}) und zuletzt „Neue Verbindung“. Die Gruppe sorgt dafür, dass immer nur
+     * ein Reiter gewählt ist.
+     */
+    public interface HeadTabs {
+
+        /** Die Zeile mit den Reitern; ihr letztes Element ist „Neue Verbindung“. */
+        JPanel headTabs();
+
+        /** Die Gruppe der Reiter dieser Zeile. */
+        javax.swing.ButtonGroup headTabGroup();
+
+        /** Ob gerade Artefakt-Reiter in der Zeile stehen; ein Bereich ohne eigene Kopfzeile blendet sie danach ein. */
+        default void artifactTabsShown(boolean any) {
+        }
+    }
+
+    /** Woran ein Artefakt-Reiter in der Reiterzeile zu erkennen ist. */
+    static final String ARTIFACT_TAB = "deck.artifactTab";
+
+    /**
+     * Wo ein Bereich einen neuen Reiter für eine Verbindung (oder ein Dokument) einfügt: vor den Artefakt-Reitern, sonst
+     * vor „Neue Verbindung“. So stehen die Artefakt-Reiter immer rechts der Verbindungen (ADR 0056 §2).
+     */
+    public static int connectionIndex(JPanel tabs) {
+        for (int i = 0; i < tabs.getComponentCount(); i++) {
+            if (tabs.getComponent(i) instanceof JComponent tab && tab.getClientProperty(ARTIFACT_TAB) != null) {
+                return i;
+            }
+        }
+        return Math.max(0, tabs.getComponentCount() - 1);
+    }
+
+    /** Wo ein neuer Artefakt-Reiter hinkommt: hinter den letzten Artefakt-Reiter, sonst vor „Neue Verbindung“. */
+    static int artifactIndex(JPanel tabs) {
+        int last = -1;
+        for (int i = 0; i < tabs.getComponentCount(); i++) {
+            if (tabs.getComponent(i) instanceof JComponent tab && tab.getClientProperty(ARTIFACT_TAB) != null) {
+                last = i;
+            }
+        }
+        return last >= 0 ? last + 1 : Math.max(0, tabs.getComponentCount() - 1);
+    }
+
     /** Kopfleiste: {@code main} links (Sitzungen, Reiter), {@code tools} rechts; beide dürfen {@code null} sein. */
     public static JPanel head(JComponent main, JComponent tools) {
         return bar(main, tools, HEAD_HEIGHT, true);
