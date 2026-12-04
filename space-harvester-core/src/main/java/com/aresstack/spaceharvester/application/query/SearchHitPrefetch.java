@@ -69,6 +69,18 @@ public final class SearchHitPrefetch implements KeywordSearch.Prefetch, AutoClos
     /** So viele Stapel behält {@link #progress}. */
     static final int MAX_TRACKED = 256;
 
+    /** Steht für eine Seite, die der volle Planer nicht annahm: Ihr Abruf begann nie. */
+    private static final CompletableFuture<Boolean> NOT_ADMITTED = new CompletableFuture<>();
+    /** So viele Seiten merkt sich {@link #carried}: die der behaltenen Stapel. */
+    static final int MAX_FETCHES = MAX_TRACKED * KeywordSearch.MAX_LIMIT;
+    /** Je Seite die gezählte Fertigmeldung ihrer letzten Anfrage, älteste zuerst verdrängt. */
+    private final Map<PageKey, CompletableFuture<Boolean>> fetches = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<PageKey, CompletableFuture<Boolean>> eldest) {
+            return size() > MAX_FETCHES;
+        }
+    };
+
     /** Empfänger des Fortschritts je Stapel (ADR 0027), gefiltert nach Stapel-ID. */
     private final Listeners<Consumer<KeywordSearch.Progress>> listeners = new Listeners<>("Suchfortschritt");
     private final Coalescer<String, Object> notifier = new Coalescer<>("search-progress",
@@ -189,16 +201,38 @@ public final class SearchHitPrefetch implements KeywordSearch.Prefetch, AutoClos
     }
 
     /**
-     * Technische Aufrufer: Ihre Abrufe laden über die Rückkehr der Suche hinaus weiter; die Seite lädt also nur noch,
-     * solange der Planer sie führt. Delegierte Benutzer: Ihre wartenden Abrufe entfielen nach {@code wait}, der nächste
-     * Stapel fragt sie darum wie bisher wieder an.
+     * Technische Aufrufer: Ihre Abrufe laden über die Rückkehr der Suche hinaus weiter; was daraus wurde, sagt die
+     * gezählte Fertigmeldung der letzten Anfrage der Seite. Nicht angenommen (Planer voll) heißt: nie begonnen, also
+     * wieder anfragen; unbekannt (verdrängt) zählt als beendet. Delegierte Benutzer: Ihre wartenden Abrufe entfielen
+     * nach {@code wait}, der nächste Stapel fragt sie darum wie bisher wieder an.
      */
     @Override
-    public boolean stillLoading(AccessContext caller, KeywordSearch.Hit hit) {
+    public Carried carried(AccessContext caller, KeywordSearch.Hit hit) {
         if (scheduler == null) {
-            return false;
+            return Carried.LOADED;
         }
-        return caller.credential() != null || scheduler.holds(new PageKey(hit.sourceId(), hit.pageId()));
+        if (caller.credential() != null) {
+            return Carried.LOADING;
+        }
+        CompletableFuture<Boolean> fetch;
+        synchronized (fetches) {
+            fetch = fetches.get(new PageKey(hit.sourceId(), hit.pageId()));
+        }
+        if (fetch == null) {
+            return Carried.LOADED;
+        }
+        if (fetch == NOT_ADMITTED || !fetch.isDone()) {
+            return Carried.LOADING;
+        }
+        return fetch.isCompletedExceptionally() || !Boolean.TRUE.equals(fetch.getNow(false)) ? Carried.FAILED
+                : Carried.LOADED;
+    }
+
+    /** Merkt die gezählte Fertigmeldung der letzten Anfrage einer Seite für {@link #carried}. */
+    private void remember(PageKey key, CompletableFuture<Boolean> fetch) {
+        synchronized (fetches) {
+            fetches.put(key, fetch);
+        }
     }
 
     @Override
@@ -228,6 +262,7 @@ public final class SearchHitPrefetch implements KeywordSearch.Prefetch, AutoClos
                                 com.aresstack.spaceharvester.application.changelog.ChangeTrigger.SEARCH)));
             } catch (RejectedExecutionException e) {
                 pending.add(hit);
+                remember(key, NOT_ADMITTED);
             }
         }
         Batch batch = new Batch(UUID.randomUUID().toString(), waiting.size() + pending.size(),
@@ -238,6 +273,7 @@ public final class SearchHitPrefetch implements KeywordSearch.Prefetch, AutoClos
         Map<AcquisitionScheduler.Ticket, CompletableFuture<Boolean>> counted = new HashMap<>();
         waiting.values().forEach(ticket -> counted.put(ticket, ticket.done().whenComplete((stored, failure) ->
                 batch.finished(failure == null && Boolean.TRUE.equals(stored)))));
+        waiting.forEach((hit, ticket) -> remember(new PageKey(hit.sourceId(), hit.pageId()), counted.get(ticket)));
         synchronized (batches) {
             batches.put(batch.id, batch);
         }

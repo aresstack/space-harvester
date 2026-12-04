@@ -453,7 +453,7 @@ class KeywordSearchDiscoveryTest {
         // Endlos-Nachladen (Angelo 04.12.2026): Jeder Stapel meldete dieselben Seiten wieder als ladend, weil sie nie
         // aktuell im Cache ankamen; der Cursor blieb offen, und die Liste lud endlos leere Stapel nach.
         wiki.results("agil", "a", "b");
-        boolean[] fetching = {true};
+        KeywordSearch.Prefetch.Carried[] outcome = {KeywordSearch.Prefetch.Carried.LOADING};
         KeywordSearch.Prefetch neverCurrent = new KeywordSearch.Prefetch() {
             @Override
             public Fill prefetch(AccessContext caller, List<KeywordSearch.Hit> hits) {
@@ -461,8 +461,8 @@ class KeywordSearchDiscoveryTest {
             }
 
             @Override
-            public boolean stillLoading(AccessContext caller, KeywordSearch.Hit hit) {
-                return fetching[0];
+            public Carried carried(AccessContext caller, KeywordSearch.Hit hit) {
+                return outcome[0];
             }
         };
         KeywordSearch search = new KeywordSearch(catalog, access, texts, neverCurrent, 1, ExcerptPriority.off(), 3);
@@ -476,10 +476,17 @@ class KeywordSearchDiscoveryTest {
         assertThat(whileFetching.loading()).isEqualTo(2);
         assertThat(whileFetching.nextCursor()).isNotNull();
 
-        fetching[0] = false;
-        KeywordSearch.Results afterwards = search.search(APP, query, whileFetching.nextCursor(), 50);
-        assertThat(afterwards.loading()).isZero();
-        assertThat(afterwards.nextCursor()).isNull();
+        outcome[0] = KeywordSearch.Prefetch.Carried.LOADED;
+        KeywordSearch.Results loaded = search.search(APP, query, whileFetching.nextCursor(), 50);
+        assertThat(loaded.loading()).isZero();
+        assertThat(loaded.nextCursor()).isNull();
+        assertThat(loaded.complete()).isTrue();
+
+        // Scheiterte der Abruf nach der Rückkehr, endet der Cursor ebenso, das Ergebnis aber mit Lücke.
+        outcome[0] = KeywordSearch.Prefetch.Carried.FAILED;
+        KeywordSearch.Results failed = search.search(APP, query, whileFetching.nextCursor(), 50);
+        assertThat(failed.nextCursor()).isNull();
+        assertThat(failed.complete()).isFalse();
     }
 
     @Test

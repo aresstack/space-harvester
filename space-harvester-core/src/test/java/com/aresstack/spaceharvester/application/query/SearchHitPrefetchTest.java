@@ -246,13 +246,53 @@ class SearchHitPrefetchTest {
             KeywordSearch.Hit page = hit("5", null);
             KeywordSearch.Prefetch.Fill fill = visible.prefetch.prefetch(APP, List.of(page));
             assertThat(fill.pending()).containsExactly(page);
-            assertThat(visible.prefetch.stillLoading(APP, page)).isTrue();
+            assertThat(visible.prefetch.carried(APP, page)).isEqualTo(KeywordSearch.Prefetch.Carried.LOADING);
 
             visible.release.countDown();
             eventually(() -> visible.prefetch.progress(fill.progressId()).orElseThrow().done());
 
-            assertThat(visible.prefetch.stillLoading(APP, page)).isFalse();
+            eventually(() -> visible.prefetch.carried(APP, page) == KeywordSearch.Prefetch.Carried.LOADED);
             assertThat(visible.prefetch.current(page)).isFalse();
+        }
+    }
+
+    @Test
+    void aFetchThatFailsAfterTheSearchReturnedIsAGap() throws Exception {
+        try (SearchHitPrefetch prefetch = new SearchHitPrefetch(key -> Optional.empty(), (caller, key) -> {
+            throw new IllegalStateException("Quelle antwortet nicht");
+        }, SearchHitPrefetch.background(1, 1), Duration.ZERO, Duration.ZERO)) {
+            KeywordSearch.Hit page = hit("70", "1");
+            KeywordSearch.Prefetch.Fill fill = prefetch.prefetch(APP, List.of(page));
+            eventually(() -> prefetch.progress(fill.progressId()).orElseThrow().done());
+
+            eventually(() -> prefetch.carried(APP, page) == KeywordSearch.Prefetch.Carried.FAILED);
+        }
+    }
+
+    @Test
+    void aPageTheFullSchedulerRejectedIsAskedAgainInsteadOfDropped() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        try (SearchHitPrefetch prefetch = new SearchHitPrefetch(key -> Optional.empty(), (caller, key) -> {
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            loaded.add(key);
+        }, SearchHitPrefetch.background(1, 1), Duration.ZERO, Duration.ZERO)) {
+            List<KeywordSearch.Hit> hits = IntStream.range(80, 90).mapToObj(i -> hit(String.valueOf(i), "1")).toList();
+            KeywordSearch.Prefetch.Fill fill = prefetch.prefetch(APP, hits);
+            release.countDown();
+            eventually(() -> prefetch.progress(fill.progressId()).orElseThrow().done());
+
+            // Was der Planer annahm, ist geladen; was er nicht annahm, begann nie und wird wieder angefragt.
+            for (KeywordSearch.Hit hit : hits) {
+                boolean fetched = loaded.contains(new PageKey(hit.sourceId(), hit.pageId()));
+                KeywordSearch.Prefetch.Carried expected = fetched ? KeywordSearch.Prefetch.Carried.LOADED
+                        : KeywordSearch.Prefetch.Carried.LOADING;
+                eventually(() -> prefetch.carried(APP, hit) == expected);
+            }
+            assertThat(loaded).hasSizeLessThan(hits.size());
         }
     }
 

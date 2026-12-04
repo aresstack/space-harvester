@@ -880,12 +880,20 @@ public class KeywordSearch {
             Set<PageKey> seen = new HashSet<>();
             toLoad.forEach(hit -> seen.add(new PageKey(hit.sourceId(), hit.pageId())));
             for (Hit hit : position.pending()) {
+                if (!sourceIds.contains(hit.sourceId()) || unavailable.contains(hit.sourceId())
+                        || !allowsPrefetch(hit.sourceId())) {
+                    continue;
+                }
                 // Nur was noch lädt: Eine Seite, deren Abruf endete, ohne aktuell im Cache zu liegen (gescheitert,
                 // Quelle ohne Versionen), hielte den Cursor sonst ewig offen, und die Liste lüde endlos leere Stapel.
-                if (sourceIds.contains(hit.sourceId()) && !unavailable.contains(hit.sourceId())
-                        && allowsPrefetch(hit.sourceId()) && prefetch.stillLoading(caller, hit)
-                        && seen.add(new PageKey(hit.sourceId(), hit.pageId()))) {
-                    toLoad.add(hit);
+                switch (prefetch.carried(caller, hit)) {
+                    case LOADING -> {
+                        if (seen.add(new PageKey(hit.sourceId(), hit.pageId()))) {
+                            toLoad.add(hit);
+                        }
+                    }
+                    case FAILED -> complete = false;
+                    case LOADED -> { }
                 }
             }
         }
@@ -1594,13 +1602,22 @@ public class KeywordSearch {
         }
 
         /**
-         * Ob eine Seite, die ein früherer Stapel derselben Suche noch lud ({@link Fill#pending()}), weiter auf ihr Laden
-         * wartet. Nur dann fragt der nächste Stapel sie wieder ab und meldet sie wieder als ladend; ist ihr Abruf
-         * inzwischen beendet, liegt sie im Cache (der Volltextindex findet sie) oder ließ sich nicht laden. Sonst
-         * hielte eine Seite, die nie aktuell im Cache ankommt, den Cursor für immer offen. Standard: ja.
+         * Was aus einer Seite wurde, die ein früherer Stapel derselben Suche noch lud ({@link Fill#pending()}). Nur
+         * solange sie lädt, fragt der nächste Stapel sie wieder an und meldet sie wieder als ladend; sonst hielte eine
+         * Seite, die nie aktuell im Cache ankommt, den Cursor für immer offen. Standard: lädt noch.
          */
-        default boolean stillLoading(AccessContext caller, Hit hit) {
-            return true;
+        default Carried carried(AccessContext caller, Hit hit) {
+            return Carried.LOADING;
+        }
+
+        /** Ausgang einer Seite, die ein früherer Stapel noch lud. */
+        enum Carried {
+            /** Wartet, lädt oder wurde noch nicht angenommen: wieder anfragen. */
+            LOADING,
+            /** Abruf beendet und abgelegt; der Volltextindex findet sie, wenn sie trifft. */
+            LOADED,
+            /** Abruf gescheitert oder abgebrochen: eine Lücke, das Ergebnis ist unvollständig. */
+            FAILED
         }
 
         /** Lage des Vordergrunds für die {@link CandidateSelectionStrategy}. */
