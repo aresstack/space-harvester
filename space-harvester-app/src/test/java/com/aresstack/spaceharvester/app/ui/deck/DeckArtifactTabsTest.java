@@ -194,4 +194,19 @@ class DeckArtifactTabsTest {
         }
         return false;
     }
+
+    @Test
+    void anAreaWithoutTabRowIsNoPlaceAndALinkDoesNotFail() throws Exception {
+        ChatArtifactStore store = store();
+        String chat = store.projectChat("garten");
+        ChatArtifact note = store.createDocument(null, chat, "Notiz", "# Notiz\n\nGießen.", ChatArtifact.Origin.AI);
+        AtomicInteger revealed = new AtomicInteger();
+        DeckArtifacts host = new DeckArtifacts(store, () -> DeckArea.HOME, area -> null, text -> { },
+                revealed::incrementAndGet, () -> true);
+        host.chat(null, chat);
+        assertThat(host.available()).isFalse();
+        host.open(note.id());
+        assertThat(host.focus()).isNull();
+        assertThat(revealed.get()).isZero();
+    }
 }

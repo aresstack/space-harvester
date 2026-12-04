@@ -18,6 +18,13 @@ import java.util.function.Supplier;
  */
 public final class ArtifactPlaces implements ChatPanel.ArtifactHost {
 
+    /** Ein Ort, der nicht immer einen Platz hat (etwa ein Bereich ohne Reiterzeile); ohne gilt die Leseansicht. */
+    public interface Place extends ChatPanel.ArtifactHost {
+
+        /** Ob der Ort gerade ein Artefakt zeigen kann. */
+        boolean available();
+    }
+
     private final ChatPanel.ArtifactHost harvester;
     private final Supplier<String> perspective;
     private final Map<String, ChatPanel.ArtifactHost> places = new LinkedHashMap<>();
@@ -45,7 +52,7 @@ public final class ArtifactPlaces implements ChatPanel.ArtifactHost {
     private ChatPanel.ArtifactHost current() {
         String id = perspective.get();
         ChatPanel.ArtifactHost place = id == null ? null : places.get(id);
-        return place == null ? harvester : place;
+        return place == null || place instanceof Place limited && !limited.available() ? harvester : place;
     }
 
     @Override

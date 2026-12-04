@@ -208,6 +208,31 @@ final class EakteBrowser extends JPanel {
     /** Solange ein Favorit selbst im Baum wählt: zählt nicht als neue Navigation. */
     private boolean revealing;
 
+    /**
+     * Die Dokumentreiter über dem Dokument (ADR 0056 §4): Ein Klick im Baum öffnet im wiederverwendbaren Reiter, die
+     * Stecknadel oder „In neuem Reiter öffnen“ machen einen, der stehen bleibt. Nur der vordere hält einen Viewer.
+     */
+    private final DeckContentTabs docTabs = new DeckContentTabs(new DeckContentTabs.Owner() {
+        @Override
+        public void reveal(String key, String title, String view) {
+            showTab(key, title, view);
+        }
+
+        @Override
+        public void empty() {
+            emptyTab();
+        }
+
+        @Override
+        public String view() {
+            return viewToggle.selected();
+        }
+    });
+    /** Ein Reiter kommt nach vorn und wählt dafür im Baum: Das ist keine neue Wahl für die Reiter. */
+    private boolean tabSwitching;
+    /** Im Kontextmenü des Baums wurde „In neuem Reiter öffnen“ gewählt. */
+    private boolean openedInNewTab;
+
     EakteBrowser(EakteSession session, EditorSessions editors, DocumentStore preview, EakteFavorites favorites) {
         super(new BorderLayout());
         this.session = session;
@@ -260,6 +285,27 @@ final class EakteBrowser extends JPanel {
             }
             javax.swing.JPopupMenu menu = contextMenu();
             if (menu.getComponentCount() > 0) {
+                // Der Rechtsklick hat den Knoten nur gewählt; erst nach dem Menü zählt er für die Reiter, es sei denn,
+                // er kam in einen neuen Reiter.
+                openedInNewTab = false;
+                menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+                    @Override
+                    public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                    }
+
+                    @Override
+                    public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+                        SwingUtilities.invokeLater(() -> {
+                            if (!openedInNewTab) {
+                                chooseTab();
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+                    }
+                });
                 menu.show(tree, event.getX(), event.getY());
             }
         });
@@ -281,7 +327,10 @@ final class EakteBrowser extends JPanel {
                 + "Confluence-Anhängen), als Text oder als experimentelle Extraktion; „Exporte“ zeigt die "
                 + "annotierten PDFs");
         viewToggle.getAccessibleContext().setAccessibleName("Vorschau, Text, Extraktion oder Exporte");
-        viewToggle.onSelect(view -> showView());
+        viewToggle.onSelect(view -> {
+            docTabs.viewChanged(view);
+            showView();
+        });
         extraction.onSource(this::showSource);
         exports.onStatus(this::report);
         exports.onChange(() -> {
@@ -298,8 +347,13 @@ final class EakteBrowser extends JPanel {
         previewStage.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
         // Seitenleiste wie der Explorer: Kopf mit Überschrift und Filter, unten die gemeinsame Fußleiste; rechts die
         // Arbeitsfläche mit dem Platz für die Leiste mit der Lupe (DeckBars.withFind), beide Leisten auf einer Linie.
+        // Rechts über dem Dokument die Dokumentreiter (ADR 0056 §4); der Baum links bleibt.
+        JPanel documents = new JPanel(new BorderLayout());
+        documents.setOpaque(false);
+        documents.add(docTabs.component(), BorderLayout.NORTH);
+        documents.add(previewStage, BorderLayout.CENTER);
         var split = new com.aresstack.spaceharvester.app.ui.controls.LeftSidebarPane(
-                leftPane(), DeckBars.withFind(previewStage), 300).withDividerToggle();
+                leftPane(), DeckBars.withFind(documents), 300).withDividerToggle();
         add(split, BorderLayout.CENTER);
 
         // Leiste mit der Lupe unter dem Dokument: die Aktionen, mittig die vorhandene Vorschau als Reiter
@@ -411,6 +465,7 @@ final class EakteBrowser extends JPanel {
         javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
         TreePath path = tree.getSelectionPath();
         Object node = path == null ? null : path.getLastPathComponent();
+
         EakteEntry entry = selected();
         String label = node instanceof Folder ? ANNOTATE_FOLDER
                 : entry == null ? null
@@ -429,6 +484,19 @@ final class EakteBrowser extends JPanel {
             menu.add(legal);
         }
         addLinkItems(menu);
+        // Zuletzt „In neuem Reiter öffnen“ (ADR 0056 §4): ein angepinnter Reiter, der nie überschrieben wird.
+        String tabKey = tabKey(node);
+        if (tabKey != null) {
+            if (menu.getComponentCount() > 0) {
+                menu.addSeparator();
+            }
+            javax.swing.JMenuItem newTab = new javax.swing.JMenuItem(DeckContentTabs.OPEN_IN_NEW_TAB);
+            newTab.addActionListener(e -> {
+                openedInNewTab = true;
+                docTabs.openPinned(tabKey, tabTitle(node));
+            });
+            menu.add(newTab);
+        }
         return menu;
     }
 
@@ -715,6 +783,9 @@ final class EakteBrowser extends JPanel {
 
     /** Maustaste Zurück: die vorher gewählte Mappe oder das vorher gewählte Dokument. */
     void navigateBack() {
+        if (docTabs.back()) {
+            return; // ein gerade per „In neuem Reiter öffnen“ geöffneter Reiter schließt (Angelo 02.12.2026)
+        }
         revisit(visits.back());
     }
 
@@ -781,6 +852,9 @@ final class EakteBrowser extends JPanel {
         if (path != null && !revisiting) {
             visits.add(path);
         }
+        if (!popupSelecting) {
+            chooseTab();
+        }
         if (!revealing) {
             navigation++; // eigene Wahl im Baum: ein noch laufender Favorit springt nicht mehr dazwischen
         }
@@ -801,6 +875,89 @@ final class EakteBrowser extends JPanel {
             }
             folderChosen();
         }
+    }
+
+    /** Der Knoten im Baum ist gewählt: Er steht in seinem Reiter oder im wiederverwendbaren (ADR 0056 §4). */
+    private void chooseTab() {
+        if (tabSwitching || disposed) {
+            return;
+        }
+        TreePath path = tree.getSelectionPath();
+        Object node = path == null ? null : path.getLastPathComponent();
+        String key = tabKey(node);
+        if (key != null) {
+            docTabs.chosen(key, tabTitle(node));
+        }
+    }
+
+    /** Der Schlüssel eines Knotens für die Reiter: sein {@code DAV:href}; {@code null} ohne (Wurzel vor der Anmeldung). */
+    private static String tabKey(Object node) {
+        if (node instanceof Folder folder) {
+            return folder.href;
+        }
+        if (node instanceof Doc doc) {
+            return doc.entry.href();
+        }
+        return node instanceof Part part ? part.entry.href() : null;
+    }
+
+    private static String tabTitle(Object node) {
+        if (node instanceof Folder folder) {
+            return label(folder);
+        }
+        if (node instanceof Doc doc) {
+            return doc.entry.name();
+        }
+        return node instanceof Part part ? part.entry.name() : "";
+    }
+
+    /**
+     * Ein Reiter kommt nach vorn: seine Sicht, dann der Knoten auf dem Weg, den der Baum schon nimmt. Steht er nicht mehr
+     * im Baum (neu gelesen), sucht ihn der Weg der Favoriten.
+     */
+    private void showTab(String key, String title, String view) {
+        tabSwitching = true;
+        try {
+            if (view != null && viewToggle.names().contains(view) && !view.equals(viewToggle.selected())) {
+                viewToggle.select(view);
+            }
+            DefaultMutableTreeNode node = nodeOf(key);
+            if (node != null) {
+                choose(node);
+                return;
+            }
+        } finally {
+            tabSwitching = false;
+        }
+        reveal(key, title);
+    }
+
+    /** Ein leerer Reiter vorn oder keiner: keine Auswahl im Baum, die leere Seite. */
+    private void emptyTab() {
+        tabSwitching = true;
+        try {
+            previewDelay.stop();
+            tree.clearSelection();
+            dropPreview();
+        } finally {
+            tabSwitching = false;
+        }
+    }
+
+    /** Der Knoten (Mappe, Dokument, Anlage) mit diesem {@code DAV:href} im Baum, sonst {@code null}. */
+    private DefaultMutableTreeNode nodeOf(String href) {
+        java.util.Enumeration<javax.swing.tree.TreeNode> all = root.depthFirstEnumeration();
+        while (all.hasMoreElements()) {
+            if (all.nextElement() instanceof DefaultMutableTreeNode node && href.equals(tabKey(node))) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    /** Für Tests: die Dokumentreiter. */
+    DeckContentTabs docTabs() {
+        return docTabs;
     }
 
     private void folderChosen() {
@@ -897,6 +1054,10 @@ final class EakteBrowser extends JPanel {
         fetchToTemp(entry).thenAccept(file -> SwingUtilities.invokeLater(() -> {
             if (folderChosenNow()) {
                 return; // inzwischen eine Mappe gewählt: ihre leere Seite bleibt, die späte Vorschau kommt nicht
+            }
+            EakteEntry now = selected();
+            if (now == null || !now.href().equals(entry.href())) {
+                return; // inzwischen anderes gewählt oder ein leerer Reiter vorn: die späte Vorschau kommt nicht
             }
             showPreview(entry, file);
         }));
