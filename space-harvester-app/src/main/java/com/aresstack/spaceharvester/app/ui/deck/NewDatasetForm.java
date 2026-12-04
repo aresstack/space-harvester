@@ -3,6 +3,7 @@ package com.aresstack.spaceharvester.app.ui.deck;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.Dialogs;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.ftp.DatasetAttributes;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -31,7 +32,8 @@ final class NewDatasetForm extends JPanel {
     final PlaceholderField secondary = new PlaceholderField(6, "5");
     final PlaceholderField directory = new PlaceholderField(6, "10");
     private final JLabel preview = Comic.muted(" ");
-    private final JLabel problem = new JLabel(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
     private final String context;
 
     NewDatasetForm(String context) {

@@ -7,6 +7,7 @@ import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.PasswordReveal;
 import com.aresstack.spaceharvester.app.ui.controls.SegmentedToggle;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
 import com.aresstack.spaceharvester.deck.betaview.BetaViewProfile;
@@ -58,7 +59,8 @@ final class BetaViewConnectForm extends JPanel {
     final JPasswordField password = new JPasswordField(20);
     private final JLabel keePassHint = Comic.muted(" ");
     private final JLabel loadEntries = new JLabel("Einträge laden");
-    private final JLabel problem = new JLabel(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
     private final JPanel keePassRows = Prompts.form();
     private final JPanel manualRows = Prompts.form();
     private final ServerAccounts accounts;
