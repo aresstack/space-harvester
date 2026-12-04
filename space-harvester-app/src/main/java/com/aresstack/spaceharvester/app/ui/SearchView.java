@@ -508,6 +508,18 @@ public final class SearchView implements View {
                 atListEnd();
             }
         });
+        // Dasselbe mit der Tastatur: Bild ab, Ende oder Pfeil ab auf der letzten Zeile.
+        table.addKeyListener(new java.awt.event.KeyAdapter() {
+            @Override
+            public void keyPressed(java.awt.event.KeyEvent e) {
+                int key = e.getKeyCode();
+                boolean onward = key == java.awt.event.KeyEvent.VK_PAGE_DOWN || key == java.awt.event.KeyEvent.VK_END
+                        || key == java.awt.event.KeyEvent.VK_DOWN;
+                if (onward && table.getSelectedRow() == table.getRowCount() - 1) {
+                    atListEnd();
+                }
+            }
+        });
         cancel.addActionListener(e -> cancelLoading());
         endState.setFont(Comic.semiBold(13f));
         endState.setForeground(Comic.INK);
