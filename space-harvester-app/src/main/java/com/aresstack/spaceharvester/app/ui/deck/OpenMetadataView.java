@@ -29,6 +29,34 @@ final class OpenMetadataView extends JPanel {
     private Consumer<StatusNote> status = note -> { };
     private StatusNote current = StatusNote.plain(" ");
     private MetadataState lastState;
+    /**
+     * Die Reiter über dem gewählten Objekt (ADR 0056 §5, wie die Dokumentreiter der E-Akte): Ein Klick im Baum öffnet im
+     * wiederverwendbaren Reiter, die Stecknadel oder „In neuem Reiter öffnen“ machen einen, der stehen bleibt. Ein Reiter
+     * merkt sich nur den Schlüssel; nach vorn zeigt ihn der Baum, der das Gelesene ohnehin hält.
+     */
+    private final DeckContentTabs objectTabs = new DeckContentTabs(new DeckContentTabs.Owner() {
+        @Override
+        public void reveal(String key, String title, String view) {
+            if (!choosing) {
+                showTab(key, title);
+            }
+        }
+
+        @Override
+        public void empty() {
+            browser.forgetActivation();
+            details.show(null);
+        }
+
+        @Override
+        public String view() {
+            return null; // ein Objekt hat nur eine Sicht
+        }
+    });
+    /** Ein Reiter kommt nach vorn und wählt dafür im Baum: Das ist keine neue Wahl für die Reiter. */
+    private boolean tabSwitching;
+    /** Solange das Angeklickte seinen Reiter sucht: Es steht schon rechts, der Reiter wählt nichts nach. */
+    private boolean choosing;
 
     OpenMetadataView(MetadataSession session) {
         super(new BorderLayout());
@@ -36,7 +64,23 @@ final class OpenMetadataView extends JPanel {
         setOpaque(false);
         browser = new OpenMetadataObjectBrowser(session, this::report);
         browser.onShow(details::show);
-        var split = new LeftSidebarPane(browser.component(), DeckBars.withFind(Comic.scroll(details)), SIDEBAR_WIDTH)
+        browser.onOpened((key, name) -> {
+            if (!tabSwitching) {
+                choosing = true;
+                try {
+                    objectTabs.chosen(key, name);
+                } finally {
+                    choosing = false;
+                }
+            }
+        });
+        browser.onOpenInNewTab(objectTabs::openPinned);
+        // Rechts über dem Objekt die Reiter (ADR 0056 §5); der Baum links bleibt.
+        JPanel objects = new JPanel(new BorderLayout());
+        objects.setOpaque(false);
+        objects.add(objectTabs.component(), BorderLayout.NORTH);
+        objects.add(Comic.scroll(details), BorderLayout.CENTER);
+        var split = new LeftSidebarPane(browser.component(), DeckBars.withFind(objects), SIDEBAR_WIDTH)
                 .withDividerToggle();
         add(split, BorderLayout.CENTER);
         session.observe(changed -> SwingUtilities.invokeLater(this::sessionChanged));
@@ -87,6 +131,29 @@ final class OpenMetadataView extends JPanel {
                     StatusNote.Tone.ERROR, null, null));
             case DISCONNECTED -> report(StatusNote.plain(state.label()));
         }
+    }
+
+    /** Ein Reiter kommt nach vorn: sein Objekt wie angeklickt; steht es in keinem Baum mehr, der Hinweis. */
+    private void showTab(String key, String title) {
+        tabSwitching = true;
+        try {
+            if (!browser.reveal(key)) {
+                details.show(null);
+                report(StatusNote.plain("„" + title + "“ ist nicht mehr gelesen – im Baum neu öffnen"));
+            }
+        } finally {
+            tabSwitching = false;
+        }
+    }
+
+    /** Maustaste Zurück: schließt einen gerade per „In neuem Reiter öffnen“ geöffneten Reiter (Angelo 02.12.2026). */
+    boolean back() {
+        return objectTabs.back();
+    }
+
+    /** Für Tests: die Reiter über dem Objekt. */
+    DeckContentTabs objectTabs() {
+        return objectTabs;
     }
 
     void reconnect() {
