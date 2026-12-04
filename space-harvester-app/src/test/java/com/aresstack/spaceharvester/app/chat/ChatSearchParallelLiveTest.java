@@ -62,19 +62,21 @@ class ChatSearchParallelLiveTest {
         Run single = run(workspace, space, model, 1);
         Run parallel = run(workspace, space, model, 32);
         for (Run run : List.of(single, parallel)) {
+            run.calls.forEach(line -> System.out.println("[live] (" + run.agents + ") " + line));
             System.out.println("[live] Modell " + model + ", Parallele Agenten " + run.agents + ": " + run.rounds
                     + " Runden des Chat-Modells, " + run.subAgents + " Unteragenten, " + run.millis / 1000.0
                     + " s; Werkzeuge " + run.using);
             System.out.println("[live] Antwort (" + run.agents + "): " + run.answer);
         }
-        for (Run run : List.of(single, parallel)) {
-            assertThat(run.failed).isNull();
-            assertThat(run.answer).as("Inbetriebnahme").contains("17.");
-            assertThat(run.answer.replace(".", "").replace(" ", "")).as("Budget").contains("480000");
-            assertThat(run.answer).as("Leitung").contains("Brandauer");
-            assertThat(run.answer).contains("[");
-        }
+        // Der Lauf mit 1 ist der Vergleich (bisheriges Verhalten) und wird nur gemeldet; die Abnahme gilt dem Lauf
+        // mit Unteragenten: alle drei Angaben mit Quellennummern.
+        assertThat(single.failed).isNull();
         assertThat(single.subAgents).isZero();
+        assertThat(parallel.failed).isNull();
+        assertThat(parallel.answer).as("Inbetriebnahme").contains("17.");
+        assertThat(parallel.answer.replace(".", "").replace(" ", "")).as("Budget").contains("480000");
+        assertThat(parallel.answer).as("Leitung").contains("Brandauer");
+        assertThat(parallel.answer).contains("[1]").contains("[2]").contains("[3]");
         assertThat(parallel.subAgents).isPositive();
     }
 
@@ -98,11 +100,32 @@ class ChatSearchParallelLiveTest {
         long sub = port.requests.stream().filter(r -> ChatKnowledge.SUB_AGENT_PROMPT.equals(
                 r.messages().get(0).text())).count();
         return new Run(agents, (int) (port.requests.size() - sub), (int) sub, millis,
-                events.completed == null ? "" : events.completed, events.failed, List.copyOf(events.using));
+                events.completed == null ? "" : events.completed, events.failed, List.copyOf(events.using),
+                calls(port));
+    }
+
+    /** Die Werkzeugaufrufe des Chat-Modells samt dem Anfang ihrer Ergebnisse, aus der letzten Anfrage. */
+    private static List<String> calls(Recording port) {
+        List<AiChat.Request> main = port.requests.stream().filter(r -> !ChatKnowledge.SUB_AGENT_PROMPT.equals(
+                r.messages().get(0).text())).toList();
+        if (main.isEmpty()) {
+            return List.of();
+        }
+        List<String> lines = new java.util.ArrayList<>();
+        for (AiChat.Message message : main.get(main.size() - 1).messages()) {
+            if (message.toolCalls() != null) {
+                message.toolCalls().forEach(call -> lines.add("Aufruf " + call.name() + " " + call.argumentsJson()));
+            }
+            if (message.role() == AiChat.Role.TOOL) {
+                String text = message.text() == null ? "" : message.text().replaceAll("\\s+", " ");
+                lines.add("Ergebnis " + text.substring(0, Math.min(300, text.length())));
+            }
+        }
+        return lines;
     }
 
     private record Run(int agents, int rounds, int subAgents, long millis, String answer, String failed,
-                       List<String> using) {
+                       List<String> using, List<String> calls) {
     }
 
     private Workspace start(String chatModel) throws Exception {
