@@ -76,6 +76,9 @@ public final class AttachmentViewerPanel extends JPanel {
 
     static final String LOADING_ATTACHMENT_TEXT = "Lade Anhang …";
     static final String LOADING_PREVIEW_TEXT = "Lade Vorschau …";
+    static final String DRAWING_TEXT = "draw.io-Diagramm wird gezeichnet …";
+    /** So viele Bytes vom Anfang reichen, um die Wurzel eines draw.io-Diagramms zu erkennen. */
+    private static final int DRAWIO_SNIFF_BYTES = 4096;
     public static final String NO_PREVIEW_TEXT = "Für diesen Dateityp gibt es keine Vorschau.";
     static final String SAVE_TEXT = "Speichern";
     static final String OPEN_TEXT = "Öffnen";
@@ -938,6 +941,18 @@ public final class AttachmentViewerPanel extends JPanel {
             showUnavailable(noPreview);
             return;
         }
+        // draw.io als Diagramm (Angelo 04.12.2026): eine .drawio-Datei (sonst „keine Vorschau“) und eine XML-Datei mit
+        // <mxfile>/<mxGraphModel> als Wurzel (sonst Text) zeichnet drawio-java wie im Chat und in Seiten.
+        boolean drawio = com.aresstack.spaceharvester.application.diagrams.Diagrams.isDrawio(attachment.mediaType(),
+                attachment.fileName());
+        if (drawio || attachment.kind() == ReaderAttachmentKind.TEXT && isXml(attachment.fileName(),
+                attachment.mediaType())) {
+            loading(drawio ? DRAWING_TEXT : LOADING_ATTACHMENT_TEXT);
+            requestOriginal(bytes -> showDrawio(bytes, drawio), reason -> showUnavailable(
+                    ReaderImageStore.Loaded.FAILED_TEXT.replace("Bild", "Anhang") + ":\n"
+                            + (reason == null ? ReaderImageStore.Loaded.NO_REASON : reason)));
+            return;
+        }
         switch (attachment.kind()) {
             case OTHER:
                 showUnavailable(NO_PREVIEW_TEXT);
@@ -1008,6 +1023,48 @@ public final class AttachmentViewerPanel extends JPanel {
                         ReaderImageStore.Loaded.FAILED_TEXT.replace("Bild", "Anhang") + ":\n"
                                 + (reason == null ? ReaderImageStore.Loaded.NO_REASON : reason)));
         }
+    }
+
+    /** Ob der Anhang eine XML-Datei ist (Endung oder Medientyp). */
+    private static boolean isXml(String fileName, String mediaType) {
+        String name = fileName == null ? "" : fileName.toLowerCase(java.util.Locale.ROOT);
+        String type = mediaType == null ? "" : mediaType.toLowerCase(java.util.Locale.ROOT);
+        return name.endsWith(".xml") || type.endsWith("/xml") || type.endsWith("+xml");
+    }
+
+    /** Ob die Bytes ein draw.io-Diagramm sind: Wurzel {@code <mxfile} oder {@code <mxGraphModel}. */
+    static boolean looksLikeDrawio(byte[] bytes) {
+        String head = new String(bytes, 0, Math.min(bytes.length, DRAWIO_SNIFF_BYTES),
+                java.nio.charset.StandardCharsets.UTF_8).replaceFirst("^\\uFEFF", "")
+                .replaceFirst("(?s)^\\s*<\\?xml.*?\\?>", "").stripLeading();
+        return head.startsWith("<mxfile") || head.startsWith("<mxGraphModel");
+    }
+
+    /**
+     * Zeichnet ein draw.io-Diagramm als Bild (drawio-java, {@code Diagrams.drawioPng}). Eine XML-Datei, die kein
+     * draw.io ist, bleibt Text; ein Diagramm, das sich nicht zeichnen lässt, erscheint als Text mit dem Grund darüber.
+     */
+    private void showDrawio(byte[] bytes, boolean drawioFile) {
+        if (closed) {
+            return;
+        }
+        if (bytes == null || bytes.length == 0) {
+            showUnavailable("Leere Datei (0 Bytes).");
+            return;
+        }
+        if (!drawioFile && !looksLikeDrawio(bytes)) {
+            show(bytes, false);
+            return;
+        }
+        loading(DRAWING_TEXT);
+        decodeAside(() -> com.aresstack.spaceharvester.application.diagrams.Diagrams.drawioPng(bytes), rendering -> {
+            if (rendering.drawn()) {
+                decodeAside(() -> ReaderImageStore.Loaded.of(rendering.content()), this::showLoaded);
+            } else {
+                decodeAside(() -> rendering.problem() + "\n\n" + decodeText(bytes, attachment.mediaType()),
+                        this::showText);
+            }
+        });
     }
 
     /** Zeigt Bytes des Anhangs bzw. seiner Vorschau: Text, PDF oder Bild (an den Bytes erkannt). */
