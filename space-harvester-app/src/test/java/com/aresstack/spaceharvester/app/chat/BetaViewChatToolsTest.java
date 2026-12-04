@@ -133,6 +133,20 @@ class BetaViewChatToolsTest {
     }
 
     @Test
+    void afterADayOfAnIncompletePeriodTheRemainingDaysAreNamedUntilNoneIsLeft() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\","
+                + "\"bis\":\"03.12.2026\"}")).contains("NICHT GANZ GELESEN").doesNotContain("NOCH OFFEN");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}"))
+                .contains("NOCH OFFEN aus dem gefragten Zeitraum (2 Tage): 02.12.2026, 01.12.2026.");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"01.12.2026\"}"))
+                .contains("NOCH OFFEN aus dem gefragten Zeitraum (1 Tag): 02.12.2026.");
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\"}"))
+                .contains("Alle Tage des gefragten Zeitraums sind jetzt einzeln gesucht.").doesNotContain("NOCH OFFEN");
+    }
+
+    @Test
     void periodsGoDownToHoursAndMasksPassThrough() throws Exception {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .now(java.time.LocalDateTime.of(2026, 12, 3, 23, 30)));

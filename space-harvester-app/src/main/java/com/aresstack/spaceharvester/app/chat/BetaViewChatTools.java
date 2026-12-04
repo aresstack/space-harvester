@@ -50,6 +50,11 @@ public final class BetaViewChatTools implements ChatToolset {
     private final String favorite;
     private final String locale;
     private final String defaults;
+    /**
+     * Die Tage des zuletzt nicht ganz gelesenen Zeitraums, die noch nicht einzeln gesucht sind, neueste zuerst. Kleine
+     * Modelle hören nach dem ersten Tagesausschnitt auf; die Ausgabe nennt ihnen darum die übrigen Tage.
+     */
+    private final java.util.LinkedHashSet<java.time.LocalDate> openDays = new java.util.LinkedHashSet<>();
 
     /**
      * @param session  die beim Senden gewählte, angemeldete Sitzung
@@ -344,7 +349,38 @@ public final class BetaViewChatTools implements ChatToolset {
             }
         });
         BetaViewResearch.Condensed condensed = research.condense(found.id(), by);
-        return condensed(condensed, applied, from, filter);
+        return condensed(condensed, applied, from, filter) + openDays(filter, condensed);
+    }
+
+    /**
+     * Führt die noch nicht einzeln gesuchten Tage des gefragten Zeitraums nach: Ein nicht ganz gelesener Zeitraum über
+     * mehrere Tage legt seine Tage an, jede Suche über genau einen Tag streicht ihn (ist der Tag selbst nicht ganz
+     * gelesen, zeigen die Teile oben die Anfangsstücke der Extension).
+     */
+    private String openDays(SearchFilter filter, BetaViewResearch.Condensed condensed) {
+        if (filter == null) {
+            return "";
+        }
+        List<java.time.LocalDate> days = days(filter.period());
+        boolean incomplete = largestNumber(condensed.pageText()) > condensed.rows();
+        synchronized (openDays) {
+            if (days.size() > 1 && incomplete) {
+                openDays.clear();
+                openDays.addAll(days);
+                return "";
+            }
+            if (days.size() != 1 || !openDays.remove(days.get(0))) {
+                return "";
+            }
+            if (openDays.isEmpty()) {
+                return "\nAlle Tage des gefragten Zeitraums sind jetzt einzeln gesucht.";
+            }
+            java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
+            return "\nNOCH OFFEN aus dem gefragten Zeitraum (" + openDays.size() + (openDays.size() == 1 ? " Tag" : " Tage")
+                    + "): " + String.join(", ", openDays.stream().map(day -> day.format(format)).toList())
+                    + ". Neue Typen dieses Tages eintragen, dann sofort den nächsten Tag mit " + SEARCH
+                    + " (zeitraum datum, von = bis) suchen; erst antworten, wenn kein Tag mehr offen ist.";
+        }
     }
 
     /**
