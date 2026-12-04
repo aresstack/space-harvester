@@ -1128,6 +1128,84 @@ class ChatToolsTurnTest {
     }
 
     @Test
+    void contributionsOnlyGoAlongWholeWhileTheyFitTheRequest() throws Exception {
+        // Architekt 04.12.2026 (Nachtrag ADR 0055): Beiträge nie gekürzt, nur solange sie ganz in die Anfrage passen.
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        awaitAreaHits("Spool", night, glossary);
+        String contribution = "Beitrag " + "x".repeat(400);
+        ChatTools tools = new ChatTools(workspace, space, java.util.Set.of(), new ChatTools.Sources() {
+            @Override
+            public int cite(ChatKnowledge.Excerpt excerpt, PageKey key) {
+                return 1;
+            }
+
+            @Override
+            public void delivered(String spaceKey, PageKey key) {
+            }
+        }).evaluatingHits((question, hits) -> {
+            java.util.Map<PageKey, ChatTools.HitNote> notes = new java.util.LinkedHashMap<>();
+            hits.forEach(hit -> notes.put(hit, ChatTools.HitNote.contribution(contribution)));
+            return notes;
+        });
+        int room = 700;
+
+        String result = ChatRoom.within(room, () -> tools.search("Spool"));
+
+        assertThat(result.length()).as("die Antwort passt in den Platz der Anfrage").isLessThanOrEqualTo(room);
+        assertThat(result).contains(ChatTools.ref(night)).contains(ChatTools.ref(glossary));
+        assertThat(result.split("x{400}", -1)).as("ein Beitrag ganz, der zweite nur als Vermerk").hasSize(2);
+        assertThat(result).contains(ChatTools.EVALUATED_NO_ROOM);
+    }
+
+    @Test
+    void aFailedEvaluationIsNotRememberedAndALaterSearchEvaluatesThePageAgain() throws Exception {
+        // Architekt 04.12.2026: Nur Gelungenes bleibt gemerkt; eine abgebrochene Auswertung gilt nicht als geprüft.
+        PageKey night = page("nachtlauf");
+        PageKey glossary = page("glossar");
+        awaitAreaHits("Spool", night, glossary);
+        List<AiChat.Request> sub = new CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean failedOnce = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger mainRound = new java.util.concurrent.atomic.AtomicInteger();
+        List<AiChat.Request> main = new CopyOnWriteArrayList<>();
+        AiChat port = (request, listener) -> {
+            if (ChatKnowledge.SUB_AGENT_PROMPT.equals(request.messages().get(0).text())) {
+                sub.add(request);
+                String page = request.messages().get(1).text();
+                if (page.contains("vollem Spool") && failedOnce.compareAndSet(false, true)) {
+                    listener.cancelled();
+                } else {
+                    listener.completed("Beitrag: " + (page.contains("vollem Spool") ? "Bricht ab." : "Ablage."));
+                }
+                return () -> { };
+            }
+            main.add(request);
+            if (mainRound.getAndIncrement() < 2) {
+                listener.toolCalls("", List.of(new AiChat.ToolCall("s" + mainRound.get(), ChatTools.SEARCH,
+                        "{\"text\":\"Spool\"}")));
+            } else {
+                listener.completed("Fertig.");
+            }
+            return () -> { };
+        };
+        Events events = new Events();
+
+        new ChatTurn(workspace, port, "modell", null, List.of(), "Warum bricht der Nachtlauf ab?", space, "Handbuch",
+                events, Runnable::run).knowledgeByTools(null).searchAgent().parallelAgents(4)
+                .releasing(releases()).start();
+        assertThat(events.done.await(60, TimeUnit.SECONDS)).isTrue();
+
+        String second = main.get(2).messages().get(main.get(2).messages().size() - 1).text();
+        // Der abgebrochene Nachtlauf ist wieder ein neuer Treffer, als einziger neuer bleibt er Zeile, und das Modell
+        // liest ihn selbst (ADR 0055 Punkt 2); das Glossar ist schon ausgewertet.
+        assertThat(sub).hasSize(2);
+        assertThat(second).contains(ChatTools.ref(night)).contains("schon ausgewertet, Quelle [")
+                .doesNotContain("schon geprüft");
+        assertThat(second.indexOf("schon ausgewertet")).as("der Vermerk gehört zum Glossar")
+                .isGreaterThan(second.indexOf(ChatTools.ref(glossary)));
+    }
+
+    @Test
     void hitsBeyondOneWaveAreMarkedNotEvaluated() throws Exception {
         // ADR 0055 Punkt 6: Wert 2, drei neue Treffer → zwei Auswertungen, der dritte mit Vermerk.
         PageKey night = page("nachtlauf");

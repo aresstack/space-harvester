@@ -2966,15 +2966,48 @@ public final class ChatTurn {
 
     /** Die Auswertung von {@code ref} für {@code asked}: je Frage und Seite nur einmal, auch während sie läuft. */
     private java.util.concurrent.CompletableFuture<String> evaluation(String asked, String ref) {
-        return evaluations.computeIfAbsent(evaluationKey(asked, ref), key -> {
+        String key = evaluationKey(asked, ref);
+        return evaluations.computeIfAbsent(key, ignored -> {
+            java.util.concurrent.CompletableFuture<String> running;
             try {
-                return java.util.concurrent.CompletableFuture.supplyAsync(() -> evaluateOne(asked, ref),
+                running = java.util.concurrent.CompletableFuture.supplyAsync(() -> evaluateOne(asked, ref),
                         subAgentPool());
             } catch (java.util.concurrent.RejectedExecutionException ended) {
                 return java.util.concurrent.CompletableFuture.completedFuture(ref + ": Abgebrochen.");
             }
+            // Nur Gelungenes und „passt nicht vollständig“ bleiben gemerkt; Gescheitertes oder Abgebrochenes darf eine
+            // spätere Suche dieser Frage erneut auswerten (Architekt 04.12.2026).
+            running.whenComplete((answer, failure) -> {
+                if (failure != null || !worthKeeping(answer)) {
+                    evaluations.remove(key, running);
+                }
+            });
+            return running;
         });
     }
+
+    /** Ob eine Auswertung gemerkt bleibt: ein Beitrag der Seite oder der Vermerk, dass sie nicht ganz passt. */
+    static boolean worthKeeping(String answer) {
+        if (answer == null) {
+            return false;
+        }
+        if (answer.contains(TOO_LARGE_MARK)) {
+            return true;
+        }
+        int body = answer.indexOf("):\n");
+        if (!answer.startsWith("Quelle [") || body < 0) {
+            return false;
+        }
+        String text = answer.substring(body + 3).strip();
+        return !text.equals(CANCELLED) && !text.startsWith(SUB_AGENT_FAILED);
+    }
+
+    /** Antwort eines abgebrochenen Unteragenten. */
+    private static final String CANCELLED = "Abgebrochen.";
+    /** Beginn der Antwort eines gescheiterten Unteragenten. */
+    private static final String SUB_AGENT_FAILED = "Auswertung gescheitert";
+    /** Kennzeichen der Antwort, wenn die Seite nicht ganz in eine eigene Anfrage passt. */
+    private static final String TOO_LARGE_MARK = "passt nicht vollständig in eine eigene Anfrage";
 
     /**
      * Wartet auf die Auswertungen und meldet dabei „Wertet n Treffer aus, i von n fertig“ (ADR 0055 Punkt 10), in der
@@ -3014,13 +3047,13 @@ public final class ChatTurn {
      * Höhe von „Parallele Agenten (intern)“; die übrigen tragen den Vermerk „nicht ausgewertet“. Genau ein neuer
      * Treffer bleibt Zeile: den liest das Modell selbst (Angelo 04.12.2026).
      */
-    Map<PageKey, String> evaluateHits(String asked, List<PageKey> hits) {
+    Map<PageKey, ChatTools.HitNote> evaluateHits(String asked, List<PageKey> hits) {
         String focus = asked == null || asked.isBlank() ? question : asked.strip();
-        Map<PageKey, String> notes = new java.util.LinkedHashMap<>();
+        Map<PageKey, ChatTools.HitNote> notes = new java.util.LinkedHashMap<>();
         List<PageKey> fresh = new ArrayList<>();
         for (PageKey key : hits) {
             if (evaluations.containsKey(evaluationKey(focus, ChatTools.ref(key)))) {
-                notes.put(key, alreadyEvaluated(key));
+                notes.put(key, ChatTools.HitNote.note(alreadyEvaluated(key)));
             } else {
                 fresh.add(key);
             }
@@ -3031,10 +3064,14 @@ public final class ChatTurn {
         List<PageKey> wave = fresh.subList(0, Math.min(agents, fresh.size()));
         String[] answers = awaitEvaluations(wave.stream().map(key -> evaluation(focus, ChatTools.ref(key))).toList());
         for (int i = 0; i < wave.size(); i++) {
-            notes.put(wave.get(i), answers[i] == null ? "Auswertung gescheitert." : answers[i]);
+            String answer = answers[i];
+            // Nur ein echter Beitrag wartet auf Platz in der Antwort; Vermerke (gescheitert, zu groß) gehen immer mit.
+            notes.put(wave.get(i), answer != null && worthKeeping(answer) && !answer.contains(TOO_LARGE_MARK)
+                    ? ChatTools.HitNote.contribution(answer)
+                    : ChatTools.HitNote.note(answer == null ? SUB_AGENT_FAILED + "." : answer));
         }
         for (PageKey key : fresh.subList(wave.size(), fresh.size())) {
-            notes.put(key, NOT_EVALUATED);
+            notes.put(key, ChatTools.HitNote.note(NOT_EVALUATED));
         }
         return notes;
     }
@@ -3097,7 +3134,7 @@ public final class ChatTurn {
 
     /** Die Antwort des Unteragenten, wenn die Seite nicht ganz in seine Anfrage passt: sie geht nur als Bezug zurück. */
     static String tooLargeForSubAgent(int total) {
-        return "Die Seite hat " + total + " Zeichen und passt nicht vollständig in eine eigene Anfrage; sie wurde "
+        return "Die Seite hat " + total + " Zeichen und " + TOO_LARGE_MARK + "; sie wurde "
                 + "nicht ausgewertet und nicht gekürzt. Lies sie selbst mit " + ChatTools.READ + " vollständig.";
     }
 
@@ -3130,12 +3167,12 @@ public final class ChatTurn {
 
             @Override
             public void failed(AiChatException error) {
-                result.complete("Auswertung gescheitert: " + describe(error).lines().findFirst().orElse(""));
+                result.complete(SUB_AGENT_FAILED + ": " + describe(error).lines().findFirst().orElse(""));
             }
 
             @Override
             public void cancelled() {
-                result.complete("Abgebrochen.");
+                result.complete(CANCELLED);
             }
         });
         subTasks.add(running);
@@ -3147,9 +3184,9 @@ public final class ChatTurn {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             running.cancel();
-            return "Abgebrochen.";
+            return CANCELLED;
         } catch (ExecutionException e) {
-            return "Auswertung gescheitert.";
+            return SUB_AGENT_FAILED + ".";
         } finally {
             subTasks.remove(running);
         }
