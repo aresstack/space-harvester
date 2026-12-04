@@ -15,6 +15,8 @@ final class WorkspaceHistory<T> implements BackButton.Navigator {
     private int index = -1;
     private boolean preview;
     private boolean restoring;
+    /** Orte, die Zurück/Vor überspringen, etwa ein gelöschtes Artefakt (ADR 0053 §2). */
+    private java.util.function.Predicate<T> skip = location -> false;
 
     WorkspaceHistory(Function<T, String> label, Consumer<T> restore) {
         this.label = Objects.requireNonNull(label);
@@ -66,6 +68,11 @@ final class WorkspaceHistory<T> implements BackButton.Navigator {
         }
     }
 
+    /** Welche Orte Zurück/Vor überspringen. */
+    void skip(java.util.function.Predicate<T> gone) {
+        skip = Objects.requireNonNull(gone);
+    }
+
     boolean restoring() {
         return restoring;
     }
@@ -86,6 +93,10 @@ final class WorkspaceHistory<T> implements BackButton.Navigator {
     @Override
     public void go(int steps) {
         int target = index + steps + (preview && steps < 0 ? 1 : 0);
+        int direction = steps < 0 ? -1 : 1;
+        while (steps != 0 && target >= 0 && target < entries.size() && skip.test(entries.get(target))) {
+            target += direction;
+        }
         if (steps == 0 || target < 0 || target >= entries.size() || restoring) {
             return;
         }

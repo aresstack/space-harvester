@@ -12,7 +12,6 @@ import com.aresstack.spaceharvester.application.sources.HarvestSource;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.util.List;
@@ -48,30 +47,39 @@ public final class ContentView implements View {
             new com.aresstack.spaceharvester.app.ui.controls.StatusLabel();
     private final JPanel body = new JPanel(new BorderLayout());
     /**
-     * Die Mitte folgt der Wippe links (ADR 0047 §5): unter „Wissensquellen“ die Seitenansicht, unter „Artefakte“ die
-     * geöffneten Artefakte. Beim Zurückschalten steht die Seite, wie man sie verlassen hat.
+     * Die Mitte: die Seitenansicht; Artefakte stehen dort als Reiter wie Seiten (ADR 0053 §2), die Wippe links
+     * schaltet nur noch die Seitenleiste um.
      */
     private final java.awt.CardLayout middle = new java.awt.CardLayout();
     private final JPanel middleDeck = new JPanel(middle);
     private static final String PAGE_MIDDLE = "seite";
-    private static final String ARTIFACT_MIDDLE = "artefakte";
-    static final String NO_ARTIFACT = "Kein Artefakt geöffnet: links eines wählen";
-    /** Die untere Leiste: unter „Artefakte“ die Formate des Artefakts vorn, sonst die der Seitenansicht. */
+    /** Die Mitte, solange ein Suchreiter vorn steht: die Trefferliste der Suche (ADR 0053 §4). */
+    private static final String SEARCH_MIDDLE = "suche";
+    /** Der Kopf der Seitenansicht (Adresse, Titel, Aktionen); solange eine Suche vorn steht, deren Kopf. */
+    private JPanel top;
+    /** Der Kopf der Suche („Suche in …“), {@code null} ohne Suche. */
+    private JComponent searchHeader;
+    /** Die Bereichsanzeige über einem Artefakt-Reiter. */
+    static final String ARTIFACTS = "Artefakte";
+    /** Die untere Leiste: die Werkzeuge der Seitenansicht, beim Artefakt seine Formate. */
     private final JPanel tools = new JPanel(new BorderLayout());
     /** Ob die Werkzeuge vorn die Zeile füllen ({@link View#TOOLS_FILL}), gespiegelt auf die Hülle, die die Suchleiste sieht. */
     private final java.beans.PropertyChangeListener fillMirror = event -> mirrorFill((JComponent) event.getSource());
+    /** Ob links die Artefakte stehen (Wippe); dann verschwindet die Zahl am Chip. */
     private boolean artifactsFront;
+    /** Ein Artefakt steht vorn: Die Bereichsanzeige nennt „Artefakte“. */
+    private boolean artifactFront;
     private JPanel north;
-    /** Wünscht die Artefakt-Mitte (Klick auf einen Verweis im Chat): links auf „Artefakte“ schalten. */
+    /** Ein Artefakt soll vorn stehen (Klick auf einen Verweis im Chat): die Leseansicht zeigen. */
     private Runnable artifactsWanted = () -> { };
-    /** Wünscht die Seite (ein Reiter der Seitenansicht wurde gewählt): links auf „Wissensquellen“ schalten. */
-    private Runnable pageWanted = () -> { };
+    /** „Artefakte“ in der Bereichsanzeige: links die Artefakte zeigen. */
+    private Runnable artifactsListWanted = () -> { };
     /** Die Export-Reiter im Reiter „Export“; Artefakte stehen dort nicht mehr. */
     private final ArtifactTabs exportTabs;
     /** Die Einmalcode-Abfrage der gezeigten Wissensquelle (ADR 0018), etwa für Anhänge und Bilder. */
     private final SignInSlot signIn;
-    /** Die geöffneten Artefakte als Reiter in der Artefakt-Mitte (ADR 0047 §5). */
-    private final ArtifactTabs artifactTabs;
+    /** Die Artefakt-Reiter für den Chat (ADR 0053 §2): öffnen, Fokus, Änderungen. */
+    private final ReaderArtifacts artifactHost;
 
     private String sourceId;
     /** „Wissensquellen“ im Explorer gewählt: die Bereichsanzeige nennt keine Quelle (Architekt 17.11.2026). */
@@ -112,6 +120,12 @@ public final class ContentView implements View {
         });
         // Zurück/Vor (im Viewer-Header, Maustasten): Bereichsanzeige und Baum folgen dem wieder gezeigten Ort.
         detail.onNavigated(place -> {
+            if (place.artifact()) {
+                // Ein Artefakt liegt in keiner Wissensquelle: kein Baum, oben „Artefakte“ (ADR 0053 §2).
+                artifactCrumbs();
+                return;
+            }
+            artifactFront = false;
             allSources = false;
             sourceId = place.sourceId();
             // Ein Ordner steht als Ebene im Verlauf: Space und Wurzel des Teilbaums (ChangeLevel).
@@ -134,7 +148,7 @@ public final class ContentView implements View {
         });
 
         // Dieselbe Kopfleiste wie die Suche und die Seitenleisten (HeadBar): eine Höhe, eine Linie.
-        JPanel top = new com.aresstack.spaceharvester.app.ui.controls.HeadBar(new BorderLayout(12, 0), 12, 12);
+        top = new com.aresstack.spaceharvester.app.ui.controls.HeadBar(new BorderLayout(12, 0), 12, 12);
         top.setBackground(Comic.SURFACE);
         top.setOpaque(true);
         // Eine Zeile statt zwei (Angelo, 16.11.2026): links, wo die Seite liegt, mittig ihre Überschrift, rechts Stern
@@ -160,23 +174,18 @@ public final class ContentView implements View {
         middleDeck.setOpaque(false);
         body.add(middleDeck, BorderLayout.CENTER);
         middleDeck.add(detail, PAGE_MIDDLE);
-        java.util.function.Supplier<java.nio.file.Path> output =
-                context::exportDirectory;
         java.util.function.Consumer<String> status =
                 text -> statusInfo.show(com.aresstack.spaceharvester.app.ui.controls.StatusNote.plain(text));
-        // Unter „Export“ nur noch Exporte (Entwurf UX 27.11.2026); derselbe Baustein ohne Chat.
-        exportTabs = new ArtifactTabs(detail.chat().artifactStore(), detail.export(), output, status,
-                () -> new ExportPanel(context));
+        // Unter „Export“ nur Exporte (Entwurf UX 27.11.2026).
+        exportTabs = new ArtifactTabs(detail.export(), () -> new ExportPanel(context));
         detail.artifactTabs(exportTabs);
-        // Die Artefakt-Reiter ziehen aus „Export“ in die Artefakt-Mitte um (ADR 0047 §5).
-        JLabel none = Comic.muted(NO_ARTIFACT);
-        none.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
-        artifactTabs = new ArtifactTabs(detail.chat().artifactStore(), none, output, status, null);
-        artifactTabs.front(false);
-        artifactTabs.reveal(() -> artifactsWanted.run());
-        artifactTabs.onSelectionChanged(this::refreshTools);
-        middleDeck.add(artifactTabs.component(), ARTIFACT_MIDDLE);
-        detail.chat().artifactHost(artifactTabs);
+        // Artefakte sind Reiter wie Seiten (ADR 0053 §2); der Chat öffnet sie über die Reiter.
+        artifactHost = new ReaderArtifacts(detail.chat().artifactStore(), readerTabs, detail, status,
+                () -> artifactsWanted.run());
+        detail.chat().artifactHost(artifactHost);
+        detail.onArtifactOpened(place -> artifactCrumbs());
+        detail.onArtifactGone(readerTabs::closeFront);
+        detail.onOpenArtifact(readerTabs::openArtifactInNewTab);
         tools.setOpaque(false);
         refreshTools();
         context.onChange(ignored -> renderCrumbs());
@@ -220,24 +229,32 @@ public final class ContentView implements View {
         return detail.chat().artifactStore();
     }
 
-    /** Öffnet ein Artefakt des Projekts in der Mitte (Klick in der Liste „Artefakte“ links). */
+    /**
+     * Öffnet ein Artefakt des aktiven Projekts als Reiter (Klick in der Liste „Artefakte“ links, ADR 0053 §2): wie ein
+     * Klick im Baum im wiederverwendbaren Reiter; steht es schon in einem, kommt dieser nach vorn.
+     */
     public void openArtifact(String artifactId) {
-        artifactTabs.open(artifactId);
+        readerTabs.openArtifact(activeProject(), artifactId);
+    }
+
+    /** „In neuem Reiter öffnen“ und Mittelklick in der Liste „Artefakte“: in einem angepinnten Reiter. */
+    public void openArtifactInNewTab(String artifactId) {
+        readerTabs.openArtifactInNewTab(activeProject(), artifactId);
+    }
+
+    /** Das aktive Projekt; ohne eines das Standardprojekt. */
+    private String activeProject() {
+        String id = context.projects().active() == null ? null : context.projects().active().id();
+        return id == null || id.isEmpty() ? com.aresstack.spaceharvester.app.project.Project.DEFAULT_ID : id;
     }
 
     /**
-     * Die Mitte folgt der Wippe links (ADR 0047 §5): {@code true} zeigt die geöffneten Artefakte, {@code false} die
-     * Seitenansicht, wie man sie verlassen hat.
+     * Die Wippe links (ADR 0053 §2): Sie schaltet nur noch die Seitenleiste um, nicht die Mitte. Stehen die Artefakte
+     * links, verschwindet die Zahl am Chip.
      */
     public void showArtifacts(boolean shown) {
         artifactsFront = shown;
-        middle.show(middleDeck, shown ? ARTIFACT_MIDDLE : PAGE_MIDDLE);
-        north.setVisible(!shown);
-        artifactTabs.front(shown);
-        detail.tabs().showSelection(!shown);
-        refreshTools();
-        root.revalidate();
-        root.repaint();
+        artifactHost.front(shown);
     }
 
     /**
@@ -250,33 +267,33 @@ public final class ContentView implements View {
         com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact artifact = store.readInProject(projectId,
                 artifactId);
         if (artifact != null) {
-            artifactTabs.export(artifact, format, id -> store.readInProject(projectId, id));
+            detail.artifactPage().export(artifact, format, id -> store.readInProject(projectId, id));
         }
     }
 
-    /** Ob die Artefakt-Mitte vorn steht. */
+    /** Ob links die Artefakte stehen. */
     public boolean artifactsShown() {
         return artifactsFront;
     }
 
-    /** Wer links auf „Artefakte“ schaltet, wenn ein Verweis im Chat ein Artefakt öffnet. */
+    /** Wer die Leseansicht nach vorn holt, wenn ein Verweis im Chat ein Artefakt öffnet. */
     public void onArtifactsWanted(Runnable listener) {
         artifactsWanted = listener == null ? () -> { } : listener;
     }
 
-    /** Wer links auf „Wissensquellen“ schaltet, wenn unter „Artefakte“ ein Reiter der Seitenansicht gewählt wird. */
-    public void onPageWanted(Runnable listener) {
-        pageWanted = listener == null ? () -> { } : listener;
+    /** Wer links die Artefakte zeigt („Artefakte“ in der Bereichsanzeige über einem Artefakt-Reiter). */
+    public void onArtifactsListWanted(Runnable listener) {
+        artifactsListWanted = listener == null ? () -> { } : listener;
     }
 
     /** Wie viele Artefakte die KI geändert hat, seit man zuletzt unter „Artefakte“ war (Chip an der Wippe). */
     public void onUnseenArtifacts(java.util.function.IntConsumer listener) {
-        artifactTabs.onUnseen(listener);
+        artifactHost.onUnseen(listener);
     }
 
     /** Die Formate des Artefakts vorn unter „Artefakte“, sonst die Werkzeuge der Seitenansicht. */
     private void refreshTools() {
-        JComponent shown = artifactsFront ? artifactTabs.footBar() : detail.footTools();
+        JComponent shown = detail.footTools();
         if (tools.getComponentCount() == 1 && tools.getComponent(0) == shown) {
             return;
         }
@@ -299,16 +316,14 @@ public final class ContentView implements View {
         tools.repaint();
     }
 
-    /** Wer ausdrücklich eine Seite oder Quelle öffnet, während die Artefakte vorn stehen, holt die Seite zurück. */
-    private void pageRequested() {
-        if (artifactsFront) {
-            pageWanted.run();
-        }
+    /** Der Ort der Artefakte in der Perspektive Space Harvester: die Reiter der Leseansicht (ADR 0056 §1). */
+    public ChatPanel.ArtifactHost readerArtifacts() {
+        return artifactHost;
     }
 
-    /** Für Tests: die Artefakt-Mitte. */
-    ArtifactTabs artifactTabs() {
-        return artifactTabs;
+    /** Für Tests: die Artefakt-Reiter für den Chat. */
+    ReaderArtifacts artifactHost() {
+        return artifactHost;
     }
 
     @Override
@@ -321,7 +336,6 @@ public final class ContentView implements View {
 
     /** Ein Space wurde gewählt (z. B. „Inhalte öffnen“ eines Auftrags): ohne Seite, die wählt man im Explorer. */
     public void openSpace(String sourceId, String spaceKey) {
-        pageRequested();
         allSources = false;
         // Ein Space hat dieselbe Seite wie die Quelle, als Ausschnitt seiner Updates (ADR-0030-Nachtrag, TZ5).
         if (!detail.showsLevel(sourceId, spaceKey)) {
@@ -340,7 +354,6 @@ public final class ContentView implements View {
     }
 
     public void openSource(String sourceId, String title) {
-        pageRequested();
         allSources = false;
         if (!detail.showsLevel(sourceId, null)) {
             detail.showSource(sourceId, title);
@@ -353,7 +366,6 @@ public final class ContentView implements View {
 
     /** Öffnet eine Seite (aus dem Explorer, der Suche, einem Auftrag). */
     public void openPage(String sourceId, String pageId) {
-        pageRequested();
         if (!Objects.equals(sourceId, this.sourceId)) {
             this.spaceKey = null;
         }
@@ -367,7 +379,6 @@ public final class ContentView implements View {
      * vorn, ohne sie neu zu laden.
      */
     public void openPageInNewTab(String sourceId, String pageId) {
-        pageRequested();
         readerTabs.openInNewTab(sourceId, pageId);
     }
 
@@ -376,13 +387,11 @@ public final class ContentView implements View {
      * wieder den Ausgangsreiter.
      */
     public void openLinkInNewTab(String sourceId, String pageId) {
-        pageRequested();
         readerTabs.openFromLink(sourceId, pageId);
     }
 
     /** Öffnet einen Ordner (Knoten ohne eigenen Inhalt) in einem eigenen Reiter der Leseansicht. */
     public void openContainerInNewTab(String sourceId, String spaceKey, String pageId, String title) {
-        pageRequested();
         readerTabs.openPinned(() -> openContainer(sourceId, spaceKey, pageId, title));
     }
 
@@ -396,7 +405,6 @@ public final class ContentView implements View {
      * unter ihm, nie die vorher gezeigte Seite (Angelo 26.11.2026); schon gezeigt, bleibt er.
      */
     public void openContainer(String sourceId, String spaceKey, String pageId, String title) {
-        pageRequested();
         allSources = false;
         String space = spaceKey == null || spaceKey.isBlank() ? null : spaceKey;
         if (!detail.showsLevel(sourceId, ChangeLevel.key(space, pageId))) {
@@ -412,7 +420,6 @@ public final class ContentView implements View {
      * {@code sourceId} ist die Quelle des Aufrufers (z. B. eines Suchtreffers); maßgeblich ist die ID selbst.
      */
     public void openProgram(String sourceId, String pageId, String rawSha256, int line) {
-        pageRequested();
         if (!Objects.equals(sourceId, this.sourceId)) {
             this.spaceKey = null;
         }
@@ -422,7 +429,6 @@ public final class ContentView implements View {
     }
 
     public void openPassage(String sourceId, String passageId) {
-        pageRequested();
         String source = PassageId.looksLike(passageId) ? PassageId.parse(passageId).sourceId() : sourceId;
         if (!Objects.equals(source, this.sourceId)) {
             this.spaceKey = null;
@@ -480,7 +486,6 @@ public final class ContentView implements View {
         exportTabs.showPage();
         // Öffnet sich eine Seite (etwa über einen Quellen-Link im Chat), während die Artefakte vorn stehen, kommt die
         // Seite nach vorn und links „Wissensquellen“.
-        pageRequested();
         this.sourceId = sourceId;
         this.spaceKey = spaceKey == null || spaceKey.isBlank() ? null : spaceKey;
         renderCrumbs();
@@ -497,6 +502,13 @@ public final class ContentView implements View {
 
     private void renderCrumbs() {
         signIn.refresh();
+        if (artifactFront && detail.shownArtifact().isPresent()) {
+            crumbs.show(List.of(new LocationBar.Part(ARTIFACTS, "Artefakte links zeigen",
+                    () -> artifactsListWanted.run()), new LocationBar.Part(detail.shownArtifact().get().title(),
+                    null, null)));
+            return;
+        }
+        artifactFront = false;
         if (allSources) {
             crumbs.show(List.of(new LocationBar.Part(ALL_SOURCES, null, null)));
             return;
@@ -527,6 +539,16 @@ public final class ContentView implements View {
             }
         }
         crumbs.show(parts);
+    }
+
+    /** Ein Artefakt steht vorn: Die Bereichsanzeige nennt „Artefakte“, keine Wissensquelle. */
+    private void artifactCrumbs() {
+        artifactFront = true;
+        allSources = false;
+        sourceId = null;
+        spaceKey = null;
+        position = null;
+        renderCrumbs();
     }
 
     /** Öffnet eine Seite aus der Bereichsanzeige; über den Navigator zeigt der Baum sie aufgeklappt und gewählt. */
@@ -583,16 +605,7 @@ public final class ContentView implements View {
      * (Angelo, 13.11.2026).
      */
     public JComponent tabBar() {
-        JComponent bar = detail.tabIcons();
-        // Ein Reiter der Seitenansicht unter „Artefakte“ holt die Seite zurück und schaltet links um.
-        for (String name : detail.tabs().names()) {
-            detail.tabs().button(name).addActionListener(event -> {
-                if (artifactsFront) {
-                    pageWanted.run();
-                }
-            });
-        }
-        return bar;
+        return detail.tabIcons();
     }
 
     /**
@@ -644,7 +657,7 @@ public final class ContentView implements View {
 
     /** Ob die Reiter ihre Auswahl zeigen: nur, solange die Mitte die Seitenansicht zeigt ({@link PillTabs#showSelection}). */
     public void tabsActive(boolean active) {
-        detail.tabs().showSelection(active && !artifactsFront);
+        detail.tabs().showSelection(active);
     }
 
     /**
@@ -712,7 +725,6 @@ public final class ContentView implements View {
 
     /** Zeigt den Reiter „Export“ für die Auswahl links, etwa aus „Inhalte öffnen“ eines Auftrags. */
     public void showExport() {
-        pageRequested();
         detail.showExport();
     }
 
@@ -747,6 +759,55 @@ public final class ContentView implements View {
             historyHeader.revalidate();
             historyHeader.repaint();
         }
+    }
+
+    /**
+     * Die Suchen als Reiter dieser Leseansicht (ADR 0053 §4): Steht ein Suchreiter vorn, zeigt die Mitte die
+     * Trefferliste {@code surface} und oben den Kopf der Suche {@code header} statt des Kopfs der Seite; die Seite des
+     * Reiters darunter bleibt geladen.
+     *
+     * @param park  der Stand der gezeigten Suche, {@code null} ohne
+     * @param show  zeigt einen geparkten Stand; {@code null} leert die Suche
+     * @param front ob jetzt ein Suchreiter vorn steht
+     */
+    public <S> SearchTabHost<S> searchTabs(JComponent header, JComponent surface, java.util.function.Supplier<S> park,
+                                           java.util.function.Consumer<S> show,
+                                           java.util.function.Consumer<Boolean> front) {
+        searchHeader = java.util.Objects.requireNonNull(header, "header");
+        middleDeck.add(surface, SEARCH_MIDDLE);
+        return readerTabs.searches(park, show, inFront -> {
+            searchSurface(inFront);
+            front.accept(inFront);
+        });
+    }
+
+    private void searchSurface(boolean shown) {
+        north.remove(shown ? top : searchHeader);
+        north.add(shown ? searchHeader : top, BorderLayout.NORTH);
+        middle.show(middleDeck, shown ? SEARCH_MIDDLE : PAGE_MIDDLE);
+        north.revalidate();
+        north.repaint();
+        middleDeck.revalidate();
+        middleDeck.repaint();
+    }
+
+    /** Ob ein Suchreiter vorn steht. */
+    public boolean searchTabInFront() {
+        return readerTabs.searchInFront();
+    }
+
+    /**
+     * Holt den zuletzt gezeigten Suchreiter nach vorn.
+     *
+     * @return ob jetzt ein Suchreiter vorn steht; ohne Suchreiter nicht (einen leeren gibt es nicht)
+     */
+    public boolean showSearchTab() {
+        return readerTabs.showSearch();
+    }
+
+    /** Verlässt den vorderen Suchreiter: Die Seite darunter kommt nach vorn, der Suchreiter bleibt stehen. */
+    public void leaveSearch() {
+        readerTabs.leaveSearch();
     }
 
     /** Keep search filters separate from the displayed document and its navigation history. */

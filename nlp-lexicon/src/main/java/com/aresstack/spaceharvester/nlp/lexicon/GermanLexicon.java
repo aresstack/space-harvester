@@ -22,7 +22,8 @@ public final class GermanLexicon {
         DUERFEN
     }
 
-    private static final Set<String> NEGATIONS = Set.of("nicht", "nie", "niemals", "nimmer");
+    private static final Set<String> NEGATIONS = Set.of("nicht", "nie", "niemals", "nimmer", "keineswegs",
+            "keinesfalls");
     private static final Set<String> NEGATING_DETERMINERS = Set.of("kein", "keine", "keinen", "keinem", "keiner",
             "keines");
     private static final Map<String, Modal> INFINITIVES = Map.of("müssen", Modal.MUESSEN, "sollen", Modal.SOLLEN,
@@ -33,7 +34,7 @@ public final class GermanLexicon {
     private GermanLexicon() {
     }
 
-    /** nicht, nie, niemals, nimmer. */
+    /** nicht, nie, niemals, nimmer, keineswegs, keinesfalls. */
     public static boolean isNegation(String word) {
         return NEGATIONS.contains(lower(word));
     }

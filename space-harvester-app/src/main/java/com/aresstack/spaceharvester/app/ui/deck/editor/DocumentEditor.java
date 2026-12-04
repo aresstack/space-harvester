@@ -396,11 +396,26 @@ public final class DocumentEditor extends JPanel implements com.aresstack.spaceh
     }
 
     /**
+     * Belegt ein Tastenkürzel im Text (etwa Strg+Eingabe für „SQL ausführen“ im Bereich SQL Lab); es gilt, solange der
+     * Text den Fokus hat, und geht einer gleich belegten Vorgabe des Editors vor. {@code action} läuft auf dem EDT,
+     * während der Tastendruck verarbeitet wird.
+     */
+    public void shortcut(KeyStroke stroke, String name, Runnable action) {
+        key(area, Objects.requireNonNull(stroke, "stroke"), Objects.requireNonNull(name, "name"),
+                Objects.requireNonNull(action, "action"));
+    }
+
+    /**
      * Meldet jeden neu gebauten Editor, gleich in welchem Bereich (Dateien, FTP, NDV); so hängen Erweiterungen wie die
      * Diagramm-Ansicht „Visuell“ ihre Knöpfe an, ohne dass jeder Bereich davon weiß. Aufruf auf dem EDT.
      */
     public static void onCreated(Consumer<DocumentEditor> observer) {
         CREATED.add(Objects.requireNonNull(observer, "observer"));
+    }
+
+    /** Meldet einen Beobachter von {@link #onCreated} wieder ab. */
+    public static void unobserveCreated(Consumer<DocumentEditor> observer) {
+        CREATED.remove(observer);
     }
 
     /** Meldet, wenn die Sprache wechselt (gewählt oder nach dem Laden erkannt). */

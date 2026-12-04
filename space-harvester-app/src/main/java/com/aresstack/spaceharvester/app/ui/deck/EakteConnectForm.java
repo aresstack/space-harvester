@@ -6,6 +6,7 @@ import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Background;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
 import com.aresstack.spaceharvester.deck.eakte.EakteProfile;
@@ -23,7 +24,6 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 /**
@@ -53,8 +53,9 @@ final class EakteConnectForm extends JPanel {
     final JCheckBox useProxy = Comic.checkBox("Proxy der App verwenden");
     /** Erweitert: Pfad der WebDAV-Schnittstelle, Vorgabe {@code /fsc/webdav} (nur als Platzhalter). */
     final PlaceholderField webdavPath = new PlaceholderField(30, EakteProfile.DEFAULT_WEBDAV_PATH);
-    private final JLabel keePassHint = Comic.muted(" ");
-    private final JLabel problem = new JLabel(" ");
+    private final WrappedText keePassHint = Comic.hint(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
     private final JPanel advanced = new JPanel(new GridBagLayout());
     private final JButton disclosure = Comic.disclosure("Erweitert", "WebDAV-Pfad und Proxy");
     private final ServerAccounts accounts;

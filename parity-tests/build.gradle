@@ -54,6 +54,7 @@ tasks.named('test') {
     inputs.file(rootProject.file('docs/grenzen.md')).withPropertyName('limitDocumentation')
     // Module mit eigenem Code; die unveränderten Kopien aus dem Enterprise AI Client folgen dem Upstream.
     def limitModules = ['space-harvester-core', 'space-harvester-app', 'space-harvester-server', 'command-deck',
+                        'openmetadata-adapter',
                         'document-export', 'mainframe-languages', 'mermaid-renderer', 'nlp-parser', 'nlp-lexicon']
     inputs.files(limitModules.collect { rootProject.fileTree("${it}/src/main/java") }).withPropertyName('limitSources')
     systemProperty 'limits.modules', limitModules.join(',')

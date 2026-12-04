@@ -574,7 +574,14 @@ public final class Explorer {
     /** Links in der Zeile des Umschalters: wählt alle Wissensquellen. */
     private final IconButton selectAll = new IconButton(Glyph.SELECT_NONE, ALL_TIP);
     /** Rechts von „Alles auswählen“: das Bestandszeichen über alle Quellen, in der Spalte der Zeilen. */
-    private final JLabel allBadge = new JLabel();
+    private final JLabel allBadge = new JLabel() {
+        // An der Fußleiste ragte der Tooltip über den Bildschirmrand, Swing schob ihn über die Maus, und der erste
+        // Klick blendete nur ihn aus (Angelo 04.12.2026).
+        @Override
+        public java.awt.Point getToolTipLocation(MouseEvent event) {
+            return com.aresstack.spaceharvester.app.ui.controls.TipAboveMouse.location(this, event);
+        }
+    };
     /** Rückfrage vor „Alles indexieren“ (Ja/Nein); Tests setzen eine eigene Antwort. */
     private java.util.function.Predicate<java.awt.Component> confirmIndexAll =
             parent -> Dialogs.confirm(parent, INDEX_ALL_TITLE, INDEX_ALL_QUESTION);
@@ -589,6 +596,9 @@ public final class Explorer {
      */
     private boolean global;
     private List<Scope> externalScopes = List.of();
+    /** Die Auswahl links vor dem letzten Drücken der Maus, für den Doppelklick in der Suche. */
+    private Remembered beforeClick;
+    private List<Scope> beforeClickExternal = List.of();
     private final DefaultTreeModel model = new DefaultTreeModel(top);
     private final com.aresstack.spaceharvester.app.ui.controls.NavigationTree tree =
             new com.aresstack.spaceharvester.app.ui.controls.NavigationTree(model, "Wissensquellen");
@@ -630,6 +640,8 @@ public final class Explorer {
     private final IconButton followReader = new IconButton(Glyph.LINK, FOLLOW_READER_TIP);
     /** Unten unter „Artefakte“: nach Art gruppieren (Angelo 27.11.2026), global gemerkt. */
     private final IconButton groupByKind = new IconButton(Glyph.TABLE, ArtifactList.GROUP_BY_KIND);
+    /** Die Knöpfe der Artefakte in der Fußleiste: „Neuer Ordner“ und „Nach Art gruppieren“. */
+    private final JPanel artifactTools = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0, 0));
     /** Ob die Hälfte „Favoriten“ gilt: nur die Favoriten als Liste mit Pfad; bleibt unter „Artefakte“ gemerkt. */
     private boolean onlyFavorites;
     /** Die Favoritenansicht an Stelle des Baums (ADR 0034, 2a); im Konstruktor angelegt, sie fragt den Baum. */
@@ -795,7 +807,11 @@ public final class Explorer {
         this.artifacts = new ArtifactList(context);
         panes.put(FAVORITES_TAB, new Pane(FAVORITES_TAB, FAVORITES, favorites.component(),
                 favorites.newFolderButton(), FAVORITES_HELP, null));
-        panes.put(ARTIFACTS_TAB, new Pane(ARTIFACTS_TAB, ARTIFACTS, artifacts.component(), groupByKind,
+        // „Neuer Ordner“ (nur im Baum, ADR 0053 §5) neben „Nach Art gruppieren“.
+        artifactTools.setOpaque(false);
+        artifactTools.add(artifacts.newFolderButton());
+        artifactTools.add(groupByKind);
+        panes.put(ARTIFACTS_TAB, new Pane(ARTIFACTS_TAB, ARTIFACTS, artifacts.component(), artifactTools,
                 ARTIFACTS_HELP, artifacts::filter));
         this.states = new TreeStates(context, this::statesChanged);
         states.onSpaceChanged(this::spaceStructureChanged);
@@ -823,6 +839,10 @@ public final class Explorer {
         // Ein Klick öffnet (Angelo, 17.11.2026: einheitlich für Quelle, Space und Seite, kein Doppelklick zum Lesen);
         // der Doppelklick klappt auf und zu. Stern und Bestandszeichen behandeln ihren Klick selbst.
         tree.onActivate(this::activate);
+        // In der Suche öffnet der Doppelklick die Seite in der Leseansicht; der erste Klick des Doppelklicks hat den
+        // Filter schon umgestellt, deshalb merkt sich der Baum die Auswahl vor dem Drücken (Angelo, 03.12.2026).
+        tree.beforePress(this::rememberBeforeClick);
+        tree.onDoubleActivate(this::doubleActivate);
         tree.onPopup(this::popup);
         // Der Stern ganz rechts ist der des gemeinsamen Baums; hier nur, wer ihn trägt und was er merkt.
         tree.stars(new com.aresstack.spaceharvester.app.ui.controls.NavigationTree.Stars() {
@@ -1077,7 +1097,7 @@ public final class Explorer {
         // (markiert Titel im Baum), mittig die Aktionen, rechts das Bestandszeichen und in der Ecke die Hilfe.
         footBar = new FindBar(() -> deck);
         for (JComponent tool : new JComponent[] {collapseAll, showCurrent, followReader, favorites.newFolderButton(),
-                groupByKind}) {
+                artifactTools}) {
             toolRow.add(tool);
         }
         footBar.tools(toolRow);
@@ -1919,6 +1939,39 @@ public final class Explorer {
     }
 
     /**
+     * Doppelklick: außerhalb der Suche klappt er auf und zu (Angelo, 17.11.2026). In der Suche öffnet er eine Seite
+     * oder einen Ordner direkt in der Leseansicht, ohne den Filter der Suche zu ändern: Die Auswahl vor dem
+     * Doppelklick kehrt zurück, die Leseansicht hebt die Seite links nur blau umrandet hervor wie einen geöffneten
+     * Treffer (Angelo, 03.12.2026), damit die Suche beim Zurückwechseln nicht auf sie eingeschränkt ist.
+     */
+    /** Merkt sich beim Drücken der Maus die Auswahl links, bevor Swing sie ändert (auch für Tests ohne Bildschirm). */
+    void rememberBeforeClick() {
+        beforeClick = remember();
+        beforeClickExternal = externalScopes;
+    }
+
+    void doubleActivate(TreePath path) {
+        if (!(path.getLastPathComponent() instanceof Node node && node.item() instanceof PageItem page)
+                || !context.navigator().treeFiltersSearch()) {
+            tree.toggle(path);
+            return;
+        }
+        if (beforeClick != null) {
+            List<Scope> external = beforeClickExternal;
+            restore(beforeClick);
+            if (!external.isEmpty()) {
+                externalScopes = external;
+                scopeListener.accept(externalScopes);
+            }
+        }
+        if (page.kind().hasOwnContent()) {
+            context.navigator().openPage(page.sourceId(), page.pageId());
+        } else {
+            context.navigator().openContainer(page.sourceId(), page.spaceKey(), page.pageId(), page.title());
+        }
+    }
+
+    /**
      * Öffnet einen Knoten unterhalb des Space (Klick und „Öffnen“ im Kontextmenü gleich): mit eigenem Inhalt als
      * Seite; ein Ordner oder eine Gruppierung hat keinen eigenen Inhalt, die Mitte zeigt ihn als leere Ebene statt der
      * vorher geöffneten Seite (Angelo 26.11.2026), für jede Quelle und in jeder Tiefe. Auf- und zuklappen bleibt beim
@@ -1944,7 +1997,6 @@ public final class Explorer {
         }
     }
 
-    /** Doppelklick: den Knoten auf- oder zuklappen (Angelo, 17.11.2026). */
     /** Lädt den nächsten Stapel Kinder von {@code parent}; {@code then} läuft danach auf dem EDT (etwa der Abstieg). */
     private void loadMore(Node parent, Node moreNode, MoreItem more, Runnable then) {
         AppRuntime runtime = context.runtime();
@@ -3203,6 +3255,11 @@ public final class Explorer {
             open.accept(id);
         }, export);
         artifacts.books(this::newBookEdition, this::showFavoriteFolder);
+    }
+
+    /** Was Mittelklick und „In neuem Reiter öffnen“ in der Liste der Artefakte öffnen: das Artefakt angepinnt. */
+    public void artifactsInNewTab(Consumer<String> open) {
+        artifacts.openInNewTab(open);
     }
 
     /** „Ordner in den Wissensquellen zeigen“ am Buch: links die Favoriten, der Ordner gewählt. */

@@ -52,8 +52,8 @@ public final class SourceTints {
      * (UX-Strang, 27.11.2026).
      */
     enum Family {
-        JIRA("jira", 212),
-        CONFLUENCE("confluence", 272),
+        JIRA("jira", 272),
+        CONFLUENCE("confluence", 212),
         SHAREPOINT("sharepoint", 178),
         FILES("files", 125),
         FTP("ftp", 32),

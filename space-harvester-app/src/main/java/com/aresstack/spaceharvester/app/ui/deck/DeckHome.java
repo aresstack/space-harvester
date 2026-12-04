@@ -33,7 +33,7 @@ import javax.swing.SwingConstants;
  * <p>Der Stand wird beim Einblenden gelesen; solange die Seite zu sehen ist, ändert er sich nur durch Sitzungen, die
  * hier nicht entstehen (kein Abfragen).
  */
-final class DeckHome extends JPanel {
+final class DeckHome extends JPanel implements DeckBars.HeadTabs {
 
     /**
      * Eine Kachel.
@@ -51,6 +51,7 @@ final class DeckHome extends JPanel {
     private final List<Tile> tiles;
     private final List<JLabel> statusLabels = new ArrayList<>();
     private final List<JComponent> cards = new ArrayList<>();
+    private final ArtifactRow artifactRow;
 
     DeckHome(List<Tile> tiles, Consumer<DeckArea> open) {
         super(new BorderLayout());
@@ -107,6 +108,10 @@ final class DeckHome extends JPanel {
             }
         });
         add(scroll, BorderLayout.CENTER);
+        // Die Übersicht hat keine Kopfzeile; dieselbe Zeile wie in den Bereichen erscheint nur, solange dort ein
+        // Artefakt-Reiter offen ist (ADR 0056 §2).
+        artifactRow = new ArtifactRow(this, "Übersicht",
+                "Die Übersicht der Bereiche; die Artefakt-Reiter bleiben offen");
 
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
@@ -218,5 +223,20 @@ final class DeckHome extends JPanel {
 
     private static String escape(String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    @Override
+    public JPanel headTabs() {
+        return artifactRow.headTabs();
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return artifactRow.headTabGroup();
+    }
+
+    @Override
+    public void artifactTabsShown(boolean any) {
+        artifactRow.artifactTabsShown(any);
     }
 }

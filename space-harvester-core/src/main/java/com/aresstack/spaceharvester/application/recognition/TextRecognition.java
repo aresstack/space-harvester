@@ -139,11 +139,59 @@ public final class TextRecognition {
             + "in der Lesereihenfolge. Nur den Text, keine Erklärung, keine Auszeichnung. Ohne Text: leere Antwort.";
 
     /**
-     * Der Befehl für {@code model}: DocTags-Modelle verstehen nur ihren festen Befehl und liefern Text mit Positionen;
-     * jedes andere Modell schreibt den Text ab (dann ohne Positionen, {@link DocTags}).
+     * Befehl der MinerU-Modelle für Text (mineru-vl-utils, {@code DEFAULT_PROMPTS["[default]"]}); deren Client schickt
+     * ihn auch für eine ganze Seite als einen Block ({@code content_extract}).
+     */
+    public static final String MINERU_PROMPT = "\nText Recognition:";
+
+    /**
+     * Der Befehl für {@code model}: DocTags-Modelle (Granite-Docling) und MinerU verstehen nur ihren festen Befehl,
+     * DocTags-Modelle liefern dazu Positionen; jedes andere Modell schreibt den Text ab (dann ohne Positionen, {@link
+     * DocTags}).
      */
     public static String prompt(String model) {
-        return model != null && model.toLowerCase(Locale.ROOT).contains("docling") ? DOCTAGS_PROMPT : PLAIN_PROMPT;
+        String name = model == null ? "" : model.toLowerCase(Locale.ROOT);
+        if (name.contains("docling")) {
+            return DOCTAGS_PROMPT;
+        }
+        return name.contains("mineru") ? MINERU_PROMPT : PLAIN_PROMPT;
+    }
+
+    /**
+     * Pixel je Bild-Token, höchstens: Qwen2-VL (Grundlage von MinerU) fasst 28 × 28 Pixel zu einem Token zusammen,
+     * Granite-Docling (Idefics3) 64 Token je Kachel von 512 × 512 Pixeln, also weniger. Mit diesem Wert ist die
+     * Schätzung des Seitenbilds für beide eher zu hoch als zu niedrig.
+     */
+    static final int PIXELS_PER_IMAGE_TOKEN_EDGE = 28;
+    /** Token für Befehl, Rollen und Steuerzeichen der Vorlage neben dem Bild. */
+    static final int PROMPT_RESERVE_TOKENS = 256;
+
+    /**
+     * Das Ausgabelimit einer Seite: das eingestellte, höchstens so viel, wie nach dem Seitenbild im Kontext des Modells
+     * bleibt. Sonst lehnt ein Dienst die Anfrage ab (granite-docling-258M: 8192 Token Kontext, eingestellt waren 8192
+     * Token Antwort). Ohne bekannte Kontextlänge ({@code context <= 0}) das eingestellte.
+     */
+    public static int outputLimit(int configured, int context, byte[] png) {
+        if (context <= 0) {
+            return configured;
+        }
+        int[] size = pngSize(png);
+        long imageTokens = (long) ceil(size[0], PIXELS_PER_IMAGE_TOKEN_EDGE)
+                * ceil(size[1], PIXELS_PER_IMAGE_TOKEN_EDGE);
+        long room = context - imageTokens - PROMPT_RESERVE_TOKENS;
+        return room > 0 ? (int) Math.min(configured, room) : configured;
+    }
+
+    private static int ceil(int value, int step) {
+        return (value + step - 1) / step;
+    }
+
+    /** Breite und Höhe aus dem Kopf eines PNG (IHDR); 0/0, wenn es keines ist. */
+    static int[] pngSize(byte[] png) {
+        if (png == null || png.length < 24 || png[12] != 'I' || png[13] != 'H' || png[14] != 'D' || png[15] != 'R') {
+            return new int[] {0, 0};
+        }
+        return new int[] {java.nio.ByteBuffer.wrap(png, 16, 4).getInt(), java.nio.ByteBuffer.wrap(png, 20, 4).getInt()};
     }
 
     /** Ob ein Modell für die Texterkennung eingestellt ist. */

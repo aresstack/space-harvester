@@ -109,6 +109,13 @@ public final class ChatTurn {
     private volatile ContextOverflow.Offloaded offloaded = ContextOverflow.Offloaded.NONE;
     /** Die größte gemessene Tokenzahl einer zu großen Anfrage dieses Turns, für den Hinweis; 0 ohne. */
     private volatile long needed;
+    /**
+     * Der Dienst hat in diesem Turn eine Anfrage wegen der Kontextlänge abgewiesen: Er kürzt also nicht still, und die
+     * Vorabprüfung in {@link #round} überlässt ihm ab da die Entscheidung (seine Zahlen eichen die Schätzung).
+     */
+    private volatile boolean serviceRejects;
+    /** Ob der Dienst eine zu lange Anfrage still kürzt (Ollama, {@code num_ctx}), statt sie abzuweisen. */
+    private volatile boolean truncatesSilently;
     /** Ausgelagerte Nachrichten des Chats (Nummer in der Anfrage → voller Text) für {@value ContextOverflow#READ_MESSAGE}. */
     private final Map<Integer, String> offloadedMessages = new java.util.concurrent.ConcurrentHashMap<>();
     /** Die Systemnachricht der ersten Anfrage und dieselbe mit der offenen Seite nur als Bezug; sonst {@code null}. */
@@ -256,6 +263,8 @@ public final class ChatTurn {
     private final Executor ui;
     private final StringBuilder received = new StringBuilder();
     private volatile boolean cancelRequested;
+    /** Die Ablehnung, nach der dieser Turn ohne Werkzeuge weiterlief; ihre Begründung gehört in jede Folgemeldung. */
+    private volatile AiChatException toolsRejected;
     private volatile boolean closed;
     private volatile AiChat.Task task;
     private volatile ProgressiveSearch search;
@@ -346,6 +355,16 @@ public final class ChatTurn {
         return this;
     }
 
+    /**
+     * Der Dienst kürzt eine Anfrage über der Kontextlänge still (Ollama mit {@code num_ctx}), statt sie abzuweisen:
+     * Dann prüft jede Runde vorab, ob die Anfrage nach der Schätzung in die Kontextlänge passt, lagert sonst Älteres als
+     * Verweis aus oder endet mit der nötigen Kontextlänge. Ohne diese Angabe entscheidet die Ablehnung des Dienstes.
+     */
+    public ChatTurn truncatesSilently(boolean truncates) {
+        this.truncatesSilently = truncates;
+        return this;
+    }
+
     /** Das Budget dieses Turns, beim ersten Gebrauch bestimmt. */
     private ModelBudget budget() {
         if (!budgetKnown) {
@@ -418,6 +437,9 @@ public final class ChatTurn {
 
     /** Werkzeuge der gezeigten Perspektive zusätzlich zu allen anderen (Proving Ground: Gherkin aus einer Sitzung). */
     private ChatToolset extraTools;
+    /** Ob den Werkzeugen das Ende der Frage schon gemeldet ist ({@link #endQuestion()}). */
+    private final java.util.concurrent.atomic.AtomicBoolean questionEnded =
+            new java.util.concurrent.atomic.AtomicBoolean();
     private String extraRules;
 
     /**
@@ -733,6 +755,7 @@ public final class ChatTurn {
                 adoptBudget(limits);
             }
         }
+        serviceRejects = true;
         long estimate = gauge.tokens(messages, tools);
         long tokens = ContextOverflow.promptTokens(error, limits == null ? 0 : limits.contextTokens())
                 .orElse(limits == null ? estimate : Math.max(estimate, limits.left(0) + 1L));
@@ -815,10 +838,11 @@ public final class ChatTurn {
      */
     private List<AiChat.Message> lighter(List<AiChat.Message> messages, List<AiChat.Tool> tools) {
         ModelBudget limits = budget();
-        if (limits == null) {
-            return null;
-        }
-        long limit = limits.left(0);
+        return limits == null ? null : lighter(messages, tools, limits.left(0));
+    }
+
+    /** Wie oben, bis die Anfrage höchstens {@code limit} Tokens hat. */
+    private List<AiChat.Message> lighter(List<AiChat.Message> messages, List<AiChat.Tool> tools, long limit) {
         List<AiChat.Message> out = new ArrayList<>(messages);
         int asked = 1 + historyMessages().size();
         int lastCalls = -1;
@@ -1012,6 +1036,11 @@ public final class ChatTurn {
             public void cancel() {
                 base.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 
@@ -1075,6 +1104,23 @@ public final class ChatTurn {
     }
 
     private int agents = 1;
+
+    /**
+     * Ob Unteragenten Seiten auswerten: mit Wissen (Bereich oder interne Suche) und mehr als einem parallelen Agenten.
+     * Auf 1 liest das Modell jede Seite selbst, ohne weitere Threads (Angelo 04.12.2026, ADR 0055 Punkt 4).
+     */
+    private boolean subAgents() {
+        return agents > 1 && (scope != null || appSources != null);
+    }
+
+    /**
+     * Ein Pool für alle Unteragenten dieser Frage (ADR 0055 Punkt 5): Auch mehrere Suchen und {@value
+     * ChatTools#EVALUATE} einer Runde laufen zusammen höchstens „Parallele Agenten (intern)“ gleichzeitig.
+     */
+    private java.util.concurrent.ExecutorService subAgentPool;
+    /** Die Auswertungen dieser Frage je Seite und Prüffrage, auch laufende (ADR 0055 Punkt 7). */
+    private final Map<String, java.util.concurrent.CompletableFuture<String>> evaluations =
+            new java.util.concurrent.ConcurrentHashMap<>();
     /** Die laufenden Anfragen der Unteragenten, damit Stopp sie beendet. */
     private final Set<AiChat.Task> subTasks = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -1150,6 +1196,9 @@ public final class ChatTurn {
             web.begin().run();
         }
         if (custom != null) {
+            if (writing != null) {
+                custom.documents(writing);
+            }
             toolset = withMessageReader(withWriting(withModelTools(withWebSearch(custom))));
             onUi(() -> listener.context(ChatKnowledge.Context.EMPTY));
             round(conversation(withWebSearchRules(customSystem), question), 0);
@@ -1165,7 +1214,11 @@ public final class ChatTurn {
     private void runWithSearch() {
         // Nur wenn Werkzeuge gewollt waren (eine Frage): „Was ist neu?“ läuft absichtlich ohne Werkzeuge.
         if (attachments != null && toolsAsked) {
-            finish(() -> listener.failed(NO_ATTACHMENT_TOOLS));
+            // Mit der Begründung des Dienstes: „keine Werkzeuge“ ist sonst nur eine Vermutung (Angelo 04.12.2026).
+            AiChatException rejected = toolsRejected;
+            String message = rejected == null ? NO_ATTACHMENT_TOOLS
+                    : NO_ATTACHMENT_TOOLS + "\n" + describe(rejected);
+            finish(() -> listener.failed(message));
             return;
         }
         ChatKnowledge.Context context;
@@ -1400,6 +1453,10 @@ public final class ChatTurn {
         if (appSources != null) {
             running.appSearch(appSources, explicitAppSources);
         }
+        // ADR 0055: Die Suchwerkzeuge werten ihre Treffer ab zwei neuen selbst aus, je Treffer ein Unteragent.
+        if (subAgents()) {
+            running.evaluatingHits(this::evaluateHits);
+        }
         tools = running;
         toolset = new ChatToolset() {
             @Override
@@ -1487,9 +1544,9 @@ public final class ChatTurn {
     private String toolSystem(ChatKnowledge.Excerpt open, int shown, int total, String openRef) {
         return searchAgent
                 ? ChatKnowledge.agentSystemMessage(area, scope != null, appSources != null,
-                        !toolset.definitions().isEmpty(), open, shown, total, openRef)
+                        !toolset.definitions().isEmpty(), open, shown, total, openRef, subAgents())
                 : ChatKnowledge.toolSystemMessage(area, open, shown, total, openRef, appSources != null,
-                        webSearch != null);
+                        webSearch != null, subAgents());
     }
 
     /** Hängt die Trefferliste der Suche an, so viele Treffer, wie neben Verlauf und Frage in die Anfrage passen. */
@@ -1524,6 +1581,27 @@ public final class ChatTurn {
             return;
         }
         List<AiChat.Tool> offered = toolset.definitions();
+        // Vorab prüfen (truncatesSilently): Ollama kürzt eine Anfrage über num_ctx still, statt sie abzuweisen; das
+        // Modell sähe dann nur einen Teil (etwa eine halbe Typenliste), ohne dass es jemand merkt. Übersteigt die
+        // Anfrage nach der Schätzung die Kontextlänge (num_ctx, ohne Antwortreserve: Ollama kürzt nur die Anfrage),
+        // darum wie nach einer Ablehnung Älteres als Verweis auslagern, oder mit der nötigen Kontextlänge enden.
+        ModelBudget limits = truncatesSilently && !serviceRejects ? budget() : null;
+        if (limits != null) {
+            long tokens = gauge.tokens(messages, offered);
+            if (tokens > limits.contextTokens()) {
+                needed = Math.max(needed, tokens);
+                TOOL_LOG.log(System.Logger.Level.INFO, "Anfrage größer als die Kontextlänge: ca. " + tokens
+                        + " Tokens, Kontextlänge " + limits.contextTokens());
+                List<AiChat.Message> lighter = lighter(messages, offered, limits.contextTokens());
+                if (lighter == null) {
+                    String message = ContextOverflow.failure(needed, limits, offloaded);
+                    finish(() -> listener.failed(message));
+                    return;
+                }
+                round(lighter, round);
+                return;
+            }
+        }
         int roundStart;
         synchronized (received) {
             roundStart = received.length();
@@ -1594,6 +1672,22 @@ public final class ChatTurn {
                     finish(() -> listener.failed(TOOL_TEXT_FAILED));
                     return;
                 }
+                // Will das Modell antworten, solange die Werkzeuge der Perspektive noch offene Arbeit melden (etwa
+                // ungelesene Beispiele einer BetaView-Erkundung), geht der Hinweis zurück, statt zu antworten. Erneut nur,
+                // wenn sich der Stand seither geändert hat; ohne Fortschritt bleibt es bei der Antwort.
+                ChatToolset perspective = custom;
+                String open = perspective == null ? "" : perspective.unfinished().strip();
+                if (!open.isEmpty() && !open.equals(unfinishedReminded)) {
+                    unfinishedReminded = open;
+                    retract(roundStart, held, shownBefore);
+                    ChatTools.diagnosis.accept("Chat: Antwort vor Ende der offenen Werkzeugarbeit (Runde " + (round + 1)
+                            + ")");
+                    List<AiChat.Message> next = new ArrayList<>(messages);
+                    next.add(AiChat.Message.assistant(roundText));
+                    next.add(AiChat.Message.user(open));
+                    spawn("chat-turn-round", () -> round(next, round + 1));
+                    return;
+                }
                 // Angelo 27.11.2026: Behauptet das Modell eine Änderung am Dokument, ohne ein Schreibwerkzeug
                 // aufgerufen zu haben, ist nichts geschehen; einmal je Turn daran erinnern, statt die Behauptung zu zeigen.
                 var tools = writing;
@@ -1602,7 +1696,11 @@ public final class ChatTurn {
                     retract(roundStart, held, shownBefore);
                     ChatTools.diagnosis.accept("Chat: Änderung behauptet ohne Schreibwerkzeug (Runde " + (round + 1)
                             + ")");
+                    // Die zurückgezogene Antwort geht mit: Der Hinweis spricht von ihr („in diesem Zug“). Ohne sie sah
+                    // das Modell zwei Benutzernachrichten hintereinander und suchte im Verlauf nach der Änderung, die
+                    // es ausführen sollte (Angelo 03.12.2026, Denkschleife bei „Denken: hoch“).
                     List<AiChat.Message> next = new ArrayList<>(messages);
+                    next.add(AiChat.Message.assistant(roundText));
                     next.add(AiChat.Message.user(WRITING_REMINDER));
                     spawn("chat-turn-round", () -> round(next, round + 1));
                     return;
@@ -1620,7 +1718,7 @@ public final class ChatTurn {
                 }
                 // Schaubilder der Werkzeuge stehen unter der Antwort; sie gingen nie durch das Chat-Modell. Zuletzt der
                 // Hinweis, falls Älteres wegen der Kontextlänge nur als Verweis mitging.
-                String below = drainAppendix() + writingFooter() + overflowNotice();
+                String below = drainAppendix() + writingFooter(full) + overflowNotice();
                 if (!below.isEmpty()) {
                     onUi(() -> listener.delta(below));
                 }
@@ -1692,6 +1790,7 @@ public final class ChatTurn {
                 if (round == 0 && nothingYet && error.kind() == AiChatException.Kind.INVALID_REQUEST) {
                     // Der Dienst lehnt Werkzeuge ab: für dieses Modell merken und still auf die Suche zurückfallen.
                     WITHOUT_TOOLS.add(model);
+                    toolsRejected = error;
                     if (webSearch != null) {
                         // Ohne Werkzeuge keine Websuche: nie still ohne sie antworten (Angelo 27.11.2026).
                         finish(() -> listener.failed(NO_WEB_TOOLS + "\nTechnische Ursache: " + describe(error)));
@@ -1776,12 +1875,15 @@ public final class ChatTurn {
     private volatile boolean channelReminded;
     /** Ob der Turn das Modell schon einmal daran erinnert hat, dass ohne Schreibwerkzeug nichts geändert ist. */
     private volatile boolean writingReminded;
+    /** Der zuletzt zurückgegebene Hinweis auf offene Werkzeugarbeit ({@link ChatToolset#unfinished()}). */
+    private volatile String unfinishedReminded = "";
 
     /** Erinnerung, wenn das Modell eine Änderung am Dokument nur behauptet (ohne Aufruf eines Schreibwerkzeugs). */
     static final String WRITING_REMINDER = "[Hinweis des Clients] Du hast in diesem Zug kein Schreibwerkzeug "
             + "aufgerufen; am Dokument oder an der Grafik hat sich nichts geändert. Führe die gewünschte Änderung jetzt "
             + "mit den Werkzeugen aus (etwa dokument_gliederung, abschnitt_lesen, abschnitt_ersetzen, text_ersetzen, "
-            + "grafik_elemente, grafik_element_ersetzen) und antworte erst danach kurz.";
+            + "grafik_elemente, grafik_element_ersetzen) und antworte erst danach kurz. Hat der Benutzer keine Änderung "
+            + "verlangt, beantworte seine letzte Frage noch einmal vollständig, ohne eine Änderung zu melden.";
 
     /**
      * Erinnerung, wenn das Modell einen Aufruf nur ankündigt („We will perform a silent tool call.“): Als Text wird
@@ -2682,6 +2784,12 @@ public final class ChatTurn {
                 base.cancel();
                 extra.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+                extra.questionEnded();
+            }
         };
     }
 
@@ -2757,6 +2865,11 @@ public final class ChatTurn {
                     worker.interrupt();
                 }
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 
@@ -2784,7 +2897,8 @@ public final class ChatTurn {
      */
     private ChatToolset withSubAgents(ChatToolset base) {
         // Bereichssuche und interne Suche gleich (Angelo 24.11.2026): beide mit Unteragenten, nicht nur der Suchagent.
-        if (scope == null && appSources == null) {
+        // Auf 1 gibt es keine Unteragenten und kein treffer_auswerten (ADR 0055 Punkt 4).
+        if (!subAgents()) {
             return base;
         }
         return new ChatToolset() {
@@ -2809,6 +2923,11 @@ public final class ChatTurn {
             public void cancel() {
                 base.cancel();
                 subTasks.forEach(AiChat.Task::cancel);
+            }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
             }
         };
     }
@@ -2837,34 +2956,170 @@ public final class ChatTurn {
             return "Keine Kennungen angegeben; Kennungen liefern die Suchwerkzeuge.";
         }
         String focus = asked;
-        String[] answers = new String[refs.size()];
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(
-                Math.min(agents, refs.size()), daemon("chat-unteragent"));
-        try {
-            List<java.util.concurrent.Future<?>> running = new ArrayList<>();
-            for (int i = 0; i < refs.size(); i++) {
-                int index = i;
-                running.add(pool.submit(() -> answers[index] = evaluateOne(focus, refs.get(index))));
-            }
-            for (java.util.concurrent.Future<?> future : running) {
-                try {
-                    future.get();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                } catch (ExecutionException e) {
-                    // Die Auswertung dieser Seite fehlt; die anderen zählen.
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-        }
+        String[] answers = awaitEvaluations(refs.stream().map(ref -> evaluation(focus, ref)).toList());
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < refs.size(); i++) {
             out.append(out.isEmpty() ? "" : "\n\n").append(answers[i] == null ? refs.get(i)
                     + ": Auswertung gescheitert." : answers[i]);
         }
         return out.toString();
+    }
+
+    /** Der gemeinsame Pool der Unteragenten dieser Frage; entsteht mit dem ersten Teilauftrag. */
+    private synchronized java.util.concurrent.ExecutorService subAgentPool() {
+        if (subAgentPool == null) {
+            subAgentPool = java.util.concurrent.Executors.newFixedThreadPool(agents, daemon("chat-unteragent"));
+        }
+        return subAgentPool;
+    }
+
+    /** Beendet den Pool der Unteragenten, wenn der Turn endet; Wartendes läuft nach einem Stopp sofort durch. */
+    private synchronized void closeSubAgentPool() {
+        if (subAgentPool != null) {
+            subAgentPool.shutdown();
+        }
+    }
+
+    /** Schlüssel einer Auswertung: Seite und Prüffrage. */
+    private static String evaluationKey(String asked, String ref) {
+        return ref + "\n" + asked;
+    }
+
+    /** Die Auswertung von {@code ref} für {@code asked}: je Frage und Seite nur einmal, auch während sie läuft. */
+    private java.util.concurrent.CompletableFuture<String> evaluation(String asked, String ref) {
+        String key = evaluationKey(asked, ref);
+        java.util.concurrent.CompletableFuture<String> created = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<String> known = evaluations.putIfAbsent(key, created);
+        if (known != null) {
+            return known;
+        }
+        // Erst nach dem Eintrag anstoßen und aufräumen: Ein Rückruf, der sofort läuft (schneller Vermerk ohne
+        // KI-Anfrage), darf den Merker nicht während seines eigenen Eintrags ändern (Architekt 04.12.2026).
+        // Nur Gelungenes und „passt nicht vollständig“ bleiben gemerkt; Gescheitertes oder Abgebrochenes darf eine
+        // spätere Suche dieser Frage erneut auswerten.
+        created.whenComplete((answer, failure) -> {
+            if (failure != null || !worthKeeping(answer)) {
+                evaluations.remove(key, created);
+            }
+        });
+        try {
+            subAgentPool().execute(() -> {
+                try {
+                    created.complete(evaluateOne(asked, ref));
+                } catch (RuntimeException | Error e) {
+                    created.completeExceptionally(e);
+                    if (e instanceof Error error) {
+                        throw error;
+                    }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ended) {
+            created.complete(ref + ": " + CANCELLED);
+        }
+        return created;
+    }
+
+    /** Ob eine Auswertung gemerkt bleibt: ein Beitrag der Seite oder der Vermerk, dass sie nicht ganz passt. */
+    static boolean worthKeeping(String answer) {
+        if (answer == null) {
+            return false;
+        }
+        if (answer.contains(TOO_LARGE_MARK)) {
+            return true;
+        }
+        int body = answer.indexOf("):\n");
+        if (!answer.startsWith("Quelle [") || body < 0) {
+            return false;
+        }
+        String text = answer.substring(body + 3).strip();
+        return !text.equals(CANCELLED) && !text.startsWith(SUB_AGENT_FAILED);
+    }
+
+    /** Antwort eines abgebrochenen Unteragenten. */
+    private static final String CANCELLED = "Abgebrochen.";
+    /** Beginn der Antwort eines gescheiterten Unteragenten. */
+    private static final String SUB_AGENT_FAILED = "Auswertung gescheitert";
+    /** Kennzeichen der Antwort, wenn die Seite nicht ganz in eine eigene Anfrage passt. */
+    private static final String TOO_LARGE_MARK = "passt nicht vollständig in eine eigene Anfrage";
+
+    /**
+     * Wartet auf die Auswertungen und meldet dabei „Wertet n Treffer aus, i von n fertig“ (ADR 0055 Punkt 10), in der
+     * Reihenfolge, in der sie fertig werden. Gibt die Antworten in der Reihenfolge der Aufträge; gescheiterte {@code
+     * null}.
+     */
+    private String[] awaitEvaluations(List<java.util.concurrent.CompletableFuture<String>> running) {
+        int total = running.size();
+        java.util.concurrent.BlockingQueue<Boolean> finished = new java.util.concurrent.LinkedBlockingQueue<>();
+        running.forEach(future -> future.whenComplete((answer, failure) -> finished.add(Boolean.TRUE)));
+        ToolProgress.report(evaluating(0, total));
+        for (int done = 1; done <= total; done++) {
+            try {
+                finished.take();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            ToolProgress.report(evaluating(done, total));
+        }
+        String[] answers = new String[total];
+        for (int i = 0; i < total; i++) {
+            java.util.concurrent.CompletableFuture<String> future = running.get(i);
+            answers[i] = future.isDone() && !future.isCompletedExceptionally() ? future.join() : null;
+        }
+        return answers;
+    }
+
+    /** Statuszeile, solange Unteragenten Treffer auswerten (ADR 0055 Punkt 10). */
+    static String evaluating(int done, int total) {
+        return "Wertet " + total + " Treffer aus, " + done + " von " + total + " fertig";
+    }
+
+    /**
+     * ADR 0055: Die Treffer eines Suchaufrufs. Schon in dieser Frage ausgewertete Seiten stehen nur mit ihrer
+     * Quellennummer da. Von den neuen wertet je Treffer ein Unteragent aus, ab zwei neuen und höchstens eine Welle in
+     * Höhe von „Parallele Agenten (intern)“; die übrigen tragen den Vermerk „nicht ausgewertet“. Genau ein neuer
+     * Treffer bleibt Zeile: den liest das Modell selbst (Angelo 04.12.2026).
+     */
+    Map<PageKey, ChatTools.HitNote> evaluateHits(String asked, List<PageKey> hits) {
+        String focus = asked == null || asked.isBlank() ? question : asked.strip();
+        Map<PageKey, ChatTools.HitNote> notes = new java.util.LinkedHashMap<>();
+        List<PageKey> fresh = new ArrayList<>();
+        for (PageKey key : hits) {
+            if (evaluations.containsKey(evaluationKey(focus, ChatTools.ref(key)))) {
+                notes.put(key, ChatTools.HitNote.note(alreadyEvaluated(key)));
+            } else {
+                fresh.add(key);
+            }
+        }
+        if (fresh.size() < 2 || cancelRequested) {
+            return notes;
+        }
+        List<PageKey> wave = fresh.subList(0, Math.min(agents, fresh.size()));
+        String[] answers = awaitEvaluations(wave.stream().map(key -> evaluation(focus, ChatTools.ref(key))).toList());
+        for (int i = 0; i < wave.size(); i++) {
+            String answer = answers[i];
+            // Nur ein echter Beitrag wartet auf Platz in der Antwort; Vermerke (gescheitert, zu groß) gehen immer mit.
+            notes.put(wave.get(i), answer != null && worthKeeping(answer) && !answer.contains(TOO_LARGE_MARK)
+                    ? ChatTools.HitNote.contribution(answer)
+                    : ChatTools.HitNote.note(answer == null ? SUB_AGENT_FAILED + "." : answer));
+        }
+        for (PageKey key : fresh.subList(wave.size(), fresh.size())) {
+            notes.put(key, ChatTools.HitNote.note(NOT_EVALUATED));
+        }
+        return notes;
+    }
+
+    /** Vermerk unter einem Treffer, der über die Welle eines Suchaufrufs hinausgeht (ADR 0055 Punkt 6). */
+    static final String NOT_EVALUATED = "(nicht ausgewertet; mit " + ChatTools.EVALUATE + " nachholen)";
+
+    /** Vermerk unter einem Treffer, dessen Seite in dieser Frage schon ausgewertet ist (ADR 0055 Punkt 7). */
+    private String alreadyEvaluated(PageKey key) {
+        Integer number;
+        synchronized (cited) {
+            number = numbers.get(key);
+        }
+        return number == null ? "(schon geprüft, siehe frühere Auswertung)"
+                : "(schon ausgewertet, Quelle [" + number + "])";
     }
 
     /** Ein Unteragent: liest die Seite im Volltext (nach der KI-Freigabe) und fragt das Modell nach ihrem Beitrag. */
@@ -2912,7 +3167,7 @@ public final class ChatTurn {
 
     /** Die Antwort des Unteragenten, wenn die Seite nicht ganz in seine Anfrage passt: sie geht nur als Bezug zurück. */
     static String tooLargeForSubAgent(int total) {
-        return "Die Seite hat " + total + " Zeichen und passt nicht vollständig in eine eigene Anfrage; sie wurde "
+        return "Die Seite hat " + total + " Zeichen und " + TOO_LARGE_MARK + "; sie wurde "
                 + "nicht ausgewertet und nicht gekürzt. Lies sie selbst mit " + ChatTools.READ + " vollständig.";
     }
 
@@ -2945,12 +3200,12 @@ public final class ChatTurn {
 
             @Override
             public void failed(AiChatException error) {
-                result.complete("Auswertung gescheitert: " + describe(error).lines().findFirst().orElse(""));
+                result.complete(SUB_AGENT_FAILED + ": " + describe(error).lines().findFirst().orElse(""));
             }
 
             @Override
             public void cancelled() {
-                result.complete("Abgebrochen.");
+                result.complete(CANCELLED);
             }
         });
         subTasks.add(running);
@@ -2962,9 +3217,9 @@ public final class ChatTurn {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             running.cancel();
-            return "Abgebrochen.";
+            return CANCELLED;
         } catch (ExecutionException e) {
-            return "Auswertung gescheitert.";
+            return SUB_AGENT_FAILED + ".";
         } finally {
             subTasks.remove(running);
         }
@@ -3007,10 +3262,23 @@ public final class ChatTurn {
         return tools == null ? base : tools.attach(base);
     }
 
-    /** Die Zeilen mit den geschriebenen Dokumenten unter der Antwort; leer ohne Schreibumgebung. */
-    private String writingFooter() {
+    /** Die Zeilen mit den geschriebenen Dokumenten unter {@code answer}; leer ohne Schreibumgebung. */
+    private String writingFooter(String answer) {
         var tools = writing;
-        return tools == null ? "" : tools.footer();
+        return tools == null ? "" : tools.footer(answer);
+    }
+
+    /**
+     * Meldet den Werkzeugen genau einmal das Ende der Frage (letzte Antwort, Fehler oder Stopp), damit sie aufräumen,
+     * was sie für die Frage angelegt haben (BetaView: der eigene Reiter, ADR 0054).
+     */
+    private void endQuestion() {
+        if (questionEnded.compareAndSet(false, true)) {
+            ChatToolset using = toolset;
+            if (using != null) {
+                using.questionEnded();
+            }
+        }
     }
 
     /** Beendet die Websuche des Turns einmal, auf eigenem Thread (der Browser schließt). */
@@ -3026,8 +3294,10 @@ public final class ChatTurn {
 
     private void finish(Runnable terminal) {
         try {
+            closeSubAgentPool();
             busy.close();
             endWebSearch();
+            endQuestion();
         } catch (RuntimeException e) {
             // Aufräumen darf das Ende nie verschlucken (Angelo 30.11.2026: der Chat endet nie stumm).
             TOOL_LOG.log(System.Logger.Level.WARNING, "Chat-Zug: Aufräumen gescheitert", e);

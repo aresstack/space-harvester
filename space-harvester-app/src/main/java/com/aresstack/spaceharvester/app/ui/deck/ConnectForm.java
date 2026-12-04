@@ -10,6 +10,7 @@ import com.aresstack.spaceharvester.app.ui.Glyph;
 import com.aresstack.spaceharvester.app.ui.IconButton;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
 import com.aresstack.spaceharvester.app.ui.controls.InputFrame;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.access.ServerAccount;
 import com.aresstack.spaceharvester.deck.access.ServerAccounts;
 import com.aresstack.spaceharvester.deck.access.ServerCredentials;
@@ -82,8 +83,9 @@ final class ConnectForm extends JPanel {
     final PlaceholderField codePage = new PlaceholderField(8, TerminalProfile.DEFAULT_CODE_PAGE);
     final PlaceholderField keepAlive = new PlaceholderField(6, String.valueOf(DEFAULT_KEEP_ALIVE));
     final PlaceholderField command = new PlaceholderField(22, "nach der Anmeldung eingeben, z. B. ein Menü");
-    private final JLabel problem = new JLabel(" ");
-    private final JLabel serverState = Comic.muted(" ");
+    /** Bricht am Rand des Formulars um, statt rechts abgeschnitten zu werden. */
+    private final WrappedText problem = new WrappedText(" ");
+    private final WrappedText serverState = Comic.hint(" ");
     private final JPanel advanced = new JPanel(new GridBagLayout());
     private final JLabel advancedToggle = new JLabel();
     private final ServerAccounts accounts;

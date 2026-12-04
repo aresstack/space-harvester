@@ -25,6 +25,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ProvingGroundWorkspaceTest {
 
+    /** Leerzeichen, um die Projektdatei so groß zu machen, dass ihr Einlesen spürbar dauert. */
+    private static final int PADDING = 40_000_000;
+    private static final int PADDING_CHUNK = 1 << 16;
+
     @TempDir
     Path temp;
     /** Der Ordner des Testprojekts, allein im Ordner der Testprojekte (die Projekte daneben gehören zum Baum). */
@@ -33,6 +37,61 @@ class ProvingGroundWorkspaceTest {
     @org.junit.jupiter.api.BeforeEach
     void projectFolder() throws java.io.IOException {
         directory = Files.createDirectories(temp.resolve("projekt"));
+    }
+
+    @Test
+    void aChoiceInTheTreeBringsBackTheStepsWhileTheArtifactTabStaysOpen() throws Exception {
+        // ADR 0056 §6, Architekt 04.12.2026: der Baum steht neben dem Artefakt; eine Wahl darin zeigt die Schritte.
+        TestCase recorded = new TestCase("Anmelden", List.of(TestStep.navigate("p", "{{start}}")));
+        TestCaseFile.write(recorded, directory.resolve("anmeldung/login.jsonl"));
+        ProjectFile.write(new TestProject("Fachverfahren", null, List.of(), List.of(), null,
+                List.of(TestSuite.of("anmeldung", "Anmeldung",
+                        List.of(TestCaseEntry.of("login", "Anmelden", "anmeldung/login.jsonl"))))), directory);
+        var store = new com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore(
+                new com.aresstack.spaceharvester.app.chat.ChatStore(() -> directory.resolve("chats")));
+        store.projects(id -> directory.resolve("projekte").resolve(id).resolve("artefakte"));
+        String chat = store.projectChat("pruefstand");
+        var note = store.createDocument(null, chat, "Testnotiz", "# Testnotiz\n\nLogin prüfen.",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+
+        AtomicReference<ProvingGroundWorkspace> workspace = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> workspace.set(new ProvingGroundWorkspace(() -> null, () -> directory)));
+        SwingUtilities.invokeAndWait(() -> workspace.get().open(directory));
+        JTree tree = find(workspace.get(), JTree.class);
+        await(() -> tree.getRowCount() == 3);
+        SwingUtilities.invokeAndWait(() -> tree.setSelectionRow(2));
+        await(() -> workspace.get().steps().getRowCount() == 1);
+        javax.swing.JTable steps = find(workspace.get(), javax.swing.JTable.class);
+        SwingUtilities.invokeAndWait(() -> {
+            var place = workspace.get().artifacts(store);
+            place.chat(null, chat);
+            assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get()))
+                    .as("ohne Artefakt-Reiter kein fester Reiter").isFalse();
+            place.open(note.id());
+            assertThat(visibleIn(steps, workspace.get())).as("das Artefakt verdeckt die Schritte").isFalse();
+            javax.swing.JComponent searched = workspace.get().searchRoot();
+            assertThat(searched).as("die Lupe sucht im Artefakt")
+                    .isSameAs(workspace.get().artifactRow().shownArtifact());
+            assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get())).isTrue();
+            tree.setSelectionRow(1);
+            tree.setSelectionRow(2);
+            assertThat(visibleIn(steps, workspace.get())).as("die Wahl im Baum zeigt die Schritte").isTrue();
+            assertThat(workspace.get().artifactRow().home().isSelected()).isTrue();
+            assertThat(place.focus()).as("das Artefakt steht nicht mehr vorn").isNull();
+            assertThat(workspace.get().searchRoot()).isNotSameAs(searched);
+            assertThat(visibleIn(workspace.get().artifactRow().home(), workspace.get()))
+                    .as("der Artefakt-Reiter bleibt offen, also auch die Zeile").isTrue();
+        });
+    }
+
+    /** Ob {@code part} samt allen Eltern bis {@code top} sichtbar ist. */
+    private static boolean visibleIn(java.awt.Component part, java.awt.Component top) {
+        for (java.awt.Component up = part; up != null && up != top; up = up.getParent()) {
+            if (!up.isVisible()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Test
@@ -187,7 +246,17 @@ class ProvingGroundWorkspaceTest {
         ProjectFile.write(TestProject.of("Früher", List.of()), slow);
         Path big = slow.resolve(ProjectFile.FILE_NAME);
         String json = Files.readString(big);
-        Files.writeString(big, json.substring(0, json.lastIndexOf('}')) + " ".repeat(40_000_000) + "}\n");
+        // Die Füllung stückweise schreiben: als ein String gebaut belegte sie im Testprozess mehrfach 40 MB auf einmal
+        // (CI: OutOfMemoryError in genau dieser Zeile).
+        try (java.io.Writer out = Files.newBufferedWriter(big)) {
+            out.write(json, 0, json.lastIndexOf('}'));
+            char[] padding = new char[PADDING_CHUNK];
+            java.util.Arrays.fill(padding, ' ');
+            for (int written = 0; written < PADDING; written += PADDING_CHUNK) {
+                out.write(padding);
+            }
+            out.write("}\n");
+        }
         Path chosen = directory.resolve("neu");
         Files.createDirectories(chosen);
 

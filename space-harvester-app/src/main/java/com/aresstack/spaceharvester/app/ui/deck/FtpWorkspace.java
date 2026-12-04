@@ -31,7 +31,7 @@ import javax.swing.SwingUtilities;
  * „Datasets | JES-Jobs“ stellt der Bereich oben rechts in die Titelleiste ({@link #tools()}); er gilt für alle
  * Sitzungen. Die Sitzungen gehören dem Anwendungsfall {@link FtpSessions}; Wechsel trennen nichts.
  */
-public final class FtpWorkspace extends JPanel implements DeckBars.FootTools {
+public final class FtpWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     static final String VIEW_KEY = "deck.ftp.view";
     private static final String FORM = "form";
@@ -309,7 +309,7 @@ public final class FtpWorkspace extends JPanel implements DeckBars.FootTools {
         pill.addActionListener(e -> select(session));
         DeckCredentials.menu(pill, this::editCredentials);
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         FtpSessionView view = new FtpSessionView(session,
                 () -> toggle.select(FtpSessionView.JOBS), editors, navigation);
@@ -476,5 +476,16 @@ public final class FtpWorkspace extends JPanel implements DeckBars.FootTools {
         if (view != null && FtpSessionView.DATASETS.equals(view.view())) {
             view.datasets().forward();
         }
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }

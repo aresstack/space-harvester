@@ -33,7 +33,8 @@ import javax.swing.SwingUtilities;
  * Wechsel des Bereichs oder der Perspektive meldet nichts ab. Nichts läuft, bevor jemand „Anmelden“ drückt.
  */
 public final class BetaViewWorkspace extends JPanel
-        implements com.aresstack.spaceharvester.app.ui.deck.DeckBars.FootTools {
+        implements com.aresstack.spaceharvester.app.ui.deck.DeckBars.FootTools,
+        com.aresstack.spaceharvester.app.ui.deck.DeckBars.HeadTabs {
 
     /**
      * Stand dieses Bereichs links in der Statuszeile der App (über {@code CommandDeck}): Zustand, Hinweise, Fehler rot
@@ -190,7 +191,7 @@ public final class BetaViewWorkspace extends JPanel
         pill.addActionListener(e -> select(session));
         com.aresstack.spaceharvester.app.ui.deck.DeckCredentials.menu(pill, this::editCredentials);
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, com.aresstack.spaceharvester.app.ui.deck.DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         SessionPanel panel = new SessionPanel(session, prompts, () -> close(session));
         panelOf.put(session, panel);
@@ -324,7 +325,8 @@ public final class BetaViewWorkspace extends JPanel
         }
     }
 
-    BetaViewSession selected() {
+    /** Die gewählte Sitzung, {@code null} ohne. */
+    public BetaViewSession selected() {
         return selected;
     }
 
@@ -369,5 +371,16 @@ public final class BetaViewWorkspace extends JPanel
                 return 12;
             }
         };
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }

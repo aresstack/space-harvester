@@ -454,9 +454,8 @@ public class PageConnections {
 
         /** Die Stücke des gespeicherten Embedding-Ergebnisses einer Seite mit genau dieser Version. */
         private Optional<List<EmbeddingPayload.Chunk>> chunks(PageKey page, String version) {
-            for (Enrichment found : vectors.store().find(page)) {
-                if ("embedding".equals(found.processorId()) && found.status() == Enrichment.Status.OK
-                        && found.processorVersion().equals(version)) {
+            for (Enrichment found : vectors.store().find(page, "embedding").stream().toList()) {
+                if (found.status() == Enrichment.Status.OK && found.processorVersion().equals(version)) {
                     try {
                         return Optional.of(EmbeddingPayload.parse(found.payloadJson()).chunks());
                     } catch (IllegalArgumentException e) {

@@ -175,6 +175,11 @@ class AreaSummaryTest {
             Clock.fixed(NOW, ZoneOffset.UTC), new SummaryMaterial() {
                 @Override
                 public Optional<String> text(PageKey page) {
+                    if (busyOnce.remove(page.pageId())) {
+                        throw new com.aresstack.spaceharvester.application.assets.DocumentTextException(
+                                com.aresstack.spaceharvester.application.assets.DocumentTextException.Reason.BUSY,
+                                "Zu viele Extraktionen", null);
+                    }
                     return Optional.ofNullable(texts.get(page.pageId()));
                 }
 
@@ -183,6 +188,8 @@ class AreaSummaryTest {
                     return Optional.of("Entwicklung");
                 }
             })).areas(holdings);
+    /** Seiten, deren erste Textextraktion keinen freien Platz bekommt. */
+    private final Set<String> busyOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @AfterEach
     void close() {
@@ -292,6 +299,117 @@ class AreaSummaryTest {
         assertThat(inputs).noneMatch(input -> input.contains("\"nichtLesbar\":") && !input.contains(
                 "\"nichtLesbar\":0"));
         assertThat(log.areaSummary(CALLER, SPACE)).isPresent();
+    }
+
+    /** Ein Bereich mit {@code count} geladenen, freigegebenen Seiten unter einer Startseite. */
+    private void largeSpace(int count) {
+        List<CatalogPage> pages = new ArrayList<>();
+        pages.add(new CatalogPage("1", null, true, "1", "1"));
+        page("1", null, "Startseite");
+        texts.put("1", "Inhalt von Seite 1");
+        released.add("1");
+        for (int i = 2; i <= count; i++) {
+            String id = String.valueOf(i);
+            pages.add(new CatalogPage(id, "1", true, "1", "1"));
+            page(id, "1", "Thema " + id);
+            texts.put(id, "Inhalt von Seite " + id + ". " + "Erklärung ".repeat(20));
+            released.add(id);
+        }
+        stocks.put("wiki/DEV", new Stock(CONFIRMED, pages, Set.of(), List.of()));
+    }
+
+    /**
+     * Angelo 03.12.2026: „Zusammenfassen“ einer Dateiquelle stand ewig auf „Läuft“, ohne Fortschritt. Das Lesen der
+     * Seiten (bei Dateien je Datei eine Textextraktion) zählt jetzt jede Seite, bevor der erste Teil das Modell fragt.
+     */
+    @Test
+    void readingThePagesCountsEveryPageBeforeTheModelIsAsked() {
+        int count = 120;
+        largeSpace(count);
+        List<JobStatus> atFirstCall = new CopyOnWriteArrayList<>();
+        String[] id = new String[1];
+        beforeAnswer = () -> {
+            if (atFirstCall.isEmpty()) {
+                atFirstCall.add(jobs.status(id[0]));
+            }
+        };
+
+        id[0] = log.summarizeArea(CALLER, SPACE, false).id();
+        runHeld();
+
+        assertThat(atFirstCall).singleElement().satisfies(status -> {
+            assertThat(status.progress().processed()).as("jede gelesene Seite zählt").isGreaterThanOrEqualTo(count);
+            assertThat(status.progress().discovered()).isGreaterThan(status.progress().processed());
+        });
+        JobStatus done = jobs.status(id[0]);
+        assertThat(done.progress().processed()).isEqualTo(done.progress().discovered());
+        assertThat(log.areaSummary(CALLER, SPACE)).isPresent();
+    }
+
+    /** Ist die Textextraktion gerade belegt, stellt sich die Seite erneut an und geht mit Inhalt ein. */
+    @Test
+    void aBusyExtractionQueuesThePageAgainInsteadOfDroppingItsContent() {
+        devSpace();
+        busyOnce.add("4");
+
+        log.summarizeArea(CALLER, SPACE, false);
+        runHeld();
+
+        assertThat(busyOnce).isEmpty();
+        assertThat(String.join("\n", inputs)).contains("Inhalt von Seite 4");
+    }
+
+    /**
+     * Angelo 03.12.2026: kein einzelner Auftrag ohne Unteraufträge. Mit Platz für Unteraufträge liest der Oberauftrag
+     * die Seiten in Unteraufträgen „Seiten lesen i von n“, die gleichzeitig laufen und je Seite zählen.
+     */
+    @Test
+    void readingRunsAsChildJobsThatCountTheirPages() throws Exception {
+        int count = 60;
+        largeSpace(count);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newCachedThreadPool();
+        Jobs wide = new Jobs(new InMemoryJobStore(), pool, new JobLimits(6, 50, Duration.ofHours(1)),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        ChangeLog wideLog = new ChangeLog(store, access, key -> Optional.ofNullable(headers.get(key)),
+                () -> List.of("wiki"), new ChangeLog.Summaries(wide, model, key -> released.contains(key.pageId()),
+                Clock.fixed(NOW, ZoneOffset.UTC), new SummaryMaterial() {
+                    @Override
+                    public Optional<String> text(PageKey page) {
+                        return Optional.ofNullable(texts.get(page.pageId()));
+                    }
+
+                    @Override
+                    public Optional<String> spaceName(PageKey page, String spaceKey) {
+                        return Optional.of("Entwicklung");
+                    }
+                })).areas(holdings);
+        try {
+            JobStatus parent = wideLog.summarizeArea(CALLER, SPACE, false);
+            JobStatus done = wide.await(parent.id(), CALLER.jobOwner(), Duration.ofSeconds(60));
+
+            assertThat(done.state()).isEqualTo(com.aresstack.spaceharvester.application.jobs.JobState.COMPLETED);
+            List<JobStatus> reading = wide.listAll(JobType.UPDATE_SUMMARY).stream()
+                    .filter(job -> parent.id().equals(job.parameters().get(ChangeLog.PARENT_PARAMETER)))
+                    .filter(job -> job.parameters().get(ChangeLog.STEP_PARAMETER)
+                            .startsWith(ThematicSummarizer.READ_PHASE + " "))
+                    .toList();
+            int steps = (count + ThematicSummarizer.READ_PAGES_PER_STEP - 1) / ThematicSummarizer.READ_PAGES_PER_STEP;
+            assertThat(reading).as("Lesen in Unteraufträgen").hasSize(steps);
+            assertThat(reading).anySatisfy(child -> assertThat(child.parameters().get(ChangeLog.STEP_PARAMETER))
+                    .isEqualTo(ThematicSummarizer.READ_PHASE + " 1 von " + steps));
+            List<JobStatus> byChild = reading.stream()
+                    .filter(child -> child.state() == com.aresstack.spaceharvester.application.jobs.JobState.COMPLETED
+                            && child.progress().processed() > 0)
+                    .toList();
+            assertThat(byChild).allSatisfy(child ->
+                    assertThat(child.progress().processed()).isEqualTo(child.progress().discovered()));
+            assertThat(done.progress().processed()).isEqualTo(done.progress().discovered());
+            assertThat(wideLog.areaSummary(CALLER, SPACE)).isPresent();
+        } finally {
+            wideLog.close();
+            wide.close();
+            pool.shutdownNow();
+        }
     }
 
     /**

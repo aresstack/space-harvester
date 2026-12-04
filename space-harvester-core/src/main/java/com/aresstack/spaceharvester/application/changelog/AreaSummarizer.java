@@ -165,11 +165,11 @@ final class AreaSummarizer {
                 .thenComparing(page -> String.valueOf(page.title()), String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(page -> page.page().pageId()));
         Map<PageKey, String> aliases = ThematicSummarizer.aliases(readable.stream().map(Page::page).toList());
-        List<ThematicSummarizer.Material> materials = new ArrayList<>(readable.size());
-        for (Page page : readable) {
-            materials.add(material(page, aliases.get(page.page()), text, spaceNames));
-        }
-        return new ThematicSummarizer(model, runner, planner, PROMPTS).summarize(materials,
+        ThematicSummarizer summarizer = new ThematicSummarizer(model, runner, planner, PROMPTS);
+        // Lesen in Schritten mit Fortschritt, gleichzeitig (bei Dateiquellen je Datei eine Textextraktion).
+        List<ThematicSummarizer.Material> materials = summarizer.read(readable,
+                page -> material(page, aliases.get(page.page()), text, spaceNames), context);
+        return summarizer.summarize(materials,
                 frame(pages.size() + Math.max(0, skipped), spaces, spaceNames, withheld),
                 frame(pages.size() + Math.max(0, skipped), Map.of(), spaceNames, withheld), withheld, context,
                 partial);

@@ -83,9 +83,20 @@ public final class ExtractionRows {
         return extra.isEmpty() ? field.label() : field.label() + " (" + String.join(", ", extra) + ")";
     }
 
-    /** Der Wert oder die ausdrückliche Leermeldung. */
+    /** Die eine Anzeige eines Datums in der Extraktion: Fristen, Abschluss, Steckbrief und Faktentabelle. */
+    static final java.time.format.DateTimeFormatter DAY =
+            com.aresstack.spaceharvester.application.deadlines.ShownValues.DAY;
+
+    /**
+     * Der Wert oder die ausdrückliche Leermeldung. Angezeigt wird das Wort für Menschen, nie die gespeicherte Kennung
+     * („Verwahrung“ statt {@code verwahrung}, ein ISO-Datum als TT.MM.JJJJ); dieselben Worte stehen im annotierten
+     * Export.
+     */
     static String value(ExtractedField field) {
-        return field.value().isEmpty() ? NOT_FOUND_VALUE : field.value();
+        if (field.value().isEmpty()) {
+            return NOT_FOUND_VALUE;
+        }
+        return com.aresstack.spaceharvester.application.deadlines.ShownValues.of(field);
     }
 
     /** Die Fundstelle kurz: Abschnitt, Seite, Absatz, sonst der Anfang des Auszugs; leer ohne. */
@@ -137,10 +148,16 @@ public final class ExtractionRows {
      * verworfen oder gekürzt wurde. Ohne sie hielte man das Ergebnis für vollständig. Leer ohne Hinweise.
      */
     static List<String> notes(DocumentAnalysis analysis) {
+        return notes(analysis, java.util.Set.of());
+    }
+
+    /** Wie {@link #notes(DocumentAnalysis)}, ohne die Hinweise dieser Codes (der Prüfpfad zeigt sie als Eintrag). */
+    static List<String> notes(DocumentAnalysis analysis, java.util.Set<AnalysisNote.Code> without) {
         if (analysis == null) {
             return List.of();
         }
-        return analysis.notes().stream().map(ExtractionRows::note).distinct().toList();
+        return analysis.notes().stream().filter(note -> !without.contains(note.code())).map(ExtractionRows::note)
+                .distinct().toList();
     }
 
     /** Der Text des Hinweises; fehlt er, ein Satz zum Code. */

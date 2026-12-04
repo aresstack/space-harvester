@@ -68,6 +68,14 @@ public final class FolderTree<T> {
         /** Anzeigename, auch Vorgabe beim Umbenennen. */
         String name(T entry);
 
+        /**
+         * Ob der Eintrag Kinder tragen kann: jeder Ordner, und ein Eintrag, wenn die Ablage es erlaubt (etwa ein Dokument
+         * mit seinen Anhängen, ADR 0053 §5). Ablegen auf ihn legt hinein.
+         */
+        default boolean holdsChildren(T entry) {
+            return isFolder(entry);
+        }
+
         /** Ob der Eintrag im Baum umbenannt werden kann; Vorgabe: nur Ordner. */
         default boolean renamable(T entry) {
             return isFolder(entry);
@@ -103,6 +111,8 @@ public final class FolderTree<T> {
     public static final String REMOVE = "Entfernen";
     public static final String MOVE_TO = "Verschieben nach";
     public static final String TOP_LEVEL = "Oberste Ebene";
+    /** Zusatz der Rückfrage, wenn der Inhalt eines entfernten Ordners bleibt ({@link #keepContentOnRemove}). */
+    public static final String CONTENT_MOVES_UP = "Sein Inhalt rückt eine Ebene hoch.";
 
     private static final DataFlavor FLAVOR = new DataFlavor(List.class, "Ordnerbaum");
 
@@ -123,6 +133,8 @@ public final class FolderTree<T> {
     /** Von außen gezogene Daten: Format und was das Ablegen damit tut; {@code null} = nur Ziehen im Baum. */
     private DataFlavor externalFlavor;
     private java.util.function.BiPredicate<Object, Target> externalDrop;
+    /** Ob ein entfernter Ordner seinen Inhalt eine Ebene höher stellt, statt ihn mitzunehmen (die Rückfrage sagt es). */
+    private boolean keepsContent;
     /** Fragt „Ordner … wirklich entfernen?“ mit Ja/Nein; austauschbar für Tests ohne Bildschirm. */
     private BiPredicate<JComponent, String> confirm = (parent, question) ->
             com.aresstack.spaceharvester.app.ui.Dialogs.confirm(parent, REMOVE, question);
@@ -222,6 +234,11 @@ public final class FolderTree<T> {
     /** Für Tests ohne Bildschirm: ersetzt die Ja/Nein-Rückfrage. */
     public void setConfirmation(BiPredicate<JComponent, String> confirmation) {
         this.confirm = Objects.requireNonNull(confirmation, "confirmation");
+    }
+
+    /** Ein entfernter Ordner stellt seinen Inhalt eine Ebene höher (die Ablage tut es, die Rückfrage sagt es). */
+    public void keepContentOnRemove() {
+        keepsContent = true;
     }
 
     /** Der Baum unterhalb der Wurzel, wie die Ablage ihn liefert. */
@@ -329,9 +346,14 @@ public final class FolderTree<T> {
         }
         List<T> filled = selected.stream().filter(e -> shape.isFolder(e) && !shape.children(e).isEmpty()).toList();
         if (!filled.isEmpty()) {
+            // Bleibt der Inhalt, geht nichts verloren: ohne „wirklich“ (UX-Manager 03.12.2026).
+            String ask = keepsContent ? " entfernen?" : " samt Inhalt wirklich entfernen?";
             String question = filled.size() == 1
-                    ? "Ordner „" + shape.name(filled.get(0)) + "“ samt Inhalt wirklich entfernen?"
-                    : filled.size() + " Ordner samt Inhalt wirklich entfernen?";
+                    ? "Ordner „" + shape.name(filled.get(0)) + "“" + ask
+                    : filled.size() + " Ordner" + ask;
+            if (keepsContent) {
+                question += " " + CONTENT_MOVES_UP;
+            }
             if (!confirm.test(tree, question)) {
                 return;
             }
@@ -404,7 +426,7 @@ public final class FolderTree<T> {
         Target target;
         if (onEntry == null) {
             target = new Target(null, childIndex);
-        } else if (shape.isFolder(onEntry)) {
+        } else if (shape.holdsChildren(onEntry)) {
             target = new Target(shape.id(onEntry), childIndex);
         } else {
             target = new Target(parentOfEntry == null ? null : shape.id(parentOfEntry), indexOfEntry + 1);
@@ -423,7 +445,7 @@ public final class FolderTree<T> {
         if (shape.id(entry).equals(id)) {
             return true;
         }
-        return shape.isFolder(entry) && shape.children(entry).stream().anyMatch(child -> contains(child, id));
+        return shape.holdsChildren(entry) && shape.children(entry).stream().anyMatch(child -> contains(child, id));
     }
 
     private boolean move(List<T> moved, Target target) {
@@ -499,8 +521,8 @@ public final class FolderTree<T> {
 
     /** Ein Knoten samt Kindern; null, wenn der Filter weder ihn noch ein Kind annimmt. */
     private DefaultMutableTreeNode node(T entry) {
-        DefaultMutableTreeNode node = new DefaultMutableTreeNode(entry, shape.isFolder(entry));
-        for (T child : shape.isFolder(entry) ? shape.children(entry) : List.<T>of()) {
+        DefaultMutableTreeNode node = new DefaultMutableTreeNode(entry, shape.holdsChildren(entry));
+        for (T child : shape.holdsChildren(entry) ? shape.children(entry) : List.<T>of()) {
             DefaultMutableTreeNode built = node(child);
             if (built != null) {
                 node.add(built);
@@ -771,7 +793,7 @@ public final class FolderTree<T> {
             T onEntry = entryOf(node);
             T parent = null;
             int index = -1;
-            if (onEntry != null && !shape.isFolder(onEntry)) {
+            if (onEntry != null && !shape.holdsChildren(onEntry)) {
                 DefaultMutableTreeNode parentNode = (DefaultMutableTreeNode) node.getParent();
                 parent = entryOf(parentNode);
                 index = parentNode.getIndex(node);

@@ -99,6 +99,18 @@ class DeadlineReviewerTest {
     }
 
     @Test
+    void theReleaseSentenceNamesTheStoreWhenItsNameIsKnown() {
+        DocumentAnalysis analysis = analysis(DOC, List.of(new AnalysisNote(AnalysisNote.Code.AI_NOT_RELEASED,
+                "nur Mustersuche")), account("sachverhalt-1", fact(BOOK, BOOK_ADVANCE)));
+        // Freigegeben wird die ganze Ablage, nicht das Dokument (ADR 0028); kennt die Prüfung ihren Namen, sagt sie ihn.
+        DeadlineReview named = REVIEWER.review(analysis, List.of(), key -> Optional.empty(), State.NOT_CONFIGURED, "g1",
+                query -> new LegalKnowledgeRepository.Found(List.of(), true), hit -> Optional.empty(), "E-Akte");
+        assertThat(named.missing().open().getFirst().sentence())
+                .isEqualTo("Die E-Akte ist für die KI nicht freigegeben. Gelaufen ist nur die Mustersuche.");
+        assertThat(named.missing().open().getFirst().request()).isEmpty();
+    }
+
+    @Test
     void anUnreadPartOfTheDocumentStaysOpenButDiscardedClaimsDoNot() {
         DeadlineReview review = review(analysis(DOC, List.of(
                         new AnalysisNote(AnalysisNote.Code.AI_PARTIAL, "Konto 1: Zeitüberschreitung",
@@ -169,7 +181,7 @@ class DeadlineReviewerTest {
                 .containsExactly(DeadlineReviewer.ORIGIN_YEAR_MISSING);
         assertThat(booked.missing().done()).singleElement().satisfies(done -> {
             assertThat(done.settledBy()).isEqualTo(DeadlineReviewer.SETTLED_BY_USER);
-            assertThat(done.sentence()).isEqualTo("Buch: vorschuss");
+            assertThat(done.sentence()).isEqualTo("Buch: Vorschuss");
         });
     }
 
@@ -219,6 +231,10 @@ class DeadlineReviewerTest {
         assertThat(matter.missing().open()).singleElement().satisfies(entry -> {
             assertThat(entry.kind()).isEqualTo(Kind.DOCUMENT_MISSING);
             assertThat(entry.sentence()).contains(DeadlineReviewer.REQUESTED_ONLY);
+            // Befund und Aufforderung sind zwei Teile: Der Export zeigt nur den Befund, die Ansicht beides.
+            assertThat(entry.sentence()).as("der Befund spricht niemanden an").doesNotContain("Lege");
+            assertThat(entry.request()).isEqualTo(DeadlineReviewer.REQUESTED_ONLY_REQUEST);
+            assertThat(entry.full()).endsWith("Ein Antrag ist keine Genehmigung. Lege die Genehmigung ab.");
             assertThat(entry.location().hasRange()).isTrue();
         });
         assertThat(matter.missing().done()).extracting(Entry::settledBy)

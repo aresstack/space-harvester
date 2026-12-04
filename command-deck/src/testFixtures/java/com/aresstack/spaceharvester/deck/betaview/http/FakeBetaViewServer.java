@@ -34,9 +34,34 @@ public final class FakeBetaViewServer implements AutoCloseable {
     public static final String FAVORITE = "F001";
     public static final String CONTEXT = "/betaview/";
 
-    /** Ein erfundenes Dokument. */
-    public record Doc(String docId, String title, String timestamp, String jobName, String form, List<String> pages) {
+    /**
+     * Ein erfundenes Dokument. {@code report} und {@code recipient} sind leer im ursprünglichen Bestand
+     * ({@link #documents()}); das Archiv über mehrere Tage ({@link #archive()}) füllt sie.
+     */
+    public record Doc(String docId, String title, String timestamp, String jobName, String form, String extension,
+                      String report, String recipient, List<String> pages) {
+
+        public Doc(String docId, String title, String timestamp, String jobName, String form, String report,
+                   String recipient, List<String> pages) {
+            this(docId, title, timestamp, jobName, form, "", report, recipient, pages);
+        }
+
+        public Doc(String docId, String title, String timestamp, String jobName, String form, List<String> pages) {
+            this(docId, title, timestamp, jobName, form, "", "", "", pages);
+        }
+
+        /** Das Datum des Zeitstempels, {@code TT.MM.JJJJ}. */
+        String date() {
+            return timestamp.length() >= DATE_LENGTH ? timestamp.substring(0, DATE_LENGTH) : timestamp;
+        }
+
+        /** Die Uhrzeit des Zeitstempels, {@code HH:mm}. */
+        String time() {
+            return timestamp.length() > DATE_LENGTH ? timestamp.substring(DATE_LENGTH).strip() : "";
+        }
     }
+
+    private static final int DATE_LENGTH = "TT.MM.JJJJ".length();
 
     private static final List<Doc> DOCS = List.of(
             new Doc("A1B2C3D4", "Tagesabschluss Ladelauf", "21.11.2026 06:12", "LADEJOB1", "PROD",
@@ -52,10 +77,138 @@ public final class FakeBetaViewServer implements AutoCloseable {
                             page("STATISTIK MONATSLAUF", 2, "VERTEILUNG NACH TAGEN", "  01.11.  1.402", "  02.11.  1.388"),
                             page("STATISTIK MONATSLAUF", 3, "ENDE DER STATISTIK"))));
 
+    /** Erfundene Listentypen: Titel, Jobname, Form, Report, Empfänger, Entstehungszeit, Zeilen der ersten Seite. */
+    private static final String[][] LIST_TYPES = {
+            {"Buchungsjournal", "BUCHJ01", "PROD", "BUJ", "FACHBEREICH ZAHLUNG", "05:10",
+                    "BUCHUNGEN GESAMT    4.211|DAVON STORNO          17|SUMME SOLL   1.204.118,20"},
+            {"Mahnliste Stufe 1", "MAHN01", "PROD", "MAH", "FORDERUNGSMANAGEMENT", "06:30",
+                    "OFFENE POSTEN         312|MAHNUNGEN ERZEUGT     298|ZURUECKGESTELLT        14"},
+            {"Fehlerprotokoll Nachtlauf", "NACHT01", "PROD", "FEP", "RECHENZENTRUM BETRIEB", "03:45",
+                    "SCHRITTE GELAUFEN      42|WARNUNGEN               3|ABBRUECHE               0"},
+            {"Statistik Tageslauf", "STAT02", "TEST", "STA", "CONTROLLING", "22:15",
+                    "VORGAENGE ERFASST   9.870|DURCHLAUFZEIT MITTEL 4 MIN|SPITZE UM 10 UHR"}};
+
+    /** Tage des Archivs. */
+    private static final List<String> ARCHIVE_DAYS = List.of("01.12.2026", "02.12.2026", "03.12.2026");
+
+    private static final List<Doc> ARCHIVE = buildArchive();
+
+    private static List<Doc> buildArchive() {
+        List<Doc> docs = new ArrayList<>();
+        for (int day = 0; day < ARCHIVE_DAYS.size(); day++) {
+            for (int type = 0; type < LIST_TYPES.length; type++) {
+                String[] t = LIST_TYPES[type];
+                String title = t[0].toUpperCase(java.util.Locale.ROOT);
+                docs.add(new Doc(String.format(java.util.Locale.ROOT, "D%d%03d", day + 1, type + 1), t[0], ARCHIVE_DAYS.get(day) + " " + t[5], t[1],
+                        t[2], t[3], t[4], List.of(page(title, 1, t[6].split("\\|")),
+                        page(title, 2, "EMPFAENGER " + t[4], "ERZEUGT VON " + t[1], "ENDE DER LISTE"))));
+            }
+        }
+        return List.copyOf(docs);
+    }
+
+    /**
+     * Erfundene Listentypen eines größeren Bestands ({@link #manyTypes}): Titel, Jobname, Form, Extension, Report
+     * (ein Typ ist Form + Extension + Report; Zinsabrechnung hat keinen Report), Empfänger, Uhrzeiten der Generationen
+     * eines Tages, an welchen Tagen (Abstand zum letzten Tag; leer = jeden Tag), Zeilen der ersten Seite. Zwei Typen
+     * entstehen viele Male am Tag und füllen jede breite Suche; andere nur selten.
+     */
+    private static final String[][] MANY_TYPES = {
+            {"Buchungsbeleg", "BUCHB01", "ZAHL", "BELEG", "BUB", "FACHBEREICH ZAHLUNG",
+                    "07:05 07:50 08:35 09:20 10:05 10:50 11:35 12:20 13:05 13:50 14:35 15:20 16:05 16:50", "",
+                    "BELEG NR 1     BETRAG 120,00|BELEG NR 2     BETRAG  48,10"},
+            {"Kontoauszug", "KONTO01", "ZAHL", "KONTO", "KTA", "FACHBEREICH ZAHLUNG",
+                    "07:15 08:15 09:15 10:15 11:15 12:15 13:15 14:15 15:15 16:15", "",
+                    "KONTO 4711   ALTER SALDO 1.200,00|NEUER SALDO 1.320,00"},
+            {"Buchungsjournal", "BUCHJ01", "ZAHL", "JOURNAL", "BUJ", "FACHBEREICH ZAHLUNG", "05:10", "",
+                    "BUCHUNGEN GESAMT    4.211|DAVON STORNO          17|SUMME SOLL   1.204.118,20"},
+            {"Lastschriftrueckgaben", "LAST01", "ZAHL", "LASTRUECK", "LSR", "FACHBEREICH ZAHLUNG", "09:40", "",
+                    "RUECKGABEN            23|DAVON WIDERSPRUCH      5|BETRAG GESAMT   2.310,55"},
+            {"Fehlerprotokoll Nachtlauf", "NACHT01", "BETR", "PROTOKOLL", "FEP", "RECHENZENTRUM BETRIEB", "03:45", "",
+                    "SCHRITTE GELAUFEN      42|WARNUNGEN               3|ABBRUECHE               0"},
+            {"Archivierungsprotokoll", "ARCH01", "BETR", "PROTOKOLL", "ARP", "RECHENZENTRUM BETRIEB", "01:15",
+                    "0 2 4 6", "DOKUMENTE ARCHIVIERT 18.204|BAENDER BESCHRIEBEN     2"},
+            {"Mahnliste Stufe 1", "MAHN01", "FORD", "MAHNUNG", "MA1", "FORDERUNGSMANAGEMENT", "06:30", "",
+                    "OFFENE POSTEN         312|MAHNUNGEN ERZEUGT     298|ZURUECKGESTELLT        14"},
+            {"Mahnliste Stufe 2", "MAHN02", "FORD", "MAHNUNG", "MA2", "FORDERUNGSMANAGEMENT", "06:35", "3",
+                    "OFFENE POSTEN          41|ZWEITE MAHNUNG         39|AN INKASSO              2"},
+            {"Statistik Tageslauf", "STAT02", "CTRL", "STATISTIK", "TAG", "CONTROLLING", "22:15", "",
+                    "VORGAENGE ERFASST   9.870|DURCHLAUFZEIT MITTEL 4 MIN|SPITZE UM 10 UHR"},
+            {"Wochenstatistik", "STATW01", "CTRL", "STATISTIK", "WOCHE", "CONTROLLING", "23:00", "6",
+                    "VORGAENGE WOCHE    61.330|VERAENDERUNG ZUR VORWOCHE +2 %"},
+            {"Zinsabrechnung", "ZINS01", "KRED", "ZINSEN", "", "FACHBEREICH KREDIT", "05:50", "2",
+                    "KONTEN ABGERECHNET  1.902|ZINSEN GESAMT   88.410,12"},
+            {"Personalkostenliste", "PERS01", "PERS", "KOSTEN", "PKL", "PERSONALABTEILUNG", "04:20", "5",
+                    "MITARBEITER          214|KOSTENSTELLEN         18"}};
+
+    /** Report der Mahnliste Stufe 1: ihre Generationen unterscheiden sich von Tag zu Tag (zum Vergleichen). */
+    public static final String MAHNUNG_STUFE_1 = "MA1";
+    /** Offene Posten der Mahnliste Stufe 1 am letzten Tag; jeden Tag davor um {@value #DUNNING_STEP} weniger. */
+    public static final int DUNNING_OPEN = 312;
+    public static final int DUNNING_STEP = 11;
+    /** Zurückgestellte Mahnungen je Tag; die übrigen offenen Posten werden gemahnt. */
+    private static final int DUNNING_HELD = 14;
+
+    /** Die erste Seite der Mahnliste Stufe 1 vor {@code back} Tagen (erfundene Zahlen). */
+    private static String[] dunning(int back) {
+        int open = DUNNING_OPEN - DUNNING_STEP * back;
+        return new String[]{"OFFENE POSTEN       " + open, "MAHNUNGEN ERZEUGT   " + (open - DUNNING_HELD),
+                "ZURUECKGESTELLT      " + DUNNING_HELD};
+    }
+
+    /** Tage des größeren Bestands, bis zum letzten Tag einschließlich. */
+    public static final int MANY_TYPES_DAYS = 7;
+
+    /** Wie viele Listentypen der größere Bestand hat. */
+    public static final int MANY_TYPES_COUNT = MANY_TYPES.length;
+
+    private static final java.time.format.DateTimeFormatter DAY =
+            java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
+
+    /**
+     * Ein größerer erfundener Bestand: {@value #MANY_TYPES_DAYS} Tage bis {@code lastDay}, zwölf Listentypen, von
+     * manchen viele Exemplare am Tag, von anderen eins in der Woche. Neueste zuerst, wie eine Ergebnisliste.
+     */
+    public static List<Doc> manyTypes(java.time.LocalDate lastDay) {
+        List<Doc> docs = new ArrayList<>();
+        int number = 0;
+        for (int back = 0; back < MANY_TYPES_DAYS; back++) {
+            String day = lastDay.minusDays(back).format(DAY);
+            for (String[] t : MANY_TYPES) {
+                if (!t[7].isEmpty() && !List.of(t[7].split(" ")).contains(Integer.toString(back))) {
+                    continue;
+                }
+                String title = t[0].toUpperCase(java.util.Locale.ROOT);
+                String[] first = MAHNUNG_STUFE_1.equals(t[4]) ? dunning(back) : t[8].split("\\|");
+                for (String time : t[6].split(" ")) {
+                    docs.add(new Doc(String.format(java.util.Locale.ROOT, "L%04d", ++number), t[0], day + " " + time,
+                            t[1], t[2], t[3], t[4], t[5], List.of(page(title, 1, first),
+                            page(title, 2, "EMPFAENGER " + t[5], "ERZEUGT VON JOB " + t[1] + " UM " + time,
+                                    "ENDE DER LISTE"))));
+                }
+            }
+        }
+        docs.sort(java.util.Comparator.comparing((Doc doc) -> sortable(doc.date()) + doc.timestamp().substring(
+                DATE_LENGTH)).reversed());
+        return List.copyOf(docs);
+    }
+
     private final HttpServer server;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger counter = new AtomicInteger();
+    /** Der Bestand dieses Servers; Tests nehmen Dokumente heraus ({@link #remove}). */
+    private final List<Doc> docs;
+    /** Ob die Trefferliste Report und Empfänger zeigt: sobald der Bestand sie trägt. */
+    private final boolean extended;
+    /**
+     * Ob die Trefferliste Generationen zeigt wie in den Herstellerunterlagen (Datum, Uhrzeit, Form, Extension, Report,
+     * Jobname, Seiten): sobald der Bestand Extensions trägt ({@link #manyTypes}).
+     */
+    private final boolean generations;
+    private volatile int pageLimit = Integer.MAX_VALUE;
+    /** Jetzt für relative Zeiträume (heute, letzte n Stunden …); ohne Angabe gelten sie nicht, wie bisher. */
+    private volatile java.time.LocalDateTime now;
     private volatile Map<String, String> lastDownload = Map.of();
 
     private static final class Session {
@@ -75,7 +228,16 @@ public final class FakeBetaViewServer implements AutoCloseable {
         final List<String[]> savedSearches = new ArrayList<>();
     }
 
+    /** Der ursprüngliche Bestand: drei Dokumente ohne Empfänger ({@link #documents()}). */
     public FakeBetaViewServer() throws IOException {
+        this(DOCS);
+    }
+
+    /** Ein Server mit eigenem Bestand, etwa {@link #archive()}. */
+    public FakeBetaViewServer(List<Doc> documents) throws IOException {
+        docs = new CopyOnWriteArrayList<>(documents);
+        extended = documents.stream().anyMatch(doc -> !doc.recipient().isEmpty());
+        generations = documents.stream().anyMatch(doc -> !doc.extension().isEmpty());
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext(CONTEXT, this::handle);
         server.setExecutor(Executors.newFixedThreadPool(4));
@@ -99,6 +261,38 @@ public final class FakeBetaViewServer implements AutoCloseable {
 
     public static List<Doc> documents() {
         return DOCS;
+    }
+
+    /** Vier Listentypen an drei Tagen, je mit Empfänger und Report (alles erfunden). */
+    public static List<Doc> archive() {
+        return ARCHIVE;
+    }
+
+    /**
+     * Zeigt höchstens {@code rows} Treffer je Ergebnisseite und darunter einen Blätterverweis mit Zähltext, wie es ein
+     * Server mit Trefferobergrenze tun könnte (erfunden; wie das echte BetaView blättert, ist nicht belegt).
+     */
+    public FakeBetaViewServer pageLimit(int rows) {
+        pageLimit = rows;
+        return this;
+    }
+
+    /** Lässt relative Zeiträume ab diesem Zeitpunkt gelten (heute, gestern, letzte 7 Tage, letzte n Tage/Stunden/Minuten). */
+    public FakeBetaViewServer now(java.time.LocalDateTime when) {
+        now = when;
+        return this;
+    }
+
+    /** Nimmt ein Dokument aus dem Bestand: spätere Suchen finden es nicht mehr. */
+    public void remove(String docId) {
+        docs.removeIf(doc -> doc.docId().equals(docId));
+    }
+
+    /** Die Reiter, die der Server für die angemeldeten Sitzungen gerade offen hält (Titel). */
+    public List<String> openTitles() {
+        List<String> titles = new ArrayList<>();
+        sessions.values().forEach(session -> session.openDocs.forEach(doc -> titles.add(doc.title())));
+        return titles;
     }
 
     @Override
@@ -172,8 +366,7 @@ public final class FakeBetaViewServer implements AutoCloseable {
                 if (!FAVORITE.equals(query.get("favoriteID"))) {
                     html(exchange, "<html><body>Favorit unbekannt</body></html>");
                 } else {
-                    html(exchange, "<html><body><form action=\"result.action\">" + tokenFields(session)
-                            + "</form></body></html>");
+                    html(exchange, selectPage(session));
                 }
             }
             case "result.action" -> {
@@ -261,6 +454,9 @@ public final class FakeBetaViewServer implements AutoCloseable {
             case "docbrowser.documentproperties.get.action" -> html(exchange, "<html><body>"
                     + row("Titel", session.current.title()) + row("Erstellt", session.current.timestamp())
                     + row("Jobname", session.current.jobName()) + row("Form", session.current.form())
+                    + (session.current.recipient().isEmpty() ? "" : row("Empfänger", session.current.recipient()))
+                    + (session.current.extension().isEmpty() ? "" : row("Extension", session.current.extension())
+                    + row("Report", session.current.report()))
                     + row("Seiten", String.valueOf(session.current.pages().size())) + "</body></html>");
             case "docbrowser.bookmark.get.action" -> html(exchange, "<html><body><form>" + tokenFields(session)
                     + "<input id=\"we_id_bookmark_name\" name=\"bookmark_name\" value=\"" + session.current.title()
@@ -395,31 +591,178 @@ public final class FakeBetaViewServer implements AutoCloseable {
         return "L" + doc.docId();
     }
 
-    private static Doc byId(String docId) {
-        return DOCS.stream().filter(doc -> doc.docId().equals(docId)).findFirst()
+    private Doc byId(String docId) {
+        return docs.stream().filter(doc -> doc.docId().equals(docId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("unbekanntes Dokument " + docId));
     }
 
-    private static List<Doc> filter(Map<String, String> form) {
-        String job = form.getOrDefault("JOBNAME", "*");
-        String formValue = form.getOrDefault("FORM", "*");
-        return DOCS.stream()
-                .filter(doc -> "*".equals(job) || doc.jobName().startsWith(job.replace("*", "")))
-                .filter(doc -> "*".equals(formValue) || doc.form().equals(formValue))
+    private List<Doc> filter(Map<String, String> form) {
+        boolean byDate = "date".equals(form.get("lastdate"));
+        String from = form.getOrDefault("datefrom", "");
+        String to = form.getOrDefault("dateto", "");
+        String title = form.getOrDefault("TITLE", "").toLowerCase(java.util.Locale.ROOT);
+        java.util.function.Predicate<Doc> relative = relative(form);
+        return docs.stream()
+                .filter(doc -> matches(form.get("JOBNAME"), doc.jobName()))
+                .filter(doc -> matches(form.get("FORM"), doc.form()))
+                .filter(doc -> matches(form.get("EXTENSION"), doc.extension()))
+                .filter(doc -> matches(form.get("REPORT"), doc.report()))
+                .filter(doc -> matches(form.get("RECI"), doc.recipient()))
+                .filter(doc -> title.isEmpty() || (title.contains("*") ? matches(title, doc.title())
+                        : doc.title().toLowerCase(java.util.Locale.ROOT).contains(title)))
+                .filter(doc -> !byDate || within(doc.date(), from, to))
+                .filter(doc -> byDate || relative.test(doc))
                 .toList();
     }
 
-    private static String resultPage(List<Doc> docs) {
+    /** Der relative Zeitraum des Formulars gegen {@link #now}; ohne {@code now} passt alles. */
+    private java.util.function.Predicate<Doc> relative(Map<String, String> form) {
+        java.time.LocalDateTime at = now;
+        if (at == null) {
+            return doc -> true;
+        }
+        java.time.LocalDate today = at.toLocalDate();
+        String kind = form.getOrDefault("lastsel", "");
+        if ("today".equals(kind) || "yesterday".equals(kind) || "last7days".equals(kind)) {
+            java.time.LocalDate first = "today".equals(kind) ? today
+                    : "yesterday".equals(kind) ? today.minusDays(1) : today.minusDays(6);
+            java.time.LocalDate last = "yesterday".equals(kind) ? today.minusDays(1) : today;
+            return doc -> {
+                java.time.LocalDate date = java.time.LocalDate.parse(doc.date(), DAY);
+                return !date.isBefore(first) && !date.isAfter(last);
+            };
+        }
+        if ("individual".equals(kind)) {
+            long amount = Long.parseLong(form.getOrDefault("lasthoursdaysvalue", "0").strip());
+            java.time.temporal.ChronoUnit unit = switch (form.getOrDefault("timeunit", "days")) {
+                case "hours" -> java.time.temporal.ChronoUnit.HOURS;
+                case "minutes" -> java.time.temporal.ChronoUnit.MINUTES;
+                default -> java.time.temporal.ChronoUnit.DAYS;
+            };
+            java.time.LocalDateTime since = at.minus(amount, unit);
+            return doc -> {
+                java.time.LocalDateTime stamp = java.time.LocalDateTime.parse(doc.timestamp(),
+                        java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"));
+                return !stamp.isBefore(since) && !stamp.isAfter(at);
+            };
+        }
+        return doc -> true;
+    }
+
+    /** Platzhalter wie der Server: {@code *} steht für beliebig viele Zeichen; ohne Angabe passt alles. */
+    private static boolean matches(String pattern, String value) {
+        if (pattern == null || pattern.isBlank() || "*".equals(pattern.strip())) {
+            return true;
+        }
+        List<String> parts = new ArrayList<>();
+        for (String part : pattern.strip().split("\\*", -1)) {
+            List<String> single = new ArrayList<>();
+            for (String piece : part.split("%", -1)) {
+                single.add(piece.isEmpty() ? "" : java.util.regex.Pattern.quote(piece));
+            }
+            parts.add(String.join(".", single));
+        }
+        return java.util.regex.Pattern.compile(String.join(".*", parts), java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(value).matches();
+    }
+
+    /** Ob {@code date} (TT.MM.JJJJ) im Bereich liegt; leere Grenzen sind offen. */
+    private static boolean within(String date, String from, String to) {
+        String key = sortable(date);
+        return (from.isBlank() || key.compareTo(sortable(from)) >= 0) && (to.isBlank() || key.compareTo(sortable(to)) <= 0);
+    }
+
+    private static String sortable(String date) {
+        String[] parts = date.strip().split("\\.");
+        return parts.length == 3 ? parts[2] + parts[1] + parts[0] : date;
+    }
+
+    private String resultPage(List<Doc> found) {
+        if (generations) {
+            return generationPage(found);
+        }
         StringBuilder html = new StringBuilder("<html><body><table id=\"resulttable\"><thead><tr><th>Erstellt</th>"
-                + "<th>Titel</th><th>Jobname</th><th>Form</th><th>Seiten</th></tr></thead><tbody>");
-        for (int i = 0; i < docs.size(); i++) {
-            Doc doc = docs.get(i);
+                + "<th>Titel</th><th>Jobname</th><th>Form</th>" + (extended ? "<th>Report</th><th>Empfänger</th>" : "")
+                + "<th>Seiten</th></tr></thead><tbody>");
+        int shown = Math.min(found.size(), pageLimit);
+        for (int i = 0; i < shown; i++) {
+            Doc doc = found.get(i);
             html.append("<tr><td><a href=\"#\" onclick=\"javascript:bwe.result.openDocument('open.action?index=")
                     .append(i).append("&amp;source=resulttable');\">").append(doc.timestamp()).append("</a></td><td>")
                     .append(doc.title()).append("</td><td>").append(doc.jobName()).append("</td><td>")
-                    .append(doc.form()).append("</td><td>").append(doc.pages().size()).append("</td></tr>");
+                    .append(doc.form()).append("</td><td>");
+            if (extended) {
+                html.append(doc.report()).append("</td><td>").append(doc.recipient()).append("</td><td>");
+            }
+            html.append(doc.pages().size()).append("</td></tr>");
         }
-        return html.append("</tbody></table></body></html>").toString();
+        html.append("</tbody></table>");
+        if (shown < found.size()) {
+            html.append("<div class=\"el_pagination\"><span>Treffer 1 - ").append(shown).append(" von ")
+                    .append(found.size()).append("</span> <a href=\"showResult.action?page=2\">weiter</a></div>");
+        }
+        return html.append("</body></html>").toString();
+    }
+
+    /** Die Trefferliste als Generationen: Datum, Uhrzeit, Form, Extension, Report, Jobname, Seiten. */
+    private String generationPage(List<Doc> found) {
+        StringBuilder html = new StringBuilder("<html><body><table id=\"resulttable\"><thead><tr><th>Datum</th>"
+                + "<th>Uhrzeit</th><th>Form</th><th>Extension</th><th>Report</th><th>Jobname</th><th>Seiten</th></tr>"
+                + "</thead><tbody>");
+        int shown = Math.min(found.size(), pageLimit);
+        for (int i = 0; i < shown; i++) {
+            Doc doc = found.get(i);
+            html.append("<tr><td><a href=\"#\" onclick=\"javascript:bwe.result.openDocument('open.action?index=")
+                    .append(i).append("&amp;source=resulttable');\">").append(doc.date()).append("</a></td><td>")
+                    .append(doc.time()).append("</td><td>").append(doc.form()).append("</td><td>")
+                    .append(doc.extension()).append("</td><td>").append(doc.report()).append("</td><td>")
+                    .append(doc.jobName()).append("</td><td>").append(doc.pages().size()).append("</td></tr>");
+        }
+        html.append("</tbody></table>");
+        // Der Zähltext steht immer da, der Blätterverweis nur, wenn nicht alles auf die Seite passt.
+        html.append("<div class=\"el_pagination\"><span>Treffer 1 - ").append(shown).append(" von ")
+                .append(found.size()).append("</span>");
+        if (shown < found.size()) {
+            html.append(" <a href=\"showResult.action?page=2\">weiter</a>");
+        }
+        return html.append("</div></body></html>").toString();
+    }
+
+    /**
+     * Die Auswahlmaske des Favoriten mit den Feldern, die das Formular {@code result.action} nimmt (erfundene
+     * Beschriftungen, Feldnamen wie im Protokollcode).
+     */
+    private String selectPage(Session session) {
+        return "<html><body><form action=\"result.action\">" + tokenFields(session)
+                + "<table>"
+                + "<tr><td>Zeitraum</td><td>"
+                + "<label><input type=\"radio\" name=\"lastsel\" value=\"last7days\" checked>Letzte 7 Tage</label>"
+                + "<label><input type=\"radio\" name=\"lastsel\" value=\"today\">Heute</label>"
+                + "<label><input type=\"radio\" name=\"lastsel\" value=\"yesterday\">Gestern</label>"
+                + "<label><input type=\"radio\" name=\"lastsel\" value=\"individual\">Individuell</label></td></tr>"
+                + "<tr><td>Letzte</td><td><input name=\"lasthoursdaysvalue\" value=\"60\"></td></tr>"
+                + "<tr><td>Einheit</td><td><select name=\"timeunit\"><option value=\"days\" selected>Tage</option>"
+                + "<option value=\"hours\">Stunden</option><option value=\"minutes\">Minuten</option></select></td></tr>"
+                + "<tr><td>Von</td><td><input name=\"datefrom\" title=\"Datum von\"><input name=\"timefrom\" "
+                + "title=\"Uhrzeit von\"></td></tr>"
+                + "<tr><td>Bis</td><td><input name=\"dateto\" title=\"Datum bis\"><input name=\"timeto\" "
+                + "title=\"Uhrzeit bis\"></td></tr>"
+                + field("FORM", "Form") + field("EXTENSION", "Extension") + field("REPORT", "Report")
+                + field("JOBNAME", "Jobname") + field("FOLDER", "Ordner") + field("TAB", "Reiter")
+                + field("TITLE", "Titel") + field("RECI", "Empfänger")
+                + "<tr><td>Online</td><td><select name=\"ONLINE\"><option value=\"\">alle</option><option "
+                + "value=\"JA\">ja</option><option value=\"NEIN\">nein</option></select></td></tr>"
+                + "<tr><td>Verarbeitung</td><td><select name=\"PROCESS\"><option value=\"\">alle</option><option "
+                + "value=\"LIST\">Liste</option><option value=\"REPORT\">Report</option></select></td></tr>"
+                + "<tr><td>Listenstatus</td><td><select name=\"LGRSTAT\"><option value=\"\">alle</option>"
+                + "<option value=\"H\">H</option><option value=\"C\">C</option><option value=\"N\">N</option>"
+                + "<option value=\"T\">T</option></select></td></tr>"
+                + "</table><input type=\"submit\" value=\"Suchen\"></form></body></html>";
+    }
+
+    private static String field(String name, String label) {
+        return "<tr><td><label for=\"f_" + name + "\">" + label + "</label></td><td><input id=\"f_" + name
+                + "\" name=\"" + name + "\" value=\"*\"></td></tr>";
     }
 
     private String loginForm(Session session) {

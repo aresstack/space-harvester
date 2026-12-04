@@ -167,6 +167,18 @@ class AiServiceSettingsTest {
         assertThat(settings.mayProcessExternally("wiki")).isFalse();
     }
 
+    /** Die Clients von Granite-Docling und MinerU rufen /chat/completions; das Häkchen gilt gpt-oss. */
+    @Test
+    void theTextRecognitionAlwaysUsesChatCompletions() {
+        AiServiceSettings service = new AiServiceSettings(URI.create("http://localhost:8080/v1"), null, "gpt-oss",
+                null, null, null, null, Set.of()).withResponsesApi(true)
+                .withRecognition(new AiServiceSettings.ModelUse("ibm-granite/granite-docling-258M", null, null));
+
+        assertThat(service.responsesApi()).isTrue();
+        assertThat(service.recognition().responsesApi()).isFalse();
+        assertThat(service.recognition().visionModel()).isEqualTo("ibm-granite/granite-docling-258M");
+    }
+
     @Test
     void embeddingsNeedServiceModelAndDimension() {
         AiServiceSettings service = new AiServiceSettings(URI.create("http://localhost:8080/v1"), null, null, null,

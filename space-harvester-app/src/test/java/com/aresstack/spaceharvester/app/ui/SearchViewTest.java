@@ -47,6 +47,11 @@ import org.junit.jupiter.api.io.TempDir;
 class SearchViewTest {
 
     private static final int PAGES_PER_SOURCE = 60;
+    /**
+     * Über alle Quellen kommt „betrieb.md“ der Quelle „dateien“ als Titeltreffer dazu: Titeltreffer stehen seit
+     * 03.12.2026 als Zeilen vorn in der Liste (Angelo), die Schlagwortsuche selbst findet die Datei nicht.
+     */
+    private static final int FILE_TITLE_HITS = 1;
 
     @TempDir
     Path home;
@@ -121,23 +126,32 @@ class SearchViewTest {
         // nichts, und weitere Stapel fragen nicht erneut.
         await(() -> !offered.isEmpty());
         assertThat(offered).containsExactly("Dateien");
-        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE + FILE_TITLE_HITS);
         // Vorläufige Treffer kennen ihren Space erst, wenn ihre Seite geladen ist: bis zum Ende des Ladens warten.
         await(() -> view[0].progressText.getText().startsWith(SearchView.DONE));
 
         Set<String> keys = new HashSet<>();
         Set<String> sourcesSeen = new HashSet<>();
         String[] first = new String[4];
+        boolean[] fileIsTitleRow = {false};
         SwingUtilities.invokeAndWait(() -> {
-            for (int column = 0; column < 4; column++) {
-                first[column] = String.valueOf(table.getModel().getValueAt(0, column));
-            }
             for (int row = 0; row < table.getRowCount(); row++) {
                 String sourceId = (String) table.getModel().getValueAt(row, 1);
+                if (sourceId.equals("dateien")) {
+                    fileIsTitleRow[0] = view[0].model.isTitle(row);
+                    continue;
+                }
+                if (first[0] == null) {
+                    for (int column = 0; column < 4; column++) {
+                        first[column] = String.valueOf(table.getModel().getValueAt(row, column));
+                    }
+                }
                 sourcesSeen.add(sourceId);
                 keys.add(sourceId + "/" + table.getModel().getValueAt(row, 0));
             }
         });
+        assertThat(view[0].model.isTitle(0)).as("Titeltreffer stehen ganz vorn").isTrue();
+        assertThat(fileIsTitleRow[0]).as("die Datei steht nur als Titeltreffer in der Liste").isTrue();
         assertThat(first[0]).startsWith("Betrieb ");
         assertThat(first[2]).isEqualTo("DEV");
         assertThat(keys).hasSize(2 * PAGES_PER_SOURCE);
@@ -145,7 +159,7 @@ class SearchViewTest {
         assertThat(view[0].statusText()).doesNotContain("unvollständig").doesNotContain("Fachbegriffen");
         assertThat(view[0].termSearchesStarted).as("ohne Haken keine Suche nach Seiten zu Fachbegriffen").isZero();
         assertThat(view[0].progressText.getText()).isEqualTo("Die Suche ist abgeschlossen · "
-                + (2 * PAGES_PER_SOURCE) + " Treffer");
+                + (2 * PAGES_PER_SOURCE + FILE_TITLE_HITS) + " Treffer");
 
         // Überschrift „Suche in …“ (Angelo, 23.11.2026): nennt den Bereich, ein Klick wählt ihn links, gelb markiert.
         List<List<Explorer.Scope>> located = new ArrayList<>();
@@ -210,8 +224,12 @@ class SearchViewTest {
                 .isEqualTo(previewKey(hits.rows.get(table.convertRowIndexToModel(0))));
         assertThat(opened).isEmpty();
         assertThat(AppState.shared().getBoolean(SearchView.STATE_PREVIEW, false)).isTrue();
-        // Eine geleerte Trefferliste (neue Suche) leert auch die Vorschau.
-        SwingUtilities.invokeAndWait(() -> hits.set(List.of()));
+        // Eine geleerte Trefferliste (neue Suche) leert auch die Vorschau; eine neue Suche verwirft auch die
+        // Titeltreffer der vorigen.
+        SwingUtilities.invokeAndWait(() -> {
+            hits.titles(List.of());
+            hits.set(List.of());
+        });
         assertThat(view[0].previewPane().shownKey()).isNull();
         SwingUtilities.invokeAndWait(() -> view[0].previewToggle().doClick());
         assertThat(view[0].previewOpen()).isFalse();
@@ -259,6 +277,67 @@ class SearchViewTest {
         assertThat(pageIds(model)).hasSize(4);
         model.truncate(0);
         assertThat(model.getRowCount()).isZero();
+    }
+
+    /**
+     * Angelo 03.12.2026: Ein Klick auf einen Spaltenkopf sortiert, ein weiterer kehrt die Richtung um; die letzte Spalte
+     * „Relevanz“ ist die Standardsortierung und stellt sie wieder her, Titeltreffer vorn. Was beim Scrollen nachlädt,
+     * reiht sich in die gewählte Sortierung ein.
+     */
+    @Test
+    void columnHeadersSortAndRelevanceRestoresTheOrderAlsoForReloadedHits() throws Exception {
+        start(false);
+
+        SearchView[] view = new SearchView[1];
+        SwingUtilities.invokeAndWait(() -> view[0] = new SearchView(context));
+        JTable table = find(whole(view[0]), JTable.class).get(0);
+        java.time.Instant day = java.time.Instant.parse("2026-12-01T10:00:00Z");
+        List<List<String>> shown = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            SearchView.HitsModel model = view[0].model;
+            assertThat(List.copyOf(table.getRowSorter().getSortKeys()))
+                    .isEqualTo(List.of(SearchView.HitsModel.RELEVANCE_ORDER));
+            model.set(List.of(dated("a", "beta", "OPS", day.plusSeconds(20)),
+                    dated("b", "alpha", "DEV", day.plusSeconds(10)), dated("c", "gamma", null, day.plusSeconds(30))));
+            model.titles(List.of(dated("t", "beta", "DEV", day)));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.MODIFIED);
+            shown.add(viewIds(table));
+            // Nachladen am Listenende: der neue Stapel reiht sich nach der Zeit ein.
+            model.append(List.of(dated("d", "alpha", "DEV", day.plusSeconds(15)),
+                    dated("e", "alpha", "DEV", day.plusSeconds(5))));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.MODIFIED);
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.SOURCE);
+            model.add(List.of(dated("f", "alpha", "DEV", day)));
+            shown.add(viewIds(table));
+            table.getRowSorter().toggleSortOrder(SearchView.HitsModel.RELEVANCE);
+            shown.add(viewIds(table));
+            assertThat(table.getValueAt(0, SearchView.HitsModel.RELEVANCE)).isEqualTo(1);
+        });
+
+        assertThat(shown.get(0)).as("Standard: Relevanz, Titeltreffer vorn").containsExactly("t", "a", "b", "c");
+        assertThat(shown.get(1)).as("Geändert aufsteigend").containsExactly("t", "b", "a", "c");
+        assertThat(shown.get(2)).as("nachgeladen, eingereiht").containsExactly("t", "e", "b", "d", "a", "c");
+        assertThat(shown.get(3)).as("zweiter Klick: umgekehrt").containsExactly("c", "a", "d", "b", "e", "t");
+        assertThat(shown.get(4).subList(0, 4)).as("nach Quelle").containsExactlyInAnyOrder("b", "d", "e", "f");
+        assertThat(shown.get(4).subList(4, 6)).containsExactlyInAnyOrder("t", "a");
+        assertThat(shown.get(5)).as("Relevanz stellt die Reihenfolge wieder her")
+                .containsExactly("t", "a", "b", "c", "d", "e", "f");
+    }
+
+    private static SearchView.Hit dated(String pageId, String source, String space, java.time.Instant modified) {
+        return new SearchView.Hit(source, pageId, "Seite " + pageId, space, "", modified);
+    }
+
+    private static List<String> viewIds(JTable table) {
+        List<String> ids = new ArrayList<>();
+        SearchView.HitsModel model = (SearchView.HitsModel) table.getModel();
+        for (int row = 0; row < table.getRowCount(); row++) {
+            ids.add(model.rows.get(table.convertRowIndexToModel(row)).pageId());
+        }
+        return ids;
     }
 
     private static SearchView.Hit hit(String pageId) {
@@ -355,7 +434,7 @@ class SearchViewTest {
             view[0].search("betrieb");
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
-        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE + FILE_TITLE_HITS);
         assertThat(view[0].statusText()).contains("Offline: nicht erreichbar", "unvollständig");
     }
 
@@ -381,7 +460,7 @@ class SearchViewTest {
         // Der Grund steht auch lesbar im Popup der Suchoptionen (#515).
         assertThat(view[0].semanticNote.getText()).contains("Gesperrt", "Embedding-Modell");
         assertThat(view[0].modeLabel.getText()).isEqualTo("Modus: Schlagwortsuche");
-        assertThat(columns).containsExactly("Titel", "Quelle", "Space", "Auszug", "Geändert");
+        assertThat(columns).containsExactly("Titel", "Quelle", "Space", "Auszug", "Geändert", "Relevanz");
         assertThat(find(whole(view[0]), AbstractButton.class)).extracting(AbstractButton::getText)
                 .doesNotContain("Relevanz", "Titel", "Neueste");
     }
@@ -512,7 +591,7 @@ class SearchViewTest {
         });
         assertThat(view[0].chosenSources()).isEmpty();
         assertThat(view[0].scopeLabel.getText()).isEqualTo("In: Alle Wissensquellen");
-        loadAll(view[0], table, 2 * PAGES_PER_SOURCE);
+        loadAll(view[0], table, 2 * PAGES_PER_SOURCE + FILE_TITLE_HITS);
     }
 
     /**
@@ -546,13 +625,27 @@ class SearchViewTest {
     /**
      * Angelo 02.12.2026: Jede Suche öffnet sich in einem eigenen Reiter; die vorige bleibt mit ihren Treffern stehen, und
      * der Wechsel zurück zeigt sie ohne neues Suchen. Dieselbe Suche noch einmal bleibt im selben Reiter. Die Trefferliste
-     * des vorderen Reiters steht dem Chat als Bezüge bereit.
+     * des vorderen Reiters steht dem Chat als Bezüge bereit. Seit ADR 0053 §4 sind es Reiter der Leseansicht neben den
+     * Seiten (vorher eine eigene Reiterzeile der Suche); „+“ öffnet dort einen leeren Seitenreiter.
      */
     @Test
     void everySearchOpensInItsOwnTabAndSwitchingBackShowsItsHitsWithoutSearchingAgain() throws Exception {
         start(false);
         SearchView[] view = new SearchView[1];
-        SwingUtilities.invokeAndWait(() -> view[0] = new SearchView(context));
+        com.aresstack.spaceharvester.app.ui.content.ContentView[] content =
+                new com.aresstack.spaceharvester.app.ui.content.ContentView[1];
+        List<Boolean> fronts = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            view[0] = new SearchView(context);
+            content[0] = new com.aresstack.spaceharvester.app.ui.content.ContentView(context);
+            view[0].tabs(content[0].searchTabs(view[0].heading, view[0].component(), view[0]::parked,
+                    view[0]::showParked, front -> {
+                        // Nur Wechsel zählen: Die Meldung „vorn“ kommt auch, wenn es schon so ist.
+                        if (fronts.isEmpty() || !fronts.get(fronts.size() - 1).equals(front)) {
+                            fronts.add(front);
+                        }
+                    }));
+        });
         await(() -> context.runtime() != null);
         int[] changes = new int[1];
         SwingUtilities.invokeAndWait(() -> {
@@ -562,27 +655,27 @@ class SearchViewTest {
         });
         JTable table = find(whole(view[0]), JTable.class).get(0);
         loadAll(view[0], table, PAGES_PER_SOURCE);
-        SearchTabs<SearchView.Parked> tabs = view[0].tabs;
-        assertThat(onEdt(tabs::count)).isEqualTo(1);
-        assertThat(onEdt(tabs::labels)).containsExactly("betrieb");
+        Container strip = (Container) content[0].component();
+        assertThat(onEdt(() -> searchLabels(strip))).containsExactly("betrieb");
+        assertThat(fronts).as("der Suchreiter vorn schaltet die Mitte auf die Suche").containsExactly(true);
+        assertThat(onEdt(content[0]::searchTabInFront)).isTrue();
         assertThat(changes[0]).as("der Chat erfährt von neuen Treffern").isPositive();
 
         // Dieselbe Suche im selben Bereich: kein zweiter Reiter.
         SwingUtilities.invokeAndWait(() -> view[0].search("betrieb"));
         loadAll(view[0], table, PAGES_PER_SOURCE);
-        assertThat(onEdt(tabs::count)).isEqualTo(1);
+        assertThat(onEdt(() -> searchLabels(strip))).containsExactly("betrieb");
         await(() -> view[0].progressText.getText().startsWith(SearchView.DONE));
         List<SearchView.Hit> first = onEdt(() -> List.copyOf(view[0].model.rows));
 
         // Eine andere Suche: eigener Reiter vorn, der erste behält seine Treffer.
         SwingUtilities.invokeAndWait(() -> view[0].search("Text"));
         await(() -> !view[0].overlay.isBusy());
-        assertThat(onEdt(tabs::count)).isEqualTo(2);
-        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
-        assertThat(onEdt(tabs::labels)).containsExactly("betrieb", "Text");
+        assertThat(onEdt(() -> searchLabels(strip))).containsExactly("betrieb", "Text");
+        assertThat(onEdt(() -> searchPill(strip, "Text").isSelected())).isTrue();
 
         // Zurück auf den ersten Reiter: sofort dieselben Treffer, ohne Ring und ohne neue Suche.
-        SwingUtilities.invokeAndWait(() -> tabs.select(0));
+        SwingUtilities.invokeAndWait(() -> searchPill(strip, "betrieb").doClick());
         assertThat(onEdt(() -> view[0].overlay.isBusy())).isFalse();
         assertThat(onEdt(() -> List.copyOf(view[0].model.rows))).isEqualTo(first);
         assertThat(onEdt(view[0]::queryText)).isEqualTo("betrieb");
@@ -595,24 +688,44 @@ class SearchViewTest {
 
         // Lief die Suche beim Wechsel noch, hält sie an; ihr Reiter sagt das und behält, was schon da war.
         SwingUtilities.invokeAndWait(() -> {
-            tabs.select(1);
+            searchPill(strip, "Text").doClick();
             view[0].progressId = "stapel-laedt-noch";
-            tabs.select(0);
+            searchPill(strip, "betrieb").doClick();
         });
         assertThat(onEdt(() -> view[0].progressId)).isNull();
-        SwingUtilities.invokeAndWait(() -> tabs.select(1));
+        SwingUtilities.invokeAndWait(() -> searchPill(strip, "Text").doClick());
         assertThat(view[0].statusText()).contains(SearchView.HALTED);
         assertThat(onEdt(view[0]::queryText)).isEqualTo("Text");
+        assertThat(fronts).as("Wechsel zwischen Suchreitern bleibt in der Suche").containsExactly(true);
 
-        // „+“ öffnet einen leeren Reiter; Schließen nimmt ihn wieder weg.
-        SwingUtilities.invokeAndWait(() -> tabs.strip().plusButton().doClick());
-        assertThat(onEdt(tabs::count)).isEqualTo(3);
-        assertThat(onEdt(view[0]::queryText)).isEmpty();
-        assertThat(onEdt(view[0]::chatHits)).as("ein leerer Reiter gibt dem Chat nichts").isNull();
-        assertThat(onEdt(() -> view[0].model.rows)).isEmpty();
-        SwingUtilities.invokeAndWait(() -> tabs.close(2));
-        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        // „+“ öffnet einen leeren Seitenreiter: Die Mitte verlässt die Suche, beide Suchreiter bleiben stehen, und die
+        // vordere Suche läuft im Hintergrund weiter wie früher die Suche im eigenen Bereich.
+        SwingUtilities.invokeAndWait(() -> find(strip, AbstractButton.class).stream()
+                .filter(button -> !(button instanceof com.aresstack.spaceharvester.app.ui.controls.ClosableTab)
+                        && "Neuer Reiter".equals(button.getToolTipText())).findFirst().orElseThrow().doClick());
+        assertThat(fronts).containsExactly(true, false);
+        assertThat(onEdt(() -> searchLabels(strip))).containsExactly("betrieb", "Text");
         assertThat(onEdt(view[0]::queryText)).isEqualTo("Text");
+
+        // Zurück in die Suche und ihren Reiter schließen: Die Seite darunter kommt nach vorn.
+        SwingUtilities.invokeAndWait(() -> searchPill(strip, "Text").doClick());
+        assertThat(onEdt(view[0]::queryText)).isEqualTo("Text");
+        SwingUtilities.invokeAndWait(() -> searchPill(strip, "Text").cross().doClick());
+        assertThat(onEdt(() -> searchLabels(strip))).containsExactly("betrieb");
+        assertThat(onEdt(content[0]::searchTabInFront)).isFalse();
+        assertThat(fronts).containsExactly(true, false, true, false);
+    }
+
+    /** Die Suchreiter der Leseansicht: ohne Stecknadel, mit der Lupe. */
+    private static List<String> searchLabels(Container container) {
+        return find(container, com.aresstack.spaceharvester.app.ui.controls.ClosableTab.class).stream()
+                .filter(tab -> tab.pin() == null).map(AbstractButton::getText).toList();
+    }
+
+    private static com.aresstack.spaceharvester.app.ui.controls.ClosableTab searchPill(Container container,
+                                                                                      String label) {
+        return find(container, com.aresstack.spaceharvester.app.ui.controls.ClosableTab.class).stream()
+                .filter(tab -> tab.pin() == null && label.equals(tab.getText())).findFirst().orElseThrow();
     }
 
     private static <T> T onEdt(java.util.concurrent.Callable<T> work) throws Exception {

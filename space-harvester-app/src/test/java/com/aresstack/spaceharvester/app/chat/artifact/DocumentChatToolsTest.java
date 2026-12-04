@@ -73,6 +73,8 @@ class DocumentChatToolsTest {
                 .as("ohne Kennung das einzige Dokument").startsWith("Erledigt");
         assertThat(call("abschnitt_lesen", "{\"abschnitt\":\"a2\"}"))
                 .contains("## Boden").contains("Lockerer Boden mit etwas Humus.");
+        assertThat(call("abschnitt_lesen", "{}")).as("ohne Abschnitt das ganze Dokument")
+                .contains("Ganzes Dokument, alle Abschnitte", "# Gartenfibel", "## Boden", "Lockerer Boden", "## Aussaat");
         assertThat(call("abschnitt_einfuegen", "{\"nach\":\"a3\",\"ueberschrift\":\"Ernte\",\"text\":\"Im Juli.\"}"))
                 .contains("(a4)");
         assertThat(call("ueberschrift_aendern", "{\"abschnitt\":\"a4\",\"ueberschrift\":\"Ernten\"}"))
@@ -95,6 +97,41 @@ class DocumentChatToolsTest {
                 .contains("a4 ## Ernten (2 Wörter)");
         assertThat(opened).containsOnly("D1");
         assertThat(tools.footer()).contains("[Gartenfibel](artefakt:D1)");
+    }
+
+    @Test
+    void everyChangeOfTheAnswerStaysMarkedAndTheDocumentIsListedOnce() {
+        // Angelo 04.12.2026: In einer Antwort neu angelegt und Abschnitt für Abschnitt gefüllt, gelb war nur der letzte
+        // Abschnitt; unter der Antwort stand dasselbe Dokument zweimal.
+        call("dokument_anlegen", "{\"titel\":\"Gartenfibel\",\"text\":\"# Gartenfibel\\n\\n## Boden\\n\\n## Aussaat\"}");
+        assertThat(call("abschnitt_ersetzen", "{\"abschnitt\":\"a2\",\"text\":\"Locker.\"}"))
+                .as("die Meldung nennt nur, was der Aufruf geändert hat").contains("(a2)").doesNotContain("a1");
+        assertThat(call("abschnitt_ersetzen", "{\"abschnitt\":\"a3\",\"text\":\"Im April.\"}")).contains("(a3)");
+
+        assertThat(store.read(folder, chatId, "D1").current().changed()).as("das eben Geänderte vorn")
+                .containsExactly("a3", "a1", "a2");
+        assertThat(call("abschnitt_loeschen", "{\"abschnitt\":\"a1\"}")).startsWith("Erledigt");
+        assertThat(store.read(folder, chatId, "D1").current().changed()).as("das Frühere bleibt markiert")
+                .contains("a2", "a3");
+
+        DocumentChatTools nextAnswer = new DocumentChatTools(store, folder, chatId, focus::get, artifact -> { });
+        nextAnswer.run(new AiChat.ToolCall("n1", "text_ersetzen",
+                "{\"abschnitt\":\"a3\",\"suchen\":\"April\",\"ersetzen\":\"Mai\"}"));
+        assertThat(store.read(folder, chatId, "D1").current().changed()).as("die nächste Antwort markiert neu")
+                .containsExactly("a3");
+
+        assertThat(tools.footer()).containsOnlyOnce("artefakt:D1");
+        call("dokument_anlegen", "{\"titel\":\"Gartenfibel\"}");
+        assertThat(tools.footer()).as("gleicher Titel: eine Zeile, auf das zuletzt geschriebene")
+                .containsOnlyOnce("[Gartenfibel]").contains("artefakt:D2").doesNotContain("artefakt:D1");
+        call("abschnitt_ersetzen", "{\"dokument\":\"D1\",\"abschnitt\":\"a2\",\"text\":\"Lose.\"}");
+        assertThat(tools.footer()).containsOnlyOnce("[Gartenfibel]").contains("artefakt:D1")
+                .doesNotContain("artefakt:D2");
+        tools = new DocumentChatTools(store, folder, chatId, focus::get, artifact -> { });
+        call("abschnitt_ersetzen", "{\"dokument\":\"D1\",\"abschnitt\":\"a2\",\"text\":\"Fest.\"}");
+        String answer = "Fertig.\n\nDokument: [Gartenfibel](artefakt:D1)";
+        assertThat(answer + tools.footer(answer)).as("schon verlinkt: nicht noch einmal darunter")
+                .containsOnlyOnce("artefakt:D1");
     }
 
     @Test

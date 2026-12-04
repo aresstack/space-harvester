@@ -119,6 +119,22 @@ public final class ChatArtifactStore {
         }
     }
 
+    /** Vorsilbe der Kennung, unter der ein Projekt ohne geladenen Chat liest und schreibt ({@link #projectChat}). */
+    static final String PROJECT_CHAT = "\u0000projekt:";
+
+    /**
+     * Eine Chat-Kennung für ein Projekt ohne geladenen Chat (ADR 0053 §1): Ein Artefakt-Reiter liest und schreibt
+     * damit im Ordner des Projekts, auch wenn der offene Chat zu einem anderen Projekt gehört. Mit {@code null} als
+     * Ordner an jede Methode mit {@code (folder, chatId)} zu geben; ein Chat mit dieser Kennung wird nie gespeichert.
+     */
+    public String projectChat(String projectId) {
+        String id = projectId == null || projectId.isEmpty()
+                ? com.aresstack.spaceharvester.app.project.Project.DEFAULT_ID : projectId;
+        String chatId = PROJECT_CHAT + id;
+        chatProject(chatId, id);
+        return chatId;
+    }
+
     /**
      * Der Ordner, in dem die Artefakte des Chats liegen: immer der seines Projekts, auch im Standardprojekt (ADR 0047);
      * der Ordner des Chats nur, solange kein Projektordner bekannt ist. {@code null} ohne Datenordner.
@@ -129,7 +145,7 @@ public final class ChatArtifactStore {
     }
 
     /** Das Projekt des Chats; ohne eines das Standardprojekt. */
-    private String projectOf(Path folder, String chatId) {
+    public String projectOf(Path folder, String chatId) {
         String projectId = chatId == null ? null : projectOf.get(chatId);
         if (projectId == null && chatId != null) {
             com.aresstack.spaceharvester.app.chat.ChatRecord record = chats.load(folder, chatId);
@@ -320,6 +336,8 @@ public final class ChatArtifactStore {
             } catch (IOException e) {
                 LOG.log(System.Logger.Level.WARNING, "Offene Reiter nicht umgestellt: " + e.getClass().getSimpleName());
             }
+            // Die Ordnung des Benutzers (ADR 0053 §5): Einträge ziehen mit den neuen Kennungen mit, Ordner nicht.
+            ArtifactShelf.moved(previous != null && !previous.equals(to) ? previous : null, to, moved);
             return moved;
         }
     }
@@ -541,6 +559,14 @@ public final class ChatArtifactStore {
     }
 
     /** Beim ersten Zugriff eines Programmlaufs: Was im letzten Lauf gelöscht wurde, geht endgültig. */
+    /** Wer erfährt, dass ein Artefakt endgültig gelöscht ist: Besitzer-Ordner und Kennung (etwa für seinen Podcast). */
+    private static volatile java.util.function.BiConsumer<Path, String> purged = (owner, id) -> { };
+
+    /** Meldet jedes endgültig gelöschte Artefakt (Papierkorb beim ersten Auflisten nach dem Start geleert). */
+    public static void onPurged(java.util.function.BiConsumer<Path, String> listener) {
+        purged = listener == null ? (owner, id) -> { } : listener;
+    }
+
     private static void purgeOnce(Path owner) {
         if (owner == null || !Files.isDirectory(owner) || !PURGED.add(owner.toAbsolutePath().normalize())) {
             return;
@@ -553,6 +579,12 @@ public final class ChatArtifactStore {
                     Files.createFile(mark);
                 }
                 Files.deleteIfExists(file);
+                try {
+                    purged.accept(owner, name.substring(0, name.length() - DELETED.length()));
+                } catch (RuntimeException e) {
+                    LOG.log(System.Logger.Level.WARNING, "Nach dem Löschen nicht aufgeräumt: "
+                            + e.getClass().getSimpleName());
+                }
             }
         } catch (IOException e) {
             LOG.log(System.Logger.Level.WARNING, "Papierkorb nicht geleert: " + e.getClass().getSimpleName());
@@ -779,6 +811,20 @@ public final class ChatArtifactStore {
     public WriteResult edit(Path folder, String chatId, String artifactId, long expectedRevision,
                             ChatArtifact.Origin origin, String note,
                             java.util.function.Function<SectionDocument, SectionDocument.Change> operation) {
+        return edit(folder, chatId, artifactId, expectedRevision, origin, note, List::of, operation);
+    }
+
+    /**
+     * Wie {@link #edit}; die Revision markiert zusätzlich die Abschnitte aus {@code earlier} (gefragt unter dem Schloss,
+     * nach der Operation, damit gleichzeitige Aufrufe einander sehen), die es noch gibt. Die
+     * Werkzeuge geben so alle Abschnitte mit, die dieselbe Antwort schon geschrieben hat: Angelo 04.12.2026 sah nach
+     * einem neu angelegten Dokument nur den zuletzt gefüllten Abschnitt gelb, weil jede Revision nur ihre eigenen
+     * Abschnitte trug. Die eben geänderten stehen vorn (die Ansicht rollt zum ersten).
+     */
+    public WriteResult edit(Path folder, String chatId, String artifactId, long expectedRevision,
+                            ChatArtifact.Origin origin, String note,
+                            java.util.function.Supplier<? extends java.util.Collection<String>> earlier,
+                            java.util.function.Function<SectionDocument, SectionDocument.Change> operation) {
         WriteResult result;
         synchronized (LOCK) {
             ChatArtifact current = read(folder, chatId, artifactId);
@@ -792,9 +838,16 @@ public final class ChatArtifactStore {
             } catch (SectionDocument.SectionException invalid) {
                 return WriteResult.failed(current, invalid.getMessage());
             }
+            List<String> changed = new ArrayList<>(change.touched());
+            for (String id : earlier.get()) {
+                if (!changed.contains(id) && change.document().sections().stream()
+                        .anyMatch(section -> section.id().equals(id))) {
+                    changed.add(id);
+                }
+            }
             ChatArtifact.Revision revision = new ChatArtifact.Revision(current.revision() + 1, current.revision(),
-                    System.currentTimeMillis(), origin, note, change.touched(), change.document(), "");
-            result = store(folder, chatId, current, current.with(revision), change.touched());
+                    System.currentTimeMillis(), origin, note, changed, change.document(), "");
+            result = store(folder, chatId, current, current.with(revision), changed);
         }
         if (result.success()) {
             notify(folder, chatId, result.artifact(), result.changed());

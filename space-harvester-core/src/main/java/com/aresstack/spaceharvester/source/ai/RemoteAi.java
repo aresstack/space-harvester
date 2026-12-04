@@ -187,7 +187,7 @@ public final class RemoteAi {
         if (!settings.chat()) {
             throw new AiServiceException(AiServiceException.Reason.NOT_CONFIGURED, "KI-Dienst oder Chat-Modell fehlt");
         }
-        AiChat direct = streaming(chatPort(settings.chatModel(), timeoutMillis()));
+        AiChat direct = streaming(chatPort(settings.chatModel(), timeoutMillis()), settings.apiKey() != null);
         if (settings.provider() != AiProvider.OLLAMA) {
             return direct;
         }
@@ -196,7 +196,7 @@ public final class RemoteAi {
         // Laden darf so lange dauern wie das Laden: Das erste Token nach einem frischen Laden kam einmal erst nach
         // mehr als 30 s.
         AiChat afterLoad = streaming(chatPort(settings.chatModel(),
-                (int) Math.min(Integer.MAX_VALUE, settings.loadTimeout().toMillis())));
+                (int) Math.min(Integer.MAX_VALUE, settings.loadTimeout().toMillis())), settings.apiKey() != null);
         return (request, listener) -> {
             java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
             java.util.concurrent.atomic.AtomicBoolean loaded = new java.util.concurrent.atomic.AtomicBoolean();
@@ -238,11 +238,23 @@ public final class RemoteAi {
      */
     static ChatResponse streamed(ChatCompletionPort adapter, ChatRequest request) {
         ChatRequest current = request;
+        boolean shortened = false;
         while (true) {
             try {
                 return streamedOnce(adapter, current);
             } catch (ChatCompletionException e) {
                 ChatOptions options = current.options();
+                // Passen Prompt und Ausgabelimit zusammen nicht in den Kontext des Modells, lehnt ein vLLM-Dienst mit
+                // HTTP 400 ab und nennt Kontextlänge und Prompt-Tokens (etwa granite-docling: 8192 Token Kontext,
+                // eingestellt 8192 Token Antwort, dazu das Seitenbild). Dann einmal mit dem Rest des Kontexts.
+                java.util.OptionalInt room = rejection(e) ? contextRoom(e.getMessage()) : java.util.OptionalInt.empty();
+                if (room.isPresent() && !shortened) {
+                    shortened = true;
+                    ChatOptions base = options == null ? ChatOptions.defaults() : options;
+                    current = new ChatRequest(current.messages(), base.toBuilder().maxTokens(room.getAsInt()).build(),
+                            current.tools());
+                    continue;
+                }
                 String effort = options == null ? null : options.reasoningEffort();
                 // Lehnt der Dienst das eingestellte Nachdenken technisch ab (HTTP 400), weicht die Anfrage aus:
                 // „none“ zum kleinsten Nachdenken, sonst ohne Angabe (Angelo 22.11.2026).
@@ -252,6 +264,39 @@ public final class RemoteAi {
                 current = new ChatRequest(current.messages(),
                         options.toBuilder().reasoningEffort(fallbackEffort(effort)).build(), current.tools());
             }
+        }
+    }
+
+    /** „maximum context length is 8192 tokens“ (vLLM, LiteLLM, OpenAI). */
+    private static final java.util.regex.Pattern CONTEXT_LENGTH =
+            java.util.regex.Pattern.compile("maximum context length is (\\d+)");
+    /**
+     * Die Prompt-Tokens in der Ablehnung: „your request has 832 input tokens“ (vLLM ab 0.6) oder „(832 in the
+     * messages, 8192 in the completion)“ (ältere vLLM, OpenAI).
+     */
+    private static final java.util.regex.Pattern PROMPT_TOKENS = java.util.regex.Pattern.compile(
+            "request has (\\d+) input tokens|\\((\\d+) in the messages");
+
+    /**
+     * Wie viele Token nach dem Prompt im Kontext bleiben, laut Ablehnung des Dienstes; leer, wenn die Meldung keine
+     * Kontextüberschreitung mit Zahlen ist oder nichts übrig bleibt.
+     */
+    static java.util.OptionalInt contextRoom(String message) {
+        if (message == null) {
+            return java.util.OptionalInt.empty();
+        }
+        java.util.regex.Matcher context = CONTEXT_LENGTH.matcher(message);
+        java.util.regex.Matcher prompt = PROMPT_TOKENS.matcher(message);
+        if (!context.find() || !prompt.find()) {
+            return java.util.OptionalInt.empty();
+        }
+        try {
+            int length = Integer.parseInt(context.group(1));
+            int used = Integer.parseInt(prompt.group(1) != null ? prompt.group(1) : prompt.group(2));
+            int room = length - used;
+            return room > 0 ? java.util.OptionalInt.of(room) : java.util.OptionalInt.empty();
+        } catch (NumberFormatException e) {
+            return java.util.OptionalInt.empty();
         }
     }
 
@@ -347,7 +392,7 @@ public final class RemoteAi {
                 + " Zeichen Gedanken, kein Antworttext und kein Werkzeugaufruf.";
     }
 
-    private static AiChat streaming(ChatCompletionPort adapter) {
+    private static AiChat streaming(ChatCompletionPort adapter, boolean withKey) {
         return (request, listener) -> {
             List<ChatMessage> messages = new ArrayList<>();
             for (AiChat.Message message : request.messages()) {
@@ -440,8 +485,7 @@ public final class RemoteAi {
                         message = message + "; " + phase(answered.get(), flowing.get(),
                                 java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sent));
                     }
-                    listener.failed(new AiChatException(AiChatException.Kind.valueOf(error.kind().name()),
-                            error.statusCode(), message, error));
+                    listener.failed(chatFailure(error, message, withKey));
                 }
 
                 @Override
@@ -746,6 +790,14 @@ public final class RemoteAi {
      * Bildbeschreibung des Enterprise AI Client.
      */
     public String describeImage(byte[] image, String mediaType, String instruction) {
+        return describeImage(image, mediaType, instruction, null);
+    }
+
+    /**
+     * Wie {@link #describeImage(byte[], String, String)} mit eigenem Ausgabelimit für diese Anfrage ({@code null}: das
+     * eingestellte), etwa das, was nach dem Seitenbild im Kontext des Modells bleibt (Texterkennung).
+     */
+    public String describeImage(byte[] image, String mediaType, String instruction, Integer maxTokens) {
         if (instruction != null) {
             if (!settings.vision()) {
                 throw new AiServiceException(AiServiceException.Reason.NOT_CONFIGURED,
@@ -755,7 +807,8 @@ public final class RemoteAi {
             try {
                 return visionAnswer(streamed(adapter, new ChatRequest(List.of(ChatMessage.userWithImages(instruction,
                         List.of(new com.aresstack.enterpriseai.astu.chat.ChatImage(mediaType, image)))),
-                        visionOptions())), settings.contextTokens(), settings.visionMaxTokens());
+                        maxTokens == null ? visionOptions() : visionOptions().toBuilder().maxTokens(maxTokens).build())),
+                        settings.contextTokens(), maxTokens == null ? settings.visionMaxTokens() : maxTokens);
             } catch (ChatCompletionException e) {
                 throw chatFailure(e);
             }
@@ -1224,7 +1277,8 @@ public final class RemoteAi {
                 .userAgent(userAgent)
                 .connectTimeoutMillis(timeoutMillis)
                 .readTimeoutMillis(timeoutMillis)
-                .responsesApi(Boolean.TRUE.equals(settings.responsesApi()));
+                .responsesApi(Boolean.TRUE.equals(settings.responsesApi()))
+                .responsesApiImages(Boolean.TRUE.equals(settings.responsesApiImages()));
         if (settings.apiKey() != null) {
             config.bearerToken(OpenAiCompatibleChatConfig.TokenSource.fixed(settings.apiKey()));
         }
@@ -1334,6 +1388,38 @@ public final class RemoteAi {
         return response.content();
     }
 
+    /** Begriffe, mit denen ein Dienst eine fehlende oder falsche Anmeldung begründet, auch mit HTTP 400. */
+    private static final java.util.regex.Pattern AUTH_REASON = java.util.regex.Pattern.compile(
+            "(?i)authori[sz]ation|api[ _-]?key|unauthori[sz]ed|bearer|credential");
+
+    /** Vorangestellt, wenn der Dienst die Anmeldung beanstandet und kein API-Key mitging (etwa KeePass gesperrt). */
+    static final String NO_KEY_SENT = "Es ging kein API-Key mit. ";
+
+    /**
+     * Der Fehler des Adapters als {@link AiChatException}. Manche Dienste melden eine fehlende Anmeldung mit HTTP 400
+     * statt 401 (Angelo 04.12.2026: „Apikey fehlt im 'Authorization' Header“, KeePass war gesperrt); der Adapter
+     * stuft das als {@code INVALID_REQUEST} ein. Für den Chat ist es aber eine Anmeldung, keine ungültige Anfrage:
+     * sonst hielte er das Modell für werkzeuglos und nennte den falschen Grund.
+     *
+     * @param withKey ob ein API-Key mitging
+     */
+    static AiChatException chatFailure(ChatCompletionException error, String message, boolean withKey) {
+        AiChatException.Kind kind = AiChatException.Kind.valueOf(error.kind().name());
+        if (rejection(error) && authReason(error)) {
+            kind = AiChatException.Kind.AUTHENTICATION;
+            if (!withKey) {
+                message = NO_KEY_SENT + message;
+            }
+        }
+        return new AiChatException(kind, error.statusCode(), message, error);
+    }
+
+    /** Ob die Ablehnung eine Anmeldung betrifft: HTTP 401/403 oder die Begründung des Dienstes nennt sie. */
+    static boolean authReason(ChatCompletionException e) {
+        return e.statusCode() == 401 || e.statusCode() == 403
+                || e.getMessage() != null && AUTH_REASON.matcher(e.getMessage()).find();
+    }
+
     private static AiServiceException chatFailure(ChatCompletionException e) {
         AiServiceException.Reason reason = switch (e.kind()) {
             case AUTHENTICATION -> AiServiceException.Reason.UNAUTHORIZED;
@@ -1344,7 +1430,23 @@ public final class RemoteAi {
         };
         return new AiServiceException(reason, "Chat-Dienst: " + e.kind()
                 + (e.statusCode() > 0 ? " (HTTP " + e.statusCode() + ")"
-                : e.kind() == ChatErrorKind.PROVIDER_ERROR ? " (Fehlermeldung im Antwortstrom)" : ""));
+                : e.kind() == ChatErrorKind.PROVIDER_ERROR ? " (Fehlermeldung im Antwortstrom)" : "")
+                + serviceDetail(e));
+    }
+
+    /**
+     * Die Begründung des Dienstes bei einer Ablehnung (HTTP 4xx), wie der Adapter sie liefert: ohne Token, auf eine
+     * Zeile gekürzt. Ohne sie sieht der Benutzer nur „HTTP 400“ und nicht, was der Dienst beanstandet (falsches Modell,
+     * zu großes Ausgabelimit, nicht unterstützter Parameter).
+     */
+    static String serviceDetail(ChatCompletionException e) {
+        if (e.kind() != ChatErrorKind.INVALID_REQUEST || e.getMessage() == null) {
+            return "";
+        }
+        String message = e.getMessage();
+        String prefix = "HTTP " + e.statusCode() + ": ";
+        String detail = message.startsWith(prefix) ? message.substring(prefix.length()) : "";
+        return detail.isBlank() ? "" : ": " + detail.strip();
     }
 
     /**

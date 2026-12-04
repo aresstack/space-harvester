@@ -9,6 +9,7 @@ import com.aresstack.spaceharvester.application.observe.Subscription;
 
 import java.time.Clock;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -34,8 +35,10 @@ public final class DeadlineReviews {
     private final Function<DocumentRef, DocumentAnalysis> analyses;
     private final LegalKnowledgeRepository knowledge;
     private final Supplier<String> knowledgeGeneration;
+    private final LegalSourceProfiles profiles;
     private final Clock clock;
     private final Listeners<Consumer<DocumentRef>> listeners = new Listeners<>("Fristprüfungen");
+    private volatile Function<String, String> sourceNames = origin -> "";
 
     /**
      * @param reviewer            die eine Stelle, an der die Liste entsteht
@@ -50,12 +53,29 @@ public final class DeadlineReviews {
                            Function<DocumentRef, DocumentAnalysis> analyses,
                            LegalKnowledgeRepository knowledge, Supplier<String> knowledgeGeneration,
                            Clock clock) {
+        this(reviewer, store, analyses, knowledge, knowledgeGeneration, new InMemoryLegalSourceProfiles(), clock);
+    }
+
+    /** @param profiles die bestätigten Steckbriefe der Rechtsquellen (Paket 4b2) */
+    public DeadlineReviews(DeadlineReviewer reviewer, DeadlineReviewStore store,
+                           Function<DocumentRef, DocumentAnalysis> analyses,
+                           LegalKnowledgeRepository knowledge, Supplier<String> knowledgeGeneration,
+                           LegalSourceProfiles profiles, Clock clock) {
+        this.profiles = Objects.requireNonNull(profiles, "profiles");
         this.reviewer = Objects.requireNonNull(reviewer, "reviewer");
         this.store = Objects.requireNonNull(store, "store");
         this.analyses = Objects.requireNonNull(analyses, "analyses");
         this.knowledge = Objects.requireNonNull(knowledge, "knowledge");
         this.knowledgeGeneration = Objects.requireNonNull(knowledgeGeneration, "knowledgeGeneration");
         this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
+     * Nennt den Namen einer Ablage zur Anzeige ({@link DocumentRef#origin()} → etwa „E-Akte“, leer wenn unbekannt).
+     * Der Satz zur fehlenden KI-Freigabe nennt ihn, denn freigegeben wird die ganze Ablage; {@code null} trennt.
+     */
+    public void sourceNames(Function<String, String> names) {
+        this.sourceNames = names == null ? origin -> "" : names;
     }
 
     /**
@@ -69,7 +89,9 @@ public final class DeadlineReviews {
         DeadlineReview review = reviewer.review(analysis, store.inputs(document.origin(), document.id()),
                 matterKey -> store.closure(document.origin(), document.id(), matterKey),
                 state == null ? LegalKnowledgeRepository.State.NOT_CONFIGURED : state, generation(),
-                query -> knowledge.find(query, LEGAL_HITS));
+                query -> knowledge.find(query, LEGAL_HITS),
+                hit -> profiles.profile(hit.sourceId(), hit.documentId()).filter(p -> p.describes(hit)),
+                sourceNames.apply(document.origin()));
         // Nur Änderungen melden: Ein Beobachter, der nach der Meldung liest, löst sonst die nächste Meldung aus.
         boolean changed = !store.review(document).filter(review::equals).isPresent();
         store.save(review);
@@ -132,6 +154,28 @@ public final class DeadlineReviews {
         store.save(new ExceptionCheckClosure(user, clock.instant(), reviewer.catalogVersion(), generation(), document,
                 matterKey));
         return refresh(analysis);
+    }
+
+    /**
+     * Der Vorschlag für den Steckbrief eines Dokuments aus seiner Extraktion (Paket 4b2); ohne fertige Analyse leer.
+     */
+    public LegalSourceProfile.Facts draftProfile(DocumentRef document) {
+        DocumentAnalysis analysis = analyses.apply(document);
+        return analysis == null || analysis.state() != AnalysisState.COMPLETED ? LegalSourceProfile.Facts.EMPTY
+                : LegalSourceProfile.draft(analysis);
+    }
+
+    /** Der bestätigte Steckbrief einer Seite in einer Rechtsquelle, sonst leer. */
+    public Optional<LegalSourceProfile> profile(String sourceId, String pageId) {
+        return profiles.profile(sourceId, pageId);
+    }
+
+    /**
+     * Legt einen vom Benutzer bestätigten Steckbrief ab. Neu geprüft wird beim nächsten Öffnen oder Klick, nie still im
+     * Hintergrund (UX 6).
+     */
+    public void confirmProfile(LegalSourceProfile profile) {
+        profiles.save(profile);
     }
 
     /** Nimmt den Abschluss zurück (nach Rückfrage in der Oberfläche) und prüft sofort neu. */

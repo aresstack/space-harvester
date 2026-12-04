@@ -79,7 +79,7 @@ Erhebung vom 26.11.2026, Stand develop `ef691aee`, und Entscheidungen F38-4, F39
 | KI-Textbudgets (Podcast, Zusammenfassungen, Fristen 12.000 Zeichen; früher auch Chat 24.000 Zeichen) | fest | Material wird vor dem Modellaufruf gekürzt | aus der Tokenlänge des Modells ableiten. **Chat erledigt:** Kontextblock der Suche (früher `ChatKnowledge.MAX_CONTEXT_CHARS` 24.000), ganze Seiten und Anhänge (früher `MAX_PAGE_CHARS` 12.000), Trefferauszüge (früher 3.000 je Treffer) und die Seite eines Unteragenten (früher `ChatTurn.SUB_AGENT_CHARS`) folgen dem Platz in der Anfrage (`ChatRoom`); ein gekürzter Anhang ist als gekürzt markiert. Die Zahl der Suchauszüge je Frage (früher fest `ChatKnowledge.MAX_SOURCES` 8) ist **einstellbar** im Menü am Dreieck der Chat-Leiste („Suchauszüge je Frage“, `chat.web.excerpts`, vorbelegt 8); „Suchqualität messen“ nimmt denselben Wert |
 | Modellname in der MVS-Diagnose (`MvsDiagnosisTools`) | `gpt-oss-120b` | die Diagnose lief nur mit diesem Modell | **einstellbar** (Angelo 26.11.2026): Zeile „Diagnose“ unter Einstellungen › KI-Dienst › Modelle mit Schalter „Diagnose per KI“ (`ai.diagnosis-enabled`, Standard an) und Modell (`ai.diagnosis-model`, vorbelegt `gpt-oss-120b`, Anbieter-Präfix wie `openai/` egal) |
 | Lesemengen der Chat-Werkzeuge (früher `ChatTools.READ_CHARS`, `ChatTools.PAGE_SIZE`, `ChatTurn.OPEN_PAGE_CHARS`, `DeckChatTools.TEXT_CHARS`, `VIEW_CHARS`, `VIEW_BLOCK_CHARS`, `SYSTEM_VIEW_CHARS`, `SYSTEM_BLOCK_CHARS`) | 12.000 Zeichen je Lesen / 100 Einträge je Blatt / 24.000 Zeichen offene Seite / 12.000 / 30.000 / 4.000 / 8.000 / 2.000 Zeichen | lange Seiten und Texte kamen nur in festen Stücken, auch wenn das Modell viel mehr Platz hatte | **aus dem Modell abgeleitet** (`ChatRoom`): jedes Ergebnis bringt so viel mit, wie in der laufenden Anfrage noch Platz hat (Kontextlänge abzüglich Ausgabelimit, Nachrichten und Werkzeugbeschreibungen; Aufrufe einer Runde teilen sich den Platz). Der Rest kommt mit Versatz (`versatz`, `ab`); die Liste hat statt Blättern den Versatz `ab`. Die Kontextlänge kommt aus Einstellungen › KI-Dienst › „Kontextlänge“ (für jeden Dienst sichtbar), sonst aus dem Modellkatalog des Dienstes (`context_length`, beim ersten Senden einmal je Laufzeit gefragt); ist keine bekannt, gibt es keine Grenze. **Nachgemessen (Angelo 03.12.2026, HTTP 400 bei 156.761 Tokens):** Meldet der Dienst die echte Tokenzahl (`usage.prompt_tokens` oder die Zahl in seiner Ablehnung), rechnet der Turn ab da mit ihr (`TokenGauge`). Sprengt eine Anfrage trotzdem die Kontextlänge, bricht der Chat nicht ab, sondern lagert aus (`ContextOverflow`): frühere Werkzeugergebnisse, ältere Nachrichten (lesbar mit `nachricht_lesen`), die offene Seite und zuletzt die Frage gehen nur noch als Verweis mit, nie gekürzt; die Antwort trägt einen Hinweis mit der nötigen Kontextlänge. Nennt die Ablehnung eine kleinere Kontextlänge als eingestellt, gilt deren Wert für den Rest der Frage |
-| Fristen im Command Deck außerhalb des Terminals (früher `FtpChatTools.TIMEOUT_SECONDS`, `EakteDocumentContent.TIMEOUT_SECONDS`, `HttpBetaViewServer.TIMEOUT`, `NetUseLogin.TIMEOUT_SECONDS`; neu: Netzlaufwerk wiederherstellen) | 120 / 120 / 60 / 60 / 60 s | langsame Hosts brachen ab | **einstellbar**: `DeckTimeouts` in `app-state.json` (`deck.timeouts.*`), Einstellungen › Mainframe › „Fristen im Command Deck“. Die Fristen des Terminals (Makros, Anmeldung, OpenTerm) bleiben bis zu einer Entscheidung |
+| Fristen im Command Deck außerhalb des Terminals (früher `FtpChatTools.TIMEOUT_SECONDS`, `EakteDocumentContent.TIMEOUT_SECONDS`, `HttpBetaViewServer.TIMEOUT`, `NetUseLogin.TIMEOUT_SECONDS`; neu: Netzlaufwerk wiederherstellen, Antwort des Superset-Servers in SQL Lab) | 120 / 120 / 60 / 60 / 60 / 120 s | langsame Hosts brachen ab | **einstellbar**: `DeckTimeouts` in `app-state.json` (`deck.timeouts.*`), Einstellungen › Mainframe › „Fristen im Command Deck“. Die Fristen des Terminals (Makros, Anmeldung, OpenTerm) bleiben bis zu einer Entscheidung |
 | Fristen je Anfrage einzelner KI-Aufgaben (früher `RemoteAi.SUMMARY_TIMEOUT`, `LABEL_TIMEOUT`, `EXPANSION_TIMEOUT`) | 5 min / 60 s / 90 s | große Modelle oder langsame Dienste brachen ab | **einstellbar**: `ai.summary-timeout`, `ai.label-timeout`, `ai.expansion-timeout` (`AiServiceSettings.Timeouts`), Einstellungen › KI-Dienst › Modelle › „Fristen je Anfrage“ |
 | Netz-Fristen der Quellen (früher `DelegatedConfluenceHttp.TIMEOUT`, `RoutedWebDavHttp.REQUEST_TIMEOUT`, `SourceDiagnostics.PROBE_TIMEOUT`) | 10 s / 90 s / 15 s | langsame Netze oder Proxys brachen Token-Prüfung, BSCW-Abrufe und Verbindungsprüfung ab | **einstellbar**: `network.timeouts.delegated-check`, `webdav-request`, `probe` (`SourceTimeouts`), für alle Quellen wie die Proxy-Frist |
 | Fristen der App (früher `HttpModelDownload.CONNECT_TIMEOUT`/`RESPONSE_TIMEOUT`, `ChatWebBrowser.FIREFOX_START_TIMEOUT_MILLIS` (heute Browser-Start und Browser-Navigation), `DiagramLabels.TIMEOUT_SECONDS`, `VlcPcmAudioDecoder.NO_AUDIO_TIMEOUT_NANOS`) | 30 / 60 / 30 / 30 / 60 s | langsame Netze, Rechner oder Modelle brachen ab | **einstellbar**: `AppTimeouts` in `app-state.json` (`app.timeouts.*`), Einstellungen › Allgemein › „Fristen der App“ |
@@ -288,6 +288,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `LargeFileGate.DEFAULT_MAX_CONCURRENT` | `2` | Vorgabe | Parallelität | einstellbar |
 | `LargeFileGate.DEFAULT_THRESHOLD_BYTES` | `20L * 1024 * 1024` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `LargeFileGate.DEFAULT_WAIT` | `Duration.ofSeconds(30)` | Vorgabe | Timeout | einstellbar |
+| `LegalSourceFiling.MAX_NUMBERS` | `1000` | fest; Rechtsquellen-Ablage: so viele nummerierte Namen („name (2).pdf“ …) probiert sie für eine Kopie, danach meldet „Ablegen“ einen Fehler statt zu überschreiben | Technische Invariante | im Code belassen |
 | `LiveDictationSettings.MAX_FIRST_MILLIS` | `5_000` | fest | Obergrenze einer Einstellung | im Code belassen: Anlauf der Live-Spracheingabe, einstellbar bis hierher |
 | `LiveDictationSettings.MAX_STEP_MILLIS` | `10_000` | fest | Obergrenze einer Einstellung | im Code belassen: Takt der Live-Spracheingabe, einstellbar bis hierher |
 | `LiveDictationSettings.MAX_WINDOW_SECONDS` | `29` | fest | Externe Protokollgrenze | dokumentieren: Whisper sieht genau 30 s, das Live-Fenster bleibt darunter |
@@ -423,6 +424,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `SearchHitLoads.REMEMBERED` | `256` | fest | Cache-Aufbewahrung | einstellbar |
 | `SearchHitPrefetch.DEFAULT_WAIT` | `Duration.ofSeconds(5)` | Vorgabe | Timeout | einstellbar |
 | `SearchHitPrefetch.MAX_TRACKED` | `256` | fest | Cache-Aufbewahrung | einstellbar |
+| `SearchHitPrefetch.MAX_FETCHES` | `MAX_TRACKED * KeywordSearch.MAX_LIMIT` | fest | Cache-Aufbewahrung | einstellbar |
 | `SearchLegalKnowledge.MAX_BATCHES` | `3` | fest | Stapel-/Seitengröße | einstellbar |
 | `SearchOrchestrator.CLOSE_TIMEOUT` | `Duration.ofSeconds(10)` | fest | Timeout | einstellbar |
 | `SearchProfile.DEFAULT_LIMIT_PER_SEARCH` | `20` | Vorgabe | Stapel-/Seitengröße | einstellbar |
@@ -580,6 +582,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ChatPanel.QUOTE_TOOLTIP_CHARS` | `240` | fest | Invariante/Darstellung | im Code belassen |
 | `ChatPanel.PAGE_CHIP_CHARS` | `32` | fest | Invariante/Darstellung | im Code belassen: nur die Beschriftung der gestrichelten Pille „aktuelle Seite“, der ganze Titel steht im Tooltip |
 | `LeftSidebarPane.NO_MAX_WIDTH` | `Integer.MAX_VALUE` | fest | keine Grenze (Seitenleisten ohne Höchstbreite, Angelo 30.11.2026) | **beseitigt**: früher 520 px (Space Harvester) bzw. 1200 px (Deck); nur die Arbeitsfläche behält `Comic.WORKSPACE_MIN_WIDTH` |
+| `OpenMetadataObjectBrowser.SEARCH_LIMIT` | `50` | fest; höchstens so viele Treffer zeigt die Suche nach Tabellen im Bereich OpenMetadata (ADR 0052) | Stapel-/Seitengröße | einstellbar |
 | `ReaderTabs.MAX_LABEL` | `TabStrip.MAX_LABEL` | fest | Invariante/Darstellung | im Code belassen: übernimmt `TabStrip.MAX_LABEL` |
 | `TabStrip.MAX_LABEL` | `28` | fest | Invariante/Darstellung | im Code belassen: Reiterzeile von Leseansicht und Suche, wie `DocumentPane.MAX_PILL` |
 | `SvgElements.LABEL_CHARS` | `60` | fest | Invariante/Darstellung | im Code belassen |
@@ -648,6 +651,10 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `SpreadsheetPreviewData.MAX_CELL_CHARACTERS` | `2048` | fest | Ressourcen- oder Ergebnisgrenze (prüfen) | prüfen |
 | `SpreadsheetPreviewData.MAX_COLUMNS` | `96` | fest | Invariante/Darstellung | im Code belassen |
 | `SpreadsheetPreviewData.MAX_ROWS` | `5000` | fest | Bestandsgrenze | beseitigen |
+| `SqlLabEditorPane.DEFAULT_ROW_LIMIT` | `1_000` | Vorgabe | Stapel-/Seitengröße | einstellbar (erledigt): Auswahl „Zeilen“ im SQL-Editor (10 bis 100.000), gemerkt in `deck.sqllab.row-limit`; ein erreichtes Limit steht gelb in der Statuszeile |
+| `SqlLabEditorPane.TITLE_LIMIT` | `40` | fest; Länge eines Reitertitels, den der Chat einem Entwurf gibt | Invariante/Darstellung | im Code belassen |
+| `SqlLabResultView.MAX_COLUMN_WIDTH` | `360` | fest; Anfangsbreite einer Ergebnisspalte, von Hand breiter ziehbar | Invariante/Darstellung | im Code belassen |
+| `SqlLabResultView.TIP_LIMIT` | `2000` | fest; Länge des Tooltips einer Zelle, der Wert selbst bleibt vollständig (Tabelle, CSV-Export, Chat) | Invariante/Darstellung | im Code belassen |
 | `StoredProgramChatTools.RESPONSE_CHARS` | `18000` | fest | Modellkontext | aus Modellfähigkeit ableiten |
 | `StoredProgramSearchDialog.PAGE_SIZE` | `300` | fest | Stapel-/Seitengröße | einstellbar |
 | `SynonymRunForm.MAX_PAIRS` | `100_000` | fest | Modellkontext | aus Modellfähigkeit ableiten |
@@ -688,6 +695,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `HttpEakteConnection.MAX_LOCAL_REDIRECTS` | `5` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `JobOutput.MAX_MISSES` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `JobOutput.MAX_PROBE` | `200` | fest | Speicher-/Ressourcenbudget | einstellbar |
+| `KeycloakFormLogin.MAX_STEPS` | `20` | fest; so viele Anfragen darf eine Anmeldung über Keycloak brauchen (der übliche Weg hat fünf), danach endet sie mit einer Meldung statt einer endlosen Kette von Weiterleitungen | Technische Invariante | im Code belassen |
 | `LineDiff.MAX_CELLS` | `25_000_000L` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `LoginScript.UNLOCK_TIMEOUT` | `Duration.ofSeconds(10)` | fest | Timeout | einstellbar |
 | `LoopbackRelay.ACCEPT_TIMEOUT_MILLIS` | `30_000` | fest | Timeout | einstellbar |
@@ -701,7 +709,18 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `OpenTermConnector.TUNNEL_TIMEOUT_MILLIS` | `20_000` | fest | Timeout | einstellbar |
 | `SamlNavigator.MAX_SAML_POSTS` | `3` | fest | Speicher-/Ressourcenbudget | einstellbar |
 | `SamlNavigator.MAX_STEPS` | `30` | fest | Speicher-/Ressourcenbudget | einstellbar |
+| `SupersetCatalog.PAGE_SIZE` | `100` | fest; Superset liefert je Listenanfrage höchstens 100 Einträge. Datenbanken werden über alle Seiten gelesen, Datasets seitenweise („Weitere laden“) | Protokollgrenze | dokumentieren, berücksichtigen |
+| `SupersetExecutor.FIRST_WAIT` | `Duration.ofMillis(500)` | fest; erste Pause zwischen zwei Nachfragen nach dem Zustand einer Hintergrundabfrage, die der Nutzer gestartet hat (ADR 0051, Abschnitt 7) | Technische Invariante | im Code belassen |
+| `SupersetExecutor.LONGEST_WAIT` | `Duration.ofSeconds(5)` | fest; längste Pause zwischen zwei solchen Nachfragen | Technische Invariante | im Code belassen |
+| `SupersetSqlLabServer.DEFAULT_TIMEOUT` | `Duration.ofSeconds(120)` | Vorgabe | Timeout | einstellbar (erledigt): `deck.timeouts.sqllab-seconds` |
 | `TextDecoding.MAX_BYTES` | `20L * 1024 * 1024` | fest | Speicher-/Ressourcenbudget | einstellbar |
+
+### `openmetadata-adapter`
+
+| Konstante | Wert | Art | Kategorie | Behandlung |
+|---|---|---|---|---|
+| `OpenMetadataCatalog.PAGE_SIZE` | `100` | fest; Einträge je Listenanfrage an OpenMetadata, weitere Seiten über den Zeiger `after` („Weitere laden“ im Objektbrowser, ADR 0052) | Stapel-/Seitengröße | einstellbar |
+| `OpenMetadataServer.DEFAULT_TIMEOUT` | `Duration.ofSeconds(30)` | Vorgabe | Timeout | einstellbar (erledigt): `deck.timeouts.openmetadata-seconds` |
 
 ### `document-export`
 

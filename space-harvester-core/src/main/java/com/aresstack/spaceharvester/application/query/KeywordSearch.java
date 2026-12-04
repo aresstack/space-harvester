@@ -880,9 +880,20 @@ public class KeywordSearch {
             Set<PageKey> seen = new HashSet<>();
             toLoad.forEach(hit -> seen.add(new PageKey(hit.sourceId(), hit.pageId())));
             for (Hit hit : position.pending()) {
-                if (sourceIds.contains(hit.sourceId()) && !unavailable.contains(hit.sourceId())
-                        && allowsPrefetch(hit.sourceId()) && seen.add(new PageKey(hit.sourceId(), hit.pageId()))) {
-                    toLoad.add(hit);
+                if (!sourceIds.contains(hit.sourceId()) || unavailable.contains(hit.sourceId())
+                        || !allowsPrefetch(hit.sourceId())) {
+                    continue;
+                }
+                // Nur was noch lädt: Eine Seite, deren Abruf endete, ohne aktuell im Cache zu liegen (gescheitert,
+                // Quelle ohne Versionen), hielte den Cursor sonst ewig offen, und die Liste lüde endlos leere Stapel.
+                switch (prefetch.carried(caller, hit)) {
+                    case LOADING -> {
+                        if (seen.add(new PageKey(hit.sourceId(), hit.pageId()))) {
+                            toLoad.add(hit);
+                        }
+                    }
+                    case FAILED -> complete = false;
+                    case LOADED -> { }
                 }
             }
         }
@@ -1136,6 +1147,27 @@ public class KeywordSearch {
         return new Checked(hits, complete);
     }
 
+    /**
+     * Funde mit Teilbaum-Grenze: die zugelassenen aus der breiten Suche in ihrer Rangfolge, dahinter die Funde der
+     * bekannten Seiten, die dort fehlten; jede Fundstelle einmal.
+     */
+    private static List<PageTextIndex.Match> bounded(List<PageTextIndex.Match> all, List<PageTextIndex.Match> known,
+                                                     Query query) {
+        List<PageTextIndex.Match> result = new ArrayList<>();
+        Set<PageTextIndex.Match> seen = new java.util.HashSet<>();
+        for (PageTextIndex.Match match : all) {
+            if (query.admits(match.sourceId(), match.pageId()) && seen.add(match)) {
+                result.add(match);
+            }
+        }
+        for (PageTextIndex.Match match : known) {
+            if (seen.add(match)) {
+                result.add(match);
+            }
+        }
+        return result;
+    }
+
     /** Der Volltextindex, mit Seitenmenge der Anfrage vor der Rangfolge gefiltert (ADR 0029), ohne wie bisher. */
     private List<PageTextIndex.Match> searchTexts(String text, Set<String> sourceIds, Query query, int wanted) {
         if (query.headingsOnly()) {
@@ -1143,8 +1175,13 @@ public class KeywordSearch {
             List<PageTextIndex.Match> found = texts.search(text, sourceIds, query.spaces(),
                     query.boundary() != null ? null : query.pages(), query.kinds(), PageTextIndex.Fields.HEADINGS,
                     wanted);
-            return query.boundary() == null ? found
-                    : found.stream().filter(match -> query.admits(match.sourceId(), match.pageId())).toList();
+            if (query.boundary() == null) {
+                return found;
+            }
+            List<PageTextIndex.Match> known = query.pages() == null || query.pages().isEmpty() ? List.of()
+                    : texts.search(text, sourceIds, query.spaces(), query.pages(), query.kinds(),
+                    PageTextIndex.Fields.HEADINGS, wanted);
+            return bounded(found, known, query);
         }
         if (query.boundary() != null) {
             // Teilbaum-Grenze: Die Seitenmenge kennt nicht alle Seiten der Grenze; der Index sucht in Quellen und
@@ -1152,7 +1189,12 @@ public class KeywordSearch {
             List<PageTextIndex.Match> all = query.kinds().isEmpty()
                     ? texts.search(text, sourceIds, query.spaces(), wanted)
                     : texts.search(text, sourceIds, query.spaces(), null, query.kinds(), wanted);
-            return all.stream().filter(match -> query.admits(match.sourceId(), match.pageId())).toList();
+            // Die bekannten Seiten der Grenze sucht der Index gefiltert, sonst verdrängen Funde außerhalb des
+            // Teilbaums sie aus den ersten {@code wanted} Ergebnissen (Codex zu #2063).
+            List<PageTextIndex.Match> known = query.pages() == null || query.pages().isEmpty() ? List.of()
+                    : query.kinds().isEmpty() ? texts.search(text, sourceIds, query.spaces(), query.pages(), wanted)
+                    : texts.search(text, sourceIds, query.spaces(), query.pages(), query.kinds(), wanted);
+            return bounded(all, known, query);
         }
         if (!query.kinds().isEmpty()) {
             return texts.search(text, sourceIds, query.spaces(), query.pages(), query.kinds(), wanted);
@@ -1588,6 +1630,25 @@ public class KeywordSearch {
          */
         default boolean current(Hit hit) {
             return false;
+        }
+
+        /**
+         * Was aus einer Seite wurde, die ein früherer Stapel derselben Suche noch lud ({@link Fill#pending()}). Nur
+         * solange sie lädt, fragt der nächste Stapel sie wieder an und meldet sie wieder als ladend; sonst hielte eine
+         * Seite, die nie aktuell im Cache ankommt, den Cursor für immer offen. Standard: lädt noch.
+         */
+        default Carried carried(AccessContext caller, Hit hit) {
+            return Carried.LOADING;
+        }
+
+        /** Ausgang einer Seite, die ein früherer Stapel noch lud. */
+        enum Carried {
+            /** Wartet, lädt oder wurde noch nicht angenommen: wieder anfragen. */
+            LOADING,
+            /** Abruf beendet und abgelegt; der Volltextindex findet sie, wenn sie trifft. */
+            LOADED,
+            /** Abruf gescheitert oder abgebrochen: eine Lücke, das Ergebnis ist unvollständig. */
+            FAILED
         }
 
         /** Lage des Vordergrunds für die {@link CandidateSelectionStrategy}. */

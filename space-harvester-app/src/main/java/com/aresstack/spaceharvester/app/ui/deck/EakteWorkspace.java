@@ -34,7 +34,7 @@ import javax.swing.SwingUtilities;
  * automatischen Versuch fragt der Bereich den {@link DeckLogin#guard() LoginGuard} je KeePass-Eintrag; eine Ablehnung
  * sperrt den Eintrag, bis eine Anmeldung klappt.
  */
-public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
+public final class EakteWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     private static final String FORM = "form";
 
@@ -42,6 +42,8 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
     public static final String ENTRY_KEY = EakteConnectForm.ENTRY_KEY;
     /** Herkunft der E-Akte-Dokumente und zugleich ihre Quelle bei der KI-Freigabe (ADR 0035, Abschnitt 2). */
     public static final String ORIGIN = EakteBrowser.ORIGIN;
+    /** Name der E-Akte zur Anzeige, etwa bei den KI-Freigaben und im Satz zur fehlenden Freigabe. */
+    public static final String TITLE = EakteBrowser.SIDE_KIND;
 
     private final StatusLabel statusInfo = new StatusLabel();
     private final EakteSessions sessions;
@@ -75,6 +77,10 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
             com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE;
     /** Der annotierte Export für jeden Browser; {@code null} ohne Analysedienst. */
     private com.aresstack.spaceharvester.application.deadlines.AnnotatedExports exports;
+    private com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess reviews =
+            com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess.NONE;
+    private com.aresstack.spaceharvester.app.ui.extraction.ReviewActions reviewActions =
+            com.aresstack.spaceharvester.app.ui.extraction.ReviewActions.NONE;
 
     /**
      * @param accounts Zugänge aus KeePass (dieselbe Kopplung wie die anderen Bereiche, aber ein eigener Eintrag)
@@ -182,6 +188,22 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
     }
 
     /**
+     * Die Fristprüfung (Prüfpfad, ADR 0035 Paket 4d) für die Extraktion aller vorhandenen und künftigen Browser;
+     * {@code null} heißt keine. Auf dem EDT.
+     */
+    public void reviews(com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess access) {
+        reviews = access == null ? com.aresstack.spaceharvester.app.ui.extraction.ReviewAccess.NONE : access;
+        browserOf.values().forEach(browser -> browser.extraction().reviews(reviews, reviewActions));
+    }
+
+    /** Was der Prüfpfad außerhalb der E-Akte öffnet (Einstellungen); {@code null} heißt nichts. Auf dem EDT. */
+    public void reviewActions(com.aresstack.spaceharvester.app.ui.extraction.ReviewActions actions) {
+        reviewActions = actions == null ? com.aresstack.spaceharvester.app.ui.extraction.ReviewActions.NONE
+                : actions;
+        browserOf.values().forEach(browser -> browser.extraction().reviews(reviews, reviewActions));
+    }
+
+    /**
      * Der annotierte Export für alle vorhandenen und künftigen Browser (Angelo 03.12.2026): Knopf rechts in der Leiste,
      * Rechtsklick im Baum und die Sicht „Exporte“; {@code null} trennt ihn. Auf dem EDT.
      */
@@ -213,11 +235,14 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
         pill.addActionListener(e -> select(session));
         DeckCredentials.menu(pill, this::editCredentials);
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         EakteBrowser browser = new EakteBrowser(session, previews, previewStore, favorites);
         if (analyses != com.aresstack.spaceharvester.application.extraction.DocumentAnalysisProvider.NONE) {
             browser.extraction().provider(analyses);
+        }
+        if (reviews.connected()) {
+            browser.extraction().reviews(reviews, reviewActions);
         }
         if (exports != null) {
             browser.exports(exports, content());
@@ -379,5 +404,16 @@ public final class EakteWorkspace extends JPanel implements DeckBars.FootTools {
             case DISCONNECTED -> Comic.MUTED;
         };
         return FilesIcons.dot(color);
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }

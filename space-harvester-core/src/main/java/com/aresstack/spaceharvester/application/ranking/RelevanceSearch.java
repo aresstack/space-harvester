@@ -12,7 +12,6 @@ import com.aresstack.spaceharvester.application.enrichment.DocumentTexts;
 import com.aresstack.spaceharvester.application.enrichment.EnrichmentStore;
 import com.aresstack.spaceharvester.application.enrichment.PageText;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingIndex;
-import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingPayload;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingProcessor;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingUnavailableException;
 import com.aresstack.spaceharvester.application.passages.DocumentPassages;
@@ -735,93 +734,42 @@ public class RelevanceSearch {
             return null;
         }
         PageHeader header = hit.page().header();
-        Enrichment result = null;
-        Enrichment passages = null;
-        for (Enrichment found : store.find(header.key())) {
-            if ("embedding".equals(found.processorId())) {
-                result = found;
-            } else if (PassageProcessor.ID.equals(found.processorId())) {
-                passages = found;
-            }
-        }
-        boolean pageEmbedded = result != null && result.status() == Enrichment.Status.OK
-                && result.processorVersion().equals(model.version());
+        PageKey key = header.key();
+        // Das ähnlichste Stück sagt die Ablage, ohne dass hier Ergebnisse gelesen werden (Angelo 03.12.2026: Die
+        // Suche hält nicht alles im Speicher). Vorher las jede Bewertung alle Ergebnisse der Seite und aller ihrer
+        // Anhänge samt Payload und zerlegte jeden Vektor neu aus JSON.
         Score best = null;
-        if (pageEmbedded) {
-            Chunk chunk = best(result, vector);
-            if (chunk != null) {
-                Freshness freshness = Objects.equals(result.revision(), header.revision()) ? Freshness.CURRENT
-                        : Freshness.STALE;
-                // Die Passage-ID nur aus dem schon geladenen Ergebnis der Absätze, ohne weitere Abfrage je Treffer.
-                best = new Score(chunk.similarity(), chunk.start(), chunk.end(), freshness, result.inputSha256(),
-                        PagePassages.idAt(header.key(), passages, result.inputSha256(), chunk.start(), chunk.end()));
-            }
+        EnrichmentStore.EmbeddedChunk chunk = store.bestChunk(key, model.version(), vector).orElse(null);
+        if (chunk != null) {
+            EnrichmentStore.State result = chunk.result();
+            Freshness freshness = Objects.equals(result.revision(), header.revision()) ? Freshness.CURRENT
+                    : Freshness.STALE;
+            // Für die Passage-ID nur das Ergebnis der Absätze.
+            best = new Score(chunk.similarity(), chunk.charStart(), chunk.charEnd(), freshness, result.inputSha256(),
+                    PagePassages.idAt(key, store.find(key, PassageProcessor.ID).orElse(null), result.inputSha256(),
+                            chunk.charStart(), chunk.charEnd()));
         }
         if (!documents.getAsBoolean()) {
             return best;
         }
         // Das beste Stück aus Seite und Dokumenten zusammen; bei Gleichstand bleibt die Seite.
-        Enrichment bestDocument = null;
-        Chunk bestDocumentChunk = null;
-        List<Enrichment> documentResults = store.findDocuments(header.key());
-        for (Enrichment found : documentResults) {
-            if (!"embedding".equals(found.processorId()) || found.status() != Enrichment.Status.OK
-                    || !found.processorVersion().equals(model.version())
-                    || found.document().localOriginal() && !localExtraction.test(header.key(), found.extraction())) {
-                continue;
-            }
-            Chunk chunk = best(found, vector);
-            if (chunk != null && (bestDocumentChunk == null || chunk.similarity() > bestDocumentChunk.similarity())) {
-                bestDocument = found;
-                bestDocumentChunk = chunk;
-            }
-        }
-        if (bestDocumentChunk == null || best != null && bestDocumentChunk.similarity() <= best.similarity()) {
+        EnrichmentStore.EmbeddedChunk ofDocument = store.bestDocumentChunk(key, model.version(), vector,
+                found -> !found.document().localOriginal() || localExtraction.test(key, found.extraction()))
+                .orElse(null);
+        if (ofDocument == null || best != null && ofDocument.similarity() <= best.similarity()) {
             return best;
         }
+        EnrichmentStore.State bestDocument = ofDocument.result();
         DocumentKey document = bestDocument.document();
         PageTextIndex.DocumentTitles titles = titles(document);
         // Wie aktuell, sagt die Seite: Ihre Version prüft die Live-Prüfung.
         Freshness freshness = best != null ? best.freshness() : Freshness.CURRENT;
-        // Die Passage-ID aus den schon geladenen Absatz-Ständen des Dokuments, ohne seinen Text zu lesen.
-        return new Score(bestDocumentChunk.similarity(), bestDocumentChunk.start(), bestDocumentChunk.end(),
-                freshness, bestDocument.inputSha256(), DocumentPassages.idAt(document, documentResults,
-                bestDocument.section(), bestDocument.inputSha256(), bestDocumentChunk.start(),
-                bestDocumentChunk.end()), document, bestDocument.section(), titles.title(), titles.partTitle());
-    }
-
-    /** Das ähnlichste Stück eines Embedding-Ergebnisses oder {@code null}. */
-    private static Chunk best(Enrichment result, float[] vector) {
-        EmbeddingPayload payload;
-        try {
-            payload = EmbeddingPayload.parse(result.payloadJson());
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-        Chunk best = null;
-        for (EmbeddingPayload.Chunk chunk : payload.chunks()) {
-            float[] normalized = EmbeddingIndex.normalized(chunk.vector());
-            if (normalized.length != vector.length) {
-                continue;
-            }
-            double dot = 0;
-            double norm = 0;
-            for (int d = 0; d < vector.length; d++) {
-                dot += (double) normalized[d] * vector[d];
-                norm += (double) normalized[d] * normalized[d];
-            }
-            if (norm == 0) {
-                continue;
-            }
-            double similarity = Math.max(-1, Math.min(1, dot));
-            if (best == null || similarity > best.similarity()) {
-                best = new Chunk(similarity, chunk.charStart(), chunk.charEnd());
-            }
-        }
-        return best;
-    }
-
-    private record Chunk(double similarity, int start, int end) {
+        // Die Passage-ID aus den Absatz-Ständen dieses einen Dokuments, ohne seinen Text zu lesen.
+        return new Score(ofDocument.similarity(), ofDocument.charStart(), ofDocument.charEnd(), freshness,
+                bestDocument.inputSha256(), DocumentPassages.idAt(document,
+                store.find(document, PassageProcessor.ID), bestDocument.section(), bestDocument.inputSha256(),
+                ofDocument.charStart(), ofDocument.charEnd()), document, bestDocument.section(), titles.title(),
+                titles.partTitle());
     }
 
     /** Dateiname und Name der enthaltenen Datei aus dem Volltextindex, wie Treffer der Volltextsuche sie tragen. */
@@ -855,9 +803,9 @@ public class RelevanceSearch {
             document = document.child(PartId.parse(relevance.partId()));
         }
         DocumentKey key = document;
-        String inputSha256 = store.find(key).stream()
-                .filter(found -> "embedding".equals(found.processorId()) && found.section() == relevance.section())
-                .map(Enrichment::inputSha256).findFirst().orElse(null);
+        // Nur der Stand des einen Ergebnisses, nicht alle Ergebnisse des Dokuments samt ihren Vektoren.
+        String inputSha256 = store.findState(key, relevance.section(), "embedding")
+                .map(EnrichmentStore.State::inputSha256).orElse(null);
         return excerpt(key, relevance.section(), inputSha256, relevance.charStart(), relevance.charEnd(), maxChars,
                 true);
     }

@@ -4,6 +4,7 @@ import com.aresstack.spaceharvester.application.assets.DocumentKey;
 import com.aresstack.spaceharvester.application.assets.PartId;
 import com.aresstack.spaceharvester.application.enrichment.Enrichment;
 import com.aresstack.spaceharvester.application.enrichment.EnrichmentStore;
+import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddedChunks;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingIndex;
 import com.aresstack.spaceharvester.application.enrichment.embedding.EmbeddingPayload;
 import com.aresstack.spaceharvester.application.facts.ArgumentCondition;
@@ -41,8 +42,10 @@ import org.apache.lucene.document.SortedDocValuesField;
 import org.apache.lucene.document.StoredField;
 import org.apache.lucene.document.StringField;
 import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.FloatVectorValues;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.index.KnnVectorValues;
 import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.index.ReaderUtil;
 import org.apache.lucene.index.SortedDocValues;
@@ -324,6 +327,323 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         }
     }
 
+    /** Nur das eine Ergebnis über seine Kennung; die übrigen Ergebnisse der Seite bleiben ungelesen. */
+    @Override
+    public java.util.Optional<Enrichment> find(PageKey key, String processorId) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(processorId, "processorId");
+        requireOpen();
+        try {
+            IndexSearcher searcher = searchers.acquire();
+            try {
+                TopDocs top = searcher.search(new TermQuery(new Term(ID, id(key, processorId))), 1);
+                return top.scoreDocs.length == 0 ? java.util.Optional.empty()
+                        : java.util.Optional.of(enrichment(searcher.storedFields().document(top.scoreDocs[0].doc)));
+            } finally {
+                searchers.release(searcher);
+            }
+        } catch (IOException e) {
+            throw new PageCacheException("Anreicherungsablage " + path + " kann nicht gelesen werden", e);
+        }
+    }
+
+    @Override
+    public Optional<State> findState(PageKey key, String processorId) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(processorId, "processorId");
+        return reading(searcher -> state(searcher, id(key, processorId)));
+    }
+
+    @Override
+    public Optional<State> findState(DocumentKey document, int section, String processorId) {
+        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(processorId, "processorId");
+        if (document.isPage()) {
+            return section == 0 ? findState(document.page(), processorId) : Optional.empty();
+        }
+        return reading(searcher -> state(searcher, id(document, section, processorId)));
+    }
+
+    @Override
+    public List<Enrichment> find(DocumentKey document, String processorId) {
+        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(processorId, "processorId");
+        if (document.isPage()) {
+            return find(document.page(), processorId).map(List::of).orElse(List.of());
+        }
+        return reading(searcher -> {
+            ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(new Term(DOCUMENT, document.value())));
+            StoredFields stored = searcher.storedFields();
+            List<Enrichment> found = new ArrayList<>();
+            for (ScoreDoc hit : hits) {
+                // Erst der Stand: Die Payload eines anderen Prozessors (etwa die Vektoren) bleibt ungelesen.
+                if (processorId.equals(state(stored, hit.doc).processorId())) {
+                    found.add(enrichment(stored.document(hit.doc)));
+                }
+            }
+            found.sort(Comparator.comparingInt(Enrichment::section));
+            return found;
+        });
+    }
+
+    @Override
+    public List<State> findStates(PageKey key) {
+        Objects.requireNonNull(key, "key");
+        return reading(searcher -> {
+            TopDocs top = searcher.search(new TermQuery(new Term(PAGE, page(key))), MAX_PER_PAGE);
+            List<State> found = states(searcher, top.scoreDocs);
+            found.sort(Comparator.comparing(State::processorId));
+            return found;
+        });
+    }
+
+    @Override
+    public List<State> findStates(DocumentKey document) {
+        Objects.requireNonNull(document, "document");
+        if (document.isPage()) {
+            return findStates(document.page());
+        }
+        return reading(searcher -> {
+            List<State> found = states(searcher, LuceneHits.all(searcher,
+                    new TermQuery(new Term(DOCUMENT, document.value()))));
+            found.sort(Comparator.comparingInt(State::section).thenComparing(State::processorId));
+            return found;
+        });
+    }
+
+    @Override
+    public List<State> findDocumentStates(PageKey key) {
+        Objects.requireNonNull(key, "key");
+        return reading(searcher -> states(searcher, LuceneHits.all(searcher,
+                new TermQuery(new Term(DOCUMENT_PAGE, page(key))))));
+    }
+
+    /** Über die Kennung des Anhangs, unter der {@link #removeDocument} ihn samt enthaltenen Dateien entfernt. */
+    @Override
+    public List<State> findStatesWithin(DocumentKey attachment) {
+        Objects.requireNonNull(attachment, "attachment");
+        return reading(searcher -> {
+            List<State> found = states(searcher, LuceneHits.all(searcher,
+                    new TermQuery(new Term(DOCUMENT_ATTACHMENT, attachment(attachment)))));
+            found.removeIf(state -> !EnrichmentStore.within(attachment, state.document()));
+            return found;
+        });
+    }
+
+    @Override
+    public List<Enrichment> find(DocumentKey document, int section) {
+        Objects.requireNonNull(document, "document");
+        if (document.isPage()) {
+            return section == 0 ? find(document.page()) : List.of();
+        }
+        return reading(searcher -> {
+            ScoreDoc[] hits = LuceneHits.all(searcher, new TermQuery(new Term(DOCUMENT, document.value())));
+            StoredFields stored = searcher.storedFields();
+            List<Enrichment> found = new ArrayList<>();
+            for (ScoreDoc hit : hits) {
+                // Erst der Stand: Die Payloads der anderen Abschnitte bleiben ungelesen.
+                if (state(stored, hit.doc).section() == section) {
+                    found.add(enrichment(stored.document(hit.doc)));
+                }
+            }
+            found.sort(Comparator.comparing(Enrichment::processorId));
+            return found;
+        });
+    }
+
+    @Override
+    public Optional<Enrichment> find(DocumentKey document, int section, String processorId) {
+        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(processorId, "processorId");
+        if (document.isPage()) {
+            return section == 0 ? find(document.page(), processorId) : Optional.empty();
+        }
+        return reading(searcher -> {
+            TopDocs top = searcher.search(new TermQuery(new Term(ID, id(document, section, processorId))), 1);
+            return top.scoreDocs.length == 0 ? Optional.<Enrichment>empty()
+                    : Optional.of(enrichment(searcher.storedFields().document(top.scoreDocs[0].doc)));
+        });
+    }
+
+    /** Die Stände der Treffer in ihrer Folge, je aus den Feldern vor der Payload. */
+    private static List<State> states(IndexSearcher searcher, ScoreDoc[] hits) throws IOException {
+        StoredFields stored = searcher.storedFields();
+        List<State> found = new ArrayList<>(hits.length);
+        for (ScoreDoc hit : hits) {
+            found.add(state(stored, hit.doc));
+        }
+        return found;
+    }
+
+    @Override
+    public Optional<EmbeddedChunk> bestChunk(PageKey key, String processorVersion, float[] query) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(processorVersion, "processorVersion");
+        Objects.requireNonNull(query, "query");
+        return reading(searcher -> {
+            List<ScoredVector> vectors = scoredVectors(searcher, key, processorVersion, query, false);
+            if (vectors.isEmpty()) {
+                return Optional.empty();
+            }
+            // Maßgeblich bleibt das Ergebnis: Vektoren ohne ein erfolgreiches Ergebnis dieser Version zählen nicht.
+            Optional<State> result = state(searcher, id(key, EMBEDDING))
+                    .filter(state -> embedded(state, processorVersion));
+            if (result.isEmpty()) {
+                return Optional.empty();
+            }
+            Document chunk = searcher.storedFields().document(vectors.getFirst().doc());
+            return Optional.of(chunk(result.get(), vectors.getFirst(), chunk));
+        });
+    }
+
+    @Override
+    public Optional<EmbeddedChunk> bestDocumentChunk(PageKey key, String processorVersion, float[] query,
+                                                     java.util.function.Predicate<State> accepted) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(processorVersion, "processorVersion");
+        Objects.requireNonNull(query, "query");
+        Objects.requireNonNull(accepted, "accepted");
+        return reading(searcher -> {
+            StoredFields stored = searcher.storedFields();
+            // Je Ergebnis einmal gefragt, ob es zählt; seine weiteren Stücke fallen dann ohne Nachlesen weg.
+            Map<String, Optional<State>> results = new java.util.HashMap<>();
+            for (ScoredVector vector : scoredVectors(searcher, key, processorVersion, query, true)) {
+                Document chunk = stored.document(vector.doc());
+                String id = id(documentKey(key, chunk), section(chunk), EMBEDDING);
+                Optional<State> result = results.get(id);
+                if (result == null) {
+                    result = state(searcher, id).filter(state -> embedded(state, processorVersion))
+                            .filter(accepted);
+                    results.put(id, result);
+                }
+                if (result.isPresent()) {
+                    return Optional.of(chunk(result.get(), vector, chunk));
+                }
+            }
+            return Optional.empty();
+        });
+    }
+
+    private static boolean embedded(State state, String processorVersion) {
+        return state.status() == Enrichment.Status.OK && state.processorVersion().equals(processorVersion);
+    }
+
+    private static EmbeddedChunk chunk(State result, ScoredVector vector, Document chunk) {
+        return new EmbeddedChunk(result, vector.similarity(), chunk.getField(CHAR_START).numericValue().intValue(),
+                chunk.getField(CHAR_END).numericValue().intValue());
+    }
+
+    /** Ein gespeicherter Vektor mit seiner Ähnlichkeit zur Anfrage. */
+    private record ScoredVector(double similarity, int doc) {
+    }
+
+    /**
+     * Die gespeicherten Vektoren einer Seite ({@code documents}: ihrer Dokumente) in dieser Prozessorversion, der
+     * ähnlichste zuerst, bei Gleichstand der früher gespeicherte. Verglichen wird jeder Vektor wie in
+     * {@link EmbeddedChunks#similarity}, gelesen aus dem Vektorindex: Vorher las die Rangfolge je Treffer die Payload
+     * jedes Embeddings der Seite und ihrer Anhänge und zerlegte alle Vektoren neu aus JSON.
+     */
+    private static List<ScoredVector> scoredVectors(IndexSearcher searcher, PageKey key, String processorVersion,
+                                                    float[] query, boolean documents) throws IOException {
+        BooleanQuery filter = new BooleanQuery.Builder()
+                .add(new TermQuery(new Term(VECTOR_PAGE, page(key))), BooleanClause.Occur.FILTER)
+                .add(new TermQuery(new Term(VECTOR_VERSION, processorVersion)), BooleanClause.Occur.FILTER)
+                .add(new TermQuery(new Term(VECTOR_DOCUMENT, "1")),
+                        documents ? BooleanClause.Occur.FILTER : BooleanClause.Occur.MUST_NOT).build();
+        String field = vectorField(query.length);
+        Weight weight = searcher.createWeight(searcher.rewrite(filter), ScoreMode.COMPLETE_NO_SCORES, 1f);
+        List<ScoredVector> scored = new ArrayList<>();
+        ScoredVector best = null;
+        for (LeafReaderContext leaf : searcher.getIndexReader().leaves()) {
+            FloatVectorValues values = leaf.reader().getFloatVectorValues(field);
+            Scorer scorer = values == null ? null : weight.scorer(leaf);
+            if (scorer == null) {
+                continue;
+            }
+            Bits live = leaf.reader().getLiveDocs();
+            KnnVectorValues.DocIndexIterator vectors = values.iterator();
+            DocIdSetIterator docs = scorer.iterator();
+            for (int doc = docs.nextDoc(); doc != DocIdSetIterator.NO_MORE_DOCS; doc = docs.nextDoc()) {
+                if (live != null && !live.get(doc)) {
+                    continue;
+                }
+                if (vectors.docID() < doc) {
+                    vectors.advance(doc);
+                }
+                if (vectors.docID() != doc) {
+                    continue;
+                }
+                double similarity = EmbeddedChunks.similarity(values.vectorValue(vectors.index()), query);
+                if (Double.isNaN(similarity)) {
+                    continue;
+                }
+                ScoredVector vector = new ScoredVector(similarity, leaf.docBase + doc);
+                if (documents) {
+                    scored.add(vector);
+                } else if (best == null || similarity > best.similarity()) {
+                    // Die Seite selbst hat genau ein Ergebnis: nur ihr bestes Stück, das frühere bei Gleichstand.
+                    best = vector;
+                }
+            }
+        }
+        if (!documents) {
+            return best == null ? List.of() : List.of(best);
+        }
+        scored.sort(Comparator.comparingDouble(ScoredVector::similarity).reversed()
+                .thenComparingInt(ScoredVector::doc));
+        return scored;
+    }
+
+    private Optional<State> state(IndexSearcher searcher, String id) throws IOException {
+        TopDocs top = searcher.search(new TermQuery(new Term(ID, id)), 1);
+        return top.scoreDocs.length == 0 ? Optional.empty()
+                : Optional.of(state(searcher.storedFields(), top.scoreDocs[0].doc));
+    }
+
+    /**
+     * Der Stand eines Ergebnisses aus den Feldern vor seiner Payload; sie beginnt danach und bleibt ungelesen. Ein
+     * Eintrag, der seinen Stand nicht vor der Payload führt, wird ganz gelesen.
+     */
+    private static State state(StoredFields stored, int doc) throws IOException {
+        org.apache.lucene.document.DocumentStoredFieldVisitor head =
+                new org.apache.lucene.document.DocumentStoredFieldVisitor() {
+                    @Override
+                    public Status needsField(org.apache.lucene.index.FieldInfo field) {
+                        return PAYLOAD.equals(field.name) ? Status.STOP : Status.YES;
+                    }
+                };
+        stored.document(doc, head);
+        Document fields = head.getDocument();
+        if (fields.get(STATUS) == null || fields.get(PROCESSOR_ID) == null || fields.get(INPUT_SHA256) == null
+                || fields.get(PROCESSOR_VERSION) == null) {
+            return State.of(enrichment(stored.document(doc)));
+        }
+        PageKey key = new PageKey(fields.get(SOURCE_ID), fields.get(PAGE_ID));
+        return new State(key, fields.get(PROCESSOR_ID), fields.get(PROCESSOR_VERSION), fields.get(INPUT_SHA256),
+                fields.get(REVISION), Enrichment.Status.valueOf(fields.get(STATUS)), documentKey(key, fields),
+                section(fields), fields.get(DOCUMENT_EXTRACTION));
+    }
+
+    /** Eine Leseoperation auf dem aktuellen Stand des Index. */
+    private <T> T reading(SearcherRead<T> read) {
+        requireOpen();
+        try {
+            IndexSearcher searcher = searchers.acquire();
+            try {
+                return read.apply(searcher);
+            } finally {
+                searchers.release(searcher);
+            }
+        } catch (IOException e) {
+            throw new PageCacheException("Anreicherungsablage " + path + " kann nicht gelesen werden", e);
+        }
+    }
+
+    @FunctionalInterface
+    private interface SearcherRead<T> {
+        T apply(IndexSearcher searcher) throws IOException;
+    }
+
     @Override
     public List<Enrichment> find(PageKey key) {
         Objects.requireNonNull(key, "key");
@@ -443,9 +763,10 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         }
         requireOpen();
         try {
-            for (Enrichment enrichment : find(document)) {
-                if (enrichment.section() == section) {
-                    String id = id(enrichment);
+            // Nur die Stände: Zum Entfernen genügt die Kennung, die Payloads des Dokuments bleiben ungelesen.
+            for (State state : findStates(document)) {
+                if (state.section() == section) {
+                    String id = id(state.document(), state.section(), state.processorId());
                     writer.deleteDocuments(new Term(ID, id), new Term(VECTOR_OF, id), new Term(TERM_OF, id),
                             new Term(FACT_OF, id));
                 }
@@ -488,7 +809,7 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
     }
 
     private List<String> processorIds(PageKey key) {
-        return find(key).stream().map(Enrichment::processorId).toList();
+        return findStates(key).stream().map(State::processorId).toList();
     }
 
     @Override
@@ -1134,8 +1455,11 @@ public final class LuceneEnrichmentStore implements EnrichmentStore, EmbeddingIn
         if (!enrichment.ofDocument()) {
             return id(enrichment.key(), enrichment.processorId());
         }
-        return "\u0001" + enrichment.document().value() + SEPARATOR + enrichment.section() + SEPARATOR
-                + enrichment.processorId();
+        return id(enrichment.document(), enrichment.section(), enrichment.processorId());
+    }
+
+    private static String id(DocumentKey document, int section, String processorId) {
+        return "\u0001" + document.value() + SEPARATOR + section + SEPARATOR + processorId;
     }
 
     private static String attachment(DocumentKey document) {

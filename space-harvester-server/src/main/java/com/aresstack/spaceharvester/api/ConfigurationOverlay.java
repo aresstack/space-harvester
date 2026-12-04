@@ -64,6 +64,7 @@ public final class ConfigurationOverlay {
             "ai." + AiServiceSettings.DIAGNOSIS_MODEL, "ai." + AiServiceSettings.DIAGNOSIS_MAX_TOKENS,
             "ai." + AiServiceSettings.DIAGNOSIS_THINKING, "ai." + AiServiceSettings.SUMMARY_TIMEOUT,
             "ai." + AiServiceSettings.LABEL_TIMEOUT, "ai." + AiServiceSettings.EXPANSION_TIMEOUT,
+            "ai." + AiServiceSettings.RESPONSES_API, "ai." + AiServiceSettings.RESPONSES_API_IMAGES,
             SearchSettings.SEMANTIC, SearchSettings.RERANK, SearchSettings.PREFETCH_HITS,
             SearchSettings.CACHE_MAX_AGE, SearchSettings.CACHE_VERSION_CHECK, SearchSettings.CACHE_REFRESH_STRATEGY,
             SyncSettings.EVENTS, SyncSettings.INTERVAL, SyncSettings.SPACES, SyncSettings.BEFORE_SEARCH,
@@ -173,6 +174,8 @@ public final class ConfigurationOverlay {
         put(properties, "ai." + AiServiceSettings.SUMMARY_TIMEOUT, ai.timeouts().summary());
         put(properties, "ai." + AiServiceSettings.LABEL_TIMEOUT, ai.timeouts().label());
         put(properties, "ai." + AiServiceSettings.EXPANSION_TIMEOUT, ai.timeouts().expansion());
+        put(properties, "ai." + AiServiceSettings.RESPONSES_API, ai.responsesApi());
+        put(properties, "ai." + AiServiceSettings.RESPONSES_API_IMAGES, ai.responsesApiImages());
         SearchSettings search = configuration.search();
         put(properties, SearchSettings.SEMANTIC, search.semantic());
         put(properties, SearchSettings.RERANK, search.rerank());

@@ -32,6 +32,12 @@ import java.util.Objects;
  * wird; der bisherige bleibt dann angepinnt stehen. Die Stecknadel löst einen Reiter; er wird der wiederverwendbare,
  * und ein bisher wiederverwendbarer, leerer Reiter verschwindet. Steht die Seite schon in einem anderen Reiter, kommt
  * dieser nach vorn.
+ *
+ * <p>Suchen sind Reiter derselben Zeile (ADR 0053 §4, vorher eine eigene Zeile der Suche): nie wiederverwendbar, nie
+ * überschrieben, ohne Stecknadel; jede Suche, die der Benutzer startet, öffnet einen neuen Suchreiter vorn
+ * ({@link #beforeSearch}). Einen leeren Suchreiter gibt es nicht. Ihr Stand ist der der einen Suchansicht, die die Mitte
+ * zeigt, solange ein Suchreiter vorn steht; im Hintergrund behält ein Suchreiter ihn geparkt. Die Seite darunter bleibt
+ * in der Seitenansicht stehen ({@link #beneath}); öffnet etwas eine Seite, kommt ihr Reiter wieder nach vorn.
  */
 final class ReaderTabs {
 
@@ -57,10 +63,31 @@ final class ReaderTabs {
     /** Ein Reiter aus einem Link vergisst sein Elternteil: Der Schritt dorthin verschwindet aus dem Verlauf. */
     private java.util.function.BiConsumer<PageDetailPanel.Place, PageDetailPanel.Place> forgetStep = (from, to) -> { };
 
+    /** Beschriftung eines Suchreiters, solange seine Suche noch keinen Titel hat. */
+    static final String SEARCHING = "Suche";
+    /** Liest den Stand der Suchansicht, bevor ein anderer Reiter nach vorn kommt; {@code null}: noch keine Suche. */
+    private java.util.function.Supplier<Object> searchPark = () -> null;
+    /** Zeigt den Stand einer Suche in der Suchansicht; {@code null} leert sie. */
+    private java.util.function.Consumer<Object> searchShow = state -> { };
+    /** Meldet, ob jetzt ein Suchreiter vorn steht (die Mitte zeigt dann die Trefferliste). */
+    private java.util.function.Consumer<Boolean> searchFront = front -> { };
+    /** Der Seitenreiter, dessen Stand die Seitenansicht zeigt, solange ein Suchreiter vorn steht. */
+    private Tab beneath;
+    /**
+     * Der Suchreiter, dessen Stand die Suchansicht gerade trägt: der vordere oder, solange eine Seite vorn steht, der
+     * zuletzt vordere. Seine Suche läuft weiter wie früher die Suche im eigenen Bereich; geparkt ({@link Tab#found})
+     * wird sie erst, wenn ein anderer Suchreiter nach vorn kommt.
+     */
+    private Tab live;
+
     /** Ein Reiter: im Hintergrund mit dem gemerkten Stand, vorn steht sein Stand in der Seitenansicht selbst. */
     private static final class Tab {
         final ClosableTab pill;
+        /** Ein Suchreiter ({@link #found}) statt eines Seitenreiters ({@link #parked}). */
+        final boolean search;
         PageDetailPanel.TabState parked;
+        /** Der geparkte Stand der Suche eines Suchreiters im Hintergrund; vorn steht er in der Suchansicht. */
+        Object found;
         /**
          * Der Reiter, aus dessen Link dieser entstand ({@link #openFromLink}); „Zurück“ dorthin schließt diesen. Nur bis
          * zum ersten Umschalten (Angelo 02.12.2026: gegen Verklicken, nicht dauerhaft); danach {@code null}.
@@ -69,8 +96,9 @@ final class ReaderTabs {
         /** Wo der Ausgangsreiter beim Öffnen des Links stand: der Schritt im Verlauf, den „Zurück“ dann nimmt. */
         PageDetailPanel.Place openerPlace;
 
-        Tab(ClosableTab pill) {
+        Tab(ClosableTab pill, boolean search) {
             this.pill = pill;
+            this.search = search;
         }
     }
 
@@ -82,6 +110,7 @@ final class ReaderTabs {
         reusable = front;
         pins();
         detail.tabSwitch(this::select);
+        detail.artifactSwitch(this::selectArtifact);
         detail.tabTakeOver(this::takeOver);
         detail.onTitle(this::titled);
     }
@@ -97,6 +126,132 @@ final class ReaderTabs {
 
     void onForgetStep(java.util.function.BiConsumer<PageDetailPanel.Place, PageDetailPanel.Place> listener) {
         forgetStep = Objects.requireNonNull(listener, "listener");
+    }
+
+    /**
+     * Die Suchansicht, deren Suchen als Reiter in dieser Zeile stehen (ADR 0053 §4): ihr Stand zum Parken und Zeigen,
+     * wie bisher in der eigenen Reiterzeile der Suche.
+     *
+     * @param park  der Stand der gezeigten Suche, {@code null} ohne
+     * @param show  zeigt einen geparkten Stand; {@code null} leert die Suchansicht
+     * @param frontChanged ob jetzt ein Suchreiter vorn steht
+     */
+    @SuppressWarnings("unchecked")
+    <S> SearchTabHost<S> searches(java.util.function.Supplier<S> park, java.util.function.Consumer<S> show,
+                                  java.util.function.Consumer<Boolean> frontChanged) {
+        searchPark = park::get;
+        searchShow = state -> show.accept((S) state);
+        searchFront = Objects.requireNonNull(frontChanged, "frontChanged");
+        return new SearchTabHost<>() {
+            @Override
+            public void beforeSearch() {
+                ReaderTabs.this.beforeSearch();
+            }
+
+            @Override
+            public boolean select(java.util.function.Predicate<S> matches) {
+                return selectSearch(state -> matches.test((S) state));
+            }
+
+            @Override
+            public void showShown() {
+                if (live != null && live != front && tabs.contains(live)) {
+                    bringToFront(live);
+                } else if (searchInFront()) {
+                    // Schon vorn, aber vielleicht nicht zu sehen (etwa unter den Einstellungen): die Mitte zeigt sie.
+                    searchFront.accept(true);
+                }
+            }
+
+            @Override
+            public void titled(String title) {
+                if (front != null && front.search) {
+                    label(front, title == null || title.isBlank() ? null : title);
+                }
+            }
+        };
+    }
+
+    /** Ob gerade ein Suchreiter vorn steht. */
+    boolean searchInFront() {
+        return front != null && front.search;
+    }
+
+    /**
+     * Vor einer Suche, die der Benutzer startet: Ein neuer Suchreiter kommt nach vorn, in dem sie läuft; was vorn stand
+     * (eine Seite oder eine andere Suche), bleibt in seinem Reiter.
+     */
+    void beforeSearch() {
+        Tab tab = addSearch();
+        bringToFront(tab);
+    }
+
+    /** Holt den Suchreiter nach vorn, dessen Stand {@code matches} erfüllt; der vordere zählt mit. */
+    private boolean selectSearch(java.util.function.Predicate<Object> matches) {
+        if (front != null && front.search) {
+            Object current = searchPark.get();
+            if (current != null && matches.test(current)) {
+                return true;
+            }
+        }
+        for (Tab tab : tabs) {
+            Object state = tab == live ? searchPark.get() : tab.found;
+            if (tab != front && tab.search && state != null && matches.test(state)) {
+                bringToFront(tab);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Holt den Suchreiter nach vorn, der zuletzt vorn stand. Einen leeren Suchreiter gibt es nicht (ADR 0053 §4): Ohne
+     * Suchreiter bleibt alles, wie es ist.
+     *
+     * @return ob jetzt ein Suchreiter vorn steht
+     */
+    boolean showSearch() {
+        if (searchInFront()) {
+            return true;
+        }
+        if (live != null && tabs.contains(live)) {
+            bringToFront(live);
+            return true;
+        }
+        for (int i = tabs.size() - 1; i >= 0; i--) {
+            if (tabs.get(i).search) {
+                bringToFront(tabs.get(i));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Etwas öffnet eine Seite oder ein Artefakt, während ein Suchreiter vorn steht: Der Suchreiter bleibt mit seinem
+     * Stand stehen, und der Seitenreiter darunter kommt nach vorn, ohne neu zu laden (die Seitenansicht zeigt ihn noch);
+     * gibt es keinen, ein neuer, leerer.
+     */
+    void leaveSearch() {
+        if (front == null || !front.search) {
+            return;
+        }
+        Tab page = beneath != null && tabs.contains(beneath) ? beneath : null;
+        beneath = null;
+        if (page == null) {
+            page = add();
+            if (reusable == null) {
+                reusable = page;
+            }
+            pins();
+            detail.clearQuietly();
+        }
+        page.parked = null;
+        front = page;
+        page.pill.setSelected(true);
+        reveal(page);
+        markBack();
+        searchFront.accept(false);
     }
 
     /**
@@ -139,6 +294,50 @@ final class ReaderTabs {
         markBack();
     }
 
+    /**
+     * Ein gewöhnlicher Klick auf ein Artefakt (ADR 0053 §2), wie ein Klick im Baum: Steht es schon in einem Reiter,
+     * kommt dieser nach vorn; sonst öffnet es im wiederverwendbaren Reiter (ein angepinnter vorn bleibt stehen).
+     */
+    void openArtifact(String projectId, String artifactId) {
+        if (detail.showsArtifact(projectId, artifactId) || selectArtifact(projectId, artifactId)) {
+            return;
+        }
+        detail.showArtifact(projectId, artifactId);
+    }
+
+    /** „In neuem Reiter öffnen“ an einem Artefakt: wie bei einer Seite in einem eigenen, angepinnten Reiter. */
+    void openArtifactInNewTab(String projectId, String artifactId) {
+        if (detail.showsArtifact(projectId, artifactId) || selectArtifact(projectId, artifactId)) {
+            pinFront();
+            return;
+        }
+        openPinned(() -> detail.showArtifact(projectId, artifactId));
+    }
+
+    /** Steht das Artefakt in einem Reiter im Hintergrund, kommt er nach vorn. */
+    private boolean selectArtifact(String projectId, String artifactId) {
+        for (Tab tab : tabs) {
+            PageDetailPanel.Place place = tab.parked == null ? null : tab.parked.where();
+            if (tab != front && place != null && place.artifact() && place.pageId().equalsIgnoreCase(artifactId)
+                    && java.util.Objects.equals(place.projectId(), projectId)) {
+                bringToFront(tab);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Schließt den Reiter, dessen Stand die Seitenansicht zeigt (etwa weil sein Artefakt gelöscht wurde): den vorderen,
+     * oder bei einem Suchreiter vorn den Seitenreiter darunter; die Suche bleibt.
+     */
+    void closeFront() {
+        Tab shown = front != null && front.search ? beneath : front;
+        if (shown != null) {
+            close(shown);
+        }
+    }
+
     /** Rot hinterlegt ist der Zurück-Knopf genau, solange „Zurück“ den vorderen Reiter schließt (Angelo 02.12.2026). */
     private void markBack() {
         detail.backClosesTab(front != null && front.opener != null);
@@ -172,6 +371,12 @@ final class ReaderTabs {
      * @return ob jetzt ein anderer Reiter vorn steht
      */
     boolean takeOver() {
+        if (front != null && front.search) {
+            // Vorn steht eine Suche: Sie bleibt stehen, die Seite öffnet in einem Seitenreiter.
+            leaveSearch();
+            takeOver();
+            return true;
+        }
         if (front == null || front == reusable || openingPinned) {
             return false;
         }
@@ -243,7 +448,9 @@ final class ReaderTabs {
     /** Jede Stecknadel zeigt: angepinnt ist jeder Reiter außer dem wiederverwendbaren. */
     private void pins() {
         for (Tab tab : tabs) {
-            tab.pill.setPinned(tab != reusable);
+            if (!tab.search) {
+                tab.pill.setPinned(tab != reusable);
+            }
         }
     }
 
@@ -252,6 +459,9 @@ final class ReaderTabs {
      * im Baum die Mitte beim Auswählen geleert, bleibt die vorige Seite dabei in ihrem Reiter.
      */
     void freshTab() {
+        if (front != null && front.search) {
+            leaveSearch();
+        }
         if (detail.captureTab() != null) {
             bringToFront(add());
         } else {
@@ -293,10 +503,26 @@ final class ReaderTabs {
         return false;
     }
 
+    /** Ein neuer Suchreiter am Ende der Zeile: ohne Stecknadel, mit der Lupe. */
+    private Tab addSearch() {
+        Tab[] holder = new Tab[1];
+        ClosableTab pill = new ClosableTab(com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons.magnifier(),
+                SEARCHING, SEARCHING, CLOSE, () -> close(holder[0]));
+        Tab tab = new Tab(pill, true);
+        holder[0] = tab;
+        pill.setAccent(ResearchUiPalette.SECONDARY_SURFACE);
+        pill.addActionListener(e -> bringToFront(tab));
+        pill.setComponentPopupMenu(menu(tab));
+        group.add(pill);
+        tabs.add(tab);
+        strip.add(pill);
+        return tab;
+    }
+
     private Tab add() {
         Tab[] holder = new Tab[1];
         ClosableTab pill = new ClosableTab(null, EMPTY, EMPTY, CLOSE, () -> close(holder[0]));
-        Tab tab = new Tab(pill);
+        Tab tab = new Tab(pill, false);
         holder[0] = tab;
         pill.pinnable(PIN, UNPIN, () -> togglePin(tab));
         pill.setPinned(true);
@@ -328,13 +554,44 @@ final class ReaderTabs {
             markBack();
             return;
         }
-        if (front != null) {
-            front.parked = detail.captureTab();
-            forgetOpener(front, front.parked);
+        Tab leaving = front;
+        if (leaving != null && !leaving.search) {
+            leaving.parked = detail.captureTab();
+            forgetOpener(leaving, leaving.parked);
         }
         front = tab;
         tab.pill.setSelected(true);
         reveal(tab);
+        if (tab.search) {
+            // Die Seitenansicht behält die Seite des verlassenen Seitenreiters; die Mitte zeigt die Suche.
+            if (leaving != null && !leaving.search) {
+                beneath = leaving;
+            }
+            if (tab != live) {
+                // Ohne tragenden Suchreiter ist die Suchansicht leer (Schließen leert sie): nichts zu parken oder zu
+                // leeren, wenn der neue Reiter noch keine Suche hat.
+                boolean empty = live == null || !tabs.contains(live);
+                if (!empty) {
+                    live.found = searchPark.get();
+                }
+                live = tab;
+                Object found = tab.found;
+                tab.found = null;
+                if (found != null || !empty) {
+                    searchShow.accept(found);
+                }
+            }
+            markBack();
+            searchFront.accept(true);
+            return;
+        }
+        if (leaving != null && leaving.search) {
+            beneath = null;
+        }
+        // Erst die Mitte zurück auf die Seitenansicht, dann die Seite: sonst zählt der Verlauf ihren Besuch nicht.
+        if (leaving != null && leaving.search) {
+            searchFront.accept(false);
+        }
         PageDetailPanel.TabState state = tab.parked;
         tab.parked = null;
         detail.restoreTab(state);
@@ -350,6 +607,22 @@ final class ReaderTabs {
         int index = tabs.indexOf(tab);
         if (index < 0) {
             return;
+        }
+        if (tab.search && tab == front) {
+            // Der Suchreiter geht, die Seite darunter kommt nach vorn; ist er der letzte, ein leerer Seitenreiter
+            // (einen leeren Suchreiter gibt es nicht).
+            leaveSearch();
+            index = tabs.indexOf(tab);
+        }
+        if (tab == live) {
+            // Die Suchansicht trägt die Suche dieses Reiters: Sie geht mit.
+            live = null;
+            searchShow.accept(null);
+        }
+        if (tab == beneath) {
+            // Die Seitenansicht zeigt den Stand dieses Reiters unter der Suche: Er geht mit.
+            beneath = null;
+            detail.clearQuietly();
         }
         if (tabs.size() == 1) {
             tab.parked = null;
@@ -396,13 +669,14 @@ final class ReaderTabs {
 
     /** Der Titel im Kopf hat sich geändert: der vordere Reiter trägt ihn. */
     private void titled(String title) {
-        if (front != null) {
-            label(front, title);
+        Tab page = front != null && front.search ? beneath : front;
+        if (page != null) {
+            label(page, title);
         }
     }
 
     private void label(Tab tab, String title) {
-        strip.label(tab.pill, title, EMPTY);
+        strip.label(tab.pill, title, tab.search ? SEARCHING : EMPTY);
     }
 
     // ---- für Tests

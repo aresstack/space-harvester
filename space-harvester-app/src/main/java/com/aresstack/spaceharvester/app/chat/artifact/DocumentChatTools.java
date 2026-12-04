@@ -107,8 +107,10 @@ public final class DocumentChatTools {
     private final Consumer<ChatArtifact> changed;
     /** Zeichnet Grafiken mit dem Modell der Bildgenerierung; {@code null}: kein {@value #GRAPHIC_DRAW}. */
     private final com.aresstack.spaceharvester.app.chat.ModelChatTools.Diagrams diagrams;
-    /** Was dieser Turn angelegt oder geändert hat, in der Reihenfolge der ersten Änderung. */
+    /** Was dieser Turn angelegt oder geändert hat, in der Reihenfolge der letzten Änderung. */
     private final Map<String, String> touched = new LinkedHashMap<>();
+    /** Je Dokument die Abschnitte, die dieser Turn geschrieben hat; jede weitere Revision markiert sie mit. */
+    private final Map<String, java.util.Set<String>> written = new java.util.HashMap<>();
 
     /**
      * @param focus   die Kennung des Artefakts, das der Benutzer gerade offen hat, oder {@code null}
@@ -182,8 +184,8 @@ public final class DocumentChatTools {
                 tool(OUTLINE, "Zeigt die Gliederung eines Dokuments: je Abschnitt Kennung, Überschrift und "
                         + "Wortzahl.", DOC, List.of()),
                 tool(READ, "Liest einen Abschnitt (Überschrift und Text), so viel, wie in die Anfrage passt; "
-                        + "lange Abschnitte mit versatz weiterlesen.", DOC + "," + SECTION
-                        + ",\"versatz\":{\"type\":\"integer\",\"minimum\":0}", List.of("abschnitt")),
+                        + "ohne abschnitt das ganze Dokument mit allen Abschnitten. Langes mit versatz weiterlesen.",
+                        DOC + "," + SECTION + ",\"versatz\":{\"type\":\"integer\",\"minimum\":0}", List.of()),
                 tool(REPLACE, "Ersetzt den Text eines Abschnitts; die Überschrift bleibt. Unterüberschriften im "
                         + "Text werden eigene neue Abschnitte.", DOC + "," + SECTION
                         + ",\"text\":{\"type\":\"string\",\"description\":\"neuer Text in Markdown, ohne die "
@@ -308,27 +310,62 @@ public final class DocumentChatTools {
      * Reiter (ADR 0045, Abschnitt 5); leer, wenn dieser Turn nichts geschrieben hat.
      */
     public String footer() {
+        return footer("");
+    }
+
+    /**
+     * Wie {@link #footer()}, aber jedes Dokument und jede Grafik genau einmal (Angelo 04.12.2026: dasselbe Dokument
+     * stand zweimal unter der Antwort, beide Zeilen aus diesen Verweisen): Gleiche Art und gleicher Titel ergeben eine
+     * Zeile, verlinkt auf das zuletzt geschriebene; was {@code answer} schon verlinkt, steht nicht noch einmal darunter.
+     */
+    public String footer(String answer) {
+        String text = answer == null ? "" : answer;
+        Map<String, String> lines = new LinkedHashMap<>();
         synchronized (touched) {
-            if (touched.isEmpty()) {
-                return "";
-            }
-            StringBuilder out = new StringBuilder("\n\n");
             // Nur Verweise, nie der Inhalt (Angelo 27.11.2026): der Chat bleibt kurz und der Verlauf spart Kontext.
-            touched.forEach((id, title) -> out.append(id.startsWith("G") ? "Grafik: [" : "Dokument: [")
-                    .append(title.replace("]", ")")).append("](").append(LINK_SCHEME).append(id).append(")  \n"));
-            return out.toString().stripTrailing() + "\n";
+            touched.forEach((id, title) -> {
+                String label = (id.startsWith("G") ? "Grafik: [" : "Dokument: [") + title.replace("]", ")") + "]";
+                lines.put(label, id);
+            });
+        }
+        StringBuilder out = new StringBuilder();
+        lines.forEach((label, id) -> {
+            String target = "(" + LINK_SCHEME + id + ")";
+            if (!text.contains("](" + LINK_SCHEME + id + ")")) {
+                out.append(label).append(target).append("  \n");
+            }
+        });
+        return out.isEmpty() ? "" : "\n\n" + out.toString().stripTrailing() + "\n";
+    }
+
+    /** Ob dieser Turn das Dokument mit genau diesem Titel angelegt oder geändert hat. */
+    public boolean wrote(String title) {
+        synchronized (touched) {
+            return touched.containsValue(title);
         }
     }
 
-    /** Eine Antwort, die eine Änderung an einem Artefakt als erledigt meldet („habe … angepasst“). */
+    /** Ein Satz, der eine Änderung als erledigt meldet („habe … angepasst“, „wurde … ergänzt“). */
     private static final java.util.regex.Pattern CLAIM = java.util.regex.Pattern.compile(
             "\\b(habe|hab|wurde|wurden|ist jetzt|sind jetzt)\\b[^.!?\\n]{0,160}\\b(erstellt|angelegt|geändert|angepasst|"
                     + "eingebunden|ersetzt|eingefügt|gelöscht|entfernt|aktualisiert|überarbeitet|ergänzt|umbenannt|"
                     + "verschoben|gefüllt)\\b", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
 
+    /** Wovon eine Änderungsmeldung handeln muss, damit sie das Schreiben betrifft: ein Artefakt des Chats. */
+    private static final java.util.regex.Pattern ARTIFACT = java.util.regex.Pattern.compile(
+            "\\b(Dokument\\w*|Abschnitt\\w*|Grafik\\w*|Kapitel\\w*|Gliederung\\w*|Überschrift\\w*|Artefakt\\w*|"
+                    + "Flyer\\w*|Brief\\w*|Konzept\\w*|Bericht\\w*|Schaubild\\w*|Diagramm\\w*|Skizze\\w*|[DG]\\d+|a\\d+|e\\d+)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+
     /**
      * Ob {@code answer} eine Änderung an einem Dokument oder einer Grafik meldet, obwohl dieser Zug nichts geschrieben
      * hat (Angelo 27.11.2026: „habe den Abschnitt angepasst“ ohne einen Aufruf).
+     *
+     * <p>Nur eine Meldung über ein Artefakt zählt: eine in der ersten Person („habe … angepasst“) oder ein Satz, der
+     * ein Dokument, einen Abschnitt, eine Grafik oder eine ihrer Kennungen nennt. Ein Satz über die Fachwelt („Die
+     * Stammsätze wurden um die Dispo-Sätze ergänzt“) ist keine Behauptung, geschrieben zu haben: Angelo 03.12.2026
+     * fragte mit eingeschaltetem „Schreiben“ nach dem HKR; jede Erklärung mit „wurden … aktualisiert“ wurde bis
+     * dahin zurückgezogen, und das Modell sollte eine Änderung ausführen, die niemand verlangt hatte.
      */
     public boolean claimsWithoutWriting(String answer) {
         synchronized (touched) {
@@ -336,7 +373,33 @@ public final class DocumentChatTools {
                 return false;
             }
         }
-        return answer != null && CLAIM.matcher(answer).find();
+        if (answer == null) {
+            return false;
+        }
+        java.util.regex.Matcher claim = CLAIM.matcher(answer);
+        while (claim.find()) {
+            String opener = claim.group(1).toLowerCase(java.util.Locale.ROOT);
+            if (opener.startsWith("hab")) {
+                return true;
+            }
+            if (ARTIFACT.matcher(sentenceAround(answer, claim.start(), claim.end())).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Der Satz (bis Punkt, Ausrufe-, Fragezeichen oder Zeilenende) um den Bereich {@code start}–{@code end}. */
+    private static String sentenceAround(String text, int start, int end) {
+        int from = start;
+        while (from > 0 && ".!?\n".indexOf(text.charAt(from - 1)) < 0) {
+            from--;
+        }
+        int to = end;
+        while (to < text.length() && ".!?\n".indexOf(text.charAt(to)) < 0) {
+            to++;
+        }
+        return text.substring(from, to);
     }
 
     /** {@code base} samt den Schreibwerkzeugen. */
@@ -378,10 +441,26 @@ public final class DocumentChatTools {
             public void cancel() {
                 base.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 
     // ------------------------------------------------------------------ Werkzeuge
+
+    /**
+     * Kennung, Titel und Gliederung des Dokuments mit genau diesem Titel, wie {@value #OUTLINE} sie zeigt; {@code null},
+     * wenn der Chat keines hat.
+     */
+    public String outlineOf(String title) {
+        return store.list(folder, chatId).stream()
+                .filter(artifact -> artifact.kind() == ChatArtifact.Kind.DOCUMENT && artifact.title().equals(title))
+                .findFirst().map(artifact -> artifact.id() + " „" + artifact.title() + "“:\n" + outline(artifact))
+                .orElse(null);
+    }
 
     private String list() {
         List<ChatArtifact> artifacts = store.list(folder, chatId);
@@ -401,6 +480,7 @@ public final class DocumentChatTools {
         }
         report(created);
         List<SectionDocument.Section> sections = created.document().sections();
+        remember(created.id(), sections.stream().map(SectionDocument.Section::id).toList());
         return "Dokument " + created.id() + " „" + created.title() + "“ angelegt" + (sections.isEmpty()
                 ? ", noch leer. Weiter mit abschnitt_einfuegen ohne 'nach'."
                 : " mit " + sections.size() + " Abschnitten. Gliederung:\n" + outline(created.document())
@@ -554,13 +634,21 @@ public final class DocumentChatTools {
     private String edit(JsonNode arguments, String note,
                         Function<SectionDocument, SectionDocument.Change> operation) {
         ChatArtifact artifact = document(arguments);
+        // Die Meldung an das Modell nennt nur, was dieser Aufruf geändert hat; markiert bleibt alles dieser Antwort.
+        // Beides läuft unter dem Schloss des Speichers: Gleichzeitige Aufrufe (parallele Werkzeuge) sehen einander.
+        List<List<String>> own = new java.util.ArrayList<>(1);
         ChatArtifactStore.WriteResult result = store.edit(folder, chatId, artifact.id(), ChatArtifactStore.ANY,
-                ChatArtifact.Origin.AI, note, operation);
+                ChatArtifact.Origin.AI, note, () -> sectionsWritten(artifact.id()), doc -> {
+                    SectionDocument.Change change = operation.apply(doc);
+                    own.add(change.touched());
+                    remember(artifact.id(), change.touched());
+                    return change;
+                });
         if (!result.success()) {
             return "Fehler: " + result.reason();
         }
         report(result.artifact());
-        String ids = String.join(", ", result.changed());
+        String ids = String.join(", ", own.isEmpty() ? result.changed() : own.get(own.size() - 1));
         return "Erledigt: " + note + (ids.isEmpty() ? "" : " (" + ids + ")") + ", " + result.artifact().id()
                 + " jetzt Stand " + result.revision() + ".";
     }
@@ -570,16 +658,18 @@ public final class DocumentChatTools {
      * {@code versatz}, wie beim Lesen einer Seite ({@code ChatTools.read}).
      */
     static String read(SectionDocument document, String id, int offset) {
-        SectionDocument.Section section = document.section(id);
-        String text = section.markdown().strip();
+        boolean whole = id == null || id.isBlank();
+        SectionDocument.Section section = whole ? null : document.section(id);
+        String text = whole ? document.markdown().strip() : section.markdown().strip();
         int room = ChatRoom.chars();
         if (room == 0) {
             return ChatRoom.FULL;
         }
         int from = Math.min(offset, text.length());
         int to = ModelBudget.fit(text, from, room);
-        StringBuilder b = new StringBuilder("Abschnitt ").append(section.id())
-                .append(section.level() == 0 ? " (Einleitung)" : ", Ebene " + section.level());
+        StringBuilder b = new StringBuilder(whole ? "Ganzes Dokument, alle Abschnitte"
+                : "Abschnitt " + section.id()
+                        + (section.level() == 0 ? " (Einleitung)" : ", Ebene " + section.level()));
         if (from > 0 || to < text.length()) {
             b.append(", Zeichen ").append(from).append(" bis ").append(to).append(" von ").append(text.length());
         }
@@ -624,8 +714,22 @@ public final class DocumentChatTools {
         return id == null || id.isBlank() ? null : store.read(folder, chatId, id);
     }
 
+    private List<String> sectionsWritten(String id) {
+        synchronized (written) {
+            return List.copyOf(written.getOrDefault(id, java.util.Set.of()));
+        }
+    }
+
+    private void remember(String id, List<String> sections) {
+        synchronized (written) {
+            written.computeIfAbsent(id, key -> new java.util.LinkedHashSet<>()).addAll(sections);
+        }
+    }
+
     private void report(ChatArtifact artifact) {
         synchronized (touched) {
+            // Ans Ende: Bei gleichem Titel verlinkt die Zeile unter der Antwort das zuletzt geschriebene.
+            touched.remove(artifact.id());
             touched.put(artifact.id(), artifact.title());
         }
         changed.accept(artifact);

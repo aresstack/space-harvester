@@ -798,7 +798,9 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
      *                      COBOL, JCL); {@code null}: Standards des Core
      * @param embeddingBatch Texte je Embedding-Anfrage ({@code embedding-batch}); {@code null}: Standard des Core
      * @param recognition   Zeile „Texterkennung“ ({@code recognition-*}); {@code null}: keine Texterkennung
-     * @param responsesApi  Häkchen „Responses-Schnittstelle verwenden“ ({@code responses-api}); {@code null}: aus
+     * @param responsesApi  Häkchen „Responses-Schnittstelle verwenden“ ({@code responses-api}); {@code null}: an
+     * @param responsesApiImages Häkchen „Bilder über die Responses-Schnittstelle“ ({@code responses-api-images});
+     *                      {@code null}: aus
      */
     public record AiSettings(String baseUrl, String chatModel, String embeddingModel, Integer embeddingDimensions,
                              Duration timeout, List<String> externalProcessingSources, String rerankModel,
@@ -812,7 +814,8 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
                              AiServiceSettings.ModelUse deadline, AiServiceSettings.Speech speech,
                              AiServiceSettings.Diagnosis diagnosis, AiServiceSettings.Timeouts timeouts,
                              AiServiceSettings.ModelUse sourceCode, Integer embeddingBatch,
-                             AiServiceSettings.ModelUse recognition, Boolean responsesApi) {
+                             AiServiceSettings.ModelUse recognition, Boolean responsesApi,
+                             Boolean responsesApiImages) {
 
         public static final AiSettings NONE = new AiSettings(null, null, null, null, null, List.of());
 
@@ -831,7 +834,7 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
             recognition = recognition == null ? AiServiceSettings.ModelUse.DEFAULT : recognition;
         }
 
-        /** Ohne Häkchen „Responses-Schnittstelle verwenden“. */
+        /** Ohne Angaben zur Responses-Schnittstelle: die Vorgaben (Text an, Bilder aus). */
         public AiSettings(String baseUrl, String chatModel, String embeddingModel, Integer embeddingDimensions,
                           Duration timeout, List<String> externalProcessingSources, String rerankModel,
                           Integer chunkTokens, Integer chunkOverlapSentences, String visionModel,
@@ -849,7 +852,8 @@ public record AppSettings(Path file, List<SourceEntry> sources, ProxySettings pr
                     rerankModel, chunkTokens, chunkOverlapSentences, visionModel, chatMaxTokens, provider,
                     contextTokens, loadTimeout, retries, loadPollInterval, stepThinking, parallel, visionMaxTokens,
                     imageModel, imageMaxTokens, visionThinking, imageThinking, summary, summaryPlan, podcast,
-                    imagePlan, deadline, speech, diagnosis, timeouts, sourceCode, embeddingBatch, recognition, null);
+                    imagePlan, deadline, speech, diagnosis, timeouts, sourceCode, embeddingBatch, recognition, null,
+                    null);
         }
 
         /** Ohne Zeile „Texterkennung“. */

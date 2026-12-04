@@ -72,7 +72,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import javax.swing.DefaultCellEditor;
@@ -284,12 +283,25 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final IconButton delete = new IconButton(Glyph.TRASH, DELETE_TIP).compact();
     private final IconButton screenshot = new IconButton(ComposerIcons.picture(), SCREENSHOT_TIP).compact();
     private final IconButton export = new IconButton(ComposerIcons.export(), EXPORT_TIP).compact();
-    /** Schreibt Dateien nacheinander, nie auf dem EDT. */
-    private final ExecutorService io = Executors.newSingleThreadExecutor(runnable -> {
-        Thread worker = new Thread(runnable, "proving-ground-io");
-        worker.setDaemon(true);
-        return worker;
-    });
+    /**
+     * Schreibt Dateien nacheinander, nie auf dem EDT. Der Thread endet, wenn er {@link #IO_IDLE} lang nichts zu tun hat,
+     * und entsteht beim nächsten Auftrag neu: Eine Arbeitsfläche, die niemand mehr hält, lässt keinen Thread zurück.
+     */
+    private final ExecutorService io = idleEnding("proving-ground-io");
+    private static final Duration IO_IDLE = Duration.ofSeconds(1);
+
+    private static ExecutorService idleEnding(String name) {
+        java.util.concurrent.ThreadPoolExecutor executor = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+                IO_IDLE.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
+                    Thread worker = new Thread(runnable, name);
+                    worker.setDaemon(true);
+                    return worker;
+                });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
     private CenterOffer offer;
     private Runnable offerAction = () -> { };
     /** Der Java-Code des gezeigten Testfalls, links groß in der Mitte. */
@@ -384,7 +396,13 @@ public final class ProvingGroundWorkspace extends JPanel {
         folder.onChange(this::open);
         tree.setRootVisible(false);
         tree.setCellRenderer(new NodeRenderer());
-        tree.addTreeSelectionListener(event -> selected());
+        tree.addTreeSelectionListener(event -> {
+            // Der Baum steht neben dem Artefakt: eine Wahl darin zeigt wieder die Schritte (Architekt, 04.12.2026).
+            if (this.artifactRow != null) {
+                this.artifactRow.showArea();
+            }
+            selected();
+        });
         tree.renaming(node -> node instanceof DefaultMutableTreeNode each && each.getUserObject() instanceof Node shown
                 && shown.kind() != Kind.GLUE);
         tree.onPopup(event -> {
@@ -591,7 +609,13 @@ public final class ProvingGroundWorkspace extends JPanel {
         tools.add(run);
         tools.add(stop);
         content.add(DeckBars.head(title, tools), BorderLayout.NORTH);
-        content.add(offer, BorderLayout.CENTER);
+        // Über der rechten Seite die Artefakt-Zeile (ADR 0056 §6), nur sichtbar, solange ein Artefakt-Reiter offen ist.
+        JPanel stageArea = new JPanel(new BorderLayout());
+        stageArea.setOpaque(false);
+        stageArea.add(offer, BorderLayout.CENTER);
+        artifactRow = new com.aresstack.spaceharvester.app.ui.deck.ArtifactRow(stageArea, "Testprojekt",
+                "Die Schritte des gewählten Testfalls; die Artefakt-Reiter bleiben offen");
+        content.add(stageArea, BorderLayout.CENTER);
         JPanel help = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         help.setOpaque(false);
         for (String[] each : new String[][] {{STEPS, HELP_STEPS}, {HOOKS, HELP_HOOKS},
@@ -623,6 +647,32 @@ public final class ProvingGroundWorkspace extends JPanel {
                 : dataDirectory.get().resolve("proving-ground");
         folder.path(start);
         open(start);
+    }
+
+    /** Die Artefakt-Zeile über der rechten Seite (ADR 0056 §6). */
+    private com.aresstack.spaceharvester.app.ui.deck.ArtifactRow artifactRow;
+
+    /**
+     * Der Ort der Artefakte im Proving Ground (ADR 0056 §6): Ein Verweis im Chat öffnet das Artefakt als Reiter über
+     * der rechten Seite; die Perspektive wechselt nicht. Einmal beim Aufbau der App, auf dem EDT.
+     */
+    public com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place artifacts(
+            com.aresstack.spaceharvester.app.ui.content.ChatPanel chat, java.util.function.Consumer<String> status,
+            java.util.function.Supplier<Path> output, Runnable reveal, java.util.function.BooleanSupplier active) {
+        return artifactRow.place(chat, findBar, viewTabs.bar(), status, output, reveal, active);
+    }
+
+    /** Wie {@link #artifacts}, mit einem Artefaktspeicher ohne Chat (Tests). */
+    com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces.Place artifacts(
+            com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore store) {
+        return artifactRow.place(store,
+                () -> new com.aresstack.spaceharvester.app.ui.content.ArtifactPane(store, text -> { }, () -> null),
+                findBar, viewTabs.bar(), text -> { }, () -> { }, () -> true);
+    }
+
+    /** Für Tests: die Artefakt-Zeile. */
+    com.aresstack.spaceharvester.app.ui.deck.ArtifactRow artifactRow() {
+        return artifactRow;
     }
 
     /** Die Perspektive mit dieser Arbeitsfläche. */
@@ -2405,6 +2455,10 @@ public final class ProvingGroundWorkspace extends JPanel {
 
     /** Der gezeigte Reiter, in dem die Lupe sucht. */
     private JComponent shownView() {
+        JComponent artifact = artifactRow == null ? null : artifactRow.shownArtifact();
+        if (artifact != null) {
+            return artifact; // ein Artefakt-Reiter vorn: die Lupe sucht in ihm (ADR 0056 §6)
+        }
         if (code.shown() && centerSplit != null && centerSplit.getTopComponent() == caseArea) {
             return code.editor();
         }
@@ -2417,6 +2471,11 @@ public final class ProvingGroundWorkspace extends JPanel {
             }
         }
         return views;
+    }
+
+    /** Worin die Lupe gerade sucht (für Tests). */
+    JComponent searchRoot() {
+        return shownView();
     }
 
     /** Der gezeigte Reiter (für Tests). */

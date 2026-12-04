@@ -23,6 +23,8 @@ import java.util.concurrent.TimeoutException;
  */
 final class EakteDocumentContent implements DocumentContent {
 
+    static final String NOT_FOUND = "Dokument in keiner angemeldeten Verbindung gefunden";
+
 
     private final EakteSessions sessions;
 
@@ -33,6 +35,11 @@ final class EakteDocumentContent implements DocumentContent {
     @Override
     public boolean supports(DocumentRef document) {
         return EakteBrowser.ORIGIN.equals(document.origin()) && !connected().isEmpty();
+    }
+
+    @Override
+    public String name(String origin) {
+        return EakteBrowser.ORIGIN.equals(origin) ? EakteBrowser.SIDE_KIND : "";
     }
 
     @Override
@@ -56,7 +63,7 @@ final class EakteDocumentContent implements DocumentContent {
             }
             return new Content(found.name(), found.contentType(), current.get().bytes());
         }
-        throw new IOException("Dokument in keiner angemeldeten Verbindung gefunden");
+        throw new IOException(NOT_FOUND);
     }
 
     /** Ein Eintrag mit seinem Inhalt, so wie die Mappe ihn unmittelbar vor dem Lesen führte (Name, Typ, ETag). */

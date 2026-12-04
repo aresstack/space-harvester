@@ -51,6 +51,37 @@ class CookieJarTest {
     }
 
     @Test
+    void theSessionOfAnApplicationBehindARouterIsKeptAndReplacedLikeInABrowser() {
+        // Die Formen, in denen Superset (Flask) und ein vorgeschalteter Router ihre Cookies setzen; Werte erfunden.
+        CookieJar jar = new CookieJar();
+        URI login = URI.create("https://superset.example.test/login/keycloak");
+        jar.store(login, List.of(
+                "session=vorher; Expires=Fri, 01 Jan 2100 00:00:00 GMT; HttpOnly; Path=/; SameSite=Lax",
+                "0123456789abcdef=fedcba9876543210; path=/; HttpOnly; Secure; SameSite=None"));
+        URI back = URI.create("https://superset.example.test/oauth-authorized/keycloak?state=s&code=c");
+        assertThat(jar.header(back)).isEqualTo("session=vorher; 0123456789abcdef=fedcba9876543210");
+
+        jar.store(back, List.of(
+                "session=angemeldet; Expires=Fri, 01 Jan 2100 00:00:00 GMT; HttpOnly; Path=/; SameSite=Lax"));
+
+        URI api = URI.create("https://superset.example.test/api/v1/me/");
+        assertThat(jar.header(api)).as("die neue Sitzung ersetzt die alte, das Cookie des Routers bleibt")
+                .isEqualTo("0123456789abcdef=fedcba9876543210; session=angemeldet");
+        assertThat(jar.describe(api)).containsExactly("0123456789abcdef (Pfad /)", "session (Pfad /)");
+    }
+
+    @Test
+    void cookiesOfKeycloakWithVersionAndMaxAgeStayBelowTheirRealm() {
+        CookieJar jar = new CookieJar();
+        jar.store(URI.create("https://keycloak.example.test/auth/realms/werft/login-actions/authenticate"), List.of(
+                "KEYCLOAK_IDENTITY=a.b.c; Version=1; Path=/auth/realms/werft/; Secure; HttpOnly; SameSite=None",
+                "KEYCLOAK_SESSION=werft/u/s; Version=1; Path=/auth/realms/werft/; Max-Age=72000; Secure; SameSite=None"));
+        assertThat(jar.header(URI.create("https://keycloak.example.test/auth/realms/werft/protocol/openid-connect/auth")))
+                .isEqualTo("KEYCLOAK_IDENTITY=a.b.c; KEYCLOAK_SESSION=werft/u/s");
+        assertThat(jar.header(URI.create("https://keycloak.example.test/auth/realms/andere/"))).isEmpty();
+    }
+
+    @Test
     void secureOnlyOverHttps() {
         CookieJar jar = new CookieJar();
         jar.store(LOGIN, List.of("T=1; Path=/; Secure"));

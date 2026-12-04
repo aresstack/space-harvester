@@ -104,8 +104,7 @@ public final class PresentationStore {
 
     /** Ob die Seite Zwischenergebnisse hat. */
     public boolean has(PageKey page) {
-        return store.find(page).stream()
-                .anyMatch(found -> Enrichments.VIDEO_PRESENTATION.equals(found.processorId()));
+        return store.findState(page, Enrichments.VIDEO_PRESENTATION).isPresent();
     }
 
     /** Die Seiten mit Zwischenergebnissen. */
@@ -120,9 +119,8 @@ public final class PresentationStore {
 
     private Content read(PageKey page, String version) {
         Content content = new Content();
-        for (Enrichment found : store.find(page)) {
-            if (!Enrichments.VIDEO_PRESENTATION.equals(found.processorId())
-                    || !Objects.equals(found.revision(), version)) {
+        for (Enrichment found : store.find(page, Enrichments.VIDEO_PRESENTATION).stream().toList()) {
+            if (!Objects.equals(found.revision(), version)) {
                 continue;
             }
             try {

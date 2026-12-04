@@ -191,6 +191,16 @@ public class EmbeddingProcessor implements EnrichmentProcessor {
         return "embedding";
     }
 
+    /**
+     * Ein Embedding veraltet nur mit Text oder Version. Ohne das Ergebnis beantwortet, denn es trägt alle Vektoren:
+     * Die Suche fragt je Treffer nach dem Stand und läse sie sonst jedes Mal mit.
+     */
+    @Override
+    public boolean outdated(com.aresstack.spaceharvester.application.enrichment.EnrichmentStore.State stored,
+                            Supplier<Enrichment> result) {
+        return false;
+    }
+
     @Override
     public boolean appliesTo(PageKey key) {
         return covers(key);

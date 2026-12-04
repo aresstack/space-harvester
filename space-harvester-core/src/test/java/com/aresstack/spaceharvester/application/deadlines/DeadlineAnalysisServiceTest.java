@@ -185,7 +185,7 @@ class DeadlineAnalysisServiceTest {
                     public List<LegalHit> search(LegalQuery query, int limit) {
                         return List.of();
                     }
-                }, () -> "", Clock.systemUTC());
+                }, () -> "", Clock.systemUTC(), DocumentAnalysisArchive.NONE);
         service.content(content(DECREE));
 
         service.startAnalysis(DOC);
@@ -233,6 +233,36 @@ class DeadlineAnalysisServiceTest {
         assertThat(parts).extracting(DocumentPart::matterId).containsExactly("", "sachverhalt-1", "sachverhalt-2");
         assertThat(parts.get(0).of(DECREE)).contains("Geschäftszeichen");
         assertThat(parts.get(2).of(DECREE)).startsWith("2. Vorschussbuch");
+    }
+
+    @Test
+    void aStoredResultComesBackAfterARestartAndAnOlderStageMarksItOutdated() {
+        com.aresstack.spaceharvester.application.enrichment.InMemoryEnrichmentStore enrichments =
+                new com.aresstack.spaceharvester.application.enrichment.InMemoryEnrichmentStore();
+        StoredDeadlineReviews store = new StoredDeadlineReviews(enrichments, Clock.systemUTC());
+        DeadlineAnalysisService first = stored(store);
+        first.content(content(DECREE));
+        first.startAnalysis(DOC);
+        DocumentAnalysis analyzed = first.result(DOC);
+
+        DeadlineAnalysisService restarted = stored(store);
+        assertThat(restarted.result(DOC)).isEqualTo(analyzed);
+        assertThat(restarted.reviews().review(DOC).matters()).isNotEmpty();
+
+        store.save(new DocumentAnalysis(DOC, AnalysisState.COMPLETED, analyzed.sections(), "", false,
+                analyzed.notes(), List.of(new com.aresstack.spaceharvester.application.extraction.Processor(
+                IdentifierExtractor.PROCESSOR.id(), "0"))));
+        DocumentAnalysis outdated = stored(store).result(DOC);
+        assertThat(outdated.notes()).extracting(AnalysisNote::code).contains(AnalysisNote.Code.OUTDATED);
+    }
+
+    private DeadlineAnalysisService stored(StoredDeadlineReviews store) {
+        AiFactExtractor ai = new AiFactExtractor(model, ModelRetry.Listener.LOG_ONLY, 1000,
+                IdentifierExtractor::parts, () -> 2);
+        return new DeadlineAnalysisService(jobs, "tester", new PlainText(), new IdentifierExtractor(SENTENCES), ai,
+                new ExtractionValidator(IdentifierExtractor::parts), (origin, id) -> false,
+                new DeadlineRuleEvaluator(new PublicDeadlineRules()), store, LegalKnowledgeRepository.NONE, () -> "",
+                Clock.systemUTC(), store);
     }
 
     private DeadlineAnalysisService service(boolean released) {

@@ -365,8 +365,10 @@ public final class MainWindow implements AppContext.Navigator {
         context.setNavigator(this);
         // Server des Command Deck aus KeePass, über dieselbe Kopplung wie die Wissensquellen; BetaView zusätzlich
         // über den Netzweg der App (Proxy, Zertifikate).
+        com.aresstack.spaceharvester.deck.access.ServerAccounts deckAccounts =
+                new com.aresstack.spaceharvester.app.ui.deck.KeePassServerAccounts(context::keePass);
         commandDeck = new com.aresstack.spaceharvester.app.ui.deck.CommandDeck(
-                new com.aresstack.spaceharvester.app.ui.deck.KeePassServerAccounts(context::keePass),
+                deckAccounts,
                 com.aresstack.spaceharvester.app.ui.deck.betaview.BetaViewAccess.of(context),
                 new com.aresstack.spaceharvester.app.ui.deck.AppTerminalTunnel(context));
         commandDeck.folderIndexAction(new LocalFolderIndexAction(context));
@@ -383,6 +385,40 @@ public final class MainWindow implements AppContext.Navigator {
                         java.time.Duration.ofSeconds(30), eakteLog::info,
                         // Abgerissene Dokumente so oft ab dem letzten Byte fortsetzen wie jobs.retry.max-attempts.
                         () -> context.settings() == null ? 0 : context.settings().jobLimits().retry().maxAttempts()));
+        // SQL Lab (ADR 0051): Proxy und TLS-Vertrauen der App. Die Anmeldeverfahren stehen in dieser Liste, das erste
+        // ist die Vorgabe; ihre Zeilen im Formular „Neue Verbindung“ in sqlLabLoginFields. Zugänge kommen bei jedem
+        // Verbinden frisch aus KeePass; die Anmeldung über Keycloak geht per HTTP, ohne Browser, ihr Protokoll ohne
+        // Werte ins Log (docs/SUPERSET_LOGIN.md).
+        org.slf4j.Logger sqlLabLoginLog = org.slf4j.LoggerFactory.getLogger("command-deck.sqllab.login");
+        commandDeck.sqlLab(new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetSqlLabServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.SqlLabWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.SQLLAB),
+                java.util.List.of(com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin.none(),
+                        new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin(
+                                com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN,
+                                com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField.LOGIN_LABEL,
+                                new com.aresstack.spaceharvester.deck.sqllab.superset.auth.BearerTokenAuthentication(
+                                        com.aresstack.spaceharvester.app.ui.deck.KeePassApiKeys.of(deckAccounts))),
+                        new com.aresstack.spaceharvester.deck.sqllab.superset.SupersetLogin(
+                                com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField.LOGIN,
+                                com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField.LOGIN_LABEL,
+                                new com.aresstack.spaceharvester.deck.sqllab.superset.auth
+                                        .KeycloakSessionAuthentication(
+                                        com.aresstack.spaceharvester.app.ui.deck.KeePassKeycloakAccounts
+                                                .of(deckAccounts), sqlLabLoginLog::info)))));
+        // OpenMetadata (ADR 0052): Proxy und TLS-Vertrauen der App, nur lesend. Gebaut ist nur „Ohne Anmeldung“; ein
+        // Verfahren kommt als weiterer OpenMetadataLogin in diese Liste, sobald feststeht, was der Server verlangt.
+        commandDeck.openMetadata(new com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataServer(
+                com.aresstack.spaceharvester.app.ui.deck.DeckNetwork.http(context,
+                        com.aresstack.spaceharvester.app.ui.deck.OpenMetadataWorkspace::proxyWanted),
+                () -> com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.shared().get(
+                        com.aresstack.spaceharvester.app.ui.deck.DeckTimeouts.Value.OPENMETADATA),
+                java.util.List.of(com.aresstack.spaceharvester.deck.metadata.openmetadata.OpenMetadataLogin.none())));
+        commandDeck.sqlLabLoginFields(java.util.List.of(
+                new com.aresstack.spaceharvester.app.ui.deck.ApiKeyEntryField(deckAccounts),
+                new com.aresstack.spaceharvester.app.ui.deck.KeycloakEntryField(deckAccounts)));
         // ADR 0035: Dokumentanalyse der E-Akte aus dem laufenden Core, nach jedem (Neu-)Start neu angeschlossen.
         Runnable documentAnalyses = () -> {
             AppRuntime running = context.runtime();
@@ -391,6 +427,9 @@ public final class MainWindow implements AppContext.Navigator {
         };
         documentAnalyses.run();
         context.onChange(ignored -> documentAnalyses.run());
+        // Pakete 4d und 4b2: Freigabe, Einrichten und Ablegen als Rechtsquelle aus dem Prüfpfad.
+        commandDeck.reviewActions(new AppReviewActions(context, this::show, this::settingsView,
+                commandDeck::documentContent, () -> System.getProperty("user.name", "")));
         // Freigegebene Ordner (Einstellungen › Dateizugriff) als Orte im Bereich Dateien, jeweils aktuell gelesen.
         commandDeck.sharedFolders(() -> context.settings() == null ? java.util.List.of()
                 : context.settings().localFiles().roots());
@@ -440,6 +479,10 @@ public final class MainWindow implements AppContext.Navigator {
         content = new ContentView(context);
         activities = new ActivitiesView(context);
         searchView = new SearchView(context);
+        // Ein gelöschtes Artefakt überspringen Zurück und Vor (ADR 0053 §2).
+        history.skip(location -> location instanceof WorkspaceLocation.Document document
+                && document.place().artifact() && content.artifactStore().readInProject(
+                document.place().projectId(), document.place().pageId()) == null);
         content.useWorkspaceHistory(history, place -> {
             if (current == AppContext.Section.CONTENT) {
                 history.visit(new WorkspaceLocation.Document(place));
@@ -489,16 +532,30 @@ public final class MainWindow implements AppContext.Navigator {
             show(AppContext.Section.CONTENT);
             content.openArtifact(id);
         }, content::exportArtifact);
+        // Mittelklick und „In neuem Reiter öffnen“ in der Liste: ein angepinnter Reiter (ADR 0053 §2).
+        explorer.artifactsInNewTab(id -> {
+            show(AppContext.Section.CONTENT);
+            content.openArtifactInNewTab(id);
+        });
         // Die Mitte folgt der Wippe links; ein Verweis im Chat schaltet auf „Artefakte“, ein Reiter der Seitenansicht
         // oder eine geöffnete Seite zurück auf „Wissensquellen“. Was die KI ändert, zählt der Chip an der Wippe.
         explorer.onArtifactsShown(content::showArtifacts);
-        content.onArtifactsWanted(() -> {
-            show(AppContext.Section.CONTENT);
-            explorer.showArtifacts(true);
-        });
-        content.onPageWanted(() -> explorer.showArtifacts(false));
+        // ADR 0053 §2: Artefakte sind Reiter der Leseansicht; die Wippe links schaltet nur noch die Seitenleiste.
+        content.onArtifactsWanted(() -> show(AppContext.Section.CONTENT));
+        content.onArtifactsListWanted(() -> explorer.showArtifacts(true));
         content.onUnseenArtifacts(explorer::unseenArtifacts);
-        searchView.onSubmit(() -> show(AppContext.Section.SEARCH));
+        // ADR 0053 §4: Suchen sind Reiter der Leseansicht. Eine neue Suche öffnet ihren Reiter vorn, und die Mitte folgt
+        // dem vorderen Reiter: Suchreiter vorn heißt Bereich „Suche“, sonst die Seitenansicht.
+        searchView.tabs(content.searchTabs(searchView.heading, searchView.component(), searchView::parked,
+                searchView::showParked, inFront -> {
+                    if (inFront && current != AppContext.Section.SEARCH) {
+                        showSection(AppContext.Section.SEARCH);
+                    } else if (!inFront && current == AppContext.Section.SEARCH) {
+                        showSection(AppContext.Section.CONTENT);
+                    }
+                }));
+        // Eine abgeschickte Suche will man sehen: Die große Chat-Ansicht wird wieder zur Leiste.
+        searchView.onSubmit(this::revealWorkspace);
         // Angelo 02.12.2026: Mit der Seiten-Pille geht die Trefferliste der Suche an den Chat, solange sie vorne ist.
         content.chatSidebar().chat().searchHits(searchView::chatHits);
         searchView.onShownChanged(() -> content.chatSidebar().chat().searchShown());
@@ -542,7 +599,10 @@ public final class MainWindow implements AppContext.Navigator {
         deck.setBackground(Comic.SURFACE);
         // Die Aufträge sind kein Bereich der Mitte mehr: sie stehen in der rechten Seitenleiste neben dem Chat.
         views.forEach((section, view) -> {
-            if (view != activities) {
+            // Die Suche steht in der Leseansicht (ADR 0053 §4); ihre Karte bleibt leer, damit die Reihenfolge bleibt.
+            if (view == searchView) {
+                deck.add(new JPanel(), section.name());
+            } else if (view != activities) {
                 deck.add(view.component(), section.name());
             }
         });
@@ -851,6 +911,19 @@ public final class MainWindow implements AppContext.Navigator {
             // Die Pille „aktuelle Seite“ folgt der offenen Datei (Angelo 01.12.2026).
             commandDeck.onShownEditor(chatSidebar.chat()::toolScopeChanged);
         }
+        // ADR 0056: Ein Artefakt-Verweis im Chat öffnet dort, wo der Nutzer gerade ist; im Command Deck als Reiter im
+        // gezeigten Bereich, ohne Wechsel der Perspektive. Perspektiven ohne eigenen Ort nehmen die Leseansicht.
+        if (commandDeck != null) {
+            artifactPlaces = new com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces(content.readerArtifacts(),
+                            () -> perspectives == null || perspectives.current() == null ? null
+                                    : perspectives.current().id());
+            artifactPlaces.place(Perspectives.COMMAND_DECK, commandDeck.artifacts(chatSidebar.chat(),
+                    text -> context.events().publish(new StatusMessageEvent(text, ARTIFACT_STATUS_MS,
+                            Severity.INFO)),
+                    context::exportDirectory, this::revealDeckArtifact,
+                    () -> perspectives != null && perspectives.isCurrent(Perspectives.COMMAND_DECK)));
+            chatSidebar.chat().artifactHost(artifactPlaces);
+        }
         // Ein Quellen-Link soll die Seite zeigen: die große Ansicht wird wieder zur Leiste.
         chatSidebar.chat().onSourceOpened(() -> {
             if (chatLarge) {
@@ -867,6 +940,14 @@ public final class MainWindow implements AppContext.Navigator {
         provingGround = new com.aresstack.spaceharvester.app.ui.proving.ProvingGroundWorkspace(context::keePass,
                 context::dataDirectory);
         perspectives.add(provingGround.perspective());
+        if (artifactPlaces != null) {
+            // ADR 0056 §6: Artefakt-Verweise öffnen im Proving Ground als Reiter über der rechten Seite.
+            artifactPlaces.place(Perspectives.PROVING_GROUND, provingGround.artifacts(chatSidebar.chat(),
+                    text -> context.events().publish(new StatusMessageEvent(text, ARTIFACT_STATUS_MS,
+                            Severity.INFO)),
+                    context::exportDirectory, this::revealDeckArtifact,
+                    () -> perspectives != null && perspectives.isCurrent(Perspectives.PROVING_GROUND)));
+        }
         // „Mit dem Chat erzeugen“ im Gherkin-Vorschlag einer Testsitzung: die Frage geht in diesen Chat
         provingGround.chat(question -> {
             sideOpen(true, SIDE_CHAT);
@@ -2165,6 +2246,11 @@ public final class MainWindow implements AppContext.Navigator {
     }
 
     /** Die Perspektiven (für Tests und künftige Aufrufer). */
+    /** Die Einstellungen; für Aktionen, die im Konstruktor angeschlossen und erst später gerufen werden. */
+    private SettingsView settingsView() {
+        return settings;
+    }
+
     Perspectives perspectives() {
         return perspectives;
     }
@@ -2195,13 +2281,7 @@ public final class MainWindow implements AppContext.Navigator {
 
     @Override
     public void show(AppContext.Section section) {
-        // Wer einen Bereich aufruft, will ihn sehen: aus der großen Chat-Ansicht wird wieder die Leiste. Nur die
-        // Auswahl im Explorer lässt sie groß, denn dort wählt man den Bereich der nächsten Frage.
-        if (chatSplit != null && sideShown() && chatLarge) {
-            chatLarge = false;
-            WindowSizes.rememberInt(CHAT_LARGE_KEY, 0);
-            placeChat();
-        }
+        revealWorkspace();
         showSection(section);
         if (section == AppContext.Section.CONTENT && !history.restoring()) {
             content.currentHistoryPlace().ifPresent(place -> history.visit(new WorkspaceLocation.Document(place)));
@@ -2209,8 +2289,38 @@ public final class MainWindow implements AppContext.Navigator {
         }
     }
 
+    /**
+     * Wer einen Bereich aufruft oder eine Suche abschickt, will ihn sehen: aus der großen Chat-Ansicht wird wieder die
+     * Leiste. Nur die Auswahl im Explorer lässt sie groß, denn dort wählt man den Bereich der nächsten Frage.
+     */
+    private void revealWorkspace() {
+        if (chatSplit != null && sideShown() && chatLarge) {
+            chatLarge = false;
+            WindowSizes.rememberInt(CHAT_LARGE_KEY, 0);
+            placeChat();
+        }
+    }
+
     /** Zeigt den Bereich, ohne die große Chat-Ansicht zu verlassen (Auswahl im Explorer). */
     private void showSection(AppContext.Section section) {
+        // ADR 0053 §4: „Suche“ heißt, ein Suchreiter der Leseansicht steht vorn. Den holt der Reiterverwalter nach vorn
+        // und meldet es zurück; einen leeren Suchreiter gibt es nicht, ohne Suche bleibt die Seitenansicht, und das
+        // Suchfeld bekommt den Fokus. Die Seitenansicht verlässt umgekehrt den vorderen Suchreiter.
+        if (section == AppContext.Section.SEARCH && !content.searchTabInFront()) {
+            if (!content.showSearchTab()) {
+                showSection(AppContext.Section.CONTENT);
+                searchView.shown();
+            }
+            return;
+        }
+        if (section == AppContext.Section.CONTENT && content.searchTabInFront()) {
+            // Stand die Suche vorn, schaltet das Verlassen schon um; aus einem anderen Bereich (etwa den Einstellungen
+            // mit einem Seitenlink im Chat) geht es hier weiter zur Seitenansicht.
+            content.leaveSearch();
+            if (current == AppContext.Section.CONTENT) {
+                return;
+            }
+        }
         // Ein Bereich des Space Harvesters (auch über einen Link im Chat) führt in dessen Perspektive zurück; die Aufträge
         // stehen in der globalen Seitenleiste und lassen die Perspektive, wie sie ist. Die Einstellungen gehören allen
         // Perspektiven und öffnen über der aktuellen.
@@ -2236,7 +2346,7 @@ public final class MainWindow implements AppContext.Navigator {
             jobsOpen(true);
             return;
         }
-        cards.show(deck, section.name());
+        cards.show(deck, (section == AppContext.Section.SEARCH ? AppContext.Section.CONTENT : section).name());
         boolean changed = section != current;
         if (changed && current != AppContext.Section.SETTINGS && settingsOver == null) {
             beforeSettings = current;
@@ -2297,9 +2407,10 @@ public final class MainWindow implements AppContext.Navigator {
             showSection(AppContext.Section.CONTENT);
             content.restoreHistoryPlace(document.place());
         } else if (location instanceof WorkspaceLocation.Search search) {
-            showSection(AppContext.Section.SEARCH);
-            explorer.select(search.location().area());
+            // Steht die Suche noch in einem Reiter, kommt er nach vorn, sonst ein neuer (ADR 0053 §4); der Reiter
+            // vorn schaltet die Mitte auf die Suche.
             searchView.restoreSearchLocation(search.location());
+            explorer.select(search.location().area());
         }
         content.refreshHistoryNavigation();
     }
@@ -2312,6 +2423,29 @@ public final class MainWindow implements AppContext.Navigator {
             searchView.heading.leading(null);
             content.restoreDocumentNavigation();
         }
+    }
+
+    /** Der Ort der Artefakte je Perspektive (ADR 0056); {@code null} ohne Command Deck. */
+    private com.aresstack.spaceharvester.app.ui.content.ArtifactPlaces artifactPlaces;
+
+    /** Für Tests: wohin ein Artefakt-Verweis im Chat geht. */
+    com.aresstack.spaceharvester.app.ui.content.ChatPanel.ArtifactHost artifactPlaces() {
+        return artifactPlaces;
+    }
+
+    /** Wie lange „angelegt“ oder „geändert“ für ein Artefakt in der Statuszeile steht. */
+    private static final int ARTIFACT_STATUS_MS = 4000;
+
+    /**
+     * Ein Artefakt-Verweis öffnet im Command Deck oder im Proving Ground (ADR 0056 §1, §6): Stehen die Einstellungen
+     * über der Perspektive, gehen sie zu;
+     * aus der großen Chat-Ansicht wird wieder die Leiste, damit der Reiter zu sehen ist.
+     */
+    private void revealDeckArtifact() {
+        if (settingsOver != null) {
+            leaveSettings();
+        }
+        revealWorkspace();
     }
 
     /** „Zurück“ der Einstellungen: dorthin, woher sie kamen, auch in eine andere Perspektive. */
@@ -2437,6 +2571,16 @@ public final class MainWindow implements AppContext.Navigator {
         if (current == AppContext.Section.SEARCH) {
             return;
         }
+        openContainer(sourceId, spaceKey, pageId, title);
+    }
+
+    @Override
+    public boolean treeFiltersSearch() {
+        return current == AppContext.Section.SEARCH;
+    }
+
+    @Override
+    public void openContainer(String sourceId, String spaceKey, String pageId, String title) {
         showSection(AppContext.Section.CONTENT);
         content.openContainer(sourceId, spaceKey, pageId, title);
     }
@@ -2648,7 +2792,8 @@ public final class MainWindow implements AppContext.Navigator {
 
     @Override
     public void search(String text) {
-        show(AppContext.Section.SEARCH);
+        // Die Suche öffnet ihren Reiter vorn; der schaltet die Mitte auf die Suche (ADR 0053 §4).
+        revealWorkspace();
         searchView.search(text == null ? "" : text.trim());
     }
 
@@ -2989,6 +3134,11 @@ public final class MainWindow implements AppContext.Navigator {
 
     SearchView searchView() {
         return searchView;
+    }
+
+    /** Für Tests: die Leseansicht samt ihren Reitern. */
+    ContentView contentView() {
+        return content;
     }
 
     /** Der Stand des sichtbaren Bereichs links in der Statuszeile (für Tests). */

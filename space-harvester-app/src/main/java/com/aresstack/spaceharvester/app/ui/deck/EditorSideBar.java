@@ -241,6 +241,20 @@ final class EditorSideBar extends JPanel implements SideViews {
     }
 
     /**
+     * Kein Editor gezeigt, etwa weil ein Ordner gewählt ist und seine eigene, leere Seite zeigt (Angelo 04.12.2026):
+     * Ressourcen, Callees/Caller und Gliederung des zuvor gezeigten Editors verschwinden mit ihm.
+     */
+    void clear() {
+        shown = null;
+        for (JPanel holder : List.of(resourcesHolder, callsHolder, outlineHolder)) {
+            holder.removeAll();
+            holder.revalidate();
+            holder.repaint();
+        }
+        showDiagram(null, false);
+    }
+
+    /**
      * Verdrahtet einen neuen Editor: seine Seitenteile kommen hierher, seine Diagramm-Werkzeuge als Reiter
      * „Diagramm“, solange er die Diagramm-Ansicht zeigt.
      */

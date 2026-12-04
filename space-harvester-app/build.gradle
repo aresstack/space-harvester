@@ -63,8 +63,11 @@ dependencies {
     implementation project(':nlp-parser')
     // Command Deck (#1142): Terminal-Sitzungen (TN3270 über OpenTerm), nur in der App
     implementation project(':command-deck')
+    // OpenMetadata im Command Deck (ADR 0052): nur der Adapter kennt das SDK; die App sieht die Ports in command-deck
+    implementation project(':openmetadata-adapter')
     implementation project(':mainframe-languages')
     testImplementation testFixtures(project(':command-deck'))
+    testImplementation testFixtures(project(':openmetadata-adapter'))
     // Gemeinsamer Editor des Command Deck (app.ui.deck.editor)
     implementation libs.rsyntaxtextarea
     // Diagramm-Ansicht „Visuell“ des Editors (app.ui.deck.visual): Mermaid-Renderer aus MainframeMate
@@ -128,6 +131,8 @@ dependencies {
     testImplementation testFixtures(project(':enterprise-ai-sources'))
     // Kleines MaltParser-Testmodell (nicht das GSD-Modell) für den Adapter-Test
     testImplementation testFixtures(project(':nlp-parser'))
+    // Architekturregeln der App (SQL Lab: Der Chat erreicht keinen Weg zur Ausführung, ADR 0051)
+    testImplementation libs.archunit.junit5
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation sourceSets.launcher.output
 
@@ -224,7 +229,7 @@ tasks.named('test') {
     maxHeapSize = '2g'
     // Echttest des Chats mit Werkzeugen (ADR 0033) gegen einen Ollama-Server, nur auf Anfrage:
     // -PchatLiveOllama=http://localhost:11434 [-PchatLiveModel=gemma4:12b] [-PchatLiveNoToolsModel=qwen2.5-coder:1.5b-base]
-    ['chatLiveOllama', 'chatLiveOpenAi', 'chatLiveModel', 'chatLiveNoToolsModel', 'chatLiveContext', 'chatLiveSlides', 'chatLiveChapters', 'chatLiveEffort', 'chatLiveResponses'].each { name ->
+    ['chatLiveOllama', 'chatLiveOpenAi', 'chatLiveModel', 'chatLiveNoToolsModel', 'chatLiveContext', 'chatLiveSlides', 'chatLiveChapters', 'chatLiveEffort', 'chatLiveResponses', 'chatLiveScenario'].each { name ->
         if (project.hasProperty(name)) {
             systemProperty "chat.live.${name.substring('chatLive'.length()).uncapitalize()}", project.property(name)
         }

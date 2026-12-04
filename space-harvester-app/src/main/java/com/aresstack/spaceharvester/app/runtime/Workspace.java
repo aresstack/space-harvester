@@ -745,6 +745,23 @@ public final class Workspace {
     }
 
     /**
+     * Liest genau diese Seiten einer Quelle über den gemeinsamen Ladeweg ein, auch wenn sie schon gespeichert sind,
+     * etwa eine eben als Rechtsquelle abgelegte Datei (ADR 0035, Paket 4b2). Läuft nur auf einen Klick des Benutzers.
+     *
+     * @param title Titel des Auftrags in der Auftragsliste
+     * @return die Ladeaufträge, auf die zu warten ist
+     */
+    public com.aresstack.spaceharvester.application.background.PageLoads.Joined loadPages(String sourceId,
+            java.util.Collection<String> pageIds, String title) {
+        java.util.Set<PageKey> keys = new java.util.LinkedHashSet<>();
+        for (String pageId : pageIds) {
+            access.require(caller, ResourceScope.page(sourceId, sourceId, pageId), AccessKind.CONTENT);
+            keys.add(new PageKey(sourceId, pageId));
+        }
+        return harvester.pageLoads().join(caller, title, keys, true);
+    }
+
+    /**
      * Schedule direct native resources through the shared acquisition and index pipeline. Stops at the first failure
      * of the source itself (refused login, unreachable host), so one visit never repeats a failing login per member.
      * Records the acquisition reason "navigation" for every scheduled resource (ADR 0037, point 3). Resources already
@@ -2555,7 +2572,9 @@ public final class Workspace {
     public JobStatus catchUp(String sourceId, String spaceKey) {
         access.require(caller, ResourceScope.space(sourceId, spaceKey), AccessKind.SYNC);
         harvester.spaceKeys().requireExisting(sourceId, spaceKey);
-        JobStatus status = harvester.syncs().catchUp(sourceId, spaceKey, Harvester.OWNER, null);
+        // Ohne bestätigte Generation eine Inventur, sonst gälte der Bestand als inventarisiert (Angelo 04.12.2026).
+        JobStatus status = harvester.syncs().catchUp(sourceId, spaceKey, Harvester.OWNER, null, SyncMode.SYNC_CACHE,
+                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, null, true);
         activities.remember(status.id());
         return status;
     }
@@ -2575,7 +2594,7 @@ public final class Workspace {
         access.require(caller, ResourceScope.space(sourceId, spaceKey), AccessKind.SYNC);
         harvester.spaceKeys().requireExisting(sourceId, spaceKey);
         JobStatus status = harvester.syncs().catchUp(sourceId, spaceKey, Harvester.OWNER, null, mode,
-                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, group);
+                com.aresstack.spaceharvester.application.changelog.ChangeTrigger.MANUAL, group, true);
         activities.remember(status.id());
         return status;
     }
@@ -4106,6 +4125,14 @@ public final class Workspace {
     /** Startet den Erklär-Podcast einer Seite oder setzt ihn fort. */
     public JobStatus startPagePodcast(String sourceId, String pageId) {
         return harvester.pagePodcasts().start(caller, sourceId, pageId);
+    }
+
+    /**
+     * Der Schlüssel des Podcasts zu einem Schriftstück (Buch eines Ordners oder Dokument eines Projekts, ADR 0053 §3),
+     * ohne zu lesen (auch auf dem EDT).
+     */
+    public String bookPodcastKey(com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book) {
+        return com.aresstack.spaceharvester.application.podcast.PagePodcasts.key(caller, book);
     }
 
     /** Der Schlüssel des Podcasts zum Buch eines Favoritenordners, ohne zu lesen (auch auf dem EDT). */

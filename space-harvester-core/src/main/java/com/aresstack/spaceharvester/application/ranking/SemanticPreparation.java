@@ -2,6 +2,7 @@ package com.aresstack.spaceharvester.application.ranking;
 
 import com.aresstack.spaceharvester.application.access.AccessContext;
 import com.aresstack.spaceharvester.application.enrichment.Enrichment;
+import com.aresstack.spaceharvester.application.enrichment.EnrichmentStore;
 import com.aresstack.spaceharvester.application.enrichment.Enrichments;
 import com.aresstack.spaceharvester.application.jobs.Jobs;
 import com.aresstack.spaceharvester.application.query.KeywordSearch;
@@ -61,6 +62,29 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
     @FunctionalInterface
     public interface LocalPreparation {
         boolean prepare(PageSnapshot snapshot, String processorId, long deadline);
+    }
+
+    /**
+     * Ob die Suche eine Seite über genau den Lesetext mit diesem Eingabe-Hash findet, etwa weil der Volltextindex ihn
+     * so führt. Dann steht der Stand ihres Embeddings fest, ohne die Seite zu lesen. Nie für einen Verweis auf ein
+     * lokales Original: Den bereitet {@link LocalPreparation} vor.
+     */
+    @FunctionalInterface
+    public interface IndexedText {
+        boolean holds(PageKey key, String textInputSha256);
+    }
+
+    /** Ohne Auskunft entscheidet immer der Snapshot. */
+    private volatile IndexedText indexedText = (key, input) -> false;
+
+    /**
+     * Mit dieser Auskunft liest die Vorbereitung für Seiten mit aktuellem Embedding weder Snapshot noch Ergebnisse
+     * (Angelo 03.12.2026: Die Suche hält nicht alles im Speicher). Vorher las sie je Treffer die Payload der Seite,
+     * rechnete ihren Lesetext neu und las alle Ergebnisse der Seite samt den Vektoren, nur für diese eine Frage.
+     */
+    public SemanticPreparation indexedText(IndexedText indexedText) {
+        this.indexedText = Objects.requireNonNull(indexedText, "indexedText");
+        return this;
     }
 
     /** Angabe an Aufträgen „Suchtreffer vorbereiten“ früherer Fassungen ({@code task}); neue entstehen nicht mehr. */
@@ -143,18 +167,28 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
             if (!visited.add(key)) {
                 continue;
             }
+            // Der Stand des Embeddings ohne seine Vektoren; führt der Volltextindex genau seinen Text, ist die Seite
+            // fertig oder gescheitert, ohne dass ihr Snapshot gelesen wird.
+            Optional<EnrichmentStore.State> stored = enrichments.storedOfCurrentVersion(key, processorId);
+            if (stored.isPresent() && indexedText.holds(key, stored.get().inputSha256())) {
+                if (stored.get().status() == Enrichment.Status.FAILED) {
+                    pending++;
+                }
+                continue;
+            }
             Optional<PageSnapshot> page = snapshots.apply(key);
             if (page.isPresent() && com.aresstack.spaceharvester.application.snapshot.LocalOriginalReference
                     .recognizes(page.get().payload())) {
                 if (!localPreparation.prepare(page.get(), processorId, deadline)) {
                     pending++;
                 }
-            } else {
-                if (page.isPresent() && failedCurrentEmbedding(page.get())) {
+            } else if (page.isPresent()) {
+                Embedded embedded = embedded(page.get(), stored);
+                if (embedded == Embedded.FAILED) {
                     // Nicht neu rechnen, aber die Suche bleibt unvollständig: Die Seite hat keine Vektoren.
                     pending++;
-                } else {
-                    page.filter(this::withoutCurrentEmbedding).ifPresent(snapshot -> unique.put(key, snapshot));
+                } else if (embedded == Embedded.MISSING) {
+                    unique.put(key, page.get());
                 }
             }
         }
@@ -271,24 +305,29 @@ public final class SemanticPreparation implements RelevanceSearch.Preparation {
         return true;
     }
 
-    /** Nur ein aktuelles, gelungenes Embedding gilt als vorbereitet; ein gescheitertes wird neu versucht. */
-    /** Ob das Embedding der aktuellen Fassung gescheitert ist (Codex #1924: zählt als ausstehend, nicht als fertig). */
-    private boolean failedCurrentEmbedding(PageSnapshot snapshot) {
-        return enrichments.view(snapshot).stream()
-                .anyMatch(view -> processorId.equals(view.enrichment().processorId())
-                        && view.freshness() == Enrichment.Freshness.CURRENT
-                        && view.enrichment().status() == Enrichment.Status.FAILED);
+    /** Der Stand des Embeddings zur aktuellen Fassung einer Seite. */
+    private enum Embedded {
+        /** Aktuell und gelungen: nichts zu tun. */
+        CURRENT,
+        /**
+         * Aktuell, aber gescheitert (Codex #1924: zählt als ausstehend, nicht als fertig). Die Suche rechnet es nicht
+         * neu (Angelo 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde, weil jede Suche sie neu
+         * rechnete); neu versucht wird es im Hintergrundauftrag mit gemeinsamem Backoff oder auf Klick (↻).
+         */
+        FAILED,
+        /** Kein Embedding zur aktuellen Fassung. */
+        MISSING
     }
 
     /**
-     * Ob die Seite noch kein Embedding zu ihrer aktuellen Fassung hat. Ein gescheitertes zählt als vorhanden (Angelo
-     * 01.12.2026: dieselbe Seite scheiterte sechzigmal in einer halben Stunde, weil jede Suche sie neu rechnete); neu
-     * versucht wird es im Hintergrundauftrag mit gemeinsamem Backoff oder auf Klick (↻).
+     * Wie {@link Enrichments#view} es für diesen einen Prozessor zeigt: aktuell ist ein Ergebnis der aktuellen
+     * Prozessorversion aus dem aktuellen Lesetext. Die Ergebnisse der Seite liest das nicht.
      */
-    private boolean withoutCurrentEmbedding(PageSnapshot snapshot) {
-        return enrichments.view(snapshot).stream()
-                .noneMatch(view -> processorId.equals(view.enrichment().processorId())
-                        && view.freshness() == Enrichment.Freshness.CURRENT);
+    private Embedded embedded(PageSnapshot snapshot, Optional<EnrichmentStore.State> stored) {
+        if (stored.isEmpty() || !enrichments.fromTextOf(snapshot, stored.get())) {
+            return Embedded.MISSING;
+        }
+        return stored.get().status() == Enrichment.Status.FAILED ? Embedded.FAILED : Embedded.CURRENT;
     }
 
     /**

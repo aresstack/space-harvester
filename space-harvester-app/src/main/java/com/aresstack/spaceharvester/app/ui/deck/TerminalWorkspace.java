@@ -43,7 +43,7 @@ import javax.swing.SwingUtilities;
  * der gewählten Sitzung über dem gemeinsamen Statusband. Die Sitzungen gehören dem Anwendungsfall
  * {@link TerminalSessions}; Wechsel des Bereichs oder der Perspektive trennen nichts.
  */
-public final class TerminalWorkspace extends JPanel implements DeckBars.FootTools {
+public final class TerminalWorkspace extends JPanel implements DeckBars.FootTools, DeckBars.HeadTabs {
 
     /**
      * Stand dieses Bereichs links in der Statuszeile der App (über {@code CommandDeck}): Zustand, Hinweise, Fehler rot
@@ -271,7 +271,9 @@ public final class TerminalWorkspace extends JPanel implements DeckBars.FootTool
         });
         sessions.onReopened((lost, fresh) -> SwingUtilities.invokeLater(() -> reopened(lost, fresh)));
         sessions.all().forEach(this::added);
-        settings.observe(() -> SwingUtilities.invokeLater(this::applySettings));
+        // Schwach gehalten: Die Einstellungen sind app-weit und hielten sonst jedes Fenster fest.
+        settings.observe(com.aresstack.spaceharvester.app.ui.WeakListeners.of(this,
+                workspace -> SwingUtilities.invokeLater(workspace::applySettings), settings::unobserve));
         applySettings();
         select(null);
     }
@@ -414,7 +416,7 @@ public final class TerminalWorkspace extends JPanel implements DeckBars.FootTool
         pill.addActionListener(e -> select(session));
         DeckCredentials.menu(pill, this::editCredentials);
         pillGroup.add(pill);
-        pills.add(pill, pills.getComponentCount() - 1);
+        pills.add(pill, DeckBars.connectionIndex(pills));
         pillOf.put(session, pill);
         session.observe(changed -> SwingUtilities.invokeLater(() -> changed(changed)));
         // Makro-Aufzeichnung: was der Mensch an der Anzeige eingibt (verdeckte Felder meldet sie nie).
@@ -1144,5 +1146,16 @@ public final class TerminalWorkspace extends JPanel implements DeckBars.FootTool
         @Override
         public void invalidateLayout(java.awt.Container target) {
         }
+    }
+
+    /** Die Reiterzeile der Kopfleiste (ADR 0056 §2): hier stehen auch die Artefakt-Reiter. */
+    @Override
+    public JPanel headTabs() {
+        return pills;
+    }
+
+    @Override
+    public javax.swing.ButtonGroup headTabGroup() {
+        return pillGroup;
     }
 }

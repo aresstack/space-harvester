@@ -3,7 +3,7 @@ package com.aresstack.spaceharvester.app.ui.deck;
 import com.aresstack.enterpriseai.ui.comic.paint.StrokeIcon;
 import java.awt.Graphics2D;
 
-/** Gezeichnete Symbole der Startseite und der fünf Arbeitsbereiche des Command Deck (keine Schriftzeichen, siehe Glyph). */
+/** Gezeichnete Symbole der Startseite und der Arbeitsbereiche des Command Deck (keine Schriftzeichen, siehe Glyph). */
 final class DeckIcons {
 
     private DeckIcons() {
@@ -106,6 +106,40 @@ final class DeckIcons {
                 g2.drawLine(6, 1, 6, 15);
                 g2.drawRect(8, 4, 3, 4);
                 g2.drawOval(8, 10, 3, 3);
+            }
+        };
+    }
+
+    /** SQL Lab: eine Datenbank (Zylinder in zwei Lagen) mit Abspiel-Dreieck für die Abfrage. */
+    static StrokeIcon sqlLab() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g2) {
+                g2.drawOval(1, 1, 9, 4);
+                g2.drawLine(1, 3, 1, 12);
+                g2.drawLine(10, 3, 10, 6);
+                g2.drawArc(1, 5, 9, 4, 180, 110);
+                g2.drawArc(1, 10, 9, 4, 180, 90);
+                g2.drawLine(9, 8, 9, 15);
+                g2.drawLine(9, 8, 15, 11);
+                g2.drawLine(9, 15, 15, 11);
+            }
+        };
+    }
+
+    /** OpenMetadata: eine Tabelle (Kopfzeile, eine Spalte) mit einem Etikett für die fachliche Beschreibung. */
+    static StrokeIcon openMetadata() {
+        return new StrokeIcon() {
+            @Override
+            protected void paint(Graphics2D g2) {
+                g2.drawRect(1, 2, 11, 10);
+                g2.drawLine(1, 5, 12, 5);
+                g2.drawLine(5, 5, 5, 12);
+                g2.drawLine(9, 9, 13, 9);
+                g2.drawLine(13, 9, 15, 11);
+                g2.drawLine(15, 11, 13, 13);
+                g2.drawLine(13, 13, 9, 13);
+                g2.drawLine(9, 13, 9, 9);
             }
         };
     }

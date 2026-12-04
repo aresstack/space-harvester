@@ -151,6 +151,39 @@ Kennung. Die abgeleitete Lesung ist dabei nur ein Beleg für ein weiteres Konto,
 - Die Felder bleiben abgeleitet mit ihrer Bemerkung. Extraktion und `IdentifierExtractor.parts` nutzen dieselben
   Grenzen, weil beide `DecreeLayout` lesen.
 
+**Nachtrag 03.12.2026, Genehmigung in der Ich-Form** (Regex-Stufe Version 4, Validierung Version 3). Ein Erlass
+genehmigt meist in der Ich-Form. `ApprovalWording.namesGrant` liest deshalb neben den Genehmigungswörtern auch
+„genehmige ich“, „ich bewillige“, „gewähre ich“, „erteile ich“, „stimme ich … zu“, „willige ich … ein“, im Nebensatz
+„zustimme“ und „einwillige“, dazu „bin ich … einverstanden“ und „erkläre ich mich … einverstanden“, jeweils auch in
+der Wir-Form, sowie „keine Bedenken“, „keine Einwände“ und „keine Einwendungen“. Beide Stufen nutzen dieselbe Stelle:
+Die Regex-Stufe setzt damit `GRANTED`, die Validierung bestätigt damit eine „genehmigt“-Angabe der KI.
+- **Keine Entscheidung** ist die Grundform hinter einem Hilfsverb der Möglichkeit, Annahme, Zukunft oder Absicht
+  („kann ich nicht zustimmen“, „können wir genehmigen“, „würden wir genehmigen“, „werden wir genehmigen“), der
+  Nebensatz einer Bedingung oder Frage, auch mit Wörtern vor dem Subjekt („sofern ich zustimme“, „sofern auch ich
+  zustimme“, „ob ich zustimme“, „sofern keine Bedenken bestehen“), und die Erklärung, um die der Satz den Empfänger
+  erst bittet („Bitte bestätigen Sie, dass keine Bedenken bestehen“). Erklärt der Aussteller es selbst („Ich teile
+  mit, dass keine Bedenken bestehen“), bleibt es eine Zustimmung.
+- **Unverändert:** Die Verneinung prüft der Aufrufer („stimme ich nicht zu“ ist keine Genehmigung). Steht im selben
+  Satz ein Antragswort („Ihrem Antrag … stimme ich zu“), bleibt die Regex-Stufe wie beim Genehmigungswort bei „bitte
+  prüfen“.
+- **„Keine Bedenken“ verneint nichts.** Das Verneinungswort gehört dort zur Zustimmung. `Negations` liest es deshalb
+  wie „nicht nur“ nicht als Verneinung; vorher stand an einer solchen Verlängerung die Bemerkung „verneint“. Was eine
+  Verneinung ist, entscheidet jetzt an einer Stelle `Negations`, auch für `IdentifierExtractor.negated`.
+
+**Nachtrag 03.12.2026, verneinte Abweichung** (Regex-Stufe Version 4, Validierung Version 3; Befund der
+automatischen Durchsicht an der Validierung in Version 2). Ein Satz setzt die abweichende Frist nur selbst, wenn er
+wirklich abweicht.
+- **Verneint ist die Abweichung**, wenn eine Verneinung das Abweichungswort in seinem Teilsatz trifft: „Nicht
+  abweichend von Nr. 6, sondern nach der allgemeinen Regel sind die Beträge bis zum … auszugleichen“, „Abweichend von
+  Nr. 6 wird nicht verfahren; die Beträge sind bis zum … auszugleichen“. Die Ausnahme bleibt dann ohne Qualifier mit
+  der Bemerkung „Abweichung verneint, bitte prüfen“, und die Validierung bestätigt dazu keine „genehmigt“-Angabe der
+  KI.
+- **Weiter gilt die Gegenüberstellung zweier Fristen:** Steht die Verneinung hinter dem Abweichungswort und verneint
+  sie nur die bisherige Frist („abweichend von Nr. 6 nicht innerhalb …, sondern spätestens bis zum …“), setzt das
+  Dokument die Frist hinter „sondern“ selbst. Ebenso, wenn die Abweichung erst hinter „sondern“ steht.
+- **Wortliste:** „keineswegs“ und „keinesfalls“ sind Verneinungen (`GermanLexicon`, damit auch für die Satzmerkmale
+  des Parsers).
+
 **Nachtrag 03.12.2026, Validierung in Version 2** (Ticket #1303 Punkt 2). Ein Zitat, das die Angabe verneint,
 bestätigt sie nicht. Die Validierung liest dafür mit den Bausteinen der Regex-Stufe (`Negations`, `FlowText`,
 `IdentifierExtractor`), damit beide Stufen denselben Satz gleich lesen:
@@ -312,6 +345,25 @@ wurden, nicht unter den Aufträgen.
   nicht übergangen, sondern mit dem Ergebnis „nicht unterstützt“ und dem Hinweis gemeldet, es als `.docx` zu
   speichern. Die E-Akte liefert dem Auftrag nur PDFs und Word-Dokumente (Endung, ohne Endung der Medientyp); andere
   Arten von Dateien stehen nicht im Ergebnis. E-Mails selbst bekommen keine Annotationen.
+- **Offene Punkte sind die Liste „Was fehlt“** (nach Paket 4d): Die Analyseseite leitet die offenen Punkte nicht mehr
+  selbst aus den Feldern ab. `AnnotationPlan.of(title, analysis, text, review)` übernimmt die offenen Einträge des
+  Prüfergebnisses (`DeadlineReview`), erst die des Dokuments, dann je Sachverhalt mit dessen Namen davor, mit denselben
+  Sätzen wie in der Extraktionsansicht. Der Auftrag prüft dafür frisch (`DeadlineReviews.review`), wie die Ansicht
+  beim Öffnen. Ein Hinweis der Analyse, der schon als offener Punkt dasteht (`DeadlineReviewer.listed`), erscheint
+  nicht noch einmal unter den Hinweisen. Scheitert die Prüfung, scheitert der Export dieses Dokuments mit dem Grund;
+  eine Kopie ohne die offenen Punkte wäre irreführend.
+- **Befund und Aufforderung** (UX-Manager, 03.12.2026): Ein Eintrag der Liste hat zwei Teile, den Befund als
+  sachlichen Satz ohne Anrede (`WhatIsMissing.Entry.sentence`) und, wo der Benutzer etwas tun soll, die Aufforderung
+  als eigenen Satz (`request`, etwa „Lege die Genehmigung ab.“). Extraktionsansicht und Chat zeigen beide
+  (`full()`), der annotierte Export nur den Befund: Die Kopie geht an jemanden, dem die Anrede nicht gilt. Es bleibt
+  eine Quelle der Sätze.
+- **Der Satz zur KI-Freigabe nennt die Ablage** („Die E-Akte ist für die KI nicht freigegeben.“): Freigegeben wird die
+  ganze Ablage, nicht das Dokument. Den Namen liefert die angeschlossene Ablage (`DocumentContent.name`), die
+  Fristprüfung setzt ihn in den Satz; Ansicht und Export zeigen so denselben. Ohne Namen bleibt der Satz „für dieses
+  Dokument“.
+- **Anzeigewerte** (`ShownValues`): Buch, Kategorie und Datum stehen in Ansicht, Export und den Sätzen der
+  Fristprüfung mit dem Wort für Menschen („Verwahrung“, „durchlaufende Gelder“, TT.MM.JJJJ), nie mit der
+  gespeicherten Kennung. Der Name einer Kategorie kommt aus dem Regelkatalog (`PublicDeadlineRules.categoryName`).
 
 ## Nachtrag 03.12.2026: Regelauswertung und Liste „Was fehlt“ (Paket 4a)
 
@@ -344,10 +396,10 @@ Oberfläche des Prüfpfads ist Paket 4d.
 - **Speicher-Port** `DeadlineReviewStore` mit `InMemoryDeadlineReviewStore`; die dauerhafte Ablage folgt mit 4c.
 - **Rechtswissen**: bis 4b1 ist keine Quelle als Rechtsquelle markierbar; der Harvester gibt `NOT_CONFIGURED`, die
   Liste nennt das, und eine Standardfrist bleibt vorläufig.
-- **Annotierter Export**: bleibt in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
+- **Annotierter Export**: blieb in 4a unverändert (`AnnotationPlan.of(title, analysis, text)` mit der bisherigen
   Ableitung). Der Export ist heute schon sichtbar; mit der Liste stünden darin Punkte, die erst mit 4b1 (Rechtsquelle
   markieren) und 4d (Angaben eingeben) erledigt werden können, und Kandidaten aus einer Extraktion ohne Verneinung am
-  Satz. Der Umbau auf die Liste kommt als eigener PR mit 4d, wenn 4b1 und B6/B7/B14 auf develop sind.
+  Satz. Der Umbau auf die Liste kam als eigener PR nach 4d (siehe Nachtrag „annotierter Export“).
 - **Fehler der Prüfung**: Wirft die Regelauswertung, bleibt die Analyse abgeschlossen; das Log nennt nur Quelle und
   Ausnahmeklasse.
 - **Meldung**: `DeadlineReviews.observe`, nur bei geändertem Ergebnis (ADR 0027).
@@ -374,3 +426,27 @@ Oberfläche des Prüfpfads ist Paket 4d.
   „nichts gefunden“.
 - **Wissensstand**: je markierter Quelle Seitenzahl und ein Prüfwert über Seiten-ID und Inhalt jeder Seite. Kommt eine
   Quelle oder Seite hinzu oder ändert sich eine, ist ein Abschluss veraltet.
+
+## Nachtrag 03.12.2026: dauerhafte Ablage der Fristprüfung (Paket 4c)
+
+- **Ort**: `StoredDeadlineReviews` in der vorhandenen Anreicherungsablage (`EnrichmentStore`), kein PostgreSQL.
+  Schlüssel `fristpruefung:<Ablage>` und Kennung des Dokuments; die Einträge berühren keine Seite einer Wissensquelle.
+- **Inhalt**: `deadline-inputs` (Benutzerangaben und Abschlüsse, ohne ETag) und `deadline-analysis` (fertiges
+  Analyseergebnis, Revision = ETag; eine neue Fassung ersetzt die alte).
+- **Prüfergebnis**: wird nicht zurückgelesen, sondern aus Analyse, Angaben und Abschluss neu berechnet. Es ist
+  deterministisch, und Prüfergebnisse erzeugt nur der Evaluator (ArchUnit). Damit gilt nach dem Neustart dasselbe
+  Ergebnis wie vorher.
+- **Verfall**: Ein anderes ETag ist ein anderes Dokument (Angaben „zu bestätigen“, Abschluss veraltet). Katalogversion
+  und Wissensstand machen einen Abschluss veraltet. Eine Stufe in anderer Version als die gespeicherte macht das
+  Ergebnis veraltet: Hinweis `OUTDATED` und Eintrag „Bitte analysiere das Dokument neu“, nie still weitergeführt.
+- **KI-Freigabe** (ADR 0028): Ein gespeichertes Ergebnis mit Angaben der KI wird nur gezeigt, solange das Dokument
+  freigegeben ist. Ein Entzug (`DeadlineAnalysisService.withdraw`) löscht auch die gespeicherten Ergebnisse der Ablage;
+  Angaben und Abschlüsse des Benutzers bleiben.
+- **Format**: JSON-Baum mit Schema-Angabe (`deadline-inputs/v1`, `deadline-analysis/v1`), nie gebundene Records.
+  Unbekannte Felder werden überlesen, eine unlesbare Angabe fällt allein weg, ein unlesbarer Eintrag gilt als nicht
+  vorhanden (#1737). Inhalte der Dokumente kommen nie ins Log, nur Ablage und Ausnahmeklasse.
+- **Steckbriefe** (Paket 4b2, Nachtrag 03.12.): `StoredDeadlineReviews` ist auch `LegalSourceProfiles`. Schlüssel
+  `fristpruefung-steckbrief:<Rechtsquelle>` und Seiten-ID, Eintrag `legal-source-profile` mit Schema
+  `legal-source-profile/v1`: Fassung (leer = jede Fassung), Art, Aussteller, Datum, Geschäftszeichen, Gültigkeit (ISO,
+  fehlend = unbekannt), Kennzeichen als Ziffern, Bestätigt von und am. Eine unbekannte Art gilt als unbekannt, ein
+  unlesbares Datum als nicht angegeben.

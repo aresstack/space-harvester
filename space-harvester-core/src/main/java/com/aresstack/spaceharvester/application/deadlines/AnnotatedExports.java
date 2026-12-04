@@ -505,8 +505,11 @@ public final class AnnotatedExports {
         DocumentAnalysis analysis = analyzed.analysis();
         context.checkpoint();
         context.phase("annotate", "Dokument annotieren");
+        // Die offenen Punkte der Analyseseite sind die Liste „Was fehlt“ der Fristprüfung, frisch geprüft wie beim
+        // Öffnen der Extraktionsansicht (Rechtsquellen oder Angaben können sich seit der Analyse geändert haben).
+        DeadlineReview review = analyses.reviews().review(analysis.document());
         PdfAnnotator.Result result = format.annotate(bytes,
-                AnnotationPlan.of(content.title(), analysis, analyzed.text()));
+                AnnotationPlan.of(content.title(), analysis, analyzed.text(), review));
         if (!result.annotated()) {
             return refused(path, result);
         }

@@ -28,7 +28,27 @@ public interface ChatToolset {
     /** Pass the selected model before offering tools. */
     default void modelSelected(String model) {}
 
+    /**
+     * Die Dokumente des Chats (Schreibumgebung), bevor die Frage beginnt; ohne Schreibumgebung kommt nichts. Werkzeuge,
+     * deren Ausgabe auf ein Dokument des Chats verweisen soll (etwa die BetaView-Typenliste), merken es sich.
+     */
+    default void documents(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools writing) {}
+
+    /**
+     * Was nach dem Stand der Werkzeuge in dieser Frage noch offen ist (etwa ungelesene Beispiele einer Erkundung), als
+     * Hinweis für das Modell; leer, wenn nichts offen ist. Will das Modell vorher antworten, bekommt es den Hinweis.
+     */
+    default String unfinished() { return ""; }
+
     /** Bricht laufende Arbeit ab (Stopp im Chat). */
     default void cancel() {
+    }
+
+    /**
+     * Die Frage ist zu Ende: nach der letzten Antwort, nach einem Fehler und nach Stopp, genau einmal je Frage. Werkzeuge
+     * räumen hier auf, was sie für die Frage beim Server angelegt haben (BetaView: der eigene Reiter, ADR 0054). Darf
+     * nicht blockieren.
+     */
+    default void questionEnded() {
     }
 }

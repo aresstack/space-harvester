@@ -168,6 +168,7 @@ class MainWindowTest {
         // die Reiter der Seitenansicht, rechts Aufträge, dann Verwaltung und Einstellungen (Angelo,
         // 13.11.2026); Inhalte hat keinen eigenen Knopf mehr.
         assertThat(find(surface[0], AbstractButton.class).stream()
+                .filter(button -> !(button instanceof com.aresstack.spaceharvester.app.ui.controls.ClosableTab))
                 .map(button -> button.getAccessibleContext().getAccessibleName()).toList())
                 .as("Die Suche hat keinen Knopf mehr: sie ist die Mitte ohne gewählten Knopf (Angelo 27.11.2026)")
                 .doesNotContain("Suche")
@@ -190,7 +191,8 @@ class MainWindowTest {
         List<AbstractButton> tabs = find(surface[0], AbstractButton.class).stream()
                 .filter(button -> "Podcast-Ansicht".equals(button.getAccessibleContext().getAccessibleName())
                         || "Leseansicht".equals(button.getAccessibleContext().getAccessibleName())).toList();
-        SwingUtilities.invokeAndWait(() -> window[0].show(AppContext.Section.SEARCH));
+        // Die Suche ist ein Reiter der Leseansicht; eine Suche öffnet ihn (ADR 0053 §4).
+        SwingUtilities.invokeAndWait(() -> window[0].search("betrieb"));
         assertThat(tabs).noneMatch(AbstractButton::isSelected);
         SwingUtilities.invokeAndWait(() -> tabs.stream().filter(b -> "Podcast-Ansicht".equals(
                 b.getAccessibleContext().getAccessibleName())).findFirst().orElseThrow().doClick());
@@ -2025,7 +2027,8 @@ class MainWindowTest {
             AbstractButton settings = named(buttons, "Einstellungen");
             AbstractButton sources = named(buttons, "Wissensquellen verwalten");
 
-            window.show(AppContext.Section.SEARCH);
+            // Einen leeren Suchreiter gibt es nicht (ADR 0053 §4): Erst eine Suche öffnet ihren Reiter.
+            window.search("betrieb");
             reading.doClick();
             assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
             assertThat(reading.isSelected()).isTrue();
@@ -2099,6 +2102,109 @@ class MainWindowTest {
         });
         assertThat(global).containsExactly(true, false, false, true, false);
         assertThat(selection[0]).as("ohne Auswahl in die Leseansicht").isNull();
+    }
+
+    /**
+     * ADR 0053 §4: Suchen sind Reiter der Leseansicht. Jede Kopplung an „Suche ist vorn“ hängt am vorderen Suchreiter:
+     * Bereich, Auswahl links als Filter, Treffer öffnen in einem Seitenreiter, der Suchreiter bleibt stehen.
+     */
+    @Test
+    void theSearchCouplingsFollowTheSearchTabInFrontOfTheReader() throws Exception {
+        Path files = Files.createDirectories(home.resolve("handbuch"));
+        Files.writeString(files.resolve("alpha.md"), "# Alpha\n\nText.\n");
+        Files.writeString(files.resolve("beta.md"), "# Beta\n\nText.\n");
+        Path config = home.resolve("app.yml");
+        Files.writeString(config, """
+                space-harvester-app:
+                  data-directory: %s
+                space-harvester:
+                  sources:
+                    - id: handbuch
+                      type: files
+                      title: Handbuch
+                      options:
+                        directory: %s
+                """.formatted(home.resolve("data"), files));
+        context = new AppContext(new AppSettingsLoader(new Placeholders(name -> null), home), config, "test");
+        CountDownLatch started = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> context.reload(started::countDown));
+        assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+        String space = context.runtime().workspace().spaces("handbuch").get(0).key();
+        List<String> pages = context.runtime().workspace().liveMetadata("handbuch", space, null, 10).entries().stream()
+                .map(entry -> entry.page().pageId()).toList();
+        // Bilder für den UX-Strang (ADR 0053 §6 Punkt 7), nur mit SCREENSHOTS_DIR.
+        String shots = System.getenv("SCREENSHOTS_DIR");
+        Object[] built = new Object[2];
+        SwingUtilities.invokeAndWait(() -> {
+            MainWindow window = new MainWindow(context);
+            JPanel surface = window.content(() -> { }, () -> { });
+            surface.setSize(1280, 820);
+            com.aresstack.spaceharvester.app.ui.content.ContentView content = window.contentView();
+            // Einen leeren Suchreiter gibt es nicht: Ohne Suche bleibt „Suche“ in der Seitenansicht (Fokus ins Suchfeld).
+            window.show(AppContext.Section.SEARCH);
+            assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
+            assertThat(content.searchTabInFront()).isFalse();
+            window.openPage("handbuch", pages.get(0));
+            assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
+
+            // Eine Suche öffnet ihren Reiter vorn in der Leseansicht; die Trefferliste steht in deren Mitte.
+            window.search("Alpha");
+            assertThat(window.current()).isEqualTo(AppContext.Section.SEARCH);
+            assertThat(content.searchTabInFront()).isTrue();
+            assertThat(SwingUtilities.isDescendingFrom(window.searchView().component(), content.component())).isTrue();
+            assertThat(window.treeFiltersSearch()).as("die Auswahl links filtert die Suche").isTrue();
+            window.openFromTree("handbuch", pages.get(1));
+            assertThat(window.current()).as("ein Klick im Baum lässt die Suche stehen")
+                    .isEqualTo(AppContext.Section.SEARCH);
+
+            // Ein Treffer öffnet in einem Seitenreiter; der Suchreiter bleibt.
+            window.openPage("handbuch", pages.get(1));
+            assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
+            assertThat(content.searchTabInFront()).isFalse();
+            assertThat(window.treeFiltersSearch()).isFalse();
+            assertThat(window.searchView().queryText()).as("die Suche läuft im Hintergrund weiter").isEqualTo("Alpha");
+
+            // „Suche“ holt den Suchreiter zurück, ohne neu zu suchen; die Leseansicht verlässt ihn wieder.
+            window.show(AppContext.Section.SEARCH);
+            assertThat(content.searchTabInFront()).isTrue();
+            assertThat(window.searchView().queryText()).isEqualTo("Alpha");
+            window.show(AppContext.Section.CONTENT);
+            assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
+            assertThat(content.searchTabInFront()).isFalse();
+
+            // Ein Seitenlink aus den Einstellungen heraus, während ein Suchreiter vorn steht: die Seitenansicht kommt.
+            window.show(AppContext.Section.SEARCH);
+            window.show(AppContext.Section.SETTINGS);
+            window.openPage("handbuch", pages.get(0));
+            assertThat(window.current()).isEqualTo(AppContext.Section.CONTENT);
+            assertThat(content.searchTabInFront()).isFalse();
+            built[0] = window;
+            built[1] = surface;
+        });
+        if (shots == null || shots.isBlank()) {
+            return;
+        }
+        // Erst wenn Seite und Treffer geladen sind: nur die Meldung der Suche in der Statuszeile.
+        MainWindow window = (MainWindow) built[0];
+        JPanel surface = (JPanel) built[1];
+        Thread.sleep(3000);
+        SwingUtilities.invokeAndWait(() -> window.search("Beta"));
+        for (int i = 0; i < 100; i++) {
+            boolean[] busy = new boolean[1];
+            SwingUtilities.invokeAndWait(() -> busy[0] = window.searchView().overlay.isBusy());
+            if (!busy[0]) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        Thread.sleep(1000);
+        SwingUtilities.invokeAndWait(() -> {
+            layoutAll(surface);
+            Screenshots.write(surface, Path.of(shots, "suchreiter-vorn.png"));
+            window.show(AppContext.Section.CONTENT);
+            layoutAll(surface);
+            Screenshots.write(surface, Path.of(shots, "seitenreiter-neben-suchreitern.png"));
+        });
     }
 
     @Test
@@ -2180,6 +2286,7 @@ class MainWindowTest {
             MainWindow window = new MainWindow(context);
             JPanel surface = window.content(() -> { }, () -> { });
             window.openPage("handbuch", pages.get(0));
+            window.search("Alpha");
             window.openSearchTab();
             window.explorer().selectAll();
             AbstractButton back = (AbstractButton) arrows(surface).get(0);
@@ -2225,7 +2332,7 @@ class MainWindowTest {
             assertThat(breadcrumb.getClass().getSimpleName()).isEqualTo("LocationBar");
             assertThat(documentBack.getX() + documentBack.getWidth()).isLessThan(breadcrumb.getX());
 
-            window.show(AppContext.Section.SEARCH);
+            window.search("betrieb");
             for (int width : new int[] {960, 1280, 1920}) {
                 surface.setSize(width, 820);
                 layout(surface);

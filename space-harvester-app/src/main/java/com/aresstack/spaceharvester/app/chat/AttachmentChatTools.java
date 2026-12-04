@@ -152,6 +152,11 @@ public final class AttachmentChatTools {
             public void cancel() {
                 base.cancel();
             }
+
+            @Override
+            public void questionEnded() {
+                base.questionEnded();
+            }
         };
     }
 
