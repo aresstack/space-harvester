@@ -125,4 +125,9 @@ public final class AppTimeouts {
         SAVED.add(java.util.Objects.requireNonNull(listener, "listener"));
         return () -> SAVED.remove(listener);
     }
+
+    /** Trägt einen Zuhörer von {@link #onSave} wieder aus. */
+    static void forget(Runnable listener) {
+        SAVED.remove(listener);
+    }
 }

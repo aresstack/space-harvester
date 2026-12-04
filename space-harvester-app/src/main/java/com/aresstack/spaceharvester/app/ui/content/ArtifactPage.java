@@ -58,6 +58,8 @@ final class ArtifactPage {
     static final String NOT_FOUND = "Dieses Artefakt gibt es nicht mehr.";
     static final String NO_ATTACHMENTS = "Keine Anhänge";
     static final String ATTACHMENTS_HEAD = "Eingebettete Grafiken";
+    /** Die Artefakte, die der Benutzer im Baum links unter das Dokument gelegt hat (ADR 0053 §5). */
+    static final String FILED_HEAD = "Angehängte Artefakte";
     static final String KIND = "Art";
     static final String TITLE = "Titel";
     static final String REVISION = "Stand";
@@ -142,6 +144,18 @@ final class ArtifactPage {
         foot.add(Box.createHorizontalStrut(12));
         foot.add(formats);
         store.addListener(listener);
+        // Zieht der Benutzer links ein Artefakt unter das Dokument (oder heraus), folgen die Anhänge.
+        // Schwach gehalten: Die Liste ist statisch und hielte sonst jedes Fenster fest.
+        com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.onChange(
+                com.aresstack.spaceharvester.app.ui.WeakListeners.consumer(this,
+                        (page, owner) -> SwingUtilities.invokeLater(page::shelfChanged),
+                        com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf::forget));
+    }
+
+    private void shelfChanged() {
+        if (shown != null) {
+            renderAttachments();
+        }
     }
 
     /** Die Leseansicht des Artefakts. */
@@ -342,31 +356,51 @@ final class ArtifactPage {
                 }
             }
         }
-        if (graphics.isEmpty()) {
-            attachmentList.add(Comic.muted(shown == null ? " " : NO_ATTACHMENTS));
-        } else {
-            JLabel head = Comic.muted(ATTACHMENTS_HEAD);
-            head.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
-            attachmentList.add(head);
-            for (ChatArtifact graphic : graphics) {
-                JButton open = new JButton(graphic.title(), ComposerIcons.picture());
-                open.setName("artifact.attachment." + graphic.id());
-                open.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
-                open.setBorderPainted(false);
-                open.setContentAreaFilled(false);
-                open.setFocusPainted(false);
-                open.setFont(Comic.regular(13f));
-                open.setForeground(Comic.BLUE);
-                com.aresstack.spaceharvester.app.ui.controls.Cursors.set(open,
-                        java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-                open.setToolTipText("„" + graphic.title() + "“ als Reiter öffnen");
-                String project = projectId;
-                open.addActionListener(event -> opener.accept(project, graphic.id()));
-                attachmentList.add(open);
+        // Abgelegt: was der Benutzer im Baum links unter das Dokument gezogen hat; der Text ändert sich dadurch nicht.
+        List<ChatArtifact> filed = new ArrayList<>();
+        if (shown != null && shown.kind() == ChatArtifact.Kind.DOCUMENT) {
+            for (String id : com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf.attachments(
+                    store.projectOwner(projectId), shown.id(), each -> store.read(null, chatKey, each) != null)) {
+                ChatArtifact artifact = store.read(null, chatKey, id);
+                if (artifact != null && graphics.stream().noneMatch(graphic -> graphic.id().equals(id))) {
+                    filed.add(artifact);
+                }
             }
         }
+        if (graphics.isEmpty() && filed.isEmpty()) {
+            attachmentList.add(Comic.muted(shown == null ? " " : NO_ATTACHMENTS));
+        }
+        attachmentGroup(ATTACHMENTS_HEAD, graphics, 0);
+        attachmentGroup(FILED_HEAD, filed, graphics.isEmpty() ? 0 : 16);
         attachmentList.revalidate();
         attachmentList.repaint();
+    }
+
+    /** Eine Gruppe von Anhängen unter ihrer Überschrift; ein Klick öffnet den Anhang als Reiter. */
+    private void attachmentGroup(String heading, List<ChatArtifact> artifacts, int gap) {
+        if (artifacts.isEmpty()) {
+            return;
+        }
+        JLabel head = Comic.muted(heading);
+        head.setBorder(BorderFactory.createEmptyBorder(gap, 0, 8, 0));
+        attachmentList.add(head);
+        for (ChatArtifact artifact : artifacts) {
+            JButton open = new JButton(artifact.title(), artifact.kind() == ChatArtifact.Kind.GRAPHIC
+                    ? ComposerIcons.picture() : ComposerIcons.document());
+            open.setName("artifact.attachment." + artifact.id());
+            open.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+            open.setBorderPainted(false);
+            open.setContentAreaFilled(false);
+            open.setFocusPainted(false);
+            open.setFont(Comic.regular(13f));
+            open.setForeground(Comic.BLUE);
+            com.aresstack.spaceharvester.app.ui.controls.Cursors.set(open,
+                    java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            open.setToolTipText("„" + artifact.title() + "“ als Reiter öffnen");
+            String project = projectId;
+            open.addActionListener(event -> opener.accept(project, artifact.id()));
+            attachmentList.add(open);
+        }
     }
 
     private void renderInfo() {

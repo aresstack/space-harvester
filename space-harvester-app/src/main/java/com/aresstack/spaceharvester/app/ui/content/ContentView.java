@@ -53,6 +53,12 @@ public final class ContentView implements View {
     private final java.awt.CardLayout middle = new java.awt.CardLayout();
     private final JPanel middleDeck = new JPanel(middle);
     private static final String PAGE_MIDDLE = "seite";
+    /** Die Mitte, solange ein Suchreiter vorn steht: die Trefferliste der Suche (ADR 0053 §4). */
+    private static final String SEARCH_MIDDLE = "suche";
+    /** Der Kopf der Seitenansicht (Adresse, Titel, Aktionen); solange eine Suche vorn steht, deren Kopf. */
+    private JPanel top;
+    /** Der Kopf der Suche („Suche in …“), {@code null} ohne Suche. */
+    private JComponent searchHeader;
     /** Die Bereichsanzeige über einem Artefakt-Reiter. */
     static final String ARTIFACTS = "Artefakte";
     /** Die untere Leiste: die Werkzeuge der Seitenansicht, beim Artefakt seine Formate. */
@@ -142,7 +148,7 @@ public final class ContentView implements View {
         });
 
         // Dieselbe Kopfleiste wie die Suche und die Seitenleisten (HeadBar): eine Höhe, eine Linie.
-        JPanel top = new com.aresstack.spaceharvester.app.ui.controls.HeadBar(new BorderLayout(12, 0), 12, 12);
+        top = new com.aresstack.spaceharvester.app.ui.controls.HeadBar(new BorderLayout(12, 0), 12, 12);
         top.setBackground(Comic.SURFACE);
         top.setOpaque(true);
         // Eine Zeile statt zwei (Angelo, 16.11.2026): links, wo die Seite liegt, mittig ihre Überschrift, rechts Stern
@@ -748,6 +754,55 @@ public final class ContentView implements View {
             historyHeader.revalidate();
             historyHeader.repaint();
         }
+    }
+
+    /**
+     * Die Suchen als Reiter dieser Leseansicht (ADR 0053 §4): Steht ein Suchreiter vorn, zeigt die Mitte die
+     * Trefferliste {@code surface} und oben den Kopf der Suche {@code header} statt des Kopfs der Seite; die Seite des
+     * Reiters darunter bleibt geladen.
+     *
+     * @param park  der Stand der gezeigten Suche, {@code null} ohne
+     * @param show  zeigt einen geparkten Stand; {@code null} leert die Suche
+     * @param front ob jetzt ein Suchreiter vorn steht
+     */
+    public <S> SearchTabHost<S> searchTabs(JComponent header, JComponent surface, java.util.function.Supplier<S> park,
+                                           java.util.function.Consumer<S> show,
+                                           java.util.function.Consumer<Boolean> front) {
+        searchHeader = java.util.Objects.requireNonNull(header, "header");
+        middleDeck.add(surface, SEARCH_MIDDLE);
+        return readerTabs.searches(park, show, inFront -> {
+            searchSurface(inFront);
+            front.accept(inFront);
+        });
+    }
+
+    private void searchSurface(boolean shown) {
+        north.remove(shown ? top : searchHeader);
+        north.add(shown ? searchHeader : top, BorderLayout.NORTH);
+        middle.show(middleDeck, shown ? SEARCH_MIDDLE : PAGE_MIDDLE);
+        north.revalidate();
+        north.repaint();
+        middleDeck.revalidate();
+        middleDeck.repaint();
+    }
+
+    /** Ob ein Suchreiter vorn steht. */
+    public boolean searchTabInFront() {
+        return readerTabs.searchInFront();
+    }
+
+    /**
+     * Holt den zuletzt gezeigten Suchreiter nach vorn.
+     *
+     * @return ob jetzt ein Suchreiter vorn steht; ohne Suchreiter nicht (einen leeren gibt es nicht)
+     */
+    public boolean showSearchTab() {
+        return readerTabs.showSearch();
+    }
+
+    /** Verlässt den vorderen Suchreiter: Die Seite darunter kommt nach vorn, der Suchreiter bleibt stehen. */
+    public void leaveSearch() {
+        readerTabs.leaveSearch();
     }
 
     /** Keep search filters separate from the displayed document and its navigation history. */

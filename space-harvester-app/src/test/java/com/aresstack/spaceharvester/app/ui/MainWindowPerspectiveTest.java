@@ -112,8 +112,9 @@ class MainWindowPerspectiveTest {
             assertThat(perspectives.isCurrent(Perspectives.MISSION_CONTROL)).isTrue();
             assertThat(window.jobsOpen()).isTrue();
 
-            // Ein Bereich des Space Harvesters (Suche, auch über einen Link) führt in dessen Perspektive zurück.
-            window.show(AppContext.Section.SEARCH);
+            // Ein Bereich des Space Harvesters (Suche, auch über einen Link) führt in dessen Perspektive zurück; die
+            // Suche ist ein Reiter der Leseansicht, eine Suche öffnet ihn (ADR 0053 §4).
+            window.search("betrieb");
             assertThat(perspectives.isCurrent(Perspectives.HARVESTER)).isTrue();
             assertThat(window.current()).isEqualTo(AppContext.Section.SEARCH);
             assertThat(window.split().isLeftCollapsed()).as("Explorer wieder offen").isFalse();

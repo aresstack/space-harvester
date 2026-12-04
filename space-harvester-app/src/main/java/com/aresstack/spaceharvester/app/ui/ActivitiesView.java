@@ -287,7 +287,9 @@ public final class ActivitiesView implements View {
         this.housekeeping = live;
         if (live) {
             // Eine neue Frist gilt sofort, auch für schon fertige Aufträge.
-            AppTimeouts.onSave(() -> javax.swing.SwingUtilities.invokeLater(this::cleanupDue));
+            // Schwach gehalten: Die Liste ist statisch und hielte sonst jedes Fenster samt Kontext fest.
+            AppTimeouts.onSave(WeakListeners.of(this,
+                    view -> javax.swing.SwingUtilities.invokeLater(view::cleanupDue), AppTimeouts::forget));
         }
         if (rememberDetails) {
             detailHeight = Math.max(MIN_DETAIL_HEIGHT, WindowSizes.recallInt(DETAIL_HEIGHT_KEY, DEFAULT_DETAIL_HEIGHT));
