@@ -202,7 +202,16 @@ public final class PagePodcasts {
      * Je Ordner ein Podcast: eine neue Auflage ändert das Material, dann entsteht er beim nächsten Start neu.
      */
     public static String bookKey(AccessContext caller, String folderId) {
-        return hash(VERSION + '\n' + caller.jobOwner() + "\nbook\n" + Objects.requireNonNull(folderId, "folderId"));
+        return key(caller, new Book(folderId, null, null));
+    }
+
+    /**
+     * Der Schlüssel des Podcasts zu einem Schriftstück (ADR 0053 §3): Ablagebereich und Kennung. Für ein Buch derselbe
+     * wie {@link #bookKey}, damit vorhandene Buch-Podcasts gültig bleiben; ein Dokument je Projekt und Kennung. Ohne
+     * Lesen, also auch auf dem EDT.
+     */
+    public static String key(AccessContext caller, Book book) {
+        return hash(VERSION + '\n' + caller.jobOwner() + '\n' + book.area() + '\n' + book.id());
     }
 
     /** Ob Chat-Modell und ein Dienst mit Sprachausgabe eingerichtet sind. */
@@ -241,7 +250,7 @@ public final class PagePodcasts {
      * neue Auflage hat und kein Auftrag läuft. Das Buch hat die App schon gelesen, es ging bereits an das Modell.
      */
     public Optional<Podcast> bookPodcast(AccessContext caller, Book book) {
-        return podcast(bookKey(caller, book.folderId()), () -> Optional.of(book.material(reading.get())));
+        return podcast(key(caller, book), () -> Optional.of(book.material(reading.get())));
     }
 
     private Optional<Podcast> podcast(String key, java.util.function.Supplier<Optional<PodcastWriter.Material>> read) {
@@ -275,7 +284,7 @@ public final class PagePodcasts {
         if (!available()) {
             throw new IllegalStateException("Kein Chat-Modell oder keine Sprachausgabe eingerichtet");
         }
-        String key = bookKey(caller, book.folderId());
+        String key = key(caller, book);
         PodcastWriter.Material material = book.material(reading.get());
         String input = input(material);
         synchronized (starting) {
@@ -285,7 +294,7 @@ public final class PagePodcasts {
             }
             production.store().delete(meta -> meta.key().equals(key) && !input.equals(meta.input()));
             PodcastStore.Meta origin = new PodcastStore.Meta(key, null, null, null, null, input, material.pageIds(),
-                    null, null, null, BOOK_AREA + book.folderId());
+                    null, null, null, book.area() + ':' + book.id());
             return jobs.submit(JobType.UPDATE_PODCAST, Jobs.ALL_SOURCES, null, null, caller.jobOwner(),
                     Map.of(UpdatePodcasts.PODCAST_PARAMETER, key),
                     JobTask.blocking(context -> production.run(context, origin, material)));
@@ -299,7 +308,7 @@ public final class PagePodcasts {
      */
     public List<Span> bookParts(Book book) {
         List<Span> spans = new ArrayList<>();
-        for (Part part : parts(book.page(), reading.get(), Kind.BOOK)) {
+        for (Part part : parts(book.page(), reading.get(), book.kind())) {
             spans.add(new Span(part.start(), part.end()));
         }
         return List.copyOf(spans);
@@ -310,11 +319,11 @@ public final class PagePodcasts {
      * {@link #focus} bei Einstieg und Abschluss der erste Teil. Leer ohne Plan. Liest die Ablage, nie auf dem EDT.
      */
     public List<Integer> bookFocus(AccessContext caller, Book book, int topic) {
-        Optional<PodcastPlan> plan = production.store().plan(bookKey(caller, book.folderId()));
+        Optional<PodcastPlan> plan = production.store().plan(key(caller, book));
         if (plan.isEmpty() || topic < 0 || topic >= plan.get().topics().size()) {
             return List.of();
         }
-        return told(plan.get().topics().get(topic), parts(book.page(), reading.get(), Kind.BOOK));
+        return told(plan.get().topics().get(topic), parts(book.page(), reading.get(), book.kind()));
     }
 
     // ---- Programm-Podcast (Angelo 28.11.2026) ----------------------------------------------------------------------
@@ -454,18 +463,49 @@ public final class PagePodcasts {
         }
     }
 
-    /** Bereich eines Buch-Podcasts in der Ablage: davor die Ordner-ID. */
-    static final String BOOK_AREA = "book:";
+    /** Ablagebereich eines Buch-Podcasts; die Kennung ist die Ordner-ID. In der Ablage steht „book:“ + Ordner-ID. */
+    static final String BOOK = "book";
+    /** Ablagebereich des Podcasts eines Dokuments (Artefakt); die Kennung ist Projekt und Artefakt-Kennung. */
+    static final String ARTIFACT = "artifact";
 
     /**
-     * Das Buch eines Favoritenordners für den Podcast: Titel (Ordnername) und der Text der neuesten Auflage, wie die
-     * Leseansicht ihn zeigt (Markdown); Überschriften gliedern ihn wie die Abschnitte einer Seite.
+     * Ein Schriftstück für den Podcast (ADR 0053 §3): Ablagebereich, Kennung, Titel und Text als Markdown; Überschriften
+     * gliedern ihn wie die Abschnitte einer Seite. Das Buch eines Favoritenordners ist ein Fall davon (Titel =
+     * Ordnername, Text der neuesten Auflage, {@link #Book(String, String, String)}), ein Dokument aus dem Chat ein
+     * anderer ({@link #document}).
      */
-    public record Book(String folderId, String title, String markdown) {
+    public record Book(String area, String id, String title, String markdown) {
         public Book {
-            Objects.requireNonNull(folderId, "folderId");
-            title = title == null || title.isBlank() ? "Buch" : title.strip();
+            Objects.requireNonNull(area, "area");
+            Objects.requireNonNull(id, "id");
+            title = title == null || title.isBlank() ? (BOOK.equals(area) ? "Buch" : "Dokument") : title.strip();
             markdown = markdown == null ? "" : markdown;
+        }
+
+        /** Das Buch eines Favoritenordners. */
+        public Book(String folderId, String title, String markdown) {
+            this(BOOK, Objects.requireNonNull(folderId, "folderId"), title, markdown);
+        }
+
+        /** Ein Dokument (Artefakt) eines Projekts; die Kennung ohne Rücksicht auf Groß- und Kleinschreibung. */
+        public static Book document(String projectId, String artifactId, String title, String markdown) {
+            Objects.requireNonNull(artifactId, "artifactId");
+            return new Book(ARTIFACT, (projectId == null ? "" : projectId) + '/'
+                    + artifactId.strip().toUpperCase(java.util.Locale.ROOT), title, markdown);
+        }
+
+        /** Die Ordner-ID eines Buchs; bei einem Dokument seine Kennung im Bereich. */
+        public String folderId() {
+            return id;
+        }
+
+        /** Ob es das Buch eines Ordners ist. */
+        public boolean book() {
+            return BOOK.equals(area);
+        }
+
+        Kind kind() {
+            return book() ? Kind.BOOK : Kind.DOCUMENT;
         }
 
         /** Der Text mit seinen Überschriften ({@code #} bis {@code ######}) als Abschnitte. */
@@ -474,18 +514,19 @@ public final class PagePodcasts {
         }
 
         Page page() {
-            return new Page(folderId, title, null, text());
+            return new Page(id, title, null, text());
         }
 
         PodcastWriter.Material material(Reading reading) {
-            return PagePodcasts.material(page(), List.of(), List.of(), reading, Kind.BOOK);
+            return PagePodcasts.material(page(), List.of(), List.of(), reading, kind());
         }
     }
 
-    /** Wie das Material seinen Gegenstand nennt: eine Seite oder ein Buch. */
+    /** Wie das Material seinen Gegenstand nennt: eine Seite, ein Buch oder ein Dokument. */
     enum Kind {
         PAGE("Die Seite", "auf der Seite", "Anfang der Seite", "Seite"),
-        BOOK("Das Buch", "im Buch", "Anfang des Buchs", "Buch");
+        BOOK("Das Buch", "im Buch", "Anfang des Buchs", "Buch"),
+        DOCUMENT("Das Dokument", "im Dokument", "Anfang des Dokuments", "Dokument");
 
         final String subject;
         final String place;
@@ -801,8 +842,8 @@ public final class PagePodcasts {
             return parts;
         }
         int top = sections.stream().mapToInt(PageText.Section::level).min().orElse(1);
-        if (kind == Kind.BOOK) {
-            // Ein Buch hat oft eine einzige Titelüberschrift; erzählt wird nach seinen Kapiteln darunter.
+        if (kind != Kind.PAGE) {
+            // Ein Buch oder Dokument hat oft eine einzige Titelüberschrift; erzählt wird nach den Kapiteln darunter.
             int title = top;
             if (sections.stream().filter(section -> section.level() == title).count() == 1) {
                 top = sections.stream().mapToInt(PageText.Section::level).filter(level -> level > title).min()

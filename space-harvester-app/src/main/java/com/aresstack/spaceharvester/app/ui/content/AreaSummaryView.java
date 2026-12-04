@@ -239,48 +239,9 @@ final class AreaSummaryView extends JPanel {
                     return workspace.bookPodcastParts(book);
                 }
 
-                private final PodcastControl.Source<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book> books = new PodcastControl.Source<>() {
-                    @Override
-                    public boolean available() {
-                        return workspace.pagePodcastsAvailable();
-                    }
-
-                    @Override
-                    public String key(com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book) {
-                        return workspace.bookPodcastKey(book.folderId());
-                    }
-
-                    @Override
-                    public java.util.Optional<com.aresstack.spaceharvester.application.podcast.Podcast> podcast(
-                            com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book) {
-                        return workspace.bookPodcast(book);
-                    }
-
-                    @Override
-                    public JobStatus start(com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book) {
-                        return PodcastParallel.apply(workspace).startBookPodcast(book);
-                    }
-
-                    @Override
-                    public Subscription subscribe(String key, Runnable listener) {
-                        return workspace.subscribePagePodcast(key, listener);
-                    }
-
-                    @Override
-                    public java.util.Optional<String> transcript(com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book) {
-                        return workspace.bookPodcastTranscript(book);
-                    }
-
-                    @Override
-                    public List<Integer> focus(com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book, int topic) {
-                        return workspace.bookPodcastFocus(book, topic);
-                    }
-
-                    @Override
-                    public Subscription subscribeJobs(com.aresstack.spaceharvester.application.jobs.JobListener listener) {
-                        return workspace.subscribeJobs(listener);
-                    }
-                };
+                // Dieselbe Quelle wie die Podcast-Ansicht eines Dokuments (ADR 0053 §3).
+                private final PodcastControl.Source<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book> books =
+                        WritingPodcastView.source(workspace);
             };
         }
     }
@@ -823,8 +784,8 @@ final class AreaSummaryView extends JPanel {
     /** Der Hintergrund des Buchteils {@code number} (ab 1), {@code null} ohne Markierung (für Tests). */
     java.awt.Color bookPartMark(int number) {
         for (java.awt.Component part : reportBody.getComponents()) {
-            if (part instanceof WidthFitted fitted && fitted.view.getName() != null
-                    && fitted.view.getName().equals("book.part." + number)) {
+            if (part instanceof WritingPodcastView.WidthFitted fitted && fitted.view().getName() != null
+                    && fitted.view().getName().equals("book.part." + number)) {
                 return fitted.isOpaque() ? fitted.getBackground() : null;
             }
         }
@@ -1159,70 +1120,20 @@ final class AreaSummaryView extends JPanel {
         com.aresstack.spaceharvester.app.ui.markdown.MarkdownTheme theme =
                 com.aresstack.spaceharvester.app.ui.markdown.MarkdownTheme.forSurface(reportScroll.getViewport()
                         .getBackground());
-        com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView view =
-                new com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView(theme,
-                        com.aresstack.spaceharvester.app.ui.markdown.DesktopLinkOpener.systemDefault(),
-                        com.aresstack.spaceharvester.app.ui.markdown.CachingMermaidImageRenderer.forChat());
-        view.setMarkdown(shown.book());
-        view.setName("book.text");
         if (mode == Mode.READ) {
-            SummaryReport.add(reportBody, new WidthFitted(view));
+            com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView view =
+                    WritingPodcastView.markdownView(theme);
+            view.setMarkdown(shown.book());
+            view.setName("book.text");
+            SummaryReport.add(reportBody, new WritingPodcastView.WidthFitted(view));
             return;
         }
         // Die Podcast-Ansicht zeigt das Buch in den Teilen, die der Podcast erzählt: das laufende Thema gelb, nie
-        // Erzähltes grau, mit derselben Markierung wie beim Überblick (SummaryReport).
-        String markdown = shown.book();
+        // Erzähltes grau, mit derselben Markierung wie beim Überblick (SummaryReport); dieselbe Darstellung wie beim
+        // Dokument (ADR 0053 §3).
         Actions current = actions.get();
-        List<com.aresstack.spaceharvester.application.podcast.PagePodcasts.Span> spans = current == null
-                ? List.of() : current.bookParts(book(shown));
-        if (spans.isEmpty()) {
-            spans = List.of(new com.aresstack.spaceharvester.application.podcast.PagePodcasts.Span(0,
-                    markdown.length()));
-        }
-        for (int i = 0; i < spans.size(); i++) {
-            // Lückenlos: Leerraum vor dem ersten und zwischen den Teilen gehört zum Teil davor bzw. danach.
-            int start = i == 0 ? 0 : Math.min(markdown.length(), spans.get(i).start());
-            int end = i == spans.size() - 1 ? markdown.length() : Math.min(markdown.length(), spans.get(i + 1).start());
-            com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView part = i == 0 ? view
-                    : new com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView(theme,
-                            com.aresstack.spaceharvester.app.ui.markdown.DesktopLinkOpener.systemDefault(),
-                            com.aresstack.spaceharvester.app.ui.markdown.CachingMermaidImageRenderer.forChat());
-            part.setMarkdown(markdown.substring(start, Math.max(start, end)));
-            part.setName("book.part." + (i + 1));
-            WidthFitted fitted = new WidthFitted(part);
-            SummaryReport.add(reportBody, fitted);
-            summaryReport.topicPart(i + 1, fitted);
-        }
-        summaryReport.markFollowed();
-    }
-
-    /**
-     * Gibt der Markdown-Darstellung die Höhe für die Breite der Spalte (wie die Sprechblasen im Chat); die Spalte unten
-     * fragt nur die bevorzugte Größe, ohne Breite wäre ein umbrochener Absatz abgeschnitten.
-     */
-    private static final class WidthFitted extends JPanel {
-        private final com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView view;
-
-        WidthFitted(com.aresstack.spaceharvester.app.ui.markdown.MarkdownMessageView view) {
-            super(new BorderLayout());
-            this.view = view;
-            setOpaque(false);
-            add(view, BorderLayout.CENTER);
-        }
-
-        @Override
-        public java.awt.Dimension getPreferredSize() {
-            int width = getWidth() > 0 ? getWidth() : getParent() != null ? getParent().getWidth() : 0;
-            if (width <= 0) {
-                return super.getPreferredSize();
-            }
-            return new java.awt.Dimension(width, view.preferredHeightForWidth(width));
-        }
-
-        @Override
-        public java.awt.Dimension getMaximumSize() {
-            return new java.awt.Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-        }
+        WritingPodcastView.renderParts(reportBody, summaryReport, theme, shown.book(),
+                current == null ? List.of() : current.bookParts(book(shown)), "book.part.");
     }
 
     private String bookMeta(BookEditions.Edition shown) {

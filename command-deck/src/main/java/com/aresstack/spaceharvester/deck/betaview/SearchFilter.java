@@ -21,7 +21,7 @@ package com.aresstack.spaceharvester.deck.betaview;
  */
 public record SearchFilter(String favoriteId, String locale, Period period, String form, String extension,
                            String report, String jobName, String folder, String tab, String title,
-                           boolean exactTitle, String recipient, Status status) {
+                           boolean exactTitle, String recipient, Status status) implements SearchOrigin {
 
     public SearchFilter {
         favoriteId = required(favoriteId, "Favorit fehlt");

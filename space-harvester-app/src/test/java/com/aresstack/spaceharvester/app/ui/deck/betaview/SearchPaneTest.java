@@ -39,7 +39,7 @@ class SearchPaneTest {
         }
 
         @Override
-        public void open(ResultTable.Row row, Object origin) {
+        public void open(ResultTable.Row row, com.aresstack.spaceharvester.deck.betaview.Hits hits) {
         }
 
         @Override

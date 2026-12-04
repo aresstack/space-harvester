@@ -144,7 +144,8 @@ class ContentViewTest {
         });
         Thread.sleep(800);
         for (String[] shot : new String[][] {{"Leseansicht", "artefakt-reiter-lesen"},
-                {"Anhänge", "artefakt-reiter-anhaenge"}, {"Info", "artefakt-reiter-info"}}) {
+                {"Anhänge", "artefakt-reiter-anhaenge"}, {"Info", "artefakt-reiter-info"},
+                {"Podcast-Ansicht", "artefakt-reiter-podcast"}}) {
             shoot(view, detail, shot[0], Path.of(directory, shot[1] + ".png"));
         }
         onEdt(() -> {
