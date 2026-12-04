@@ -793,6 +793,12 @@ public final class BetaViewChatTools implements ChatToolset {
         BetaViewResearch.ListPage page = research.read(hit, number);
         StringBuilder head = new StringBuilder("Liste ").append(page.hitId()).append(" „").append(page.title())
                 .append("“ · Seite ").append(page.page()).append(" von ").append(page.pageCount()).append('\n');
+        // Jede Seite nennt ihr Exemplar eindeutig (Zeile der Trefferliste): Generationen desselben Typs tragen denselben
+        // Titel, und ohne diese Kopfzeile lägen zwei gleich aussehende Texte im Verlauf.
+        String exemplar = exemplar(page.hitId());
+        if (!exemplar.isEmpty()) {
+            head.append("Exemplar: ").append(exemplar).append('\n');
+        }
         if (page.page() == 1) {
             info(head, "Kurzinfo", page.info());
             info(head, "Eigenschaften", page.properties());
@@ -809,6 +815,33 @@ public final class BetaViewChatTools implements ChatToolset {
         return head + "\nSeite " + page.page() + " (" + page.text().length() + " Zeichen) passt nicht mehr in den Platz "
                 + "der Anfrage und geht darum nicht mit, auch nicht gekürzt. Antworte mit dem bisher Gelesenen oder "
                 + "lies weniger andere Seiten.";
+    }
+
+    /** Die Zeile des Treffers in seiner Trefferliste als „Spalte Wert“, etwa Datum, Uhrzeit, Form, Report, Jobname. */
+    private String exemplar(String hitId) {
+        int dash = hitId.lastIndexOf('-');
+        if (dash < 0) {
+            return "";
+        }
+        return research.search(hitId.substring(0, dash)).map(search -> {
+            try {
+                int row = Integer.parseInt(hitId.substring(dash + 1));
+                ResultTable table = search.table();
+                if (row < 1 || row > table.rows().size()) {
+                    return "";
+                }
+                List<String> cells = table.rows().get(row - 1).cells();
+                List<String> parts = new ArrayList<>();
+                for (int i = 0; i < Math.min(cells.size(), table.columns().size()); i++) {
+                    if (!cells.get(i).isBlank()) {
+                        parts.add(table.columns().get(i) + " " + cells.get(i).strip());
+                    }
+                }
+                return String.join(" · ", parts);
+            } catch (NumberFormatException e) {
+                return "";
+            }
+        }).orElse("");
     }
 
     private static void info(StringBuilder b, String title, List<InfoLine> lines) {

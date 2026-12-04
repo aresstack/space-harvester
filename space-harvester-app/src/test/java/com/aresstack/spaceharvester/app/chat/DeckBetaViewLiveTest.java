@@ -84,44 +84,47 @@ class DeckBetaViewLiveTest {
         TYPES.put("WOCHE", new String[]{"CONTROLLING", "STATW01", "23:00"});
     }
 
-    /** Eine Typenliste, wie sie Schritt 2 hinterlässt (erfundene Daten, Abschnitte in der Reihenfolge eines Laufs). */
+    /**
+     * Eine Typenliste, wie sie Schritt 2 hinterlässt (erfundene Daten, Abschnitte in der Reihenfolge eines Laufs), im
+     * Format des Überblicks: Überschrift form.extension.report und ein Name.
+     */
     private static final String TYPE_LIST = """
             # BetaView-Typenliste
 
-            ## ZAHL.BELEG.BUB
+            ## ZAHL.BELEG.BUB Buchungsbeleg
             Filter: form ZAHL, extension BELEG, report BUB. Beispiel: Buchungsbeleg. Job BUCHB01, Uhrzeit 07:05 bis 16:50 (14-mal am Tag). Empfänger: FACHBEREICH ZAHLUNG.
 
-            ## CTRL.STATISTIK.TAG
+            ## CTRL.STATISTIK.TAG Statistik Tageslauf
             Filter: form CTRL, extension STATISTIK, report TAG. Beispiel: Statistik Tageslauf. Job STAT02, Uhrzeit 22:15. Empfänger: CONTROLLING.
 
-            ## FORD.MAHNUNG.MA1
+            ## FORD.MAHNUNG.MA1 Mahnliste Stufe 1
             Filter: form FORD, extension MAHNUNG, report MA1. Beispiel: Mahnliste Stufe 1. Job MAHN01, Uhrzeit 06:30. Empfänger: FORDERUNGSMANAGEMENT.
 
-            ## BETR.PROTOKOLL.ARP
+            ## BETR.PROTOKOLL.ARP Archivierungsprotokoll
             Filter: form BETR, extension PROTOKOLL, report ARP. Beispiel: Archivierungsprotokoll. Job ARCH01, Uhrzeit 01:15 (jeden zweiten Tag). Empfänger: RECHENZENTRUM BETRIEB.
 
-            ## ZAHL.KONTO.KTA
+            ## ZAHL.KONTO.KTA Kontoauszug
             Filter: form ZAHL, extension KONTO, report KTA. Beispiel: Kontoauszug. Job KONTO01, Uhrzeit 07:15 bis 16:15 (10-mal am Tag). Empfänger: FACHBEREICH ZAHLUNG.
 
-            ## ZAHL.JOURNAL.BUJ
+            ## ZAHL.JOURNAL.BUJ Buchungsjournal
             Filter: form ZAHL, extension JOURNAL, report BUJ. Beispiel: Buchungsjournal. Job BUCHJ01, Uhrzeit 05:10. Empfänger: FACHBEREICH ZAHLUNG.
 
-            ## BETR.PROTOKOLL.FEP
+            ## BETR.PROTOKOLL.FEP Fehlerprotokoll Nachtlauf
             Filter: form BETR, extension PROTOKOLL, report FEP. Beispiel: Fehlerprotokoll Nachtlauf. Job NACHT01, Uhrzeit 03:45. Empfänger: RECHENZENTRUM BETRIEB.
 
-            ## ZAHL.LASTRUECK.LSR
+            ## ZAHL.LASTRUECK.LSR Lastschriftrueckgaben
             Filter: form ZAHL, extension LASTRUECK, report LSR. Beispiel: Lastschriftrueckgaben. Job LAST01, Uhrzeit 09:40. Empfänger: FACHBEREICH ZAHLUNG.
 
-            ## KRED.ZINSEN.
+            ## KRED.ZINSEN. Zinsabrechnung
             Filter: form KRED, extension ZINSEN, report leer. Beispiel: Zinsabrechnung. Job ZINS01, Uhrzeit 05:50 (selten). Empfänger: FACHBEREICH KREDIT.
 
-            ## FORD.MAHNUNG.MA2
+            ## FORD.MAHNUNG.MA2 Mahnliste Stufe 2
             Filter: form FORD, extension MAHNUNG, report MA2. Beispiel: Mahnliste Stufe 2. Job MAHN02, Uhrzeit 06:35 (selten). Empfänger: FORDERUNGSMANAGEMENT.
 
-            ## PERS.KOSTEN.PKL
+            ## PERS.KOSTEN.PKL Personalkostenliste
             Filter: form PERS, extension KOSTEN, report PKL. Beispiel: Personalkostenliste. Job PERS01, Uhrzeit 04:20 (selten). Empfänger: PERSONALABTEILUNG.
 
-            ## CTRL.STATISTIK.WOCHE
+            ## CTRL.STATISTIK.WOCHE Wochenstatistik
             Filter: form CTRL, extension STATISTIK, report WOCHE. Beispiel: Wochenstatistik. Job STATW01, Uhrzeit 23:00 (einmal in der Woche). Empfänger: CONTROLLING.
 
             ## Abgesuchte Ausschnitte

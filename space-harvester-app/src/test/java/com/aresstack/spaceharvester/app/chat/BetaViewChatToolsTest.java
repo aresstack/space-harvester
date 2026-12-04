@@ -147,8 +147,10 @@ class BetaViewChatToolsTest {
         String found = run(BetaViewChatTools.SEARCH, "{\"form\":\"FORD\",\"extension\":\"MAHNUNG\","
                 + "\"report\":\"MA1\",\"zeilen\":true}");
         assertThat(found).contains("S1-1 | 03.12.2026", "S1-2 | 02.12.2026");
-        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}")).contains("OFFENE POSTEN       312");
-        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-2\"}")).contains("OFFENE POSTEN       301");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}")).contains("OFFENE POSTEN       312",
+                "Exemplar: Datum 03.12.2026 · Uhrzeit 06:30 · Form FORD · Extension MAHNUNG · Report MA1 · Jobname MAHN01");
+        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S1-2\"}")).contains("OFFENE POSTEN       301",
+                "Exemplar: Datum 02.12.2026 · Uhrzeit 06:30");
     }
 
     @Test
