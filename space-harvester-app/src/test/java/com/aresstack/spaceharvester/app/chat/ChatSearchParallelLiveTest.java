@@ -66,6 +66,7 @@ class ChatSearchParallelLiveTest {
             System.out.println("[live] Modell " + model + ", Parallele Agenten " + run.agents + ": " + run.rounds
                     + " Runden des Chat-Modells, " + run.subAgents + " Unteragenten, " + run.millis / 1000.0
                     + " s; Werkzeuge " + run.using);
+            System.out.println("[live] Quellen (" + run.agents + "): " + run.sources);
             System.out.println("[live] Antwort (" + run.agents + "): " + run.answer);
         }
         // Der Lauf mit 1 ist der Vergleich (bisheriges Verhalten) und wird nur gemeldet; die Abnahme gilt dem Lauf
@@ -77,9 +78,12 @@ class ChatSearchParallelLiveTest {
         assertThat(parallel.answer.replace(".", "").replace(" ", "")).as("Budget").contains("480000");
         assertThat(parallel.answer).as("Leitung").contains("Brandauer");
         // Quellennummern vergibt die Freigabe in Abschlussreihenfolge; auch ein ausgewerteter Ablenker bekommt eine
-        // Nummer. Geprüft wird daher, dass die drei Fachseiten als Quellen genannt sind, nicht welche Nummern sie tragen.
-        assertThat(parallel.answer).contains("[").contains("kranich-zeitplan").contains("kranich-finanzen")
-                .contains("kranich-organisation");
+        // Nummer. Geprüft wird daher die Nummer, die jede der drei Fachseiten laut gemeldeten Quellen trägt.
+        for (String page : List.of("kranich-zeitplan.md", "kranich-finanzen.md", "kranich-organisation.md")) {
+            int number = parallel.sources.indexOf(page) + 1;
+            assertThat(number).as("Quellennummer von " + page + " in " + parallel.sources).isPositive();
+            assertThat(parallel.answer).as("Zitat von " + page).contains("[" + number + "]");
+        }
         assertThat(parallel.subAgents).isPositive();
     }
 
@@ -104,7 +108,7 @@ class ChatSearchParallelLiveTest {
                 r.messages().get(0).text())).count();
         return new Run(agents, (int) (port.requests.size() - sub), (int) sub, millis,
                 events.completed == null ? "" : events.completed, events.failed, List.copyOf(events.using),
-                calls(port));
+                calls(port), events.sources.accepted().stream().map(ChatKnowledge.Excerpt::title).toList());
     }
 
     /** Die Werkzeugaufrufe des Chat-Modells samt dem Anfang ihrer Ergebnisse, aus der letzten Anfrage. */
@@ -128,7 +132,7 @@ class ChatSearchParallelLiveTest {
     }
 
     private record Run(int agents, int rounds, int subAgents, long millis, String answer, String failed,
-                       List<String> using, List<String> calls) {
+                       List<String> using, List<String> calls, List<String> sources) {
     }
 
     private Workspace start(String chatModel) throws Exception {
@@ -210,9 +214,11 @@ class ChatSearchParallelLiveTest {
         final List<String> using = new CopyOnWriteArrayList<>();
         volatile String completed;
         volatile String failed;
+        volatile ChatKnowledge.Context sources = ChatKnowledge.Context.EMPTY;
 
         @Override
         public void context(ChatKnowledge.Context context) {
+            sources = context;
         }
 
         @Override
