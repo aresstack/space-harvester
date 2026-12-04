@@ -168,10 +168,91 @@ class KeycloakSessionAuthenticationTest {
         assertThatThrownBy(this::connect).isInstanceOfSatisfying(SqlLabException.class, refused -> {
             assertThat(refused.reason()).isEqualTo(Reason.LOGIN_REQUIRED);
             assertThat(refused).hasMessageContaining("hat die Anmeldung übernommen")
-                    .hasMessageContaining("weiter zu /superset/welcome/")
-                    .hasMessageContaining("REST-API unter /api/v1/me/ erkennt die Sitzung aber nicht");
+                    .hasMessageContaining("weiter zu /superset/welcome/, gesetzte Cookies: session)")
+                    .as("wohin die REST-API weiterleitet")
+                    .hasMessageContaining("(HTTP 302, weiter zu /login/keycloak)")
+                    .hasMessageContaining("REST-API unter /api/v1/me/ erkennt die Sitzung aber nicht, auch nicht nach "
+                            + "dem Laden der Seite (Weg: /superset/welcome/ → HTTP 200)")
+                    .as("welche Cookies die Anfrage trug, nur Namen")
+                    .hasMessageContaining("Mitgeschickte Cookies: session (Pfad /).");
+            assertThat(refused.getMessage()).doesNotContain("sitzung-");
         });
         assertThat(accounts.rejected).isEmpty();
+        assertThat(keycloak.passwordPosts()).isEqualTo(1);
+    }
+
+    @Test
+    void aRestApiThatKnowsTheSessionOnlyAfterThePageWasLoadedConnectsLikeABrowser() throws Exception {
+        oauth.redirectUnknown(true);
+        oauth.apiNeedsThePageFirst(true);
+
+        try (SqlLabConnection connection = connect()) {
+            assertThat(connection.catalog().databases()).hasSize(2);
+        }
+
+        assertThat(fake.requests()).extracting(FakeSupersetServer.Request::path)
+                .as("erst die REST-API, dann die Seite wie ein Browser, dann noch einmal die REST-API")
+                .startsWith(FakeSupersetOAuth.LOGIN, FakeSupersetOAuth.CALLBACK, FakeSupersetOAuth.ME,
+                        FakeSupersetOAuth.WELCOME, FakeSupersetOAuth.ME);
+        assertThat(keycloak.passwordPosts()).isEqualTo(1);
+        assertThat(accounts.accepted.get()).isEqualTo(1);
+        assertThat(trace).anySatisfy(line -> assertThat(line)
+                .startsWith("Die REST-API erkennt die Sitzung nach dem Laden der Seite"));
+    }
+
+    @Test
+    void aSessionTheServerLostIsSetUpAgainOnTheWayOfABrowserWithoutSendingThePasswordTwice() throws Exception {
+        oauth.redirectUnknown(true);
+        oauth.loseNextSessions(1);
+
+        try (SqlLabConnection connection = connect()) {
+            assertThat(connection.catalog().databases()).hasSize(2);
+        }
+
+        assertThat(fake.requests()).extracting(FakeSupersetServer.Request::path)
+                .as("die Seite schickt erneut zur Anmeldung; Keycloak kennt den Benutzer noch und leitet zurück")
+                .startsWith(FakeSupersetOAuth.LOGIN, FakeSupersetOAuth.CALLBACK, FakeSupersetOAuth.ME,
+                        FakeSupersetOAuth.WELCOME, FakeSupersetOAuth.LOGIN, FakeSupersetOAuth.CALLBACK,
+                        FakeSupersetOAuth.WELCOME, FakeSupersetOAuth.ME);
+        assertThat(keycloak.passwordPosts()).as("das Kennwort geht genau einmal hinaus").isEqualTo(1);
+    }
+
+    @Test
+    void whatTheRestApiAnswersAfterThePageIsReportedAsWhatItIs() {
+        // Erst zur Anmeldung, nach dem Laden der Seite dann „keine Berechtigung“: Das ist kein Urteil „nicht angemeldet“.
+        AtomicInteger asked = new AtomicInteger();
+        fake.route(FakeSupersetOAuth.ME, exchange -> {
+            if (asked.incrementAndGet() == 1) {
+                exchange.getResponseHeaders().add("Location", FakeSupersetOAuth.LOGIN);
+                exchange.sendResponseHeaders(302, -1);
+            } else {
+                exchange.sendResponseHeaders(403, -1);
+            }
+            exchange.close();
+        });
+
+        assertThatThrownBy(this::connect).isInstanceOfSatisfying(SqlLabException.class, refused -> {
+            assertThat(refused.reason()).isEqualTo(Reason.DENIED);
+            assertThat(refused).hasMessageContaining("Keine Berechtigung (HTTP 403)");
+        });
+        assertThat(asked).hasValue(2);
+    }
+
+    @Test
+    void whenKeycloakAsksAgainOnTheWayOfABrowserNothingIsSentAndTheMessageSaysSo() {
+        oauth.redirectUnknown(true);
+        oauth.loseNextSessions(1);
+        // Bis die REST-API gefragt wird, hat Keycloak den Benutzer vergessen: Es zeigt sein Formular erneut.
+        fake.route(FakeSupersetOAuth.ME, exchange -> {
+            keycloak.endSingleSignOn();
+            exchange.getResponseHeaders().add("Location", FakeSupersetOAuth.LOGIN);
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+
+        assertThatThrownBy(this::connect).isInstanceOfSatisfying(SqlLabException.class, refused ->
+                assertThat(refused).hasMessageContaining("(Anmeldeformular, nichts gesendet)"));
+        assertThat(keycloak.passwordPosts()).isEqualTo(1);
     }
 
     @Test

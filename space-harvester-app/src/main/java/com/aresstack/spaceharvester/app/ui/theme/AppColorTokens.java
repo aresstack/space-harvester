@@ -131,6 +131,7 @@ final class AppColorTokens {
         put(t, "app.SummaryReport.podcastMark", 0xFFFFF59DL);
         put(t, "app.AttachmentViewerPanel.canvas", 0xFF1E1E1EL);
         put(t, "app.AttachmentViewerPanel.viewerButton", 0xDCFFFFFFL);
+        put(t, "app.AttachmentViewerPanel.selection", 0x663399FFL);
         put(t, "app.FileFormatIcon.sheet", 0xFFF8FAFCL);
         put(t, "app.FileFormatIcon.fold", 0xFFCBD5E1L);
         put(t, "app.FileFormatIcon.disabled", 0xFF64748BL);
