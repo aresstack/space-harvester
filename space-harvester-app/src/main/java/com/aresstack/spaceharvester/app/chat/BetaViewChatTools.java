@@ -55,6 +55,13 @@ public final class BetaViewChatTools implements ChatToolset {
      * Modelle hören nach dem ersten Tagesausschnitt auf; die Ausgabe nennt ihnen darum die übrigen Tage.
      */
     private final java.util.LinkedHashSet<java.time.LocalDate> openDays = new java.util.LinkedHashSet<>();
+    /**
+     * Die Typen aus ganz gelesenen Ausschnitten, deren Beispiel (neueste Generation, Trefferkennung) noch nicht gelesen
+     * ist; geschützt über {@link #openDays}. Ohne gelesenes Beispiel fehlen Empfänger und Zweck in der Typenliste.
+     */
+    private final java.util.LinkedHashMap<String, String> unreadExamples = new java.util.LinkedHashMap<>();
+    /** Die schon gelesenen Typen; ein späterer Ausschnitt meldet sie nicht erneut als ungelesen. */
+    private final java.util.Set<String> readTypes = new java.util.HashSet<>();
 
     /**
      * @param session  die beim Senden gewählte, angemeldete Sitzung
@@ -73,15 +80,27 @@ public final class BetaViewChatTools implements ChatToolset {
         this.defaults = defaults == null ? "" : defaults;
     }
 
-    /** Die Regeln für die Systemnachricht: das Vorgehen aus ADR 0054. */
+    /**
+     * Die Regeln für die Systemnachricht, knapp: Sie gehen bei jeder Frage im BetaView-Bereich mit. Das ausführliche
+     * Vorgehen aus ADR 0054 steht in der Ausgabe von {@value #OVERVIEW} ({@link #procedure()}), wo es nur bei Bedarf
+     * anfällt.
+     */
     public static List<String> rules() {
         return List.of(
                 "BetaView archiviert die Listen des Mainframes. Ein Listentyp ist Form + Extension + Report; die "
-                        + "vielen gleichartigen Treffer sind Generationen desselben Typs. Eine Abfrage „welche Typen "
-                        + "gibt es“ hast du nicht: " + SEARCH + " verdichtet einen Ausschnitt darum nach dem Typ, mit "
-                        + "Anzahl der Generationen, Zeitspanne, Jobnamen und der neuesten Generation als Beispiel. Die "
-                        + "Typen findest du durch viele kleine Suchen.",
-                "Listentypen finden (Stufe 1), in dieser Reihenfolge: (1) " + OVERVIEW + " aufrufen. Gibt es schon "
+                        + "vielen gleichartigen Treffer sind Generationen desselben Typs. Du liest nur.",
+                "Bevor du in BetaView suchst (Listentypen erkunden, Listen finden, vergleichen), rufe " + OVERVIEW
+                        + " auf: Er nennt Filter, Zeiträume und das Vorgehen, dem du dann folgst. Nenne in der "
+                        + "Antwort die Trefferkennungen und Listen, auf die du dich stützt.");
+    }
+
+    /** Das ausführliche Vorgehen aus ADR 0054, als Teil der Ausgabe von {@value #OVERVIEW}. */
+    static List<String> procedure() {
+        return List.of(
+                "Eine Abfrage „welche Typen gibt es“ hast du nicht: " + SEARCH + " verdichtet einen Ausschnitt darum "
+                        + "nach dem Typ, mit Anzahl der Generationen, Zeitspanne, Jobnamen und der neuesten Generation "
+                        + "als Beispiel. Die Typen findest du durch viele kleine Suchen.",
+                "Listentypen finden (Stufe 1), in dieser Reihenfolge: (1) Gibt es schon "
                         + "das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.LIST + "), es lesen und dort "
                         + "fortsetzen; abgesuchte Ausschnitte nicht wiederholen. (2) Mit einem kleinen Ausschnitt "
                         + "beginnen, nicht mit der ganzen Woche: ein Tag (zeitraum datum, von = bis) oder wenige Stunden "
@@ -90,10 +109,12 @@ public final class BetaViewChatTools implements ChatToolset {
                         + "nicht ganz gelesen: kleiner schneiden, zuerst über den Zeitraum, dann über Anfangsstücke der "
                         + "Extension mit * (die Spaltenwerte zeigen, welche es gibt), bis jeder Teil ganz gelesen ist. "
                         + "Blättern gibt es nicht. (4) Jede Gruppe der Ausgabe ist ein Typ (Form, Extension, Report). "
-                        + "(5) Jeden Typ, der noch nicht in der Typenliste steht, eintragen und sein Beispiel (die "
-                        + "neueste Generation) mit " + READ + " lesen. Einen bekannten Typ nicht erneut lesen. (6) Den Ausschnitt unter „" + SEARCHED + "“ vermerken "
-                        + "(Filter, gelesen von insgesamt) und den nächsten nehmen, bis der gefragte Zeitraum abgedeckt "
-                        + "ist. (7) Am Ende sagen, welche Ausschnitte abgesucht sind und welche nicht; „alle Typen“ nur "
+                        + "(5) Jeden Typ, der noch nicht in der Typenliste steht, eintragen. (6) Den Ausschnitt unter „"
+                        + SEARCHED + "“ vermerken (Filter, gelesen von insgesamt) und den nächsten nehmen, bis der "
+                        + "gefragte Zeitraum abgedeckt ist. (7) Danach je Typ sein Beispiel (die neueste Generation) "
+                        + "mit " + READ + " lesen und aus den Eigenschaften und dem Text Empfänger und Zweck eintragen; "
+                        + "ohne gelesenes Beispiel ist ein Typ nicht fertig. Einen schon gelesenen Typ nicht erneut "
+                        + "lesen. (8) Am Ende sagen, welche Ausschnitte abgesucht sind und welche nicht; „alle Typen“ nur "
                         + "für das behaupten, was abgesucht ist. Dass die Typenliste geführt ist, sagst du nur, wenn "
                         + "du sie mit den Dokumentwerkzeugen wirklich angelegt oder geändert hast.",
                 "Die Typenliste ist das Dokument „" + TYPE_LIST + "“ (" + DocumentChatTools.CREATE + ", danach "
@@ -197,7 +218,12 @@ public final class BetaViewChatTools implements ChatToolset {
             return switch (call.name()) {
                 case OVERVIEW -> overview();
                 case SEARCH -> search(arguments);
-                case READ -> read(arguments) + openDaysReminder();
+                case READ -> {
+                    String page = read(arguments);
+                    exampleRead(text(arguments, "treffer"));
+                    String days = openDaysReminder();
+                    yield page + (days.isEmpty() ? examplesReminder() : days);
+                }
                 case FIND -> find(arguments);
                 default -> "Unbekanntes Werkzeug.";
             };
@@ -225,6 +251,10 @@ public final class BetaViewChatTools implements ChatToolset {
         b.append("\nEin Listentyp ist Form + Extension + Report (eine Liste heißt form.extension.report, ohne Report "
                 + "bleibt er leer). Die vielen gleichartigen Treffer sind Generationen desselben Typs (Datum, "
                 + "Uhrzeit); die Trefferliste steht neueste zuerst.\n");
+        b.append("\nVorgehen:\n");
+        for (String step : procedure()) {
+            b.append("- ").append(step).append('\n');
+        }
         b.append("\nGespeicherte Suchen (").append(overview.savedSearches().size()).append("):\n");
         if (overview.savedSearches().isEmpty()) {
             b.append("(keine)\n");
@@ -350,7 +380,9 @@ public final class BetaViewChatTools implements ChatToolset {
         });
         BetaViewResearch.Condensed condensed = research.condense(found.id(), by);
         String open = openDays(filter, condensed);
-        return condensed(condensed, applied, from, filter, !openDayList().isEmpty()) + open;
+        noteExamples(condensed);
+        return condensed(condensed, applied, from, filter, !openDayList().isEmpty())
+                + (open.isEmpty() ? examplesReminder() : open);
     }
 
     /**
@@ -383,7 +415,7 @@ public final class BetaViewChatTools implements ChatToolset {
             return "";
         }
         List<java.time.LocalDate> days = days(filter.period());
-        boolean incomplete = largestNumber(condensed.pageText()) > condensed.rows();
+        boolean incomplete = completeness(condensed.pageText(), condensed.rows()) == Completeness.INCOMPLETE;
         synchronized (openDays) {
             if (days.size() > 1 && incomplete) {
                 openDays.clear();
@@ -394,11 +426,57 @@ public final class BetaViewChatTools implements ChatToolset {
                 return "";
             }
             if (openDays.isEmpty()) {
-                return "\nAlle Tage des gefragten Zeitraums sind jetzt einzeln gesucht. Jetzt je Typ der Typenliste "
-                        + "das Beispiel mit " + READ + " lesen und den Abschnitt ergänzen.";
+                return "\nAlle Tage des gefragten Zeitraums sind jetzt einzeln gesucht." + examplesReminder();
             }
         }
         return openDaysReminder();
+    }
+
+    /** Merkt sich die Beispiele der Typen eines ganz gelesenen, nach dem Typ verdichteten Ausschnitts. */
+    private void noteExamples(BetaViewResearch.Condensed condensed) {
+        if (condensed.basis() != BetaViewResearch.Basis.TYPE
+                || completeness(condensed.pageText(), condensed.rows()) == Completeness.INCOMPLETE) {
+            return;
+        }
+        synchronized (openDays) {
+            for (BetaViewResearch.Group group : condensed.groups()) {
+                String type = String.join(".", group.key());
+                if (!group.exampleHit().isEmpty() && !readTypes.contains(type)) {
+                    unreadExamples.putIfAbsent(type, group.exampleHit());
+                }
+            }
+        }
+    }
+
+    /** Ein gelesener Treffer erledigt den Typ, dessen Beispiel er ist. */
+    private void exampleRead(String hit) {
+        synchronized (openDays) {
+            unreadExamples.entrySet().removeIf(entry -> {
+                if (entry.getValue().equalsIgnoreCase(hit)) {
+                    readTypes.add(entry.getKey());
+                    return true;
+                }
+                return false;
+            });
+        }
+    }
+
+    /**
+     * Erinnerung an die noch ungelesenen Beispiele, sobald kein Tag mehr offen ist; leer sonst. Kleine Modelle hören
+     * nach dem Eintragen der Typen sonst auf, und Empfänger und Zweck fehlen.
+     */
+    String examplesReminder() {
+        synchronized (openDays) {
+            if (!openDays.isEmpty() || unreadExamples.isEmpty()) {
+                return "";
+            }
+            List<String> pending = new ArrayList<>();
+            unreadExamples.forEach((type, hit) -> pending.add(hit + " (" + type + ")"));
+            return "\nNOCH ZU LESEN (" + pending.size() + (pending.size() == 1 ? " Beispiel" : " Beispiele")
+                    + " für Empfänger und Zweck in der Typenliste): " + String.join(", ", pending) + ". Lies sie "
+                    + "jetzt mit " + READ + ", eines nach dem anderen, und ergänze jeweils den Abschnitt des Typs; "
+                    + "erst antworten, wenn keines mehr offen ist.";
+        }
     }
 
     /**
@@ -491,6 +569,48 @@ public final class BetaViewChatTools implements ChatToolset {
 
     /** Ein Ausschnitt verdichtet: Spalten mit ihren Werten, dann die Gruppen ab {@code from}, ganze Zeilen. */
     /** Die größte Zahl in den Texten außerhalb der Tabelle (Tausenderpunkte entfernt), -1 ohne. */
+    /** Was der Text der Ergebnisseite über die Vollständigkeit des Ausschnitts sagt. */
+    enum Completeness {
+        /** Ein Zähltext nennt nicht mehr Treffer als gelesen, und kein Blätterverweis. */
+        COMPLETE,
+        /** Ein Zähltext nennt mehr Treffer als gelesen, oder ein Blätterverweis führt weiter. */
+        INCOMPLETE,
+        /** Weder Zähl- noch Blättertext: Die Seite zeigt es nicht. */
+        UNKNOWN
+    }
+
+    /** Blätterverweise: weiter/next/nächste, », ›, „Seite n von m“ (m wird geprüft). */
+    private static final java.util.regex.Pattern PAGING = java.util.regex.Pattern.compile(
+            "(?iu)\\b(weiter|nächste|naechste|next)\\b|[»›]");
+    private static final java.util.regex.Pattern PAGE_OF = java.util.regex.Pattern.compile(
+            "(?iu)\\b(seite|page)\\s*\\d+\\s*(von|of|/)\\s*(\\d+)");
+
+    /**
+     * Ob ein Ausschnitt ganz gelesen ist, nach dem Text der Ergebnisseite außerhalb der Tabelle: unvollständig bei
+     * einem Zähltext über der Zahl gelesener Zeilen oder einem Blätterverweis, vollständig nur bei einem Zähltext
+     * ohne beides, sonst unbekannt. Still „ganz gelesen“ gibt es nicht.
+     */
+    static Completeness completeness(List<String> texts, int rows) {
+        boolean paging = false;
+        for (String text : texts) {
+            if (PAGING.matcher(text).find()) {
+                paging = true;
+            }
+            java.util.regex.Matcher pageOf = PAGE_OF.matcher(text);
+            while (pageOf.find()) {
+                if (pageOf.group(3).length() < String.valueOf(Integer.MAX_VALUE).length()
+                        && Integer.parseInt(pageOf.group(3)) > 1) {
+                    paging = true;
+                }
+            }
+        }
+        long named = largestNumber(texts);
+        if (paging || named > rows) {
+            return Completeness.INCOMPLETE;
+        }
+        return named >= 0 ? Completeness.COMPLETE : Completeness.UNKNOWN;
+    }
+
     static long largestNumber(List<String> texts) {
         long largest = -1;
         java.util.regex.Matcher numbers = java.util.regex.Pattern.compile("\\d[\\d.]*")
@@ -523,22 +643,23 @@ public final class BetaViewChatTools implements ChatToolset {
         head.append("Gelesen: ").append(condensed.rows()).append(condensed.rows() == 1 ? " Zeile" : " Zeilen")
                 .append(" der Ergebnisseite.\n");
         head.append(pageText(condensed.pageText())).append('\n');
-        boolean incomplete = largestNumber(condensed.pageText()) > condensed.rows();
-        if (!condensed.pageText().isEmpty()) {
-            long named = largestNumber(condensed.pageText());
-            if (incomplete) {
-                head.append("NICHT GANZ GELESEN: Die Seite nennt ").append(named).append(", gelesen sind ")
-                        .append(condensed.rows()).append(". Die Gruppen unten sind darum nicht alle Typen dieses "
-                                + "Ausschnitts, und er gilt noch nicht als abgesucht. Suche jetzt die Teile einzeln, "
-                                + "bevor du antwortest.\n");
-            } else {
-                head.append("Prüfe: Nennt dieser Text mehr Treffer als die ").append(condensed.rows())
-                        .append(" gelesenen, ist dieser Ausschnitt nicht ganz gelesen; dann die Teile einzeln "
-                                + "suchen.\n");
+        Completeness completeness = completeness(condensed.pageText(), condensed.rows());
+        boolean incomplete = completeness == Completeness.INCOMPLETE;
+        long named = largestNumber(condensed.pageText());
+        switch (completeness) {
+            case INCOMPLETE -> {
+                head.append("NICHT GANZ GELESEN: ").append(named > condensed.rows() ? "Die Seite nennt " + named
+                        + ", gelesen sind " + condensed.rows() : "Die Seite verweist auf weitere Seiten")
+                        .append(". Die Gruppen unten sind darum nicht alle Typen dieses Ausschnitts, und er gilt "
+                                + "noch nicht als abgesucht. Suche jetzt die Teile einzeln, bevor du antwortest.\n");
+                if (filter != null) {
+                    head.append(slices(filter, condensed)).append('\n');
+                }
             }
-            if (filter != null) {
-                head.append(slices(filter, condensed)).append('\n');
-            }
+            case COMPLETE -> head.append("Ganz gelesen: Die Seite nennt ").append(named).append(", gelesen sind ")
+                    .append(condensed.rows()).append(".\n");
+            case UNKNOWN -> head.append("Ob dieser Ausschnitt ganz gelesen ist, zeigt die Seite nicht. Behaupte für "
+                    + "ihn keine Vollständigkeit.\n");
         }
         head.append("\nSpalten (verschiedene Werte; Werte mit Häufigkeit):\n");
         for (BetaViewResearch.Column column : condensed.columns()) {

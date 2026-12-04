@@ -109,6 +109,13 @@ public final class ChatTurn {
     private volatile ContextOverflow.Offloaded offloaded = ContextOverflow.Offloaded.NONE;
     /** Die größte gemessene Tokenzahl einer zu großen Anfrage dieses Turns, für den Hinweis; 0 ohne. */
     private volatile long needed;
+    /**
+     * Der Dienst hat in diesem Turn eine Anfrage wegen der Kontextlänge abgewiesen: Er kürzt also nicht still, und die
+     * Vorabprüfung in {@link #round} überlässt ihm ab da die Entscheidung (seine Zahlen eichen die Schätzung).
+     */
+    private volatile boolean serviceRejects;
+    /** Ob der Dienst eine zu lange Anfrage still kürzt (Ollama, {@code num_ctx}), statt sie abzuweisen. */
+    private volatile boolean truncatesSilently;
     /** Ausgelagerte Nachrichten des Chats (Nummer in der Anfrage → voller Text) für {@value ContextOverflow#READ_MESSAGE}. */
     private final Map<Integer, String> offloadedMessages = new java.util.concurrent.ConcurrentHashMap<>();
     /** Die Systemnachricht der ersten Anfrage und dieselbe mit der offenen Seite nur als Bezug; sonst {@code null}. */
@@ -343,6 +350,16 @@ public final class ChatTurn {
     public ChatTurn budget(java.util.function.Supplier<ModelBudget> source) {
         this.budgetSource = Objects.requireNonNull(source, "source");
         this.budgetKnown = false;
+        return this;
+    }
+
+    /**
+     * Der Dienst kürzt eine Anfrage über der Kontextlänge still (Ollama mit {@code num_ctx}), statt sie abzuweisen:
+     * Dann prüft jede Runde vorab, ob die Anfrage nach der Schätzung in die Kontextlänge passt, lagert sonst Älteres als
+     * Verweis aus oder endet mit der nötigen Kontextlänge. Ohne diese Angabe entscheidet die Ablehnung des Dienstes.
+     */
+    public ChatTurn truncatesSilently(boolean truncates) {
+        this.truncatesSilently = truncates;
         return this;
     }
 
@@ -736,6 +753,7 @@ public final class ChatTurn {
                 adoptBudget(limits);
             }
         }
+        serviceRejects = true;
         long estimate = gauge.tokens(messages, tools);
         long tokens = ContextOverflow.promptTokens(error, limits == null ? 0 : limits.contextTokens())
                 .orElse(limits == null ? estimate : Math.max(estimate, limits.left(0) + 1L));
@@ -818,10 +836,11 @@ public final class ChatTurn {
      */
     private List<AiChat.Message> lighter(List<AiChat.Message> messages, List<AiChat.Tool> tools) {
         ModelBudget limits = budget();
-        if (limits == null) {
-            return null;
-        }
-        long limit = limits.left(0);
+        return limits == null ? null : lighter(messages, tools, limits.left(0));
+    }
+
+    /** Wie oben, bis die Anfrage höchstens {@code limit} Tokens hat. */
+    private List<AiChat.Message> lighter(List<AiChat.Message> messages, List<AiChat.Tool> tools, long limit) {
         List<AiChat.Message> out = new ArrayList<>(messages);
         int asked = 1 + historyMessages().size();
         int lastCalls = -1;
@@ -1532,6 +1551,27 @@ public final class ChatTurn {
             return;
         }
         List<AiChat.Tool> offered = toolset.definitions();
+        // Vorab prüfen (truncatesSilently): Ollama kürzt eine Anfrage über num_ctx still, statt sie abzuweisen; das
+        // Modell sähe dann nur einen Teil (etwa eine halbe Typenliste), ohne dass es jemand merkt. Übersteigt die
+        // Anfrage nach der Schätzung die Kontextlänge (num_ctx, ohne Antwortreserve: Ollama kürzt nur die Anfrage),
+        // darum wie nach einer Ablehnung Älteres als Verweis auslagern, oder mit der nötigen Kontextlänge enden.
+        ModelBudget limits = truncatesSilently && !serviceRejects ? budget() : null;
+        if (limits != null) {
+            long tokens = gauge.tokens(messages, offered);
+            if (tokens > limits.contextTokens()) {
+                needed = Math.max(needed, tokens);
+                TOOL_LOG.log(System.Logger.Level.INFO, "Anfrage größer als die Kontextlänge: ca. " + tokens
+                        + " Tokens, Kontextlänge " + limits.contextTokens());
+                List<AiChat.Message> lighter = lighter(messages, offered, limits.contextTokens());
+                if (lighter == null) {
+                    String message = ContextOverflow.failure(needed, limits, offloaded);
+                    finish(() -> listener.failed(message));
+                    return;
+                }
+                round(lighter, round);
+                return;
+            }
+        }
         int roundStart;
         synchronized (received) {
             roundStart = received.length();

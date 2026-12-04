@@ -114,7 +114,11 @@ class DeckBetaViewLiveTest {
         TerminalMaskFixture.Recording port = new TerminalMaskFixture.Recording(workspace.aiChat());
         TerminalMaskFixture.Events events = new TerminalMaskFixture.Events();
         new ChatTurn(workspace, port, model, null, List.of(), QUESTION, null, area, events, Runnable::run)
-                .withToolset(tools, system).writing(writing).start();
+                .withToolset(tools, system).writing(writing)
+                // Wie in der App bei Ollama: Kontextlänge bekannt, und eine zu lange Anfrage geht nie still gekürzt raus.
+                .budget(com.aresstack.spaceharvester.app.runtime.ModelBudget.chat(
+                        Integer.valueOf(System.getProperty("chat.live.context", "32768")), null, null))
+                .truncatesSilently(true).start();
         boolean finished = events.done.await(30, TimeUnit.MINUTES);
 
         List<ChatArtifact> documents = store.list(folder, chat.id());
@@ -131,10 +135,27 @@ class DeckBetaViewLiveTest {
         assertThat(String.join("\n", events.using)).contains("BetaView: sucht Listen");
         String list = typeList.toUpperCase(Locale.ROOT);
         // Alle zwölf Typen, auch die seltenen, die eine breite Suche nicht zeigt.
-        for (String report : List.of("BUB", "KTA", "BUJ", "LSR", "FEP", "ARP", "MA1", "MA2", "TAG", "WOCHE", "ZINSEN",
-                "PKL")) {
-            assertThat(list).as("Typ " + report + " in der Typenliste").contains(report);
+        // Je Typ (Erkennungsmerkmal in der Überschrift) der Empfänger aus den Eigenschaften seines gelesenen Beispiels.
+        java.util.Map<String, String> recipients = new java.util.LinkedHashMap<>();
+        for (String report : List.of("BUB", "KTA", "BUJ", "LSR")) {
+            recipients.put(report, "FACHBEREICH ZAHLUNG");
         }
+        recipients.put("FEP", "RECHENZENTRUM BETRIEB");
+        recipients.put("ARP", "RECHENZENTRUM BETRIEB");
+        recipients.put("MA1", "FORDERUNGSMANAGEMENT");
+        recipients.put("MA2", "FORDERUNGSMANAGEMENT");
+        recipients.put("TAG", "CONTROLLING");
+        recipients.put("WOCHE", "CONTROLLING");
+        recipients.put("ZINSEN", "FACHBEREICH KREDIT");
+        recipients.put("PKL", "PERSONALABTEILUNG");
+        List<String> sections = List.of(list.split("\n#+ "));
+        recipients.forEach((report, recipient) -> {
+            assertThat(list).as("Typ " + report + " in der Typenliste").contains(report);
+            String section = sections.stream().filter(part -> part.lines().findFirst().orElse("").contains(report))
+                    .findFirst().orElse("");
+            assertThat(section).as("Empfänger des Typs " + report + " aus seinem gelesenen Beispiel")
+                    .contains(recipient);
+        });
         assertThat(list).as("abgesuchte Ausschnitte").contains(BetaViewChatTools.SEARCHED.toUpperCase(Locale.ROOT));
         // Am Ende der Frage bleibt kein Reiter des Chats beim Server stehen (das Schließen läuft in der Warteschlange).
         assertThat(session.openTabs().get(WAIT_SECONDS, TimeUnit.SECONDS)).isEmpty();

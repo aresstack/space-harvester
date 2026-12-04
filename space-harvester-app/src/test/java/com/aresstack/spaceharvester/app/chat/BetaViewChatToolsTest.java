@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 class BetaViewChatToolsTest {
 
     private static final long WAIT_SECONDS = 20;
+    /** Obergrenze der Regeln in Zeichen: Sie gehen bei jeder Frage im BetaView-Bereich mit (Abnahme ADR 0054). */
+    private static final int RULES_MAX = 1500;
     private static final String DAY = "\"zeitraum\":\"datum\",\"von\":\"01.12.2026\",\"bis\":\"01.12.2026\"";
 
     private FakeBetaViewServer fake;
@@ -81,6 +83,9 @@ class BetaViewChatToolsTest {
                 "% für genau eines", "Zeiträume", "Bekannte Muster dieser Installation",
                 "APZF – Produktion (Format)", "BKnnBANK", "Report BA001 – Protokolle Ladeprogramm, Typen: A – PROTOKOLL",
                 "%<Nummer>*", "APABBBNK", "zuerst über den Zeitraum, dann über Anfangsstücke der Extension");
+        assertThat(overview).as("das Vorgehen steht im Überblick").contains("Vorgehen:", "Listentypen finden (Stufe 1)",
+                "Die Typenliste ist das Dokument „" + BetaViewChatTools.TYPE_LIST + "“",
+                "ohne gelesenes Beispiel ist ein Typ nicht fertig");
     }
 
     @Test
@@ -104,7 +109,8 @@ class BetaViewChatToolsTest {
         connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
                 .pageLimit(40));
         String found = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
-        assertThat(found).contains("Suche S1", "Gelesen: 30 Zeilen", "außerhalb der Tabelle: (keiner)",
+        assertThat(found).contains("Suche S1", "Gelesen: 30 Zeilen", "außerhalb der Tabelle: „Treffer 1 - 30 von 30“",
+                "Ganz gelesen: Die Seite nennt 30, gelesen sind 30.",
                 "- Form: 4 verschiedene: ZAHL ×26", "- Extension: ",
                 "BELEG ×14", "Gruppen über Form, Extension, Report (der Listentyp", "8 Gruppen",
                 "ZAHL | BELEG | BUB · 14 Treffer · 03.12.2026 07:05 bis 03.12.2026 16:50 · Jobname BUCHB01 · Beispiel: S1-",
@@ -114,6 +120,45 @@ class BetaViewChatToolsTest {
         String byJob = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\","
                 + "\"verdichten_nach\":[\"Jobname\"]}");
         assertThat(byJob).contains("Suche S2", "Gruppen über Jobname: 8 Gruppen", "BUCHB01 · 14 Treffer");
+    }
+
+    @Test
+    void rulesAndDefinitionsStaySmallBecauseTheyGoWithEveryQuestion() {
+        int rules = String.join("\n", BetaViewChatTools.rules()).length();
+        int definitions = tools.definitions().stream()
+                .mapToInt(t -> t.name().length() + t.description().length() + t.parametersSchemaJson().length()).sum();
+        System.out.println("[größe] Regeln " + rules + " Zeichen, Werkzeugdefinitionen " + definitions + " Zeichen");
+        assertThat(rules).isLessThan(RULES_MAX);
+    }
+
+    @Test
+    void completenessIsNeverSilentlyAssumed() {
+        assertThat(BetaViewChatTools.completeness(List.of("Treffer 1 - 30 von 30"), 30))
+                .isEqualTo(BetaViewChatTools.Completeness.COMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Treffer 1 - 40 von 59"), 40))
+                .isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Seite 1 von 3"), 40))
+                .as("Seite n von m mit m > 1").isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Seite 1 von 1"), 40))
+                .isEqualTo(BetaViewChatTools.Completeness.COMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("weiter"), 40))
+                .as("Weiter-Verweis ohne Zahl").isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("»"), 40)).isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of("Next page"), 40))
+                .isEqualTo(BetaViewChatTools.Completeness.INCOMPLETE);
+        assertThat(BetaViewChatTools.completeness(List.of(), 40)).isEqualTo(BetaViewChatTools.Completeness.UNKNOWN);
+        assertThat(BetaViewChatTools.completeness(List.of("mehr"), 40))
+                .as("ein Text ohne Zahl und Blättern").isEqualTo(BetaViewChatTools.Completeness.UNKNOWN);
+    }
+
+    @Test
+    void aPageWithoutCountOrPagingTextSaysSoInsteadOfClaimingCompleteness() {
+        // Der ursprüngliche Bestand zeigt unter einer ganz passenden Trefferliste keinen Zähltext.
+        String found = run(BetaViewChatTools.SEARCH, "{" + DAY + "}");
+        assertThat(found).contains("außerhalb der Tabelle: (keiner)",
+                "Ob dieser Ausschnitt ganz gelesen ist, zeigt die Seite nicht.").doesNotContain("Ganz gelesen");
+        fake.pageLimit(5);
+        assertThat(run(BetaViewChatTools.SEARCH, "{}")).contains("NICHT GANZ GELESEN");
     }
 
     @Test
@@ -147,7 +192,23 @@ class BetaViewChatToolsTest {
                 .contains("NOCH OFFEN aus dem gefragten Zeitraum (1 Tag): 02.12.2026.");
         assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\"}"))
                 .contains("Alle Tage des gefragten Zeitraums sind jetzt einzeln gesucht.").doesNotContain("NOCH OFFEN");
-        assertThat(run(BetaViewChatTools.READ, "{\"treffer\":\"S4-1\"}")).doesNotContain("NOCH OFFEN");
+        String read = run(BetaViewChatTools.READ, "{\"treffer\":\"S2-1\"}");
+        assertThat(read).doesNotContain("NOCH OFFEN").contains("NOCH ZU LESEN (")
+                .as("das gelesene Beispiel ist erledigt").doesNotContain("S2-1 (");
+    }
+
+    @Test
+    void untilEveryExampleIsReadTheOutputNamesTheUnreadOnes() throws Exception {
+        connect(new FakeBetaViewServer(FakeBetaViewServer.manyTypes(java.time.LocalDate.of(2026, 12, 3)))
+                .pageLimit(40));
+        String day = run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"03.12.2026\"}");
+        assertThat(day).contains("NOCH ZU LESEN (8 Beispiele für Empfänger und Zweck in der Typenliste): S1-1 (");
+        String first = run(BetaViewChatTools.READ, "{\"treffer\":\"S1-1\"}");
+        assertThat(first).as("die Eigenschaften tragen den Empfänger").contains("Empfänger: ")
+                .contains("NOCH ZU LESEN (7 Beispiele");
+        // Ein späterer Ausschnitt meldet einen gelesenen Typ nicht erneut.
+        assertThat(run(BetaViewChatTools.SEARCH, "{\"zeitraum\":\"datum\",\"von\":\"02.12.2026\"}"))
+                .doesNotContain("S2-1 (");
     }
 
     @Test

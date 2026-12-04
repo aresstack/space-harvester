@@ -38,6 +38,10 @@ class ChatTurnContextOverflowTest {
     @TempDir
     Path home;
 
+    /** Budget und Art des Dienstes für {@link #run}; Vorgabe: ein Dienst, der zu Langes abweist. */
+    private ModelBudget budget = BUDGET;
+    private boolean silent;
+
     private AppContext context;
 
     @BeforeEach
@@ -132,6 +136,37 @@ class ChatTurnContextOverflowTest {
     }
 
     @Test
+    void aServiceThatTruncatesSilentlyGetsNoRequestOverTheContextLength() throws Exception {
+        silent = true;
+        ScriptedChat port = new ScriptedChat(List.of((request, listener) -> {
+            listener.delta("Die Antwort.");
+            listener.completed("Die Antwort.");
+        }));
+        Events events = run(port, List.of(), "Bitte prüfe diesen Text: " + "Wort ".repeat(3000));
+
+        assertThat(port.requests).as("ohne Ablehnung abzuwarten").hasSize(1);
+        assertThat(port.requests.get(0).messages().get(1).text()).as("die zu lange Frage geht nur als Verweis mit")
+                .startsWith(ContextOverflow.REFERENCE);
+        assertThat(events.completed).startsWith("Die Antwort.").contains(ContextOverflow.NOTICE_HEAD);
+    }
+
+    @Test
+    void whenEvenRulesAndToolsDoNotFitASilentlyTruncatingServiceGetsNothingAndTheUserSeesWhy() throws Exception {
+        silent = true;
+        budget = new ModelBudget(SMALLER_THAN_RULES_AND_TOOLS, ANSWER_OF_SMALL);
+        ScriptedChat port = new ScriptedChat(List.of());
+        Events events = run(port, List.of(), "Kurze Frage?");
+
+        assertThat(port.requests).as("keine still gekürzte Anfrage").isEmpty();
+        assertThat(events.failed).contains("Die Anfrage passt nicht in die Kontextlänge des Modells")
+                .contains("Abhilfe: eine Kontextlänge von mindestens");
+    }
+
+    /** Ein Kontext, in den schon Systemnachricht und Werkzeugbeschreibung nicht passen. */
+    private static final int SMALLER_THAN_RULES_AND_TOOLS = 40;
+    private static final int ANSWER_OF_SMALL = 20;
+
+    @Test
     void withoutToolsOlderMessagesStayAwayWithANotice() throws Exception {
         List<ChatRecord.Message> history = List.of(
                 ChatRecord.Message.user("Erste Frage", 1L),
@@ -213,7 +248,8 @@ class ChatTurnContextOverflowTest {
         };
         Events events = new Events();
         new ChatTurn(TerminalMaskFixture.workspace(context), port, "modell", null, history, question, null,
-                "Test", events, Runnable::run).withToolset(tools, SYSTEM).budget(BUDGET).start();
+                "Test", events, Runnable::run).withToolset(tools, SYSTEM).budget(budget).truncatesSilently(silent)
+                .start();
         assertThat(events.done.await(30, TimeUnit.SECONDS)).isTrue();
         return events;
     }

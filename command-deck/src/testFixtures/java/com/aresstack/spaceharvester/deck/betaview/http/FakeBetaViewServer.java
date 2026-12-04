@@ -438,6 +438,7 @@ public final class FakeBetaViewServer implements AutoCloseable {
             case "docbrowser.documentproperties.get.action" -> html(exchange, "<html><body>"
                     + row("Titel", session.current.title()) + row("Erstellt", session.current.timestamp())
                     + row("Jobname", session.current.jobName()) + row("Form", session.current.form())
+                    + (session.current.recipient().isEmpty() ? "" : row("Empfänger", session.current.recipient()))
                     + (session.current.extension().isEmpty() ? "" : row("Extension", session.current.extension())
                     + row("Report", session.current.report()))
                     + row("Seiten", String.valueOf(session.current.pages().size())) + "</body></html>");
@@ -702,11 +703,13 @@ public final class FakeBetaViewServer implements AutoCloseable {
                     .append(doc.jobName()).append("</td><td>").append(doc.pages().size()).append("</td></tr>");
         }
         html.append("</tbody></table>");
+        // Der Zähltext steht immer da, der Blätterverweis nur, wenn nicht alles auf die Seite passt.
+        html.append("<div class=\"el_pagination\"><span>Treffer 1 - ").append(shown).append(" von ")
+                .append(found.size()).append("</span>");
         if (shown < found.size()) {
-            html.append("<div class=\"el_pagination\"><span>Treffer 1 - ").append(shown).append(" von ")
-                    .append(found.size()).append("</span> <a href=\"showResult.action?page=2\">weiter</a></div>");
+            html.append(" <a href=\"showResult.action?page=2\">weiter</a>");
         }
-        return html.append("</body></html>").toString();
+        return html.append("</div></body></html>").toString();
     }
 
     /**

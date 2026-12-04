@@ -121,7 +121,8 @@ class BetaViewTypesTest {
         for (int back = 0; back < FakeBetaViewServer.MANY_TYPES_DAYS; back++) {
             BetaViewResearch.Search slice = research.search(filter(day(LAST_DAY.minusDays(back)), null));
             BetaViewResearch.Condensed condensed = research.condense(slice.id(), List.of());
-            assertThat(condensed.pageText()).as("ein Tag passt ganz auf die Ergebnisseite").isEmpty();
+            assertThat(condensed.pageText()).as("ein Tag passt ganz auf die Ergebnisseite")
+                    .containsExactly("Treffer 1 - " + condensed.rows() + " von " + condensed.rows());
             condensed.groups().forEach(group -> types.add(String.join(".", group.key())));
         }
         assertThat(types).hasSize(FakeBetaViewServer.MANY_TYPES_COUNT).contains("KRED.ZINSEN.", "FORD.MAHNUNG.MA2");
