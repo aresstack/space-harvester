@@ -72,6 +72,11 @@ class WriteGrantsLiveTest {
         chats.save(folder, b);
         chatB = b.id();
         store = new ChatArtifactStore(chats);
+        // Wie in der App: Die Artefakte gehören dem Projekt (ADR 0047), beide Chats sehen dieselbe Ablage.
+        store.projects(project -> home.resolve("data").resolve("projekte")
+                .resolve(project == null ? "standard" : project));
+        store.chatProject(a.id(), null);
+        store.chatProject(b.id(), null);
         ChatArtifact fibel = store.createDocument(folder, a.id(), "Gartenfibel", FIBEL, ChatArtifact.Origin.AI);
         String d = fibel.id();
 
