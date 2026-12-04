@@ -29,6 +29,7 @@ final class ArtifactList {
     static final String EMPTY = "In diesem Projekt gibt es noch keine Artefakte.";
     static final String NOTHING_FOUND = "Kein Artefakt mit diesem Titel";
     static final String OPEN = "Öffnen";
+    static final String OPEN_NEW_TAB = "In neuem Reiter öffnen";
     static final String RENAME = "Umbenennen …";
     static final String RENAME_TITLE = "Artefakt umbenennen";
     static final String DELETE = "Löschen …";
@@ -61,6 +62,8 @@ final class ArtifactList {
     private final Consumer<ChatArtifactStore.Event> changed = event -> SwingUtilities.invokeLater(this::reload);
     private ChatArtifactStore store;
     private Consumer<String> open = id -> { };
+    /** Mittelklick und „In neuem Reiter öffnen“: das Artefakt in einem angepinnten Reiter (ADR 0053 §2). */
+    private Consumer<String> openInNewTab = id -> { };
     /** „Ausgeben ▸“: Kennung und Format; {@code null} als Format heißt SVG. */
     private java.util.function.BiConsumer<String, com.aresstack.spaceharvester.app.chat.ChatExport.Format> export =
             (id, format) -> { };
@@ -101,6 +104,15 @@ final class ArtifactList {
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isMiddleMouseButton(event)) {
+                    int row = list.locationToIndex(event.getPoint());
+                    if (row >= 0 && list.getCellBounds(row, row).contains(event.getPoint())
+                            && !trashed.contains(model.get(row).id())) {
+                        list.setSelectedIndex(row);
+                        openInNewTab.accept(model.get(row).id());
+                    }
+                    return;
+                }
                 if (!SwingUtilities.isLeftMouseButton(event)) {
                     return;
                 }
@@ -212,6 +224,11 @@ final class ArtifactList {
             store.addListener(changed);
         }
         reload();
+    }
+
+    /** Was Mittelklick und „In neuem Reiter öffnen“ tun. */
+    void openInNewTab(Consumer<String> open) {
+        openInNewTab = open == null ? id -> { } : open;
     }
 
     /** Wohin der Hinweis unter der Liste geht (die Fußleiste der Seitenleiste). */
@@ -358,7 +375,10 @@ final class ArtifactList {
         renameItem.addActionListener(event -> rename(artifact));
         javax.swing.JMenuItem deleteItem = new javax.swing.JMenuItem(DELETE);
         deleteItem.addActionListener(event -> delete(artifact));
+        javax.swing.JMenuItem newTabItem = new javax.swing.JMenuItem(OPEN_NEW_TAB);
+        newTabItem.addActionListener(event -> openInNewTab.accept(artifact.id()));
         menu.add(openItem);
+        menu.add(newTabItem);
         menu.add(exportMenu(artifact));
         menu.add(renameItem);
         String folderId = bookFolders.get(artifact.id());

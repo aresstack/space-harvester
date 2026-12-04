@@ -4125,6 +4125,14 @@ public final class Workspace {
         return harvester.pagePodcasts().start(caller, sourceId, pageId);
     }
 
+    /**
+     * Der Schlüssel des Podcasts zu einem Schriftstück (Buch eines Ordners oder Dokument eines Projekts, ADR 0053 §3),
+     * ohne zu lesen (auch auf dem EDT).
+     */
+    public String bookPodcastKey(com.aresstack.spaceharvester.application.podcast.PagePodcasts.Book book) {
+        return com.aresstack.spaceharvester.application.podcast.PagePodcasts.key(caller, book);
+    }
+
     /** Der Schlüssel des Podcasts zum Buch eines Favoritenordners, ohne zu lesen (auch auf dem EDT). */
     public String bookPodcastKey(String folderId) {
         return com.aresstack.spaceharvester.application.podcast.PagePodcasts.bookKey(caller, folderId);

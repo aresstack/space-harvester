@@ -3244,6 +3244,11 @@ public final class Explorer {
         artifacts.books(this::newBookEdition, this::showFavoriteFolder);
     }
 
+    /** Was Mittelklick und „In neuem Reiter öffnen“ in der Liste der Artefakte öffnen: das Artefakt angepinnt. */
+    public void artifactsInNewTab(Consumer<String> open) {
+        artifacts.openInNewTab(open);
+    }
+
     /** „Ordner in den Wissensquellen zeigen“ am Buch: links die Favoriten, der Ordner gewählt. */
     void showFavoriteFolder(String folderId) {
         if (folderId == null) {

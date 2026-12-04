@@ -123,6 +123,185 @@ class ReaderTabsTest {
                 .anySatisfy(entry -> assertThat(entry).containsExactly("handbuch", pages.get(0)));
     }
 
+    /** Das aktive Projekt, wie die Liste „Artefakte“ links es öffnet. */
+    private String project() {
+        String id = context.projects().active() == null ? null : context.projects().active().id();
+        return id == null || id.isEmpty() ? com.aresstack.spaceharvester.app.project.Project.DEFAULT_ID : id;
+    }
+
+    /** Erfunden: ein Dokument im Projekt, wie der Chat es anlegt. */
+    private com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact document(String title, String markdown) {
+        var store = context.chatArtifacts();
+        return store.createDocument(null, store.projectChat(project()), title, markdown,
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI);
+    }
+
+    @Test
+    void anArtifactOpensAsATabBesideThePagesWithTheSameViewsOnTop() throws Exception {
+        // ADR 0053 §2: Ein Klick in der Liste „Artefakte“ öffnet wie ein Klick im Baum im wiederverwendbaren Reiter.
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        List<String> pages = pages("handbuch");
+        String flyer = document("Flyer Sommerfest", "# Flyer Sommerfest\n\n## Programm\n\nGrillen ab 18 Uhr.").id();
+        onEdt(() -> {
+            view.openPage("handbuch", pages.get(0));
+            return null;
+        });
+        await(() -> shown(detail, pages.get(0)));
+        onEdt(() -> {
+            view.openArtifactInNewTab(flyer);
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        assertThat(onEdt(() -> tabs.labels().get(1))).isEqualTo("Flyer Sommerfest");
+        assertThat(onEdt(() -> detail.titleLabel().getText())).isEqualTo("Flyer Sommerfest");
+        assertThat(onEdt(() -> detail.showsArtifact(project(), flyer))).isTrue();
+        assertThat(onEdt(() -> detail.tabs().selected())).as("Leseansicht beim Öffnen").isEqualTo("Leseansicht");
+        assertThat(onEdt(() -> detail.artifactPage().view().sectionOrder())).containsExactly("a1", "a2");
+        assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isVisible()))
+                .as("ein Dokument hat eine Podcast-Ansicht (ADR 0053 §3)").isTrue();
+        // Podcast-Ansicht: das Dokument in seinen erzählten Teilen.
+        onEdt(() -> {
+            detail.tabs().select("Podcast-Ansicht");
+            return null;
+        });
+        await(() -> detail.artifactPodcast().shown() != null);
+        assertThat(onEdt(() -> detail.artifactPodcast().shown().id())).isEqualTo(project() + "/" + flyer);
+        assertThat(onEdt(() -> detail.artifactPodcast().isShowing() || detail.artifactPodcast().getParent() != null))
+                .isTrue();
+        onEdt(() -> {
+            detail.tabs().select("Leseansicht");
+            return null;
+        });
+        assertThat(onEdt(() -> view.crumbs())).isEqualTo(ContentView.ARTIFACTS + LocationBar.SEPARATOR + "Flyer Sommerfest");
+        assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(detail.artifactPage().footBar(),
+                detail.footTools()))).as("unten Rückgängig, Löschen und die Formate").isTrue();
+
+        // Zurück zur Seite und wieder zum Artefakt: Sein Reiter kommt nach vorn, nichts öffnet doppelt.
+        onEdt(() -> {
+            tabs.select(0);
+            return null;
+        });
+        assertThat(onEdt(() -> view.crumbs())).contains("handbuch");
+        assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isVisible())).as("bei der Seite wieder da")
+                .isTrue();
+        String pageTitle = onEdt(() -> detail.titleLabel().getText());
+        context.chatArtifacts().renameInProject(project(), flyer, "Flyer Sommerfest 2026");
+        onEdt(() -> null);
+        assertThat(onEdt(() -> detail.titleLabel().getText())).as("das Artefakt im Hintergrund benennt die Seite nicht um")
+                .isEqualTo(pageTitle);
+        // „Zurück“ im Verlauf zum Artefakt holt seinen Reiter nach vorn, statt einen zweiten zu öffnen.
+        onEdt(() -> {
+            detail.restoreHistoryPlace(PageDetailPanel.Place.artifact(project(), flyer, "Flyer Sommerfest"));
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        onEdt(() -> {
+            tabs.select(0);
+            return null;
+        });
+        onEdt(() -> {
+            view.openArtifact(flyer.toLowerCase(java.util.Locale.ROOT));
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+        assertThat(onEdt(tabs::frontIndex)).isEqualTo(1);
+        assertThat(onEdt(() -> detail.showsArtifact(project(), flyer))).isTrue();
+
+        // Info nennt Art und Titel, die interne Kennung nicht.
+        onEdt(() -> {
+            detail.tabs().select("Info");
+            return null;
+        });
+        assertThat(onEdt(() -> detail.artifactPage().infoRows(detail.artifactPage().artifact()).stream()
+                .map(row -> row[0] + "=" + row[1]).toList()))
+                .contains("Art=Dokument", "Titel=Flyer Sommerfest 2026")
+                .noneMatch(row -> row.startsWith("Kennung"));
+
+        // Ein Chatwechsel lässt die Reiter stehen (ADR 0053 §2: Reiter gehören dem Fenster).
+        onEdt(() -> {
+            view.artifactHost().chat(null, "anderer-chat");
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).isEqualTo(2);
+
+        // Gelöscht: Der Reiter geht zu.
+        onEdt(() -> {
+            detail.artifactPage().confirm = (title, question) -> true;
+            detail.artifactPage().deleteShown();
+            return null;
+        });
+        await(() -> tabs.count() == 1);
+        assertThat(onEdt(() -> detail.showsArtifact(project(), flyer))).isFalse();
+    }
+
+    @Test
+    void aGraphicHasNoPodcastView() throws Exception {
+        // ADR 0053 §3: Eine Grafik hat keinen Sprechtext, ihre Podcast-Ansicht ist nicht wählbar.
+        PageDetailPanel detail = view.detail();
+        var store = context.chatArtifacts();
+        String plan = store.createGraphic(null, store.projectChat(project()), "Lageplan",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI).id();
+        onEdt(() -> {
+            view.openArtifact(plan);
+            return null;
+        });
+        assertThat(onEdt(() -> detail.showsArtifact(project(), plan))).isTrue();
+        assertThat(onEdt(() -> detail.tabs().button("Podcast-Ansicht").isVisible())).isFalse();
+    }
+
+    @Test
+    void theChatOpensArtifactsAsTabsButNeverOpensOneByItself() throws Exception {
+        // ADR 0053 §2 und ADR 0047 §6 Punkt 8: Was die KI anlegt, öffnet sich nicht von selbst; Chip und Statuszeile.
+        PageDetailPanel detail = view.detail();
+        ReaderTabs tabs = view.readerTabs();
+        var store = context.chatArtifacts();
+        String chat = store.projectChat(project());
+        ReaderArtifacts host = view.artifactHost();
+        List<Integer> counts = new ArrayList<>();
+        onEdt(() -> {
+            host.onUnseen(counts::add);
+            host.chat(null, chat);
+            return null;
+        });
+        String id = document("Gartenfibel", "# Gartenfibel\n\nHumus.").id();
+        onEdt(() -> {
+            host.changed(id);
+            return null;
+        });
+        assertThat(onEdt(tabs::count)).as("kein Reiter von selbst").isEqualTo(1);
+        assertThat(onEdt(() -> detail.showsArtifact(project(), id))).isFalse();
+        assertThat(onEdt(host::focus)).isNull();
+        assertThat(counts).containsExactly(1);
+        onEdt(() -> {
+            host.front(true);
+            return null;
+        });
+        assertThat(counts).containsExactly(1, 0);
+
+        // Ein Klick auf den Verweis im Chat öffnet den Reiter vorn; dann ist er das Artefakt der KI.
+        onEdt(() -> {
+            host.open(id);
+            return null;
+        });
+        assertThat(onEdt(() -> detail.showsArtifact(project(), id))).isTrue();
+        assertThat(onEdt(host::focus)).isEqualTo(id);
+        // Ändert die KI es jetzt, zeigt der offene Reiter die Änderung, ohne zu zählen.
+        store.edit(null, chat, id, com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore.ANY,
+                com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact.Origin.AI, "",
+                document -> document.replaceText("a1", "Lockerer Humus."));
+        onEdt(() -> {
+            host.front(false);
+            host.changed(id);
+            return null;
+        });
+        await(() -> detail.artifactPage().view().artifact().revision() == 2);
+        assertThat(counts).containsExactly(1, 0);
+    }
+
     @Test
     void openingAPageThatStandsInAnotherTabBringsThatTabToTheFront() throws Exception {
         PageDetailPanel detail = view.detail();

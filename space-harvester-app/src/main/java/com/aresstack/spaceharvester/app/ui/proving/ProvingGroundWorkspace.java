@@ -72,7 +72,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import javax.swing.DefaultCellEditor;
@@ -284,12 +283,25 @@ public final class ProvingGroundWorkspace extends JPanel {
     private final IconButton delete = new IconButton(Glyph.TRASH, DELETE_TIP).compact();
     private final IconButton screenshot = new IconButton(ComposerIcons.picture(), SCREENSHOT_TIP).compact();
     private final IconButton export = new IconButton(ComposerIcons.export(), EXPORT_TIP).compact();
-    /** Schreibt Dateien nacheinander, nie auf dem EDT. */
-    private final ExecutorService io = Executors.newSingleThreadExecutor(runnable -> {
-        Thread worker = new Thread(runnable, "proving-ground-io");
-        worker.setDaemon(true);
-        return worker;
-    });
+    /**
+     * Schreibt Dateien nacheinander, nie auf dem EDT. Der Thread endet, wenn er {@link #IO_IDLE} lang nichts zu tun hat,
+     * und entsteht beim nächsten Auftrag neu: Eine Arbeitsfläche, die niemand mehr hält, lässt keinen Thread zurück.
+     */
+    private final ExecutorService io = idleEnding("proving-ground-io");
+    private static final Duration IO_IDLE = Duration.ofSeconds(1);
+
+    private static ExecutorService idleEnding(String name) {
+        java.util.concurrent.ThreadPoolExecutor executor = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+                IO_IDLE.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
+                    Thread worker = new Thread(runnable, name);
+                    worker.setDaemon(true);
+                    return worker;
+                });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
     private CenterOffer offer;
     private Runnable offerAction = () -> { };
     /** Der Java-Code des gezeigten Testfalls, links groß in der Mitte. */

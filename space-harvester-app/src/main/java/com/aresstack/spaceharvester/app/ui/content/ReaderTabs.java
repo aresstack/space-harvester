@@ -82,6 +82,7 @@ final class ReaderTabs {
         reusable = front;
         pins();
         detail.tabSwitch(this::select);
+        detail.artifactSwitch(this::selectArtifact);
         detail.tabTakeOver(this::takeOver);
         detail.onTitle(this::titled);
     }
@@ -137,6 +138,46 @@ final class ReaderTabs {
             front.openerPlace = fromPlace;
         }
         markBack();
+    }
+
+    /**
+     * Ein gewöhnlicher Klick auf ein Artefakt (ADR 0053 §2), wie ein Klick im Baum: Steht es schon in einem Reiter,
+     * kommt dieser nach vorn; sonst öffnet es im wiederverwendbaren Reiter (ein angepinnter vorn bleibt stehen).
+     */
+    void openArtifact(String projectId, String artifactId) {
+        if (detail.showsArtifact(projectId, artifactId) || selectArtifact(projectId, artifactId)) {
+            return;
+        }
+        detail.showArtifact(projectId, artifactId);
+    }
+
+    /** „In neuem Reiter öffnen“ an einem Artefakt: wie bei einer Seite in einem eigenen, angepinnten Reiter. */
+    void openArtifactInNewTab(String projectId, String artifactId) {
+        if (detail.showsArtifact(projectId, artifactId) || selectArtifact(projectId, artifactId)) {
+            pinFront();
+            return;
+        }
+        openPinned(() -> detail.showArtifact(projectId, artifactId));
+    }
+
+    /** Steht das Artefakt in einem Reiter im Hintergrund, kommt er nach vorn. */
+    private boolean selectArtifact(String projectId, String artifactId) {
+        for (Tab tab : tabs) {
+            PageDetailPanel.Place place = tab.parked == null ? null : tab.parked.where();
+            if (tab != front && place != null && place.artifact() && place.pageId().equalsIgnoreCase(artifactId)
+                    && java.util.Objects.equals(place.projectId(), projectId)) {
+                bringToFront(tab);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Schließt den vorderen Reiter (etwa weil sein Artefakt gelöscht wurde). */
+    void closeFront() {
+        if (front != null) {
+            close(front);
+        }
     }
 
     /** Rot hinterlegt ist der Zurück-Knopf genau, solange „Zurück“ den vorderen Reiter schließt (Angelo 02.12.2026). */
