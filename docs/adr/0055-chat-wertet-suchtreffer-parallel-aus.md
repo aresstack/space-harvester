@@ -146,7 +146,7 @@ Quelle mit drei Seiten, deren Angaben die Antwort alle braucht; je Wert ein Lauf
 
 | „Parallele Agenten (intern)“ | Runden des Chat-Modells | Teilaufträge | Dauer | Antwort |
 |---|---|---|---|---|
-| 1 | 14 | 0 | 122 s | zwei von drei Angaben |
+| 1 | 14 | 0 | 122 s | unvollständig, die Leitung fehlt (Ursache offen) |
 | 32 | 4 | 4 | 84 s | alle drei Angaben mit Quellennummern |
 
 Das belegt, dass der Weg trägt. Es ist je Wert ein einzelner Lauf mit einem kleinen lokalen Modell und sagt nichts
