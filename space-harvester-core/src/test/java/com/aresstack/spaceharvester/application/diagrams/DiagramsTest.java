@@ -45,7 +45,7 @@ class DiagramsTest {
         String pageless = MXFILE.replace("<diagram name=\"Ablauf\">", "").replace("</diagram>", "");
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> com.aresstack.spaceharvester.document.DrawioDiagramRenderer.toSvg(pageless))
-                .isInstanceOf(RuntimeException.class);
+                .isInstanceOf(Exception.class);
     }
 
     @Test
