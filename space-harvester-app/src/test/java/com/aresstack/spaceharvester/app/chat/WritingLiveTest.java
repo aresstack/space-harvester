@@ -23,6 +23,8 @@ import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -200,6 +202,59 @@ class WritingLiveTest {
         System.out.println("[live] Ohne Schreiben: " + events.completed);
         assertThat(events.completed).contains("Schreiben").doesNotContain("artefakt:");
     }
+
+    /**
+     * Angelo 04.12.2026: Zwei doppelt angelegte Dokumente mit gleichem Titel, aus der Leiste in den Chat gezogen. Das
+     * Modell liest beide über ihre Kennung (ohne „Schreiben“, nur Lesewerkzeuge) und nennt richtig, welches was enthält.
+     */
+    @Test
+    void twoDraggedDocumentsWithTheSameTitleAreToldApart() throws Exception {
+        Workspace workspace = start();
+        ChatStore chats = new ChatStore(() -> home.resolve("data").resolve(ChatStore.FOLDER));
+        ChatNode node = new ChatNode("handbuch", null, null);
+        Path folder = chats.folder(node);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        ChatArtifactStore store = new ChatArtifactStore(chats);
+        ChatArtifact sowing = store.createDocument(folder, chat.id(), "Gartenfibel", "## Aussaat\n\nBohnen legt man "
+                + "Mitte Mai, fünf Zentimeter tief.", ChatArtifact.Origin.AI);
+        ChatArtifact harvest = store.createDocument(folder, chat.id(), "Gartenfibel", "## Ernte\n\nBohnen pflückt "
+                + "man ab Mitte Juli alle zwei Tage.", ChatArtifact.Origin.AI);
+        List<ChatRecord.ArtifactReference> dragged = List.of(
+                new ChatRecord.ArtifactReference(sowing.id(), false, sowing.title()),
+                new ChatRecord.ArtifactReference(harvest.id(), false, harvest.title()));
+        String question = ChatTurn.withArtifactMarks("Die beiden angehängten Dokumente heißen gleich. Welches "
+                + "behandelt die Ernte und welches die Aussaat? Antworte in genau zwei Zeilen: „Aussaat: <Kennung>“ und "
+                + "„Ernte: <Kennung>“.", dragged);
+        List<String> calls = new CopyOnWriteArrayList<>();
+        Events events = new Events(calls);
+        AiChat port = new AiChat() {
+            @Override
+            public Task stream(Request request, Listener listener) {
+                return workspace.aiChat().stream(request, listener);
+            }
+        };
+        long started = System.nanoTime();
+        new ChatTurn(workspace, port, model(), null, List.of(), question, null, null, events, Runnable::run)
+                .knowledgeByTools(null).artifactReferences(dragged)
+                .artifactReader(new DocumentChatTools(store, folder, chat.id(), null, null)).start();
+        assertThat(events.done.await(15, TimeUnit.MINUTES)).isTrue();
+        System.out.println("[live] Frage: " + question + "\n[live] Aufrufe: " + calls + "\n[live] Antwort: "
+                + events.completed + "\n[live] Dauer: " + (System.nanoTime() - started) / 1_000_000_000L + " s");
+        assertThat(events.failed).isNull();
+        assertThat(calls).as("liest die Dokumente selbst").isNotEmpty();
+        String answer = events.completed;
+        assertThat(idOnLineWith(answer, "aussaat")).as("Aussaat gehört zu " + sowing.id()).isEqualTo(sowing.id());
+        assertThat(idOnLineWith(answer, "ernte")).as("Ernte gehört zu " + harvest.id()).isEqualTo(harvest.id());
+    }
+
+    /** Die Kennung, die in derselben Antwortzeile wie das Thema steht (Format „Thema: Kennung“). */
+    private static String idOnLineWith(String answer, String topic) {
+        return answer.lines().filter(line -> line.toLowerCase(Locale.ROOT).contains(topic))
+                .map(ARTIFACT_ID::matcher).filter(Matcher::find).map(Matcher::group).findFirst().orElse(null);
+    }
+
+    private static final Pattern ARTIFACT_ID = Pattern.compile("\\b[DGB]\\d+\\b");
 
     private static String sectionWith(SectionDocument document, String heading) {
         return document.sections().stream()
