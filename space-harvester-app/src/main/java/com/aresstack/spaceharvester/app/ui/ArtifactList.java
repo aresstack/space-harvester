@@ -1,6 +1,7 @@
 package com.aresstack.spaceharvester.app.ui;
 
 import com.aresstack.enterpriseai.ui.comic.paint.ComposerIcons;
+import com.aresstack.spaceharvester.app.chat.artifact.ArtifactShelf;
 import com.aresstack.spaceharvester.app.chat.artifact.ChatArtifact;
 import com.aresstack.spaceharvester.app.chat.artifact.ChatArtifactStore;
 
@@ -23,6 +24,10 @@ import java.util.function.Consumer;
  * Podcast) stehen hier nicht. Neueste Änderung zuerst, das Filterfeld der Leiste filtert nach Titel. Ein Klick öffnet
  * das Artefakt in der Mitte. Neu gelesen wird nur auf Meldung (Wechsel des Projekts, Änderung am Speicher, Neustart der
  * App), nie per Zeitgeber. Nur auf dem EDT.
+ *
+ * <p>Ohne „Nach Art gruppieren“ zeigt die Leiste die Ordnung des Benutzers als Baum (ADR 0053 §5, {@link ArtifactShelf}):
+ * Ordner mit Ziehen, „Verschieben nach …“, F2 und Entf wie die Favoriten; ein Artefakt unter einem Dokument ist dessen
+ * Anhang. Was noch keinen Platz hat, steht oben, neueste zuerst. Gruppiert bleibt es die Liste nach Art.
  */
 final class ArtifactList {
 
@@ -59,6 +64,17 @@ final class ArtifactList {
         }
     };
     private final javax.swing.JScrollPane scroll;
+    /** Liste (nach Art gruppiert) oder Baum (die Ordnung des Benutzers), je nach Schalter. */
+    private final java.awt.CardLayout cards = new java.awt.CardLayout();
+    private final javax.swing.JPanel body = new javax.swing.JPanel(cards);
+    private static final String LIST_CARD = "liste";
+    private static final String TREE_CARD = "baum";
+    static final String NEW_FOLDER_TIP = "Neuer Ordner";
+    /** Der Baum der Ordnung (ADR 0053 §5), derselbe Baustein wie die Favoriten. */
+    private final com.aresstack.spaceharvester.app.ui.controls.FolderTree<ArtifactShelf.Node> tree;
+    private final IconButtonHolder newFolder = new IconButtonHolder();
+    /** Alle gezeigten Artefakte (auch gelöschte) nach Kennung, für Baum und Menü. */
+    private final java.util.Map<String, ChatArtifact> byId = new java.util.HashMap<>();
     private final Consumer<ChatArtifactStore.Event> changed = event -> SwingUtilities.invokeLater(this::reload);
     private ChatArtifactStore store;
     private Consumer<String> open = id -> { };
@@ -156,6 +172,176 @@ final class ArtifactList {
         // Eine neue Auflage macht das Buch wieder aktuell (oder legt es an).
         editions = com.aresstack.spaceharvester.app.research.BookArtifacts.onChange(
                 folderId -> SwingUtilities.invokeLater(this::reload));
+        tree = new com.aresstack.spaceharvester.app.ui.controls.FolderTree<>(new Shape(), new ShelfActions());
+        tree.keepContentOnRemove();
+        tree.component().getAccessibleContext().setAccessibleName("Artefakte");
+        tree.setCellRenderer(new TreeRow());
+        tree.component().addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                int row = tree.component().getRowForLocation(event.getX(), event.getY());
+                if (row < 0) {
+                    return;
+                }
+                ArtifactShelf.Node node = tree.entryOf(tree.component().getPathForRow(row).getLastPathComponent());
+                ChatArtifact artifact = node instanceof ArtifactShelf.Entry ? byId.get(node.id()) : null;
+                if (artifact == null) {
+                    return;
+                }
+                if (SwingUtilities.isMiddleMouseButton(event)) {
+                    if (!trashed.contains(artifact.id())) {
+                        openInNewTab.accept(artifact.id());
+                    }
+                } else if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 1
+                        && !event.isControlDown() && !event.isShiftDown()) {
+                    openArtifact(artifact);
+                }
+            }
+        });
+        tree.component().getInputMap(JComponent.WHEN_FOCUSED).put(
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "artifact-open");
+        tree.component().getActionMap().put("artifact-open", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                List<ArtifactShelf.Node> selected = tree.selection();
+                if (selected.size() == 1 && byId.get(selected.get(0).id()) != null) {
+                    openArtifact(byId.get(selected.get(0).id()));
+                }
+            }
+        });
+        tree.leafItems((id, menu) -> {
+            ChatArtifact artifact = byId.get(id);
+            if (artifact != null) {
+                leafItems(artifact, menu);
+            }
+        });
+        newFolder.button.addActionListener(event -> tree.createFolder());
+        body.setOpaque(false);
+        body.add(scroll, LIST_CARD);
+        body.add(Comic.scroll(tree.component()), TREE_CARD);
+        // Schwach gehalten: Die Liste ist statisch und hielte sonst jedes Fenster fest.
+        ArtifactShelf.onChange(WeakListeners.consumer(this, (list, owner) -> SwingUtilities.invokeLater(list::show),
+                ArtifactShelf::forget));
+    }
+
+    /** Der Knopf „Neuer Ordner“, nur im Baum (ohne Gruppieren) zu sehen. */
+    private static final class IconButtonHolder {
+        final IconButton button =
+                new IconButton(
+                        com.aresstack.spaceharvester.app.ui.deck.FilesIcons.newFolder(), NEW_FOLDER_TIP);
+    }
+
+    /** „Neuer Ordner“ für die Fußleiste. */
+    IconButton newFolderButton() {
+        return newFolder.button;
+    }
+
+    /** Für Tests: der Baum der Ordnung. */
+    com.aresstack.spaceharvester.app.ui.controls.FolderTree<ArtifactShelf.Node> tree() {
+        return tree;
+    }
+
+    /** Öffnet ein Artefakt; ein gelöschtes holt der Klick zurück. */
+    private void openArtifact(ChatArtifact artifact) {
+        if (trashed.contains(artifact.id())) {
+            restore(artifact);
+        } else {
+            open.accept(artifact.id());
+        }
+    }
+
+    /** Wie der Baum die Ordnung liest: Dokumente tragen Anhänge, Bücher und Grafiken nicht. */
+    private final class Shape implements com.aresstack.spaceharvester.app.ui.controls.FolderTree.Shape<ArtifactShelf.Node> {
+        @Override
+        public String id(ArtifactShelf.Node node) {
+            return node.id();
+        }
+
+        @Override
+        public boolean isFolder(ArtifactShelf.Node node) {
+            return node instanceof ArtifactShelf.Folder;
+        }
+
+        @Override
+        public boolean holdsChildren(ArtifactShelf.Node node) {
+            return node instanceof ArtifactShelf.Folder || holder(node.id());
+        }
+
+        @Override
+        public List<ArtifactShelf.Node> children(ArtifactShelf.Node node) {
+            return node.children();
+        }
+
+        @Override
+        public String name(ArtifactShelf.Node node) {
+            if (node instanceof ArtifactShelf.Folder folder) {
+                return folder.name();
+            }
+            ChatArtifact artifact = byId.get(node.id());
+            return artifact == null || artifact.title() == null ? node.id() : artifact.title();
+        }
+
+        @Override
+        public boolean renamable(ArtifactShelf.Node node) {
+            return node instanceof ArtifactShelf.Folder
+                    || (byId.containsKey(node.id()) && !trashed.contains(node.id()));
+        }
+    }
+
+    /** Ob das Artefakt Anhänge tragen darf: ein Dokument, kein Buch, nicht gelöscht. */
+    private boolean holder(String id) {
+        ChatArtifact artifact = byId.get(id);
+        return artifact != null && !trashed.contains(id) && artifact.kind() == ChatArtifact.Kind.DOCUMENT
+                && !id.startsWith(ChatArtifactStore.BOOK);
+    }
+
+    /** Die Wünsche des Baums an die Ordnung bzw. an den Speicher (Umbenennen und Löschen eines Artefakts). */
+    private final class ShelfActions implements com.aresstack.spaceharvester.app.ui.controls.FolderTree.Actions {
+        @Override
+        public String createFolder(String parentId, String name) {
+            return ArtifactShelf.createFolder(owner(), liveIds(), parentId, name);
+        }
+
+        @Override
+        public void rename(String id, String name) {
+            if (ArtifactShelf.isFolder(id)) {
+                ArtifactShelf.rename(owner(), liveIds(), id, name);
+                return;
+            }
+            ChatArtifact artifact = byId.get(id);
+            if (artifact != null && store != null && name != null && !name.isBlank()
+                    && !name.strip().equals(artifact.title()) && !trashed.contains(id)) {
+                store.renameInProject(projectId(), id, name.strip());
+            }
+        }
+
+        @Override
+        public void remove(String id) {
+            if (ArtifactShelf.isFolder(id)) {
+                ArtifactShelf.remove(owner(), liveIds(), id);
+            } else {
+                delete(byId.get(id));
+            }
+        }
+
+        @Override
+        public boolean move(List<String> ids, String targetFolderId, int index) {
+            if (ids.stream().anyMatch(trashed::contains)) {
+                return false;
+            }
+            List<String> holders = all.stream().map(ChatArtifact::id).filter(ArtifactList.this::holder).toList();
+            return ArtifactShelf.move(owner(), liveIds(), holders, ids, targetFolderId, index);
+        }
+    }
+
+    /** Der Artefakt-Ordner des aktiven Projekts; {@code null} ohne Speicher oder Datenordner. */
+    private java.nio.file.Path owner() {
+        return store == null ? null : store.projectOwner(projectId());
+    }
+
+    /** Die Kennungen der vorhandenen Artefakte, neueste zuerst. */
+    private List<String> liveIds() {
+        return all.stream().map(ChatArtifact::id).toList();
     }
 
     /** Ob nach Art gruppiert wird (Schalter unten, gemerkt in {@link AppState}). */
@@ -167,6 +353,11 @@ final class ArtifactList {
     void grouped(boolean grouped) {
         AppState.shared().put(GROUPED_KEY, grouped);
         show();
+    }
+
+    /** Ob der Baum der Ordnung zu sehen ist (ohne Gruppieren). */
+    boolean treeShown() {
+        return !grouped();
     }
 
     /**
@@ -205,7 +396,7 @@ final class ArtifactList {
     }
 
     JComponent component() {
-        return scroll;
+        return body;
     }
 
     /**
@@ -297,6 +488,11 @@ final class ArtifactList {
         });
     }
 
+    /** Für Tests: Ordner und Stand der Bücher setzen, ohne Dateien zu lesen. */
+    void books(BookStates states) {
+        applyBooks(states);
+    }
+
     private void applyBooks(BookStates states) {
         bookFolders.clear();
         bookFolders.putAll(states.folders());
@@ -309,6 +505,10 @@ final class ArtifactList {
             }
         }
         list.repaint();
+        // Auch der Baum misst die Zeilen neu: „Veraltet“ macht sie breiter.
+        if (!grouped()) {
+            show();
+        }
     }
 
     /** Für Tests: die Bücher mit veralteter neuester Auflage. */
@@ -358,6 +558,21 @@ final class ArtifactList {
             }
         }
         note.accept(all.isEmpty() ? EMPTY : model.isEmpty() ? NOTHING_FOUND : " ");
+        byId.clear();
+        all.forEach(artifact -> byId.put(artifact.id(), artifact));
+        trash.forEach(artifact -> byId.putIfAbsent(artifact.id(), artifact));
+        boolean treeShown = !grouped();
+        newFolder.button.setVisible(treeShown);
+        if (treeShown) {
+            // Die Ordnung; die Gelöschten stehen bis zum nächsten Start durchgestrichen am Ende.
+            List<ArtifactShelf.Node> roots = new java.util.ArrayList<>(ArtifactShelf.tree(owner(), liveIds()));
+            trash.forEach(artifact -> roots.add(new ArtifactShelf.Entry(artifact.id(), List.of())));
+            tree.setFilter(filter.isEmpty() ? null : node -> node instanceof ArtifactShelf.Entry
+                    && byId.get(node.id()) != null && byId.get(node.id()).title() != null
+                    && byId.get(node.id()).title().toLowerCase(Locale.ROOT).contains(filter));
+            tree.setRoots(roots);
+        }
+        cards.show(body, treeShown ? TREE_CARD : LIST_CARD);
     }
 
     /** Das Rechtsklick-Menü: nur, was für die Art gilt (Entwurf UX 27.11.2026). */
@@ -375,12 +590,43 @@ final class ArtifactList {
         renameItem.addActionListener(event -> rename(artifact));
         javax.swing.JMenuItem deleteItem = new javax.swing.JMenuItem(DELETE);
         deleteItem.addActionListener(event -> delete(artifact));
-        javax.swing.JMenuItem newTabItem = new javax.swing.JMenuItem(OPEN_NEW_TAB);
-        newTabItem.addActionListener(event -> openInNewTab.accept(artifact.id()));
         menu.add(openItem);
-        menu.add(newTabItem);
+        menu.add(newTabItem(artifact));
         menu.add(exportMenu(artifact));
         menu.add(renameItem);
+        bookItems(artifact, menu);
+        menu.addSeparator();
+        menu.add(deleteItem);
+        return menu;
+    }
+
+    /**
+     * Was der Baum am einzelnen Artefakt ins Menü nimmt; Umbenennen, Verschieben und Entfernen bringt er selbst mit
+     * (ADR 0053 §5). Ein gelöschtes hat nur „Wiederherstellen“.
+     */
+    private void leafItems(ChatArtifact artifact, javax.swing.JPopupMenu menu) {
+        if (trashed.contains(artifact.id())) {
+            javax.swing.JMenuItem restoreItem = new javax.swing.JMenuItem(RESTORE);
+            restoreItem.addActionListener(event -> restore(artifact));
+            menu.add(restoreItem);
+            return;
+        }
+        javax.swing.JMenuItem openItem = new javax.swing.JMenuItem(OPEN);
+        openItem.addActionListener(event -> open.accept(artifact.id()));
+        menu.add(openItem);
+        menu.add(newTabItem(artifact));
+        menu.add(exportMenu(artifact));
+        bookItems(artifact, menu);
+    }
+
+    private javax.swing.JMenuItem newTabItem(ChatArtifact artifact) {
+        javax.swing.JMenuItem newTabItem = new javax.swing.JMenuItem(OPEN_NEW_TAB);
+        newTabItem.addActionListener(event -> openInNewTab.accept(artifact.id()));
+        return newTabItem;
+    }
+
+    /** Am Buch: „Neue Auflage erzeugen“ und „Ordner in den Wissensquellen zeigen“. */
+    private void bookItems(ChatArtifact artifact, javax.swing.JPopupMenu menu) {
         String folderId = bookFolders.get(artifact.id());
         if (artifact.id().startsWith(ChatArtifactStore.BOOK)) {
             javax.swing.JMenuItem editionItem = new javax.swing.JMenuItem(Texts.NEW_EDITION);
@@ -394,9 +640,6 @@ final class ArtifactList {
             menu.add(editionItem);
             menu.add(folderItem);
         }
-        menu.addSeparator();
-        menu.add(deleteItem);
-        return menu;
     }
 
     /** „Ausgeben ▸“ mit den Formaten der Art: beim Dokument Markdown, Word, PDF, bei der Grafik SVG. */
@@ -514,6 +757,37 @@ final class ArtifactList {
             return row.show(owner, selected, groupOf.apply(index), icon(artifact), text, gone, old,
                     when(changedAt(artifact), java.time.ZoneId.systemDefault(), java.time.LocalDate.now()),
                     gone ? RESTORE_TIP : old ? text + " · " + STALE_TIP : text);
+        }
+    }
+
+    /** Eine Zeile des Baums: Ordner mit Ordnersymbol, Artefakt mit dem Symbol seiner Art; Gelöschte durchgestrichen. */
+    private final class TreeRow extends com.aresstack.spaceharvester.app.ui.controls.ComicTreeRenderer {
+        @Override
+        public Component getTreeCellRendererComponent(javax.swing.JTree owner, Object value, boolean selected,
+                                                      boolean expanded, boolean leaf, int row, boolean focus) {
+            super.getTreeCellRendererComponent(owner, value, selected, expanded, leaf, row, focus);
+            ArtifactShelf.Node node = tree.entryOf(value);
+            setToolTipText(null);
+            if (node instanceof ArtifactShelf.Folder folder) {
+                setText(folder.name());
+                setIcon(com.aresstack.enterpriseai.ui.comic.paint.SidebarIcons.folder());
+            } else if (node != null && byId.get(node.id()) != null) {
+                ChatArtifact artifact = byId.get(node.id());
+                String title = artifact.title() == null ? "" : artifact.title();
+                boolean gone = trashed.contains(artifact.id());
+                boolean old = !gone && staleBooks.contains(artifact.id());
+                // „Veraltet“ sieht man, ohne mit der Maus zu suchen: gedämpft hinter dem Titel (UX-Manager 03.12.2026).
+                setText(gone ? "<html><s>" + Explorer.escape(title) + "</s></html>"
+                        : old ? "<html>" + Explorer.escape(title) + " <font color='#7a7a7a'>· "
+                        + com.aresstack.spaceharvester.app.ui.controls.TabHeader.STALE + "</font></html>" : title);
+                setIcon(icon(artifact));
+                String when = when(changedAt(artifact), java.time.ZoneId.systemDefault(), java.time.LocalDate.now());
+                setToolTipText(gone ? RESTORE_TIP : (old ? title + " · " + STALE_TIP : title) + " · " + when);
+            } else {
+                setText("");
+            }
+            setBorder(javax.swing.BorderFactory.createEmptyBorder(3, 2, 3, 2));
+            return this;
         }
     }
 

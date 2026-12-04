@@ -544,7 +544,18 @@ public final class MainWindow implements AppContext.Navigator {
         content.onArtifactsWanted(() -> show(AppContext.Section.CONTENT));
         content.onArtifactsListWanted(() -> explorer.showArtifacts(true));
         content.onUnseenArtifacts(explorer::unseenArtifacts);
-        searchView.onSubmit(() -> show(AppContext.Section.SEARCH));
+        // ADR 0053 §4: Suchen sind Reiter der Leseansicht. Eine neue Suche öffnet ihren Reiter vorn, und die Mitte folgt
+        // dem vorderen Reiter: Suchreiter vorn heißt Bereich „Suche“, sonst die Seitenansicht.
+        searchView.tabs(content.searchTabs(searchView.heading, searchView.component(), searchView::parked,
+                searchView::showParked, inFront -> {
+                    if (inFront && current != AppContext.Section.SEARCH) {
+                        showSection(AppContext.Section.SEARCH);
+                    } else if (!inFront && current == AppContext.Section.SEARCH) {
+                        showSection(AppContext.Section.CONTENT);
+                    }
+                }));
+        // Eine abgeschickte Suche will man sehen: Die große Chat-Ansicht wird wieder zur Leiste.
+        searchView.onSubmit(this::revealWorkspace);
         // Angelo 02.12.2026: Mit der Seiten-Pille geht die Trefferliste der Suche an den Chat, solange sie vorne ist.
         content.chatSidebar().chat().searchHits(searchView::chatHits);
         searchView.onShownChanged(() -> content.chatSidebar().chat().searchShown());
@@ -588,7 +599,10 @@ public final class MainWindow implements AppContext.Navigator {
         deck.setBackground(Comic.SURFACE);
         // Die Aufträge sind kein Bereich der Mitte mehr: sie stehen in der rechten Seitenleiste neben dem Chat.
         views.forEach((section, view) -> {
-            if (view != activities) {
+            // Die Suche steht in der Leseansicht (ADR 0053 §4); ihre Karte bleibt leer, damit die Reihenfolge bleibt.
+            if (view == searchView) {
+                deck.add(new JPanel(), section.name());
+            } else if (view != activities) {
                 deck.add(view.component(), section.name());
             }
         });
@@ -2246,13 +2260,7 @@ public final class MainWindow implements AppContext.Navigator {
 
     @Override
     public void show(AppContext.Section section) {
-        // Wer einen Bereich aufruft, will ihn sehen: aus der großen Chat-Ansicht wird wieder die Leiste. Nur die
-        // Auswahl im Explorer lässt sie groß, denn dort wählt man den Bereich der nächsten Frage.
-        if (chatSplit != null && sideShown() && chatLarge) {
-            chatLarge = false;
-            WindowSizes.rememberInt(CHAT_LARGE_KEY, 0);
-            placeChat();
-        }
+        revealWorkspace();
         showSection(section);
         if (section == AppContext.Section.CONTENT && !history.restoring()) {
             content.currentHistoryPlace().ifPresent(place -> history.visit(new WorkspaceLocation.Document(place)));
@@ -2260,8 +2268,38 @@ public final class MainWindow implements AppContext.Navigator {
         }
     }
 
+    /**
+     * Wer einen Bereich aufruft oder eine Suche abschickt, will ihn sehen: aus der großen Chat-Ansicht wird wieder die
+     * Leiste. Nur die Auswahl im Explorer lässt sie groß, denn dort wählt man den Bereich der nächsten Frage.
+     */
+    private void revealWorkspace() {
+        if (chatSplit != null && sideShown() && chatLarge) {
+            chatLarge = false;
+            WindowSizes.rememberInt(CHAT_LARGE_KEY, 0);
+            placeChat();
+        }
+    }
+
     /** Zeigt den Bereich, ohne die große Chat-Ansicht zu verlassen (Auswahl im Explorer). */
     private void showSection(AppContext.Section section) {
+        // ADR 0053 §4: „Suche“ heißt, ein Suchreiter der Leseansicht steht vorn. Den holt der Reiterverwalter nach vorn
+        // und meldet es zurück; einen leeren Suchreiter gibt es nicht, ohne Suche bleibt die Seitenansicht, und das
+        // Suchfeld bekommt den Fokus. Die Seitenansicht verlässt umgekehrt den vorderen Suchreiter.
+        if (section == AppContext.Section.SEARCH && !content.searchTabInFront()) {
+            if (!content.showSearchTab()) {
+                showSection(AppContext.Section.CONTENT);
+                searchView.shown();
+            }
+            return;
+        }
+        if (section == AppContext.Section.CONTENT && content.searchTabInFront()) {
+            // Stand die Suche vorn, schaltet das Verlassen schon um; aus einem anderen Bereich (etwa den Einstellungen
+            // mit einem Seitenlink im Chat) geht es hier weiter zur Seitenansicht.
+            content.leaveSearch();
+            if (current == AppContext.Section.CONTENT) {
+                return;
+            }
+        }
         // Ein Bereich des Space Harvesters (auch über einen Link im Chat) führt in dessen Perspektive zurück; die Aufträge
         // stehen in der globalen Seitenleiste und lassen die Perspektive, wie sie ist. Die Einstellungen gehören allen
         // Perspektiven und öffnen über der aktuellen.
@@ -2287,7 +2325,7 @@ public final class MainWindow implements AppContext.Navigator {
             jobsOpen(true);
             return;
         }
-        cards.show(deck, section.name());
+        cards.show(deck, (section == AppContext.Section.SEARCH ? AppContext.Section.CONTENT : section).name());
         boolean changed = section != current;
         if (changed && current != AppContext.Section.SETTINGS && settingsOver == null) {
             beforeSettings = current;
@@ -2348,9 +2386,10 @@ public final class MainWindow implements AppContext.Navigator {
             showSection(AppContext.Section.CONTENT);
             content.restoreHistoryPlace(document.place());
         } else if (location instanceof WorkspaceLocation.Search search) {
-            showSection(AppContext.Section.SEARCH);
-            explorer.select(search.location().area());
+            // Steht die Suche noch in einem Reiter, kommt er nach vorn, sonst ein neuer (ADR 0053 §4); der Reiter
+            // vorn schaltet die Mitte auf die Suche.
             searchView.restoreSearchLocation(search.location());
+            explorer.select(search.location().area());
         }
         content.refreshHistoryNavigation();
     }
@@ -2709,7 +2748,8 @@ public final class MainWindow implements AppContext.Navigator {
 
     @Override
     public void search(String text) {
-        show(AppContext.Section.SEARCH);
+        // Die Suche öffnet ihren Reiter vorn; der schaltet die Mitte auf die Suche (ADR 0053 §4).
+        revealWorkspace();
         searchView.search(text == null ? "" : text.trim());
     }
 
@@ -3050,6 +3090,11 @@ public final class MainWindow implements AppContext.Navigator {
 
     SearchView searchView() {
         return searchView;
+    }
+
+    /** Für Tests: die Leseansicht samt ihren Reitern. */
+    ContentView contentView() {
+        return content;
     }
 
     /** Der Stand des sichtbaren Bereichs links in der Statuszeile (für Tests). */

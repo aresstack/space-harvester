@@ -63,7 +63,9 @@ final class NdvAnalysisSettingsPanel {
                 saveStepLibs();
             }
         });
-        NdvAnalysisSettings.rules().observe(() -> SwingUtilities.invokeLater(this::fillRules));
+        // Schwach gehalten: Die Regeln sind app-weit und hielten sonst jedes Fenster fest.
+        com.aresstack.spaceharvester.deck.ndv.analysis.NdvAccessRules rules = NdvAnalysisSettings.rules();
+        rules.observe(WeakListeners.of(this, panel -> SwingUtilities.invokeLater(panel::fillRules), rules::unobserve));
         fillRules();
         blacklistAll.setOpaque(false);
         blacklistAll.setFont(Comic.regular(13f));

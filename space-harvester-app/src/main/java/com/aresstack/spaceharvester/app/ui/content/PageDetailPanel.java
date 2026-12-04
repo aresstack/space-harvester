@@ -820,7 +820,19 @@ public final class PageDetailPanel extends JPanel {
         reader.setEditable(false);
         reader.setBorder(BorderFactory.createEmptyBorder(READER_PADDING_TOP, 12, 10, 12));
         reader.setFont(Comic.regular(13.5f));
-        reader.getCaret().setVisible(true);
+        // Die Schreibmarke auch im schreibgeschützten Text, aber nur mit Fokus: Ihr Blinken läuft über einen Swing-Zeitgeber,
+        // der die Seitenansicht samt Fenster festhält, solange er läuft.
+        reader.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusGained(java.awt.event.FocusEvent e) {
+                reader.getCaret().setVisible(true);
+            }
+
+            @Override
+            public void focusLost(java.awt.event.FocusEvent e) {
+                reader.getCaret().setVisible(false);
+            }
+        });
         ToolTipManager.sharedInstance().registerComponent(reader);
         reader.addCaretListener(e -> showAcronymAt(Math.min(e.getDot(), e.getMark())));
         bind("alt RIGHT", "nextAcronym", true);
