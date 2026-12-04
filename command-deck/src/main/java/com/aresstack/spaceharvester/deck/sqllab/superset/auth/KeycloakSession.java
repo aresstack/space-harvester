@@ -228,7 +228,7 @@ final class KeycloakSession implements SupersetAuthentication.Session {
                 throw SessionFailures.refused(CHECKING, failed, WORDING,
                         reason -> notSignedIn(reason, outcome, entry, ""));
             }
-            answer = verifyAfterLanding(outcome, entry, failed);
+            answer = verifyAfterLanding(outcome, entry);
         }
         return SignedInUser.name(answer, reason -> notSignedIn(reason, outcome, entry, ""),
                 CHECKING + ": Der Server behandelt die Anfrage als anonym");
@@ -240,7 +240,7 @@ final class KeycloakSession implements SupersetAuthentication.Session {
      * REST-API danach noch einmal fragen. Bleibt es dabei, nennt die Meldung, was der Server geantwortet hat und
      * welche Cookies die Anfrage trug (nur Namen).
      */
-    private ApiV1MeGet200Response verifyAfterLanding(KeycloakFormLogin.Outcome outcome, URI entry, ApiException first)
+    private ApiV1MeGet200Response verifyAfterLanding(KeycloakFormLogin.Outcome outcome, URI entry)
             throws IOException {
         URI check = URI.create(bound.server() + ME_PATH);
         String sent = String.join(", ", cookies.namesFor(check));
@@ -261,8 +261,8 @@ final class KeycloakSession implements SupersetAuthentication.Session {
             trace.accept("Die REST-API erkennt die Sitzung nach dem Laden der Seite (Weg: " + way + ")");
             return answer;
         } catch (ApiException again) {
-            first.addSuppressed(again);
-            throw SessionFailures.refused(CHECKING, first, WORDING,
+            // Was die zweite Antwort sagt, zählt: Sie kann auch eine fehlende Berechtigung oder einen Serverfehler sein.
+            throw SessionFailures.refused(CHECKING, again, WORDING,
                     reason -> notSignedIn(reason, outcome, entry, details));
         }
     }

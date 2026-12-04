@@ -218,6 +218,27 @@ class KeycloakSessionAuthenticationTest {
     }
 
     @Test
+    void whatTheRestApiAnswersAfterThePageIsReportedAsWhatItIs() {
+        // Erst zur Anmeldung, nach dem Laden der Seite dann „keine Berechtigung“: Das ist kein Urteil „nicht angemeldet“.
+        AtomicInteger asked = new AtomicInteger();
+        fake.route(FakeSupersetOAuth.ME, exchange -> {
+            if (asked.incrementAndGet() == 1) {
+                exchange.getResponseHeaders().add("Location", FakeSupersetOAuth.LOGIN);
+                exchange.sendResponseHeaders(302, -1);
+            } else {
+                exchange.sendResponseHeaders(403, -1);
+            }
+            exchange.close();
+        });
+
+        assertThatThrownBy(this::connect).isInstanceOfSatisfying(SqlLabException.class, refused -> {
+            assertThat(refused.reason()).isEqualTo(Reason.DENIED);
+            assertThat(refused).hasMessageContaining("Keine Berechtigung (HTTP 403)");
+        });
+        assertThat(asked).hasValue(2);
+    }
+
+    @Test
     void whenKeycloakAsksAgainOnTheWayOfABrowserNothingIsSentAndTheMessageSaysSo() {
         oauth.redirectUnknown(true);
         oauth.loseNextSessions(1);
