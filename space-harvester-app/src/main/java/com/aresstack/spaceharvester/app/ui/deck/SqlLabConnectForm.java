@@ -5,9 +5,11 @@ import static com.aresstack.spaceharvester.app.ui.deck.DeckForms.row;
 import com.aresstack.spaceharvester.app.ui.AppState;
 import com.aresstack.spaceharvester.app.ui.Comic;
 import com.aresstack.spaceharvester.app.ui.PlaceholderField;
+import com.aresstack.spaceharvester.app.ui.controls.WrappedText;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabLogin;
 import com.aresstack.spaceharvester.deck.sqllab.SqlLabProfile;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.GridBagLayout;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +45,8 @@ final class SqlLabConnectForm extends JPanel {
     private final JLabel loginLabel;
     /** Die Zeilen des gewählten Anmeldeverfahrens ({@link SqlLabLoginField}); leer, wenn es keine braucht. */
     private final JPanel loginRows = new JPanel(new GridBagLayout());
-    private final JLabel problem = new JLabel(" ");
+    /** Der Grund eines gescheiterten Verbindens, umbrechend: Eine lange Meldung steht vollständig im Formular. */
+    private final WrappedText problem = Comic.wrapped(" ", Comic.RED, 12.5f);
     private final JPanel advanced = new JPanel(new GridBagLayout());
     private final JButton disclosure = Comic.disclosure("Erweitert", "Proxy");
     private final Supplier<List<SqlLabLogin>> logins;
@@ -88,8 +91,6 @@ final class SqlLabConnectForm extends JPanel {
             advanced.setVisible(open);
             revalidate();
         });
-        problem.setFont(Comic.regular(12.5f));
-        problem.setForeground(Comic.RED);
         problem.setBorder(BorderFactory.createEmptyBorder(4, 0, 6, 0));
         var submit = Comic.primary("Verbinden", "Mit dem Superset-Server verbinden (Eingabe)");
         submit.addActionListener(e -> submit());
@@ -98,7 +99,8 @@ final class SqlLabConnectForm extends JPanel {
         JPanel body = new JPanel();
         body.setOpaque(false);
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-        for (JComponent part : new JComponent[] {top, loginRows, disclosure, advanced, problem, Comic.row(submit)}) {
+        for (JComponent part : new JComponent[] {top, loginRows, disclosure, advanced, asHighAsItsText(problem),
+                Comic.row(submit)}) {
             part.setAlignmentX(LEFT_ALIGNMENT);
             body.add(part);
         }
@@ -110,6 +112,22 @@ final class SqlLabConnectForm extends JPanel {
             }
         });
         getAccessibleContext().setAccessibleName(TITLE);
+    }
+
+    /**
+     * Die Meldung in einer Zeile, die nie höher wird als ihr Text: Im Stapel des Formulars bekäme der Text sonst
+     * einen Teil der freien Höhe, und der Knopf darunter rückte weg.
+     */
+    private static JPanel asHighAsItsText(WrappedText text) {
+        JPanel row = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        row.setOpaque(false);
+        row.add(text, BorderLayout.CENTER);
+        return row;
     }
 
     /** Ob ohne Formular verbunden werden darf: Es gibt eine gemerkte Adresse. */

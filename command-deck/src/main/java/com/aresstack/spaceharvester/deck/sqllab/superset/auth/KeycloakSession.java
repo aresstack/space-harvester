@@ -43,6 +43,7 @@ import java.util.function.Consumer;
 final class KeycloakSession implements SupersetAuthentication.Session {
 
     private static final String DOING = "Anmeldung über Keycloak";
+    private static final String CHECKING = "Anmeldung prüfen";
     private static final SessionFailures.Wording WORDING = new SessionFailures.Wording(
             "Der Server nimmt die Sitzung nicht an", "die Sitzung gilt dort nicht",
             "vermutlich eine Anmeldeseite; die Sitzung gilt dort nicht");
@@ -223,15 +224,58 @@ final class KeycloakSession implements SupersetAuthentication.Session {
         try {
             answer = bound.users().apiV1MeGet();
         } catch (ApiException failed) {
-            throw SessionFailures.refused("Anmeldung prüfen", failed, WORDING,
-                    reason -> notSignedIn(reason, outcome, entry));
+            if (!adopted(outcome) || !SessionFailures.loginRequired(failed)) {
+                throw SessionFailures.refused(CHECKING, failed, WORDING,
+                        reason -> notSignedIn(reason, outcome, entry, ""));
+            }
+            answer = verifyAfterLanding(outcome, entry, failed);
         }
-        return SignedInUser.name(answer, reason -> notSignedIn(reason, outcome, entry),
-                "Anmeldung prüfen: Der Server behandelt die Anfrage als anonym");
+        return SignedInUser.name(answer, reason -> notSignedIn(reason, outcome, entry, ""),
+                CHECKING + ": Der Server behandelt die Anfrage als anonym");
+    }
+
+    /**
+     * Die Anwendung hat die Anmeldung übernommen, ihre REST-API verlangt trotzdem eine: den Weg gehen, den ein
+     * Browser an dieser Stelle geht (die Seite laden, zu der die Anwendung nach der Rückkehr leitet), und die
+     * REST-API danach noch einmal fragen. Bleibt es dabei, nennt die Meldung, was der Server geantwortet hat und
+     * welche Cookies die Anfrage trug (nur Namen).
+     */
+    private ApiV1MeGet200Response verifyAfterLanding(KeycloakFormLogin.Outcome outcome, URI entry, ApiException first)
+            throws IOException {
+        URI check = URI.create(bound.server() + ME_PATH);
+        String sent = String.join(", ", cookies.namesFor(check));
+        trace.accept("Die REST-API verlangt nach der Rückkehr eine Anmeldung; mitgeschickte Cookies: "
+                + (sent.isEmpty() ? "keine" : sent) + ". Lade die Seite der Anwendung wie ein Browser");
+        String way;
+        try {
+            KeycloakFormLogin.Landing landing = new KeycloakFormLogin(client, client.connectTimeout().orElse(null),
+                    trace).follow(outcome.next());
+            way = String.join(", ", landing.way()) + (landing.form() ? " (Anmeldeformular, nichts gesendet)" : "");
+        } catch (KeycloakLoginException | KeycloakTransportException strange) {
+            way = "nicht geladen: " + strange.getMessage();
+        }
+        String details = " auch nicht nach dem Laden der Seite (Weg: " + way + "). Mitgeschickte Cookies: "
+                + (sent.isEmpty() ? "keine" : sent) + ".";
+        try {
+            ApiV1MeGet200Response answer = bound.users().apiV1MeGet();
+            trace.accept("Die REST-API erkennt die Sitzung nach dem Laden der Seite (Weg: " + way + ")");
+            return answer;
+        } catch (ApiException again) {
+            first.addSuppressed(again);
+            throw SessionFailures.refused(CHECKING, first, WORDING,
+                    reason -> notSignedIn(reason, outcome, entry, details));
+        }
+    }
+
+    /** Superset leitet nach einer gelungenen Anmeldung zu seiner Startseite, sonst zurück zur Anmeldeseite. */
+    private static boolean adopted(KeycloakFormLogin.Outcome outcome) {
+        return !outcome.identityService().isEmpty() && outcome.next() != null
+                && !path(outcome.next()).toLowerCase(Locale.ROOT).contains(LOGIN_MARK);
     }
 
     /** Der Server kennt nach dem Anmeldeweg keinen angemeldeten Benutzer: sagen, wie weit der Weg kam. */
-    private SqlLabException notSignedIn(String reason, KeycloakFormLogin.Outcome outcome, URI entry) {
+    private SqlLabException notSignedIn(String reason, KeycloakFormLogin.Outcome outcome, URI entry,
+                                        String afterLanding) {
         String how;
         if (outcome.identityService().isEmpty()) {
             how = "Der Server hat unter " + entry.getRawPath() + " nicht zu einem Anmeldedienst weitergeleitet (HTTP "
@@ -241,14 +285,15 @@ final class KeycloakSession implements SupersetAuthentication.Session {
             String next = outcome.next() == null || outcome.next().getRawPath() == null ? ""
                     : outcome.next().getRawPath();
             String answer = "Antwort auf die Rückkehr: HTTP " + outcome.status()
-                    + (outcome.next() == null ? "" : ", weiter zu " + (next.isEmpty() ? "/" : next));
+                    + (outcome.next() == null ? "" : ", weiter zu " + (next.isEmpty() ? "/" : next))
+                    + ", gesetzte Cookies: "
+                    + (outcome.cookiesSet().isEmpty() ? "keine" : String.join(", ", outcome.cookiesSet()));
             String service = "Der Anmeldedienst " + outcome.identityService() + " hat "
                     + (outcome.credentialsSent() ? "Benutzer und Kennwort angenommen" : "ohne Kennwort zurückgeleitet");
-            // Superset leitet nach einer gelungenen Anmeldung zu seiner Startseite, sonst zurück zur Anmeldeseite.
-            boolean adopted = outcome.next() != null && !next.toLowerCase(Locale.ROOT).contains(LOGIN_MARK);
-            how = adopted
+            how = adopted(outcome)
                     ? service + ", und der Server hat die Anmeldung übernommen (" + answer + "). Seine REST-API unter "
-                    + path(bound.server()) + ME_PATH + " erkennt die Sitzung aber nicht."
+                    + path(bound.server()) + ME_PATH + " erkennt die Sitzung aber nicht"
+                    + (afterLanding.isEmpty() ? "." : "," + afterLanding)
                     : service + ", aber der Server hat danach keine Sitzung angelegt (" + answer
                     + "). Darf dieser Benutzer Superset benutzen?";
         }
