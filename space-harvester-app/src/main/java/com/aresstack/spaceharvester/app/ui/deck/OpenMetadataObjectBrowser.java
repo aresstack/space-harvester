@@ -70,6 +70,10 @@ final class OpenMetadataObjectBrowser {
     final PlaceholderField search = new PlaceholderField(12, "Tabellen suchen (Eingabe) …");
     private final Consumer<StatusNote> report;
     private Consumer<Shown> show = shown -> { };
+    /** Ein Objekt wurde angeklickt und steht rechts: Schlüssel, Name (für die Reiter). */
+    private java.util.function.BiConsumer<String, String> opened = (key, name) -> { };
+    /** „In neuem Reiter öffnen“ im Kontextmenü: Schlüssel, Name. */
+    private java.util.function.BiConsumer<String, String> openInNewTab = (key, name) -> { };
     private boolean disposed;
     /** Der Knoten, den der Nutzer zuletzt angeklickt hat; spät eintreffende Antworten ändern die Auswahl nur für ihn. */
     private Object activated;
@@ -107,6 +111,63 @@ final class OpenMetadataObjectBrowser {
     /** Wer das gewählte Objekt rechts zeigt. */
     void onShow(Consumer<Shown> target) {
         show = target;
+    }
+
+    /** Wer erfährt, welches Objekt angeklickt rechts steht (Schlüssel, Name), etwa die Reiter. */
+    void onOpened(java.util.function.BiConsumer<String, String> target) {
+        opened = target;
+    }
+
+    /** Wer „In neuem Reiter öffnen“ ausführt (Schlüssel, Name). */
+    void onOpenInNewTab(java.util.function.BiConsumer<String, String> target) {
+        openInNewTab = target;
+    }
+
+    /**
+     * Zeigt das Objekt mit diesem Schlüssel wieder, als wäre es angeklickt (ein Reiter kommt nach vorn): erst im Baum der
+     * Datenbanken, sonst unter den Suchtreffern. {@code false}, wenn es in keinem steht.
+     */
+    boolean reveal(String key) {
+        for (NavigationTree target : List.of(tree, hitsTree)) {
+            DefaultTreeModel targetModel = target == hitsTree ? hitsModel : model;
+            var all = ((DefaultMutableTreeNode) targetModel.getRoot()).depthFirstEnumeration();
+            while (all.hasMoreElements()) {
+                TreeNode node = all.nextElement();
+                if (node instanceof Item item && !(node instanceof More) && !(node instanceof Root)
+                        && key.equals(key(item))) {
+                    TreePath path = new TreePath(((DefaultMutableTreeNode) node).getPath());
+                    if (target == hitsTree) {
+                        cards.show(SEARCH);
+                    } else {
+                        cards.show(DATABASES);
+                    }
+                    target.setSelectionPath(path);
+                    target.scrollPathToVisible(path);
+                    activate(target, targetModel, node);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Der Schlüssel eines Objekts für die Reiter, gleich in beiden Bäumen: der voll qualifizierte Name, bei Spalten der
+     * der Tabelle mit dem Weg der Spalte; ohne Namen der Pfad.
+     */
+    private String key(Item item) {
+        if (item instanceof ColumnNode column) {
+            List<String> names = new ArrayList<>();
+            for (TreeNode at = column; at instanceof ColumnNode named; at = at.getParent()) {
+                names.add(0, named.name());
+            }
+            TableNode table = column.table();
+            return (table == null ? "" : key(table)) + "#" + String.join(".", names);
+        }
+        if (item instanceof Lazy lazy && lazy.asset != null && !lazy.asset.fqn().isEmpty()) {
+            return lazy.asset.fqn();
+        }
+        return describe(item);
     }
 
     /** Nach dem Verbinden (auch erneut): die Datenbankdienste lesen; was an der Anmeldung scheiterte, neu erlauben. */
@@ -167,14 +228,33 @@ final class OpenMetadataObjectBrowser {
         target.onActivate(path -> activate(target, targetModel, path.getLastPathComponent()));
         target.onPopup(event -> {
             TreePath path = target.selectRowAt(event);
-            if (path != null && path.getLastPathComponent() instanceof Lazy lazy) {
-                JPopupMenu menu = new JPopupMenu();
-                JMenuItem again = new JMenuItem(REREAD);
-                again.addActionListener(e -> load(target, targetModel, lazy, true));
-                menu.add(again);
+            JPopupMenu menu = path == null ? null : menuFor(target, targetModel, path.getLastPathComponent());
+            if (menu != null) {
                 menu.show(target, event.getX(), event.getY());
             }
         });
+    }
+
+    /**
+     * Das Kontextmenü eines Knotens: „Neu lesen“ an allem, was Kinder liest, zuletzt „In neuem Reiter öffnen“ (ADR 0056
+     * §5) an jedem Objekt; {@code null} ohne Eintrag.
+     */
+    JPopupMenu menuFor(NavigationTree target, DefaultTreeModel targetModel, Object node) {
+        JPopupMenu menu = new JPopupMenu();
+        if (node instanceof Lazy lazy && lazy != root) {
+            JMenuItem again = new JMenuItem(REREAD);
+            again.addActionListener(e -> load(target, targetModel, lazy, true));
+            menu.add(again);
+        }
+        if (node instanceof Item item && !(node instanceof More) && !(node instanceof Root)) {
+            if (menu.getComponentCount() > 0) {
+                menu.addSeparator();
+            }
+            JMenuItem newTab = new JMenuItem(DeckContentTabs.OPEN_IN_NEW_TAB);
+            newTab.addActionListener(e -> openInNewTab.accept(key(item), item.name()));
+            menu.add(newTab);
+        }
+        return menu.getComponentCount() == 0 ? null : menu;
     }
 
     /** Ein Klick: „Weitere laden“ liest die nächste Seite; sonst rechts zeigen, eine Tabelle dafür erst lesen. */
@@ -191,6 +271,9 @@ final class OpenMetadataObjectBrowser {
         if (node instanceof Item item) {
             show.accept(shown(item));
             report.accept(StatusNote.plain(describe(item)));
+            if (!(node instanceof Root)) {
+                opened.accept(key(item), item.name());
+            }
         }
     }
 
@@ -291,6 +374,7 @@ final class OpenMetadataObjectBrowser {
         if (activated == table) {
             target.setSelectionPath(own);
             show.accept(shown(table));
+            opened.accept(key(table), table.name());
             return;
         }
         TreePath selected = target.getSelectionPath();

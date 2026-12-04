@@ -234,6 +234,17 @@ public final class OpenMetadataWorkspace extends JPanel implements DeckBars.Foot
         return selected;
     }
 
+    /**
+     * Maustaste Zurück: schließt in der gewählten Verbindung einen gerade per „In neuem Reiter öffnen“ geöffneten
+     * Reiter.
+     */
+    void navigateBack() {
+        OpenMetadataView view = selected == null ? null : viewOf.get(selected);
+        if (view != null) {
+            view.back();
+        }
+    }
+
     OpenMetadataView view(MetadataSession session) {
         return viewOf.get(session);
     }
