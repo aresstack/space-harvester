@@ -116,7 +116,7 @@ class WritingLiveTest {
         List<String> report = new ArrayList<>();
         int stamp = 3;
         for (String followUp : followUps) {
-            int revision = store.read(folder, chat.id(), id).revision();
+            long revision = store.read(folder, chat.id(), id).revision();
             Turn next = turn(workspace, store, folder, chat.id(), history, followUp);
             history.add(ChatRecord.Message.user(followUp, stamp++));
             history.add(ChatRecord.Message.assistant(next.answer, false, stamp++));
