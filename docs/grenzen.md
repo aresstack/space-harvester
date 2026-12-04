@@ -567,6 +567,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `AppSettings.DEFAULT_MAX_TEXT_FILE_BYTES` | `com.aresstack.spaceharvester.core.Harvester.DEFAULT_MAX_TEXT_FILE_BYTES` | Vorgabe | Speicher-/Ressourcenbudget | einstellbar |
 | `AppSettings.DEFAULT_RETENTION` | `Duration.ofDays(30)` | Vorgabe | Cache-Aufbewahrung | einstellbar |
 | `AppSettings.MAX_PAGE_BYTES_LIMIT` | `Integer.MAX_VALUE - 8` | fest | Invariante/Darstellung | im Code belassen |
+| `AttachmentViewerPanel.DRAWIO_SNIFF_BYTES` | `4096` | fest | Invariante/Darstellung | im Code belassen: nur der Anfang einer XML-Datei, an dem die Ansicht ein draw.io-Diagramm (`<mxfile`/`<mxGraphModel`) erkennt; der Inhalt wird ganz gezeichnet |
 | `AttachmentViewerPanel.MAX_TEXT_CHARS` | `2_000_000` | fest | Bestandsgrenze | beseitigen |
 | `BackButton.MAX_ENTRIES` | `15` | fest | Cache-Aufbewahrung | einstellbar |
 | `BlockMarkerSpacing.MAX_HEADING_LEVEL` | `6` | fest | Protokollgrenze | dokumentieren, berücksichtigen |
@@ -596,6 +597,7 @@ jede Zeile und trägt die Folge beim Erreichen nach.
 | `ComicDivider.GRIP_MAX` | `36` | fest | Invariante/Darstellung | im Code belassen |
 | `DeckHome.MAX_COLUMNS` | `3` | fest | Invariante/Darstellung | im Code belassen |
 | `DiagramLabels.CACHE_SIZE` | `1000` | fest | Cache-Aufbewahrung | einstellbar |
+| `DiagramSources.MAX_PROBLEM_CHARS` | `600` | fest | Invariante/Darstellung | im Code belassen: nur die Länge der Mermaid-Fehlermeldung in der Blase und im Hinweis an das Modell, nie das Diagramm selbst |
 | `DocumentPane.MAX_PILL` | `28` | fest | Invariante/Darstellung | im Code belassen |
 | `DoubleShiftShortcut.MAX_INTERVAL_MS` | `500` | fest | Invariante/Darstellung | im Code belassen |
 | `DoubleShiftShortcut.MAX_PRESS_MS` | `500` | fest | Invariante/Darstellung | im Code belassen |

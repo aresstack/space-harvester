@@ -3,7 +3,6 @@ package com.aresstack.spaceharvester.app.ui.markdown;
 import com.aresstack.spaceharvester.app.ui.controls.Cursors;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -54,7 +53,9 @@ public final class MermaidDiagramPanel extends JPanel {
 
     public MermaidDiagramPanel(String diagramCode, MarkdownTheme theme,
                                MermaidImageRenderer imageRenderer) {
-        this(diagramCode, theme, imageRenderer, "Mermaid-Diagramm", false);
+        // Scheitert Mermaid, zeigt die Blase den Grund des Parsers und den Quelltext (Angelo 04.12.2026), wie bei
+        // draw.io und SVG.
+        this(diagramCode, theme, imageRenderer, MERMAID_LABEL, true);
     }
 
     /**
@@ -74,6 +75,7 @@ public final class MermaidDiagramPanel extends JPanel {
     }
 
     static final String DRAWIO = "draw.io-Diagramm";
+    private static final String MERMAID_LABEL = "Mermaid-Diagramm";
     private static final String SVG_LABEL = "SVG-Grafik";
 
     /** Woraus das Diagramm gezeichnet wird. */
@@ -125,25 +127,7 @@ public final class MermaidDiagramPanel extends JPanel {
      * @throws IllegalStateException mit dem Grund, wenn es sich nicht zeichnen lässt
      */
     public String svg() {
-        return switch (kind()) {
-            case SVG -> diagramCode.strip();
-            case MERMAID -> {
-                String svg = com.aresstack.Mermaid.render(diagramCode);
-                if (svg == null || svg.isBlank()) {
-                    throw new IllegalStateException("Mermaid nicht darstellbar");
-                }
-                yield svg;
-            }
-            case DRAWIO -> {
-                com.aresstack.spaceharvester.application.diagrams.Diagrams.Rendering rendering =
-                        com.aresstack.spaceharvester.application.diagrams.Diagrams.drawio(
-                                diagramCode.strip().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                if (!rendering.drawn()) {
-                    throw new IllegalStateException(rendering.problem());
-                }
-                yield new String(rendering.content(), java.nio.charset.StandardCharsets.UTF_8);
-            }
-        };
+        return DiagramSources.svg(kind(), diagramCode);
     }
 
     /** Das Rechtsklick-Menü des nächsten Vorfahren mit {@link #MENU} an der Mausposition. */
@@ -191,7 +175,12 @@ public final class MermaidDiagramPanel extends JPanel {
         new SwingWorker<BufferedImage, Void>() {
             @Override
             protected BufferedImage doInBackground() {
-                return imageRenderer.render(diagramCode, targetWidth);
+                BufferedImage rendered = imageRenderer.render(diagramCode, targetWidth);
+                if (rendered == null && kind() == Kind.MERMAID) {
+                    // mermaid-java meldet einen Parserfehler als null-Bild; den Grund holt ein zweiter Lauf.
+                    throw new IllegalStateException(DiagramSources.mermaidProblem(diagramCode));
+                }
+                return rendered;
             }
 
             @Override
@@ -205,7 +194,7 @@ public final class MermaidDiagramPanel extends JPanel {
                     // Der Grund des Renderers, nicht die Hülle des SwingWorkers (ExecutionException).
                     Throwable cause = ex instanceof java.util.concurrent.ExecutionException && ex.getCause() != null
                             ? ex.getCause() : ex;
-                    errorMessage = kindLabel + ": Fehler beim Rendern: " + cause.getMessage();
+                    errorMessage = kindLabel + " konnte nicht gezeichnet werden: " + cause.getMessage();
                 } finally {
                     if (image == null && showSourceOnFailure) {
                         showSourceInstead();
@@ -226,12 +215,21 @@ public final class MermaidDiagramPanel extends JPanel {
     private void showSourceInstead() {
         removeAll();
         setBorder(null);
-        JLabel error = new JLabel(errorMessage);
-        error.putClientProperty("html.disable", Boolean.TRUE);
+        // Umbrechend statt einzeilig abgeschnitten: Der Grund des Mermaid-Parsers hat mehrere Zeilen.
+        javax.swing.JTextArea error = new javax.swing.JTextArea(errorMessage);
+        error.setEditable(false);
+        error.setLineWrap(true);
+        error.setWrapStyleWord(true);
+        error.setOpaque(false);
+        error.setBorder(BorderFactory.createEmptyBorder());
         error.setFont(theme.getBodyFont());
         error.setForeground(theme.getErrorForeground());
         add(error, BorderLayout.NORTH);
-        add(new CodeBlockPanel(DRAWIO.equals(kindLabel) ? "xml" : "svg", diagramCode, theme), BorderLayout.CENTER);
+        add(new CodeBlockPanel(switch (kind()) {
+            case DRAWIO -> "xml";
+            case SVG -> "svg";
+            case MERMAID -> "mermaid";
+        }, diagramCode, theme), BorderLayout.CENTER);
         revalidate();
         repaint();
     }

@@ -285,6 +285,18 @@ class DocumentChatToolsTest {
                 + " fertig\"}")).contains("G2");
         assertThat(store.read(folder, chatId, "G2").current().svg()).isEqualTo(SvgElements.withIds(SVG))
                 .contains("id=\"e1\"");
+        // Angelo 04.12.2026: draw.io als eigene Grafik, gezeichnet mit drawio-java und als SVG gespeichert.
+        String mxfile = "<mxfile><diagram name=\"Ablauf\"><mxGraphModel><root><mxCell id=\"0\"/>"
+                + "<mxCell id=\"1\" parent=\"0\"/><mxCell id=\"2\" value=\"Start\" vertex=\"1\" parent=\"1\">"
+                + "<mxGeometry x=\"10\" y=\"10\" width=\"80\" height=\"40\" as=\"geometry\"/></mxCell>"
+                + "</root></mxGraphModel></diagram></mxfile>";
+        assertThat(call("grafik_anlegen", "{\"titel\":\"Ablauf\",\"drawio\":\"" + mxfile.replace("\"", "\\\"")
+                + "\"}")).contains("G3");
+        assertThat(store.read(folder, chatId, "G3").current().svg()).contains("<svg");
+        assertThat(call("grafik_anlegen", "{\"titel\":\"Kaputt\",\"drawio\":\"<mxfile>kaputt\"}"))
+                .startsWith("Fehler: draw.io lässt sich nicht zeichnen");
+        assertThat(call("grafik_anlegen", "{\"titel\":\"Doppelt\",\"svg\":\"<svg/>\",\"mermaid\":\"flowchart TD\"}"))
+                .contains("genau eines");
 
         assertThat(withDrawing.run(new AiChat.ToolCall("2", "grafik_einbinden",
                 "{\"abschnitt\":\"a1\",\"grafik\":\"G1\"}"))).startsWith("Erledigt");

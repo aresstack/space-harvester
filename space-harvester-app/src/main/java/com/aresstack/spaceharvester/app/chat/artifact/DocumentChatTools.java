@@ -4,6 +4,8 @@ import com.aresstack.spaceharvester.ai.AiChat;
 import com.aresstack.spaceharvester.app.chat.ChatRoom;
 import com.aresstack.spaceharvester.app.chat.ChatToolset;
 import com.aresstack.spaceharvester.app.runtime.ModelBudget;
+import com.aresstack.spaceharvester.app.ui.markdown.DiagramSources;
+import com.aresstack.spaceharvester.app.ui.markdown.MermaidDiagramPanel;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -94,6 +96,33 @@ public final class DocumentChatTools {
     /** Das Schema eines Links auf ein Artefakt in der Chat-Antwort; ein Klick öffnet den Reiter. */
     public static final String LINK_SCHEME = "artefakt:";
 
+    /**
+     * Die Form von draw.io-XML, die drawio-java zeichnet (Echttest 04.12.2026: gemma4:12b erfand ohne Vorlage Elemente
+     * wie {@code <model>} oder ließ die Seite weg und bekam „INVALID_DIAGRAM“). Geht auch mit jeder Fehlermeldung zu
+     * draw.io an das Modell zurück.
+     */
+    public static final String DRAWIO_FORM = "Form für draw.io: <mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" "
+            + "parent=\"0\"/><mxCell id=\"2\" value=\"Browser\" style=\"rounded=1;whiteSpace=wrap;\" vertex=\"1\" "
+            + "parent=\"1\"><mxGeometry x=\"40\" y=\"40\" width=\"120\" height=\"60\" as=\"geometry\"/></mxCell>"
+            + "<mxCell id=\"3\" value=\"Server\" style=\"rounded=1;whiteSpace=wrap;\" vertex=\"1\" parent=\"1\">"
+            + "<mxGeometry x=\"240\" y=\"40\" width=\"120\" height=\"60\" as=\"geometry\"/></mxCell><mxCell id=\"4\" "
+            + "value=\"ruft\" edge=\"1\" source=\"2\" target=\"3\" parent=\"1\"><mxGeometry relative=\"1\" "
+            + "as=\"geometry\"/></mxCell></root></mxGraphModel> – jedes Element ein mxCell mit eindeutiger id, Kästen "
+            + "mit vertex=\"1\" und mxGeometry, Pfeile mit edge=\"1\", source und target; Sonderzeichen in value als "
+            + "&amp; &lt; &gt; &quot;.";
+
+    /**
+     * Was die Anzeige an Diagrammen selbst zeichnet (Angelo 04.12.2026): Ohne diesen Satz behauptete das Modell, es
+     * könne draw.io im Chat nicht zeigen, und wich auf Mermaid aus, obwohl die Antwort ```drawio-Blöcke zeichnet
+     * ({@code FlexmarkSwingRenderer}); in Dokumenten gilt dasselbe ({@code ArtifactView}).
+     */
+    public static final String DIAGRAMS = "Diagramme zeichnet die Anzeige selbst, im Chat wie in Dokumenten: ein "
+            + "Codeblock ```mermaid mit Mermaid-Quelltext, ```drawio mit draw.io-XML (<mxfile> oder <mxGraphModel>) "
+            + "oder ```svg mit einem SVG erscheint sofort als Bild. Verlangt der Benutzer draw.io, liefere draw.io-XML "
+            + "in einem ```drawio-Block statt Mermaid oder einer Datei. Behaupte nie, du könntest kein Diagramm zeigen "
+            + "oder draw.io nicht erzeugen. " + DRAWIO_FORM;
+
+
     static final String RULES = """
             Schreibumgebung ist eingeschaltet. Längere Texte, die der Benutzer als Dokument haben möchte (Dokument, \
             Flyer, Brief, Konzept, Bericht, Liste …), schreibst du nicht in die Antwort, sondern mit den Werkzeugen in \
@@ -122,7 +151,8 @@ public final class DocumentChatTools {
             - abschnitt_ersetzen ersetzt nur den Text unter der Überschrift; die Überschrift ändert ueberschrift_aendern.
             - Möchte der Benutzer eine Grafik (Bild, Schaubild, Diagramm, Skizze, Plan), legst du eine Grafik an, \
             kein Dokument: grafik_zeichnen (Thema und Inhalt, gezeichnet vom Bildmodell) oder grafik_anlegen (du \
-            lieferst das SVG selbst). Ein Dokument nur, wenn er auch Text haben möchte.
+            lieferst selbst ein SVG, draw.io-XML oder Mermaid). Verlangt er draw.io, nimm grafik_anlegen mit drawio; \
+            verlangt er Mermaid, mit mermaid. Ein Dokument nur, wenn er auch Text haben möchte.
             - Soll ein Dokument eine Grafik enthalten (eine vorhandene wie G1 oder eine neue), rufe grafik_einbinden \
             mit Dokument, Abschnitt und Grafik auf; es reicht nicht, die Grafik im Text zu erwähnen. Ein SVG nie in den \
             Text eines Abschnitts schreiben.
@@ -133,7 +163,9 @@ public final class DocumentChatTools {
             „(Bezug: Grafik G…, Element e…)“, meint der Benutzer genau diese Stelle: lies sie und ändere nur dort.
             - Deine Antwort im Chat sind ein bis zwei Sätze, was du getan hast. Den Inhalt eines Dokuments oder einer \
             Grafik nie in der Antwort wiederholen, auch nicht auszugsweise, als Vorschau oder „zur Kontrolle“; der Link \
-            darauf steht von selbst unter der Antwort.""";
+            darauf steht von selbst unter der Antwort.
+            """ + DIAGRAMS;
+
 
     /**
      * Der Hinweis ohne Schreibumgebung (Angelo 27.11.2026): Das Modell kann dann kein Artefakt anlegen, soll das nie
@@ -142,9 +174,9 @@ public final class DocumentChatTools {
     public static final String WRITING_OFF = "Die Schreibumgebung ist aus: Du kannst keine Dokumente oder Grafiken "
             + "(Artefakte) anlegen oder ändern und hast keine Werkzeuge dafür. Behaupte nie, ein Dokument, eine Grafik "
             + "oder ein Artefakt angelegt zu haben, und erfinde keine Kennungen. Möchte der Benutzer ein Dokument, einen "
-            + "Flyer, eine Grafik oder ähnliches haben, sage ihm in einem Satz, er soll den Schalter „Schreiben“ im "
-            + "Eingabefeld einschalten und die Nachricht noch einmal senden; schreibe den Inhalt dann nicht in die "
-            + "Antwort.";
+            + "Flyer, eine Grafik als Artefakt oder ähnliches haben, sage ihm in einem Satz, er soll den Schalter "
+            + "„Schreiben“ im Eingabefeld einschalten und die Nachricht noch einmal senden; schreibe den Inhalt dann "
+            + "nicht in die Antwort. Ein Diagramm darfst du trotzdem direkt in der Antwort zeigen. " + DIAGRAMS;
 
     /** Das Wort vor dem Bezug eines Zitats aus einem Artefakt (ADR 0045 §7), wie es {@link #RULES} nennen. */
     public static final String QUOTE_REFERENCE = "Bezug:";
@@ -154,6 +186,11 @@ public final class DocumentChatTools {
             java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm", java.util.Locale.GERMAN);
     private static final String DOC = "\"dokument\":{\"type\":\"string\",\"description\":\"Kennung des Dokuments, "
             + "etwa D1; leer lassen, wenn der Benutzer gerade eines geöffnet hat\"}";
+    /** Die Felder, aus denen {@value #GRAPHIC_CREATE} und {@value #GRAPHIC_REPLACE} eine Grafik bilden. */
+    private static final String DIAGRAM_SOURCES = "\"svg\":{\"type\":\"string\",\"description\":\"vollständiges "
+            + "SVG mit <svg …>\"},\"drawio\":{\"type\":\"string\",\"description\":\"draw.io-XML mit <mxfile> oder "
+            + "<mxGraphModel>\"},\"mermaid\":{\"type\":\"string\",\"description\":\"Mermaid-Quelltext, etwa "
+            + "flowchart TD …\"}";
     private static final String SECTION = "\"abschnitt\":{\"type\":\"string\",\"description\":\"Kennung des "
             + "Abschnitts aus dokument_gliederung, etwa a3\"}";
 
@@ -278,9 +315,9 @@ public final class DocumentChatTools {
                     "\"titel\":{\"type\":\"string\"},\"inhalt\":{\"type\":\"string\",\"description\":"
                             + "\"Fakten und Zusammenhänge, die die Grafik zeigen soll\"}", List.of("titel", "inhalt")));
         }
-        all.add(tool(GRAPHIC_CREATE, "Legt eine Grafik aus einem SVG an, das du selbst schreibst.",
-                "\"titel\":{\"type\":\"string\"},\"svg\":{\"type\":\"string\",\"description\":"
-                        + "\"vollständiges SVG mit <svg …>\"}", List.of("titel", "svg")));
+        all.add(tool(GRAPHIC_CREATE, "Legt eine Grafik an, die du selbst schreibst: als SVG, als draw.io-XML oder als "
+                + "Mermaid (genau eines davon); draw.io und Mermaid werden gezeichnet und als SVG gespeichert.",
+                "\"titel\":{\"type\":\"string\"}," + DIAGRAM_SOURCES, List.of("titel")));
         String graphic = "\"grafik\":{\"type\":\"string\",\"description\":\"Kennung der Grafik, etwa G1; leer "
                 + "lassen, wenn der Benutzer gerade eine geöffnet hat\"}";
         all.add(tool(GRAPHIC_ELEMENTS, "Listet die Elemente einer Grafik mit Kennung (e1, e2, …), Art, Text und "
@@ -293,9 +330,8 @@ public final class DocumentChatTools {
                 + ",\"element\":{\"type\":\"string\",\"description\":\"Kennung aus grafik_elemente, etwa e3\"},"
                 + "\"svg\":{\"type\":\"string\",\"description\":\"etwa <rect …/> oder <g>…</g>\"}",
                 List.of("element", "svg")));
-        all.add(tool(GRAPHIC_REPLACE, "Ersetzt das ganze SVG einer Grafik (für einen Umbau des Ganzen).", graphic
-                + ",\"svg\":{\"type\":\"string\",\"description\":\"vollständiges SVG mit <svg …>\"}",
-                List.of("svg")));
+        all.add(tool(GRAPHIC_REPLACE, "Ersetzt das ganze SVG einer Grafik (für einen Umbau des Ganzen), aus SVG, "
+                + "draw.io-XML oder Mermaid (genau eines davon).", graphic + "," + DIAGRAM_SOURCES, List.of()));
         all.add(tool(GRAPHIC_EMBED, "Bindet eine Grafik am Ende eines Abschnitts ein (ohne abschnitt: am Ende des "
                 + "Dokuments), als Verweis (keine Kopie): wird die Grafik später geändert, stimmt das Dokument von "
                 + "selbst.", DOC + "," + SECTION
@@ -450,7 +486,7 @@ public final class DocumentChatTools {
                 case MOVE -> edit(arguments, "Abschnitt verschoben", doc -> doc.move(
                         text(arguments, "abschnitt"), text(arguments, "nach")));
                 case GRAPHIC_DRAW -> draw(arguments);
-                case GRAPHIC_CREATE -> createGraphic(text(arguments, "titel"), raw(arguments, "svg"));
+                case GRAPHIC_CREATE -> createGraphic(text(arguments, "titel"), graphicSvg(arguments));
                 case GRAPHIC_EMBED -> embed(arguments);
                 case GRAPHIC_ELEMENTS -> withGraphic(arguments, graphic -> graphic.id() + " „" + graphic.title()
                         + "“, Stand " + graphic.revision() + ":\n" + SvgElements.listing(graphic.current().svg()));
@@ -459,7 +495,10 @@ public final class DocumentChatTools {
                 case GRAPHIC_ELEMENT_REPLACE -> changeGraphic(arguments, "Element " + text(arguments, "element")
                         + " ersetzt", svg -> SvgElements.replace(svg, text(arguments, "element"),
                         raw(arguments, "svg")));
-                case GRAPHIC_REPLACE -> changeGraphic(arguments, "SVG ersetzt", svg -> wholeSvg(raw(arguments, "svg")));
+                case GRAPHIC_REPLACE -> {
+                    String svg = graphicSvg(arguments);
+                    yield changeGraphic(arguments, "SVG ersetzt", old -> wholeSvg(svg));
+                }
                 case MERGE -> merge(arguments);
                 case REMOVE -> remove(text(arguments, "kennung"));
                 default -> "Unbekanntes Werkzeug.";
@@ -903,6 +942,40 @@ public final class DocumentChatTools {
         report(created);
         return "Grafik " + created.id() + " „" + created.title() + "“ angelegt. Mit grafik_einbinden in einen "
                 + "Abschnitt setzen.";
+    }
+
+    /**
+     * Das SVG einer neuen oder ersetzten Grafik aus genau einem der Felder svg, drawio oder mermaid (Angelo 04.12.2026:
+     * draw.io als eigene Grafik). draw.io und Mermaid zeichnen dieselben Bibliotheken wie die Anzeige; was sich nicht
+     * zeichnen lässt, geht mit dem Grund an das Modell zurück.
+     */
+    private static String graphicSvg(JsonNode arguments) {
+        String drawio = raw(arguments, "drawio");
+        String mermaid = raw(arguments, "mermaid");
+        String svg = raw(arguments, "svg");
+        int given = (blank(drawio) ? 0 : 1) + (blank(mermaid) ? 0 : 1) + (blank(svg) ? 0 : 1);
+        if (given > 1) {
+            throw new SvgElements.SvgException("Gib genau eines von 'svg', 'drawio' oder 'mermaid' an.");
+        }
+        try {
+            if (!blank(drawio)) {
+                return DiagramSources.svg(MermaidDiagramPanel.Kind.DRAWIO, drawio);
+            }
+            if (!blank(mermaid)) {
+                return DiagramSources.svg(MermaidDiagramPanel.Kind.MERMAID, mermaid);
+            }
+        } catch (IllegalStateException e) {
+            System.getLogger(DocumentChatTools.class.getName()).log(System.Logger.Level.WARNING,
+                    "Grafik aus " + (blank(drawio) ? "Mermaid" : "draw.io") + " nicht zeichenbar: " + e.getMessage());
+            throw new SvgElements.SvgException((blank(drawio) ? "Mermaid" : "draw.io") + " lässt sich nicht zeichnen: "
+                    + e.getMessage() + ". Berichtige den Quelltext und rufe das Werkzeug erneut auf."
+                    + (blank(drawio) ? "" : " " + DRAWIO_FORM));
+        }
+        return svg;
+    }
+
+    private static boolean blank(String text) {
+        return text == null || text.isBlank();
     }
 
     /** Das vollständige SVG aus {@code text}, oder ein Fehler für das Modell. */

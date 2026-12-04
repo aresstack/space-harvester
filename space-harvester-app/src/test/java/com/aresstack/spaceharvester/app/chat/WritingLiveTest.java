@@ -204,6 +204,79 @@ class WritingLiveTest {
     }
 
     /**
+     * Angelo 04.12.2026: Der Chat behauptete, er könne draw.io nicht im Chat erzeugen, und wich auf ein Mermaid-Diagramm
+     * aus, das sich nicht zeichnen ließ. Ohne „Schreiben“ steht das Diagramm als zeichenbarer Block in der Antwort.
+     */
+    @Test
+    void aDrawioWishGivesADrawableDrawioBlockAndMermaidIsDrawableToo() throws Exception {
+        Workspace workspace = start();
+        String drawio = plainAnswer(workspace, "Erstelle mir ein draw.io-Diagramm der Architektur: Browser ruft "
+                + "Webserver, Webserver liest Datenbank und schreibt in eine Warteschlange.");
+        assertThat(drawio.toLowerCase(Locale.ROOT)).as("draw.io-XML in der Antwort").containsAnyOf("<mxfile",
+                "<mxgraphmodel");
+        assertThat(com.aresstack.spaceharvester.app.ui.markdown.DiagramSources.problems(drawio)).as("zeichenbar")
+                .isEmpty();
+        String mermaid = plainAnswer(workspace, "Zeichne denselben Ablauf als Mermaid-Diagramm: Browser ruft "
+                + "Webserver (Apache/Tomcat), Webserver liest Datenbank (PostgreSQL) und schreibt in eine "
+                + "Warteschlange (RabbitMQ).");
+        assertThat(mermaid).contains("```mermaid");
+        assertThat(com.aresstack.spaceharvester.app.ui.markdown.DiagramSources.problems(mermaid)).as("zeichenbar")
+                .isEmpty();
+    }
+
+    /** Mit „Schreiben“ wird ein gewünschtes draw.io-Diagramm eine Grafik des Chats (gespeichert als SVG). */
+    @Test
+    void withWritingADrawioWishBecomesAGraphic() throws Exception {
+        Workspace workspace = start();
+        ChatStore chats = new ChatStore(() -> home.resolve("data").resolve(ChatStore.FOLDER));
+        ChatNode node = new ChatNode("handbuch", null, null);
+        Path folder = chats.folder(node);
+        ChatRecord chat = ChatRecord.fresh(1).plus(ChatRecord.Message.user("Start", 1), 1);
+        chats.save(folder, chat);
+        ChatArtifactStore store = new ChatArtifactStore(chats);
+
+        Turn turn = turn(workspace, store, folder, chat.id(), List.of(), "Lege eine draw.io-Grafik „Architektur“ an: "
+                + "Browser ruft Webserver, Webserver liest Datenbank.");
+        List<ChatArtifact> graphics = store.list(folder, chat.id()).stream()
+                .filter(artifact -> artifact.kind() == ChatArtifact.Kind.GRAPHIC).toList();
+        System.out.println("[live] Grafiken: " + graphics.stream().map(ChatArtifact::id).toList());
+        assertThat(turn.calls).contains(DocumentChatTools.GRAPHIC_CREATE);
+        assertThat(graphics).isNotEmpty();
+        assertThat(graphics.get(0).current().svg()).contains("<svg");
+    }
+
+    /** Der KI-Dienst, der je Runde zeigt, was das Modell zuletzt schrieb (Text und Werkzeugaufrufe). */
+    private static AiChat logging(Workspace workspace) {
+        return new AiChat() {
+            @Override
+            public Task stream(Request request, Listener listener) {
+                List<AiChat.Message> messages = request.messages();
+                for (int i = Math.max(1, messages.size() - 3); i < messages.size(); i++) {
+                    AiChat.Message message = messages.get(i);
+                    System.out.println("[live] Verlauf " + message.role() + ": " + message.text()
+                            + (message.toolCalls() == null ? "" : " " + message.toolCalls().stream()
+                            .map(call -> call.name() + " " + call.argumentsJson()).toList()));
+                }
+                return workspace.aiChat().stream(request, listener);
+            }
+        };
+    }
+
+    private String plainAnswer(Workspace workspace, String question) throws Exception {
+        List<String> calls = new CopyOnWriteArrayList<>();
+        Events events = new Events(calls);
+        AiChat port = logging(workspace);
+        long started = System.nanoTime();
+        new ChatTurn(workspace, port, model(), null, List.of(), question, null, null, events, Runnable::run)
+                .knowledgeByTools(null).searchAgent().start();
+        assertThat(events.done.await(15, TimeUnit.MINUTES)).isTrue();
+        System.out.println("[live] Frage: " + question + "\n[live] Antwort (" + (System.nanoTime() - started)
+                / 1_000_000_000L + " s): " + events.completed);
+        assertThat(events.failed).isNull();
+        return events.completed;
+    }
+
+    /**
      * Angelo 04.12.2026: Zwei doppelt angelegte Dokumente mit gleichem Titel, aus der Leiste in den Chat gezogen. Das
      * Modell liest beide über ihre Kennung (ohne „Schreiben“, nur Lesewerkzeuge) und nennt richtig, welches was enthält.
      */
@@ -281,6 +354,9 @@ class WritingLiveTest {
                 return workspace.aiChat().stream(request, listener);
             }
         };
+        if (question.contains("draw.io")) {
+            port = logging(workspace);
+        }
         DocumentChatTools tools = new DocumentChatTools(store, folder, chatId, () -> null, artifact -> { });
         long started = System.nanoTime();
         new ChatTurn(workspace, port, model(), null, history, question, null, null, events, Runnable::run)
