@@ -245,15 +245,26 @@ class WritingLiveTest {
         assertThat(graphics.get(0).current().svg()).contains("<svg");
     }
 
-    private String plainAnswer(Workspace workspace, String question) throws Exception {
-        List<String> calls = new CopyOnWriteArrayList<>();
-        Events events = new Events(calls);
-        AiChat port = new AiChat() {
+    /** Der KI-Dienst, der je Runde zeigt, was das Modell zuletzt schrieb (Text und Werkzeugaufrufe). */
+    private static AiChat logging(Workspace workspace) {
+        return new AiChat() {
             @Override
             public Task stream(Request request, Listener listener) {
+                List<AiChat.Message> messages = request.messages();
+                for (int i = Math.max(1, messages.size() - 3); i < messages.size(); i++) {
+                    AiChat.Message message = messages.get(i);
+                    System.out.println("[live] Verlauf " + message.role() + ": " + message.text()
+                            + (message.toolCalls() == null ? "" : " " + message.toolCalls()));
+                }
                 return workspace.aiChat().stream(request, listener);
             }
         };
+    }
+
+    private String plainAnswer(Workspace workspace, String question) throws Exception {
+        List<String> calls = new CopyOnWriteArrayList<>();
+        Events events = new Events(calls);
+        AiChat port = logging(workspace);
         long started = System.nanoTime();
         new ChatTurn(workspace, port, model(), null, List.of(), question, null, null, events, Runnable::run)
                 .knowledgeByTools(null).searchAgent().start();
@@ -342,6 +353,9 @@ class WritingLiveTest {
                 return workspace.aiChat().stream(request, listener);
             }
         };
+        if (question.contains("draw.io")) {
+            port = logging(workspace);
+        }
         DocumentChatTools tools = new DocumentChatTools(store, folder, chatId, () -> null, artifact -> { });
         long started = System.nanoTime();
         new ChatTurn(workspace, port, model(), null, history, question, null, null, events, Runnable::run)
