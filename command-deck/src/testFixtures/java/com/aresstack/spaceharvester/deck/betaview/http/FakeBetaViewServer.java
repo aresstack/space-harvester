@@ -141,6 +141,21 @@ public final class FakeBetaViewServer implements AutoCloseable {
             {"Personalkostenliste", "PERS01", "PERS", "KOSTEN", "PKL", "PERSONALABTEILUNG", "04:20", "5",
                     "MITARBEITER          214|KOSTENSTELLEN         18"}};
 
+    /** Report der Mahnliste Stufe 1: ihre Generationen unterscheiden sich von Tag zu Tag (zum Vergleichen). */
+    public static final String MAHNUNG_STUFE_1 = "MA1";
+    /** Offene Posten der Mahnliste Stufe 1 am letzten Tag; jeden Tag davor um {@value #DUNNING_STEP} weniger. */
+    public static final int DUNNING_OPEN = 312;
+    public static final int DUNNING_STEP = 11;
+    /** Zurückgestellte Mahnungen je Tag; die übrigen offenen Posten werden gemahnt. */
+    private static final int DUNNING_HELD = 14;
+
+    /** Die erste Seite der Mahnliste Stufe 1 vor {@code back} Tagen (erfundene Zahlen). */
+    private static String[] dunning(int back) {
+        int open = DUNNING_OPEN - DUNNING_STEP * back;
+        return new String[]{"OFFENE POSTEN       " + open, "MAHNUNGEN ERZEUGT   " + (open - DUNNING_HELD),
+                "ZURUECKGESTELLT      " + DUNNING_HELD};
+    }
+
     /** Tage des größeren Bestands, bis zum letzten Tag einschließlich. */
     public static final int MANY_TYPES_DAYS = 7;
 
@@ -164,9 +179,10 @@ public final class FakeBetaViewServer implements AutoCloseable {
                     continue;
                 }
                 String title = t[0].toUpperCase(java.util.Locale.ROOT);
+                String[] first = MAHNUNG_STUFE_1.equals(t[4]) ? dunning(back) : t[8].split("\\|");
                 for (String time : t[6].split(" ")) {
                     docs.add(new Doc(String.format(java.util.Locale.ROOT, "L%04d", ++number), t[0], day + " " + time,
-                            t[1], t[2], t[3], t[4], t[5], List.of(page(title, 1, t[8].split("\\|")),
+                            t[1], t[2], t[3], t[4], t[5], List.of(page(title, 1, first),
                             page(title, 2, "EMPFAENGER " + t[5], "ERZEUGT VON JOB " + t[1] + " UM " + time,
                                     "ENDE DER LISTE"))));
                 }
