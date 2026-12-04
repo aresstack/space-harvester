@@ -1874,6 +1874,25 @@ public final class ChatTurn {
                     spawn("chat-turn-round", () -> round(next, round + 1));
                     return;
                 }
+                // Angelo 04.12.2026: Ein Mermaid- oder draw.io-Diagramm der Antwort, das sich nicht zeichnen lässt, geht
+                // einmal je Turn mit dem Grund an das Modell zurück, damit es das Diagramm berichtigt, statt eine
+                // Blase mit Fehler zu zeigen. Gelingt es auch dann nicht, zeigt die Blase den Grund und den Quelltext.
+                if (!diagramReminded) {
+                    List<com.aresstack.spaceharvester.app.ui.markdown.DiagramSources.Problem> broken =
+                            com.aresstack.spaceharvester.app.ui.markdown.DiagramSources.problems(roundText);
+                    if (!broken.isEmpty()) {
+                        diagramReminded = true;
+                        retract(roundStart, held, shownBefore);
+                        ChatTools.diagnosis.accept("Chat: Diagramm nicht darstellbar (Runde " + (round + 1) + "): "
+                                + broken.stream().map(problem -> problem.kind() + " " + problem.reason())
+                                .collect(java.util.stream.Collectors.joining("; ")));
+                        List<AiChat.Message> next = new ArrayList<>(messages);
+                        next.add(AiChat.Message.assistant(roundText));
+                        next.add(AiChat.Message.user(diagramReminder(broken)));
+                        spawn("chat-turn-round", () -> round(next, round + 1));
+                        return;
+                    }
+                }
                 String unshown;
                 String full;
                 synchronized (received) {
@@ -2046,6 +2065,33 @@ public final class ChatTurn {
     private volatile boolean writingReminded;
     /** Der zuletzt zurückgegebene Hinweis auf offene Werkzeugarbeit ({@link ChatToolset#unfinished()}). */
     private volatile String unfinishedReminded = "";
+
+    /** Ob der Turn das Modell schon einmal auf ein nicht darstellbares Diagramm hingewiesen hat. */
+    private volatile boolean diagramReminded;
+
+    /**
+     * Der Hinweis an das Modell, wenn Diagramme seiner Antwort sich nicht zeichnen lassen: je Diagramm Art, erste Zeile
+     * und der Grund der Bibliothek (etwa die Meldung des Mermaid-Parsers).
+     */
+    static String diagramReminder(List<com.aresstack.spaceharvester.app.ui.markdown.DiagramSources.Problem> broken) {
+        StringBuilder b = new StringBuilder("[Hinweis des Clients] ")
+                .append(broken.size() == 1 ? "Ein Diagramm deiner letzten Antwort lässt sich" : "Diagramme deiner "
+                        + "letzten Antwort lassen sich")
+                .append(" nicht zeichnen:");
+        for (var problem : broken) {
+            b.append("\n- ").append(switch (problem.kind()) {
+                case MERMAID -> "Mermaid";
+                case DRAWIO -> "draw.io";
+                case SVG -> "SVG";
+            }).append(" (beginnt mit „").append(problem.start()).append("“): ").append(problem.reason());
+        }
+        if (broken.stream().anyMatch(problem -> problem.kind()
+                == com.aresstack.spaceharvester.app.ui.markdown.MermaidDiagramPanel.Kind.DRAWIO)) {
+            b.append("\n").append(com.aresstack.spaceharvester.app.chat.artifact.DocumentChatTools.DRAWIO_FORM);
+        }
+        return b.append("\nSchreibe die Antwort noch einmal vollständig, mit berichtigtem Diagramm im selben Format. ")
+                .append("Erwähne diesen Hinweis nicht.").toString();
+    }
 
     /** Erinnerung, wenn das Modell eine Änderung am Dokument nur behauptet (ohne Aufruf eines Schreibwerkzeugs). */
     static final String WRITING_REMINDER = "[Hinweis des Clients] Du hast in diesem Zug kein Schreibwerkzeug "

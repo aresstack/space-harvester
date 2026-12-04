@@ -22,6 +22,33 @@ class DiagramsTest {
     }
 
     @Test
+    void anMxfileWithoutPageAsLanguageModelsWriteItIsDrawn() {
+        // Echttest 04.12.2026 (gemma4:12b): <mxfile> mit <mxGraphModel> direkt darin, ohne <diagram>; drawio-java
+        // meldete INVALID_DIAGRAM, und der Chat wich auf Mermaid aus.
+        String pageless = "<mxfile host=\"65bd71104e\">\n  <mxGraphModel dx=\"1036\" dy=\"614\" grid=\"1\">\n"
+                + "    <root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>"
+                + "<mxCell id=\"2\" value=\"Browser\" style=\"rounded=1;whiteSpace=wrap;html=1;\" vertex=\"1\" "
+                + "parent=\"1\"><mxGeometry x=\"40\" y=\"180\" width=\"120\" height=\"60\" as=\"geometry\"/>"
+                + "</mxCell></root>\n  </mxGraphModel>\n</mxfile>";
+
+        Diagrams.Rendering rendering = Diagrams.drawio(pageless.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(rendering.problem()).isNull();
+        assertThat(new String(rendering.content(), StandardCharsets.UTF_8)).contains("<svg", "Browser");
+        assertThat(Diagrams.withPage(pageless)).contains("<mxfile host=\"65bd71104e\"><diagram ")
+                .endsWith("</diagram></mxfile>");
+        assertThat(Diagrams.withPage(MXFILE)).isSameAs(MXFILE);
+    }
+
+    @Test
+    void thePagelessFormIsWhatDrawioJavaRejects() {
+        String pageless = MXFILE.replace("<diagram name=\"Ablauf\">", "").replace("</diagram>", "");
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> com.aresstack.spaceharvester.document.DrawioDiagramRenderer.toSvg(pageless))
+                .isInstanceOf(Exception.class);
+    }
+
+    @Test
     void reportsWhatCannotBeDrawnInsteadOfGuessing() {
         Diagrams.Rendering broken = Diagrams.drawio("kein Diagramm".getBytes(StandardCharsets.UTF_8));
         Diagrams.Rendering doctype = Diagrams.drawio(("<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]>"

@@ -222,6 +222,38 @@ class AttachmentViewerPanelTest {
     }
 
     @Test
+    void aDrawioFileAndADrawioXmlAreDrawnAndOtherXmlStaysText() throws Exception {
+        // Angelo 04.12.2026: eine draw.io-Datei (auch als .xml) erscheint als Diagramm, nicht als Text oder „keine
+        // Vorschau“.
+        byte[] mxfile = ("<?xml version=\"1.0\"?>\n<mxfile><diagram name=\"Ablauf\"><mxGraphModel><root>"
+                + "<mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/><mxCell id=\"2\" value=\"Start\" vertex=\"1\" "
+                + "parent=\"1\"><mxGeometry x=\"10\" y=\"10\" width=\"80\" height=\"40\" as=\"geometry\"/></mxCell>"
+                + "</root></mxGraphModel></diagram></mxfile>").getBytes(StandardCharsets.UTF_8);
+        byte[] pom = "<project><modelVersion>4.0.0</modelVersion></project>".getBytes(StandardCharsets.UTF_8);
+        FakeLoader loader = new FakeLoader().file("att-drawio", mxfile).file("att-xml", mxfile).file("att-pom", pom);
+        run(() -> {
+            AttachmentViewerPanel drawio = new AttachmentViewerPanel(
+                    new ReaderAttachment("att-drawio", "Ablauf.drawio", "application/octet-stream", mxfile.length),
+                    loader, null, Runnable::run);
+            assertThat(drawio.showsPicture()).isTrue();
+            assertThat(drawio.isShowingText()).isFalse();
+
+            AttachmentViewerPanel xml = new AttachmentViewerPanel(
+                    new ReaderAttachment("att-xml", "Ablauf.xml", "application/xml", mxfile.length), loader, null,
+                    Runnable::run);
+            assertThat(xml.showsPicture()).isTrue();
+
+            AttachmentViewerPanel other = new AttachmentViewerPanel(
+                    new ReaderAttachment("att-pom", "pom.xml", "application/xml", pom.length), loader, null,
+                    Runnable::run);
+            assertThat(other.isShowingText()).isTrue();
+            assertThat(other.textContent()).contains("<modelVersion>");
+        });
+        assertThat(AttachmentViewerPanel.looksLikeDrawio("\uFEFF<mxGraphModel/>".getBytes(StandardCharsets.UTF_8)))
+                .isTrue();
+    }
+
+    @Test
     void takingTheViewerOutAndBackInKeepsItAliveUntilClosed() throws Exception {
         FakeLoader loader = new FakeLoader().file("att-pdf", pdf(2));
         run(() -> {
