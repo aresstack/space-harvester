@@ -74,6 +74,26 @@ class ArtifactPageTest {
     }
 
     @Test
+    void theCopyButtonTakesTheWholeTextOfTheArtifact() throws Exception {
+        ChatArtifactStore store = store();
+        String chat = store.projectChat("garten");
+        store.createDocument(null, chat, "Mail", "# Mail\n\nHallo,\n\nbis morgen.", ChatArtifact.Origin.AI);
+        ArtifactPage[] page = new ArtifactPage[1];
+        SwingUtilities.invokeAndWait(() -> {
+            page[0] = new ArtifactPage(store, text -> { }, () -> null);
+            page[0].show("garten", "D1");
+        });
+        assertThat(page[0].copyButton().isEnabled()).isTrue();
+        assertThat(java.util.Arrays.asList(((javax.swing.JPanel) page[0].footBar()).getComponents()))
+                .contains(page[0].copyButton());
+        assertThat(page[0].copyText()).isEqualTo(store.readInProject("garten", "D1").content())
+                .contains("Hallo,").contains("bis morgen.");
+        SwingUtilities.invokeAndWait(page[0]::clear);
+        assertThat(page[0].copyButton().isEnabled()).isFalse();
+        assertThat(page[0].copyText()).isNull();
+    }
+
+    @Test
     void attachmentsListTheEmbeddedGraphicsAndInfoNamesKindTitleAndId() throws Exception {
         ChatArtifactStore store = store();
         String chat = store.projectChat("garten");

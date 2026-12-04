@@ -63,6 +63,11 @@ final class ArtifactView extends JPanel {
             new com.aresstack.spaceharvester.app.ui.controls.QuoteOverlayButton();
     private final javax.swing.JLayeredPane layers;
     private com.aresstack.spaceharvester.app.ui.markdown.QuoteSelection quoted;
+    /**
+     * Markieren über Absätze und Abschnitte hinweg, Strg+A und Strg+C über alles (Angelo 04.12.2026): Jeder Block ist
+     * eine eigene Textkomponente, deren Auswahl an ihrer Grenze endet.
+     */
+    private final com.aresstack.spaceharvester.app.ui.markdown.SpanningSelection selection;
 
     static final String EDIT = "Abschnitt bearbeiten (Markdown)";
     static final String SAVE = "Übernehmen (Strg+Enter)";
@@ -110,6 +115,8 @@ final class ArtifactView extends JPanel {
         quoteOverlay.addActionListener(event -> acceptQuote());
         scroll.getViewport().addChangeListener(event -> hideQuoteOverlay());
         add(layers, BorderLayout.CENTER);
+        selection = new com.aresstack.spaceharvester.app.ui.markdown.SpanningSelection(column);
+        selection.onSpanned(() -> showQuoteOverlay(selection.quoteSelection()));
         column.putClientProperty(com.aresstack.spaceharvester.app.ui.markdown.MermaidDiagramPanel.MENU,
                 (java.util.function.Function<com.aresstack.spaceharvester.app.ui.markdown.MermaidDiagramPanel,
                         javax.swing.JPopupMenu>) this::diagramMenu);
@@ -212,6 +219,7 @@ final class ArtifactView extends JPanel {
         }
         column.revalidate();
         column.repaint();
+        selection.attach();
     }
 
     /** Das SVG einer Grafik des Chats, sonst {@code null}. */
@@ -260,6 +268,7 @@ final class ArtifactView extends JPanel {
         hideQuoteOverlay();
         if (selection != null && com.aresstack.spaceharvester.app.ui.controls.TextContextMenu.quote(
                 selection.anchor(), selection.selectedText())) {
+            this.selection.clear();
             selection.clearHighlight();
         }
     }
@@ -418,6 +427,11 @@ final class ArtifactView extends JPanel {
         return "Diagramm ist jetzt Grafik " + graphic.id() + " und lässt sich bearbeiten.";
     }
 
+    /** Markieren über Blöcke hinweg (für Tests). */
+    com.aresstack.spaceharvester.app.ui.markdown.SpanningSelection selection() {
+        return selection;
+    }
+
     /** Der schwebende Knopf „Zitieren“ (für Tests). */
     com.aresstack.spaceharvester.app.ui.controls.QuoteOverlayButton quoteOverlay() {
         return quoteOverlay;
@@ -511,6 +525,7 @@ final class ArtifactView extends JPanel {
         column.add(box, index);
         column.revalidate();
         column.repaint();
+        selection.attach();
         editor.requestFocusInWindow();
     }
 
