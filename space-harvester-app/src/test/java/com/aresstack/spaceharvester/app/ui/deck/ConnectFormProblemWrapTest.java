@@ -50,19 +50,19 @@ class ConnectFormProblemWrapTest {
     }
 
     private static void assertWraps(JPanel form, Runnable fail) {
-        // Ausgelegt wie in der App: erst gültig, dann macht die neue Meldung das Formular ungültig.
-        form.setSize(form.getPreferredSize());
-        form.validate();
+        // Ausgelegt wie in der App (ohne Fenster: validate() tut ohne Peer nichts, deshalb von Hand).
+        relayout(form);
         int width = form.getWidth();
         WrappedText problem = find(form, " ");
         int oneLine = problem.getHeight();
         fail.run();
+        invalidateAll(form);
         Dimension wanted = form.getPreferredSize();
         // Die Meldung drückt das Formular nicht breiter ...
         assertThat(wanted.width).isEqualTo(width);
         // ... sondern bricht in mehrere Zeilen um, vollständig sichtbar in der Breite des Formulars.
         form.setSize(wanted);
-        form.validate();
+        layoutAll(form);
         assertThat(problem.getWidth()).isLessThanOrEqualTo(width);
         assertThat(problem.getHeight()).isGreaterThan(oneLine);
         assertThat(problem.getHeight()).isEqualTo(problem.heightFor(problem.getWidth()));
@@ -82,5 +82,31 @@ class ConnectFormProblemWrapTest {
             }
         }
         return null;
+    }
+
+    /** Vergisst die gemerkten Größen aller Layouts (wie invalidate() auf einem ausgelegten Fenster). */
+    private static void invalidateAll(Container root) {
+        root.invalidate();
+        for (Component child : root.getComponents()) {
+            if (child instanceof Container inner) {
+                invalidateAll(inner);
+            }
+        }
+    }
+
+    private static void relayout(Container root) {
+        invalidateAll(root);
+        root.setSize(root.getPreferredSize());
+        layoutAll(root);
+    }
+
+    /** Legt von oben nach unten aus, wie validate() es in einem Fenster täte. */
+    private static void layoutAll(Container root) {
+        root.doLayout();
+        for (Component child : root.getComponents()) {
+            if (child instanceof Container inner) {
+                layoutAll(inner);
+            }
+        }
     }
 }
