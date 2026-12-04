@@ -481,8 +481,13 @@ public final class CommandDeck {
             }
         } else if (sent == DeckArea.EAKTE) {
             com.aresstack.spaceharvester.application.extraction.DocumentRef document = eakte.shownDocument();
-            extra = new com.aresstack.spaceharvester.app.chat.DeadlineChatTools(
-                    () -> stillShown.getAsBoolean() ? document : null, eakte.analyses());
+            // Auswahl mit Art, Namen wie im Baum, Mappen darüber und Angaben des Servers (Angelo 04.12.2026).
+            extra = new com.aresstack.spaceharvester.app.chat.EakteChatTools(contents -> {
+                EakteBrowser browser = eakte.browser(eakte.selected());
+                return browser == null ? "" : browser.chatSelection(contents);
+            }, new com.aresstack.spaceharvester.app.chat.DeadlineChatTools(
+                    () -> stillShown.getAsBoolean() ? document : null, eakte.analyses()));
+            rules = com.aresstack.spaceharvester.app.chat.EakteChatTools.rules();
         } else if (sent == DeckArea.SQLLAB) {
             // Nur Katalog (Metadaten) und Entwürfe der gerade gewählten Verbindung; die Sitzung selbst, über die der
             // Nutzer ausführt, bekommt der Chat nicht in die Hand.

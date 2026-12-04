@@ -644,6 +644,54 @@ class EakteWorkspaceTest {
         await(() -> onEdt(() -> browser.shownPreview() != null), "Vorschau wieder da");
     }
 
+    /**
+     * Angelo 04.12.2026: Die KI sah weder Aktennummer noch Titel der Knoten. Auswahl und gezogener Anhang nennen Art,
+     * Namen wie im Baum, die Mappen darüber und die Angaben des Servers.
+     */
+    @Test
+    void theChatGetsKindNamesParentFoldersAndServerFactsOfTheChosenNode() throws Exception {
+        build(FakeEakteServer.PASSWORD);
+        fillForm();
+        SwingUtilities.invokeAndWait(() -> workspace.form().submit());
+        await(() -> onEdt(() -> workspace.selected() != null
+                && workspace.selected().state() == EakteState.CONNECTED), "angemeldet");
+        EakteBrowser browser = onEdt(() -> workspace.browser(workspace.selected()));
+        await(() -> onEdt(() -> browser.entries().size() == 5), "Wurzel gelesen");
+        assertThat(onEdt(() -> browser.chatSelection(true))).isEqualTo(EakteBrowser.CHAT_ROOT);
+
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(1).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 3), "Arbeitsvorrat");
+        SwingUtilities.invokeAndWait(() -> browser.show(browser.entries().get(0).href()));
+        await(() -> onEdt(() -> browser.entries().size() == 1), "Vorgang 4711");
+        String folder = onEdt(() -> browser.chatSelection(true));
+        assertThat(folder).contains("Gewählt in der E-Akte: Mappe \u201EVorgang 4711\u201C",
+                "Pfad: Arbeitsvorrat \u203A Vorgang 4711", "1. Mappe \u201EArbeitsvorrat\u201C",
+                "Inhalt (1 Einträge, wie im Baum):",
+                "- Dokument \u201EAnfrage Frachtraum #7 (Kopie).msg\u201C (Typ: Outlook-Nachricht");
+        assertThat(onEdt(() -> browser.chatSelection(false))).doesNotContain("Inhalt");
+
+        SwingUtilities.invokeAndWait(() -> browser.selectEntry(browser.entries().get(0).href()));
+        String document = onEdt(() -> browser.chatSelection(true));
+        assertThat(document).contains("Gewählt in der E-Akte: Dokument \u201EAnfrage Frachtraum #7 (Kopie).msg\u201C",
+                EakteBrowser.CHAT_VERBATIM,
+                "Pfad: Arbeitsvorrat \u203A Vorgang 4711 \u203A Anfrage Frachtraum #7 (Kopie).msg",
+                "1. Mappe \u201EArbeitsvorrat\u201C", "2. Mappe \u201EVorgang 4711\u201C",
+                "- Typ: Outlook-Nachricht", "- Objektadresse: " + FakeEakteServer.MESSAGE_ADDRESS, "- Geändert: ")
+                .doesNotContain("ETag", "E-Akte (");
+
+        // Derselbe Kopf steht vor dem Text eines in den Chat gezogenen Dokuments.
+        var item = onEdt(() -> browser.chatItem(browser.tree().getSelectionPath()));
+        assertThat(item.about()).isEqualTo(onEdt(() -> browser.chatSelection(false)));
+
+        // Der Chat-Werkzeugsatz des Bereichs liest dieselbe Auswahl, auch außerhalb des EDT.
+        var tools = new com.aresstack.spaceharvester.app.chat.EakteChatTools(
+                contents -> browser.chatSelection(contents), null);
+        assertThat(tools.run(new com.aresstack.spaceharvester.ai.AiChat.ToolCall("1",
+                com.aresstack.spaceharvester.app.chat.EakteChatTools.SELECTION, "{}")))
+                .contains("Pfad: Arbeitsvorrat \u203A Vorgang 4711 \u203A Anfrage Frachtraum #7 (Kopie).msg");
+        assertThat(tools.viewContext()).contains("2. Mappe \u201EVorgang 4711\u201C");
+    }
+
     @Test
     void failedDownloadLeavesNoPartialFile() throws Exception {
         build(FakeEakteServer.PASSWORD);
