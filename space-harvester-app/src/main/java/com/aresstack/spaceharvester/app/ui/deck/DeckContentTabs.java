@@ -167,6 +167,9 @@ final class DeckContentTabs {
 
     private void newTab() {
         remember();
+        if (front != null) {
+            front.opener = null; // ein anderer Reiter kommt nach vorn: „Zurück“ schließt den bisherigen nicht mehr
+        }
         if (reusable != null && reusable.key != null) {
             reusable.pill.setPinned(true); // der bisherige bleibt angepinnt stehen
         }
@@ -202,8 +205,10 @@ final class DeckContentTabs {
             }
             return;
         }
+        boolean blankInFront = false;
         if (reusable != null && reusable != tab) {
             if (reusable.key == null) {
+                blankInFront = reusable == front;
                 removeTab(reusable);
             } else {
                 reusable.pill.setPinned(true);
@@ -211,6 +216,15 @@ final class DeckContentTabs {
         }
         tab.pill.setPinned(false);
         reusable = tab;
+        if (blankInFront) {
+            // Der leere Reiter vorn ist weg: der gelöste kommt nach vorn und zeigt seinen Inhalt.
+            select(tab);
+            if (tab.key == null) {
+                owner.empty();
+            } else {
+                owner.reveal(tab.key, tab.title, tab.view);
+            }
+        }
     }
 
     /** Ein Klick auf einen Reiter: nach vorn, der Besitzer zeigt seinen Knoten in seiner Sicht. */

@@ -148,7 +148,7 @@ final class DeckArtifactTabs {
             }
         });
         JPanel row = head.headTabs();
-        row.add(pill, DeckBars.artifactIndex(row));
+        row.add(pill, head.endsWithNewConnection() ? DeckBars.artifactIndex(row) : row.getComponentCount());
         head.headTabGroup().add(pill);
         tabs.add(tab);
         head.artifactTabsShown(true);

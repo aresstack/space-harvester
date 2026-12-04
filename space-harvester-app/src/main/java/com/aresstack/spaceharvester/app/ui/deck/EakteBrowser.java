@@ -232,6 +232,11 @@ final class EakteBrowser extends JPanel {
     private boolean tabSwitching;
     /** Im Kontextmenü des Baums wurde „In neuem Reiter öffnen“ gewählt. */
     private boolean openedInNewTab;
+    /**
+     * Der Reiter, dessen Knoten gerade erst über den Weg der Favoriten gesucht wird (nicht mehr im Baum); bei einer Anlage
+     * führt der Weg über ihre E-Mail, die dafür keinen Reiter bekommt. {@code null}: keiner.
+     */
+    private String pendingTab;
 
     EakteBrowser(EakteSession session, EditorSessions editors, DocumentStore preview, EakteFavorites favorites) {
         super(new BorderLayout());
@@ -852,6 +857,8 @@ final class EakteBrowser extends JPanel {
         if (path != null && !revisiting) {
             visits.add(path);
         }
+        // Ein Reiter kommt nach vorn: Seine Sicht gilt, auch „Exporte“.
+        boolean restoringTab = tabSwitching || pendingTab != null;
         if (!popupSelecting) {
             chooseTab();
         }
@@ -859,7 +866,7 @@ final class EakteBrowser extends JPanel {
             navigation++; // eigene Wahl im Baum: ein noch laufender Favorit springt nicht mehr dazwischen
         }
         if (selected() != null) {
-            if (!popupSelecting && EXPORTS.equals(viewToggle.selected())) {
+            if (!popupSelecting && !restoringTab && EXPORTS.equals(viewToggle.selected())) {
                 // Ein Dokument im Baum gewählt, während „Exporte“ zu sehen ist: Es soll rechts erscheinen.
                 viewToggle.select(PREVIEW);
                 showView();
@@ -885,9 +892,17 @@ final class EakteBrowser extends JPanel {
         TreePath path = tree.getSelectionPath();
         Object node = path == null ? null : path.getLastPathComponent();
         String key = tabKey(node);
-        if (key != null) {
-            docTabs.chosen(key, tabTitle(node));
+        if (key == null) {
+            return;
         }
+        if (pendingTab != null) {
+            int part = pendingTab.indexOf(PART);
+            if (part > 0 && key.equals(pendingTab.substring(0, part))) {
+                return; // die E-Mail auf dem Weg zu ihrer Anlage: kein eigener Reiter
+            }
+            pendingTab = null;
+        }
+        docTabs.chosen(key, tabTitle(node));
     }
 
     /** Der Schlüssel eines Knotens für die Reiter: sein {@code DAV:href}; {@code null} ohne (Wurzel vor der Anmeldung). */
@@ -916,6 +931,7 @@ final class EakteBrowser extends JPanel {
      * im Baum (neu gelesen), sucht ihn der Weg der Favoriten.
      */
     private void showTab(String key, String title, String view) {
+        pendingTab = null; // ein anderer Reiter kommt nach vorn: ein noch gesuchter gilt nicht mehr
         tabSwitching = true;
         try {
             if (view != null && viewToggle.names().contains(view) && !view.equals(viewToggle.selected())) {
@@ -929,11 +945,16 @@ final class EakteBrowser extends JPanel {
         } finally {
             tabSwitching = false;
         }
-        reveal(key, title);
+        // Nicht mehr im Baum (neu gelesen): über den Weg der Favoriten; eine Anlage über ihre E-Mail, deren Anlagen
+        // erst beim Zeigen wieder im Baum stehen (mailShown wählt sie dann).
+        pendingTab = key;
+        int part = key.indexOf(PART);
+        reveal(part > 0 ? key.substring(0, part) : key, title);
     }
 
     /** Ein leerer Reiter vorn oder keiner: keine Auswahl im Baum, die leere Seite. */
     private void emptyTab() {
+        pendingTab = null;
         tabSwitching = true;
         try {
             previewDelay.stop();
@@ -953,6 +974,11 @@ final class EakteBrowser extends JPanel {
             }
         }
         return null;
+    }
+
+    /** Für Tests: der Reiter, dessen Knoten gerade erst gesucht wird; {@code null} ohne. */
+    String pendingTab() {
+        return pendingTab;
     }
 
     /** Für Tests: die Dokumentreiter. */
@@ -1041,6 +1067,7 @@ final class EakteBrowser extends JPanel {
     private void previewChosen() {
         EakteEntry entry = selected();
         if (entry != null && shownPreview != null && entry.href().equals(shownHref)) {
+            partsListed(entry); // schon gezeigt: ein gesuchter Anlagen-Reiter findet seine Anlage trotzdem
             return;
         }
         previewSelected();
@@ -1110,6 +1137,7 @@ final class EakteBrowser extends JPanel {
             viewer.onMailAttachment(attachment -> selectPart(entry, attachment.index()));
         }
         previewStage.add(fileViewer, VIEWER_CARD);
+        partsListed(entry);
         if (!DeckFileViewer.shows(entry.name()) && PREVIEW.equals(viewToggle.selected())) {
             viewToggle.select(TEXT); // etwa Outlook-Nachrichten: dafür hat der Viewer keine Vorschau, der Text schon
         }
@@ -1128,6 +1156,31 @@ final class EakteBrowser extends JPanel {
             return;
         }
         addParts(doc, viewer.mail().get().attachments());
+        pendingPart(mail);
+    }
+
+    /** Stehen die Anlagen der E-Mail {@code mail} schon im Baum, nicht erst auf ihr Lesen warten. */
+    private void partsListed(EakteEntry mail) {
+        Doc doc = docNode(mail.href());
+        if (doc != null && doc.getChildCount() > 0) {
+            pendingPart(mail);
+        }
+    }
+
+    /**
+     * Die Anlagen der E-Mail {@code mail} stehen im Baum: Wird gerade der Reiter einer ihrer Anlagen gesucht, zeigt er
+     * die Anlage; gibt es sie nicht mehr, bleibt die E-Mail, und ein eigener Klick auf sie zählt wieder.
+     */
+    private void pendingPart(EakteEntry mail) {
+        if (pendingTab == null || !pendingTab.startsWith(mail.href() + PART)) {
+            return;
+        }
+        DefaultMutableTreeNode part = nodeOf(pendingTab);
+        if (part != null) {
+            choose(part); // der Reiter der Anlage zeigt die Anlage, nicht ihre E-Mail
+        } else {
+            pendingTab = null;
+        }
     }
 
     /** Die Anlagen einer E-Mail als Unterknoten ihres Knotens; beide Bäume (Seitenleiste, Auswahl) sehen sie. */
@@ -1563,11 +1616,13 @@ final class EakteBrowser extends JPanel {
         if (root.href == null) {
             report(new StatusNote("„" + name + "“: Die E-Akte ist noch nicht angemeldet", StatusNote.Tone.WARNING,
                     null, null));
+            pendingTab = null;
             return;
         }
         if (!EakteLink.within(href, root.href)) {
             report(new StatusNote("„" + name + "“ liegt nicht unter der WebDAV-Wurzel dieser Verbindung",
                     StatusNote.Tone.ERROR, null, null));
+            pendingTab = null;
             return;
         }
         report(StatusNote.plain("Öffne „" + name + "“ …"));
@@ -1598,6 +1653,7 @@ final class EakteBrowser extends JPanel {
                 return;
             }
         }
+        pendingTab = null; // nichts gefunden: ein späterer eigener Klick bekommt wieder seinen Reiter
         boolean hidden = listing.getOrDefault(folder.href, List.of()).stream()
                 .anyMatch(entry -> EakteLink.same(entry.href(), href));
         report(new StatusNote(hidden ? "„" + name + "“ ist durch „Titel filtern …“ ausgeblendet"
